@@ -326,7 +326,7 @@ describe('replies waiting for the owner in Instantly', () => {
 
 describe('the reminder itself', () => {
   it('waits for the day, and lists only what has waited four hours', async () => {
-    const { waitingReminder } = await import('./replies.mjs');
+    const { waitingReminder } = await import('./unanswered.mjs');
     const waiting = [{ id: 'a', email: 'jane@valley.org', at: '2026-12-02T12:00:00.000Z' }, { id: 'b', email: 'lee@arcadia.com', at: '2026-12-02T21:00:00.000Z' }];
     // 18:00 Eastern: Jane has waited eleven hours, Lee two.
     const evening = waitingReminder(waiting, { now: Date.parse('2026-12-02T23:00:00.000Z') });

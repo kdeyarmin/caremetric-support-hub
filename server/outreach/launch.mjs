@@ -18,7 +18,7 @@
  * One state at a time (owner, 2026-11-28: "Finish PA before going to the next state"): the next state can be chosen only once the open
  * one is launched or cancelled. Pennsylvania, built by hand, is the first launch, ready with its five campaigns.
  * Instantly's replies and opt-outs come back through webhook.mjs, for every campaign of the workspace: every reply a person must answer
- * alerts the owner, and replies.mjs reminds him, every half hour, of each one still without an answer in Instantly's Unibox (owner,
+ * alerts the owner, and unanswered.mjs reminds him, every half hour, of each one still without an answer in Instantly's Unibox (owner,
  * 2026-11-28: "make sure all emails and replies are answered"). Nothing is sent before Launch.
  */
 import { live } from '../live.mjs';
@@ -28,12 +28,12 @@ import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
 import { campaignStatusWords, defaultWarmupDays, mailboxesState, stateBoard } from './readiness.mjs';
-import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './replies.mjs';
+import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
 import { defaultLocalCounties, launchTargets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
-/** Pausing and resuming a launched state's campaigns from the Hub (20261128200000_state_launch_controls.sql). */
+/** Pausing and resuming a launched state's campaigns from the Hub (20261128220000_state_launch_controls.sql). */
 export const stateLaunchControlsFeature = 'platform.agents.state-launch-controls.v1';
 export const defaultHunterPerLaunch = 400;
 export const defaultDailyLimit = 30;
@@ -81,7 +81,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     subscribed = true;
   }
 
-  // Replies in Instantly's Unibox still waiting for the owner's answer, every half hour (replies.mjs), whether or not a launch is open:
+  // Replies in Instantly's Unibox still waiting for the owner's answer, every half hour (unanswered.mjs), whether or not a launch is open:
   // Pennsylvania's campaigns, built by hand, are read like the rest.
   async function watchReplies(signal, task) {
     if (!instantly?.configured || typeof instantly.emails !== 'function' || now() - repliesReadAt < watchEveryMs) return null;

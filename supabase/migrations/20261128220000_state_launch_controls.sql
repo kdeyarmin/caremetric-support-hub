@@ -8,7 +8,7 @@
 --    is sending and that the campaign is one of its own, and records the decision; the Hub server then asks Instantly. A draft campaign is
 --    never started here: Launch starts a state.
 --
--- Nothing is sent by this migration. 20261128200100_state_launch_controls_contract.sql declares platform.agents.state-launch-controls.v1.
+-- Nothing is sent by this migration. 20261128220100_state_launch_controls_contract.sql declares platform.agents.state-launch-controls.v1.
 set local lock_timeout = '10s';
 
 insert into private.hub_settings (key, kind) values ('outreach.warmup_days', 'number')

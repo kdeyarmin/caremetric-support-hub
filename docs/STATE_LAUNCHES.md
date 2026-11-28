@@ -169,7 +169,7 @@ list and their replies reach you, like any state's. (Until November 28, 2026 the
 ## Replies waiting for your answer
 
 You answer cold email replies yourself, in Instantly's Unibox. So that none waits forgotten (your request on November 28, 2026: "make
-sure all emails and replies are answered"), the Marketing Manager reads the Unibox every half hour (`server/outreach/replies.mjs`).
+sure all emails and replies are answered"), the Marketing Manager reads the Unibox every half hour (`server/outreach/unanswered.mjs`).
 
 A reply waits for you when it is the newest email a lead sent in its thread in the last 14 days and it is not:
 
@@ -204,8 +204,8 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 | Part | Where |
 | --- | --- |
 | Migration and contract | `20261128100000_state_launches.sql` adds the settings, `private.state_launches`, `private.state_launch_targets`, the Hub server's functions and the owner's commands. `20261128100100_state_launches_contract.sql` declares `platform.agents.state-launches.v1`. |
-| Server | `server/outreach/`: `launch.mjs` runs each stage, handles the webhook and runs the half-hourly reply check. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs`, `replies.mjs` and `store.mjs`. |
+| Server | `server/outreach/`: `launch.mjs` runs each stage, handles the webhook and runs the half-hourly reply check. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs`, `unanswered.mjs` and `store.mjs`. |
 | Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore`, `launchCancel` and `launchCampaign` (pause or resume) operations. |
-| Controls | `20261128200000_state_launch_controls.sql` adds **Days a mailbox warms up before Launch** (`outreach.warmup_days`) and `hub.state_launch_campaign`, the owner's audited pause and resume. `20261128200100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1`; until then the page shows no Pause or Resume. |
+| Controls | `20261128220000_state_launch_controls.sql` adds **Days a mailbox warms up before Launch** (`outreach.warmup_days`) and `hub.state_launch_campaign`, the owner's audited pause and resume. `20261128220100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1`; until then the page shows no Pause or Resume. |
 | Readiness | `server/outreach/readiness.mjs` (mailboxes, the State checker's rules); Instantly's figures and warm-up come from `instantly.mjs` (`analytics`, `mailboxes`, read at most once a minute); Intel's verdict from its signed `POST /api/hub/state-readiness` (Intel's `docs/HUB_MARKETING_FEED.md`, "State readiness"), read by `server/growth/intel-feed.mjs` (`stateReadiness`) every ten minutes. |
 | Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |

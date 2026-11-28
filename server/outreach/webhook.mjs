@@ -10,7 +10,7 @@
  * - "yes" to a state launch's email: Intel emails the free county report for the lead's county, once, and the owner is told. A "yes"
  *   to a campaign built by hand (Pennsylvania's) gets its report from that campaign's own Instantly workflow, and the owner is told.
  * - Any other reply, in any campaign of the workspace: the owner is told at once, for each reply, to answer it in Instantly's Unibox,
- *   and replies.mjs reminds him while it waits for an answer. The alert names the person and the campaign, never the reply's words
+ *   and unanswered.mjs reminds him while it waits for an answer. The alert names the person and the campaign, never the reply's words
  *   (agents/notify.mjs: an alert never quotes what someone wrote to us).
  * - A lead Instantly marks interested: recorded; the reply that made it interested already told the owner.
  * Automatic replies (out of office, has left) and every other event are accepted and left alone.

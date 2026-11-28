@@ -42,7 +42,7 @@ answered and the complete workflow is built and working perfectly".
    owner's first answer, never alerted. The key is now each reply: the address, the campaign, the event's time and the reply's own
    words, because Instantly's payload carries no event id. A webhook delivered twice is still one alert.
 3. **Nothing reminded the owner.** Replies are answered in Instantly's Unibox, and the Hub sent one alert. The Marketing Manager now
-   reads the Unibox every half hour (`server/outreach/replies.mjs`). A reply from a lead that is not automatic, not a "no thanks" and not
+   reads the Unibox every half hour (`server/outreach/unanswered.mjs`). A reply from a lead that is not automatic, not a "no thanks" and not
    a "yes" to the report waits until the thread holds an answer sent or scheduled from the Unibox. After four hours it is on one
    reminder email, sent from 7:00 to 21:00 Eastern: again when a new reply joins the list, and each morning while any waits. See
    [State launches](STATE_LAUNCHES.md#replies-waiting-for-your-answer).

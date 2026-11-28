@@ -150,7 +150,7 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
         if(!launches?.declared?.())throw new HttpError(503,'Apply the state launches database migration first.');
         if(operation==='launches'){parse(z.object({}).strict(),data);return launchSafe(()=>launches.list(token));}
         if(operation==='launchRequest')return launchSafe(()=>launches.request(token,parse(z.object({state:z.string().regex(/^[A-Z]{2}$/)}).strict(),data).state));
-        // Pause or resume one campaign of a launched state (20261128200000_state_launch_controls.sql).
+        // Pause or resume one campaign of a launched state (20261128220000_state_launch_controls.sql).
         if(operation==='launchCampaign'){
           if(!launches.controls?.())throw new HttpError(503,'Apply the state launch controls database migration first.');
           const input=parse(z.object({id:uuid,campaign:z.string().regex(/^[0-9a-f-]{36}$/),action:z.enum(['pause','resume'])}).strict(),data);
