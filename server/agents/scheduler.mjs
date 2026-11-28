@@ -22,10 +22,17 @@ const outcomes = new Set(['done', 'awaiting_approval', 'awaiting_session', 'queu
 const databaseCode = /^[a-z][a-z_]{0,59}$/;
 const codeOf = error => (databaseCode.test(error?.code ?? '') ? error.code : error?.transient === true ? 'provider_outage' : 'handler_error');
 
+/** The scheduler's steps as the owner reads them in an alert. */
+const stepLabels = Object.freeze({
+  finish: 'Recording the AI team\'s task results', actions: 'Carrying out approved AI team actions', maintenance: 'The AI team\'s housekeeping',
+  fire: 'Starting the AI team\'s scheduled tasks', claim: 'Claiming the AI team\'s tasks', session_tasks: 'Reading the tasks you started',
+  session_claim: 'Starting a task you started',
+});
+
 export function agentScheduler({
   store, handlers = {}, actions = null, enabled = false, leaseSeconds = 600, claimLimit = 3, maxConcurrent = 10, heartbeatMs = 60_000,
   taskTimeoutMs = 4 * 60_000, retryDelayMs = 5 * 60_000, maxRetryDelayMs = 30 * 60_000, maxPermanentAttempts = 3,
-  now = () => new Date(), log = line => console.warn(line),
+  now = () => new Date(), log = line => console.warn(line), failures = null,
 }) {
   // Claiming is one at a time; running is not. Tasks a tick started keep running while the next ticks claim more, up to the number of
   // tasks allowed at once (Settings → AI team → Tasks at once, `claimLimit`), so one slow task no longer holds up the whole team.
@@ -38,11 +45,17 @@ export function agentScheduler({
   const backoff = attempts => Math.min(retryDelayMs * 2 ** Math.max(attempts - 1, 0), maxRetryDelayMs);
 
   // One failing step must not stop the others: a database blip during housekeeping still lets claimed work run.
+  // A step that keeps failing tells the owner (server/background-failures.mjs; review of November 28, C5): the scheduler swallows a
+  // step's error so the others still run, so its tick never failed and nobody was told.
   async function guarded(step, work) {
-    try { return await work(); } catch (error) {
+    let result;
+    try { result = await work(); } catch (error) {
       log(JSON.stringify({ event: 'hub_agent_step_error', step, code: codeOf(error) }));
+      await Promise.resolve(failures?.failed?.(`agents.${step}`, stepLabels[step] ?? `The AI team's ${step} step`, error, { quiet: true })).catch(() => {});
       return undefined;
     }
+    await Promise.resolve(failures?.cleared?.(`agents.${step}`)).catch(() => {});
+    return result;
   }
 
   async function execute(task, context = {}) {

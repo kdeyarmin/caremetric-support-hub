@@ -36,6 +36,7 @@ does nothing. A setting you saved, or cleared back to its default, is never over
 | Customer support | AI answers on new support cases | `HUB_AI_AUTOMATION_ENABLED` |
 | Customer support | AI answer quality | `HUB_AI_DRAFT_TIER` |
 | Customer support | Follow up after (hours) | `HUB_AI_FOLLOW_UP_DELAY_HOURS` |
+| Customer support | Remind me about unanswered messages after (hours) | none: a setting from the start (default 8) |
 | Email | Support sender | `HUB_SUPPORT_FROM_EMAIL` |
 | Email | Reply-To | `HUB_SUPPORT_REPLY_TO` |
 | Email | Mailing address in email footers | `HUB_BULK_EMAIL_POSTAL_ADDRESS` |
@@ -184,8 +185,9 @@ Secrets, which are never shown on screen or stored in the database:
 - `HUB_SOCIAL_CREDENTIALS_KEY` (server encryption key for the Meta and LinkedIn connection cards)
 - `HUB_META_ACCESS_TOKEN` (legacy fallback until the Meta card is first saved)
 - `HUB_LINKEDIN_ACCESS_TOKEN`, `HUB_LINKEDIN_REFRESH_TOKEN`, `HUB_LINKEDIN_CLIENT_SECRET`,
-  `HUB_LINKEDIN_ADS_ACCESS_TOKEN`, `HUB_LINKEDIN_ADS_REFRESH_TOKEN`, `HUB_LINKEDIN_ADS_CLIENT_SECRET`
-  (legacy fallbacks until the LinkedIn card is first saved)
+  `HUB_LINKEDIN_ADS_ACCESS_TOKEN`, `HUB_LINKEDIN_ADS_REFRESH_TOKEN`, `HUB_LINKEDIN_ADS_CLIENT_SECRET`,
+  `HUB_LINKEDIN_MEMBER_ACCESS_TOKEN` (legacy fallbacks until the LinkedIn card is first saved; the last is the founder's own
+  profile token, for "Share on LinkedIn")
 - `HUB_SEARCH_CONSOLE_CREDENTIALS` (also reads Google Analytics for the Monday scorecard's website visitors, and signs in to
   Google Ads to create approved search campaigns once Settings → Paid ads → Google Ads customer id is set and the service
   account is a Standard user on that account or its manager)
@@ -197,7 +199,9 @@ Secrets, which are never shown on screen or stored in the database:
   of the service account). `HUB_GOOGLE_ADS_DEVELOPER_TOKEN` is optional too; Google stopped requiring developer tokens on
   September 9, 2026, and the Hub sends one only when it is set. Without any Google Ads sign-in, approved campaigns are
   emailed as an import file.
-- Your personal LinkedIn token is not a Railway variable: save it on the LinkedIn connection card (Settings → Social media).
+- Your personal LinkedIn token belongs on the LinkedIn connection card (Settings → Social media), not in Railway. Once the card
+  is saved, `HUB_LINKEDIN_MEMBER_ACCESS_TOKEN` is no longer read. LinkedIn member tokens expire after about 60 days: when a founder
+  post fails with `linkedin_token_invalid`, paste a new one on the card.
 - `CAREBASE_DISTRIBUTION_OBSERVER_TOKEN`
 
 The service's wiring, which has to be right before the Hub can start or sign you in:

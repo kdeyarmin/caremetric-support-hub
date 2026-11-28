@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { actionExecutor, recordOnlyExecutors, sessionExecutor } from './actions.mjs';
 
 const execution = (overrides = {}) => ({ id: 'a1', agentKey: 'support_concierge', taskId: 't1', kind: 'communication.reply', targetKind: 'communication', targetId: 'CM-1', input: { body: 'Hi' }, requestKey: 'k1', autoApproved: false, ...overrides });
-const fixture = ({ ready = [], started = execution(), executors = {} } = {}) => {
+const fixture = ({ ready = [], started = execution(), executors = {}, notifier = null } = {}) => {
   const logs = [];
   const store = {
     readyActions: vi.fn(async () => ready),
@@ -11,8 +11,33 @@ const fixture = ({ ready = [], started = execution(), executors = {} } = {}) => 
     releaseExecution: vi.fn(async () => true),
     deferExecution: vi.fn(async () => true),
   };
-  return { store, logs, executor: actionExecutor({ store, executors, log: line => logs.push(line) }) };
+  return { store, logs, executor: actionExecutor({ store, executors, log: line => logs.push(line), notifier }) };
 };
+
+// Review of November 28, A1: nine approved posts failed in a fortnight, Meta's meta_invalid_request among them, and only the two
+// LinkedIn token refusals (which bring their post to paste) told the owner.
+describe('a failed social post', () => {
+  const failing = code => vi.fn(async () => { throw Object.assign(new Error('Graph said no'), { code }); });
+  it('tells the owner, once a post, by the code', async () => {
+    const notifier = { send: vi.fn(async () => []) };
+    const started = execution({ kind: 'social.post', agentKey: 'social_media_manager', input: { platform: 'facebook', message: 'Hello' } });
+    const { executor } = fixture({ started, notifier, executors: { 'social.post': failing('meta_invalid_request') } });
+    expect(await executor.executeOne('a1')).toMatchObject({ failed: true, error: 'meta_invalid_request' });
+    expect(notifier.send).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', attention: 'now', subject: 'An approved facebook post failed',
+      dedupeKey: 'social:failed:a1' }));
+    expect(notifier.send.mock.calls[0][0].body).toContain('meta invalid request');
+    expect(JSON.stringify(notifier.send.mock.calls[0][0])).not.toContain('Graph said no');
+  });
+
+  it('says nothing more for a LinkedIn token refusal, which brings its post to paste, or for any other kind of action', async () => {
+    const notifier = { send: vi.fn(async () => []) };
+    const linked = fixture({ started: execution({ kind: 'social.founder_post', input: {} }), notifier, executors: { 'social.founder_post': failing('linkedin_token_invalid') } });
+    await linked.executor.executeOne('a1');
+    const reply = fixture({ notifier, executors: { 'communication.reply': failing('channel_unavailable') } });
+    await reply.executor.executeOne('a1');
+    expect(notifier.send).not.toHaveBeenCalled();
+  });
+});
 
 describe('action executor', () => {
   it('carries out an action and records the result', async () => {

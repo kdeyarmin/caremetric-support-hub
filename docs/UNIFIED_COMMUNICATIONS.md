@@ -63,6 +63,15 @@ else starts a new one.
 Chat replies appear only in the chat panel. They are not emailed, so the panel
 tells visitors to keep the page open or return to Help in the same browser.
 
+### Messages still waiting
+
+Every half hour from 7:00 to 21:00 Eastern the Hub counts the conversations, new or open, whose newest message is the
+customer's, came in at least **Settings → Support → Remind me about unanswered messages after** hours ago (8 by default,
+1 to 72) and within the last 30 days, with no reply or note after it (`private.communications_waiting`,
+`server/communications-waiting.mjs`). While any wait you get one reminder a day, and another when a newer one joins them.
+It names each conversation by its reference, channel and waiting time only. Answering, adding a note (for mail that needs
+no answer) or closing a conversation takes it off. Nothing is sent to the customer.
+
 ## Data boundary
 
 - Conversations live in `private.communications` and

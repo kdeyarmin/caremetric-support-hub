@@ -394,6 +394,11 @@ sweep's functions (`private.outreach_block_next`, `private.outreach_block_done`,
 lists for every address the Hub holds, a block is audited, and an opt-out Instantly reports is queued for Instantly's blocklist. It
 fails closed. The Hub server sends opt-outs to Instantly only when the feature is declared ([State launches](STATE_LAUNCHES.md#opt-outs-reach-instantly)).
 
+`20261129100100_unanswered_reminders_contract.sql` declares `support.unanswered-reminders.v1` only after the
+`support.unanswered_hours` setting exists and `private.communications_waiting` is the Hub server's alone, requires its connection
+and reads the conversations' own messages. It fails closed. The Hub server reminds the owner of unanswered conversations only when
+the feature is declared ([Unified communications](UNIFIED_COMMUNICATIONS.md#messages-still-waiting)).
+
 `20261116120100_growth_report_views_contract.sql` declares `platform.agents.growth-report-views.v1` only after the settings, growth autonomy
 and roster features are declared, the `growth.report_views` setting exists, an activity event may be `report_viewed`, the read cursor has row
 level security and is closed to every role, `private.growth_report_views_cursor` and `private.growth_report_views_record` are executable by

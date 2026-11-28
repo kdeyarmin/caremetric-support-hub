@@ -100,6 +100,8 @@ export const settingsCatalog = Object.freeze([
     label: 'AI answer quality', help: 'Which model drafts the answers on support cases.' },
   { key: 'support.ai_follow_up_hours', group: 'support', kind: 'number', input: 'number', default: 24, min: 1, max: 720, unit: 'hours', env: 'HUB_AI_FOLLOW_UP_DELAY_HOURS', fromEnv: fromNumber, valid: wholeNumber(1, 720),
     label: 'Follow up after', help: 'Hours to wait for the customer\'s answer before the AI checks in again (1 to 720).' },
+  { key: 'support.unanswered_hours', group: 'support', kind: 'number', input: 'number', default: 8, min: 1, max: 72, unit: 'hours', env: null, valid: wholeNumber(1, 72),
+    label: 'Remind me about unanswered messages after', help: 'Every half hour from 7 AM to 9 PM Eastern, the Hub reminds you of the conversations in Communications whose newest message is the customer\'s, came in this many hours ago or more (in the last 30 days) and has no reply or note after it: once a day, and again when a newer one joins them. Answering, adding a note or closing a conversation takes it off (1 to 72).' },
   { key: 'email.support_from', group: 'email', kind: 'text', input: 'email', default: 'support@caremetric.ai', env: 'HUB_SUPPORT_FROM_EMAIL', fromEnv: fromText, valid: isEmail,
     label: 'Support sender', help: 'The address staff replies, alerts, customer email and bulk email come from. Its domain must be verified with the email service.' },
   { key: 'email.reply_to', group: 'email', kind: 'text', input: 'email', default: null, env: 'HUB_SUPPORT_REPLY_TO', fromEnv: fromText, valid: isEmail,
