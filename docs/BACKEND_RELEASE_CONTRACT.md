@@ -377,6 +377,13 @@ declared, the `outreach.warmup_days` setting exists, and the owner's pause and r
 owner session, a launched state and an audit record, and is closed to `anon` and `service_role`. It fails closed. The Hub server offers
 Pause and Resume only when the feature is declared ([State launches](STATE_LAUNCHES.md)).
 
+`20261128210100_instantly_reply_drafts_contract.sql` declares `platform.agents.instantly-replies.v1` only after state launches and the
+Sales Executive are declared, `instantly.reply` and its target kind `instantly_email` are admitted actions, the action's own check refuses
+one approved automatically or proposed by any agent but the Sales Executive, and the do-not-contact read
+(`private.instantly_reply_blocked`) is executable by `hub_app_server` alone, requires the Hub server connection and reads the
+do-not-contact list. It fails closed. The Hub server registers the Sales Executive's `sales.instantly_reply` task and the answer's
+executor only when the feature is declared ([State launches](STATE_LAUNCHES.md), "Drafted answers").
+
 `20261116120100_growth_report_views_contract.sql` declares `platform.agents.growth-report-views.v1` only after the settings, growth autonomy
 and roster features are declared, the `growth.report_views` setting exists, an activity event may be `report_viewed`, the read cursor has row
 level security and is closed to every role, `private.growth_report_views_cursor` and `private.growth_report_views_record` are executable by

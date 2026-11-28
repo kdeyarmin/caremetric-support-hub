@@ -200,6 +200,8 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
      */
     salesHandoff: ({ communicationId, messageId }) => call('private.sales_handoff', [communicationId, messageId]),
     /** A minimal view of one conversation (no contact details, no notes) with up to `messages` recent messages clipped to `chars`. */
+    // Whether an Instantly reply's address may be answered (20261128210000_instantly_reply_drafts.sql): null, do_not_contact or suppressed.
+    instantlyReplyBlocked: email => call('private.instantly_reply_blocked', [email]),
     communicationSnapshot: ({ id, requestKey = null, messages = 0, chars = 2000 }) =>
       call('private.agent_communication_snapshot', [id, requestKey, messages, chars]),
     /** How many alerts whose dedupe key starts with `prefix` went out on `channel` (any when null) since `since`. */

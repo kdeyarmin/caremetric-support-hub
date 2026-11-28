@@ -60,6 +60,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   let notifier = null;
   let subscribed = false;
   let repliesReadAt = -Infinity;
+  // The Sales Executive's drafts (agents/sales/instantly.mjs): queues one `sales.instantly_reply` task for an Instantly email, once.
+  let draftFor = null;
 
   const tell = (message, task = null) => (notifier ? notifier.send({ agentKey: task?.agentKey ?? 'marketing_manager', taskId: task?.id ?? null, ...message })
     .catch(() => {}) : Promise.resolve());
@@ -87,9 +89,17 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     if (!instantly?.configured || typeof instantly.emails !== 'function' || now() - repliesReadAt < watchEveryMs) return null;
     repliesReadAt = now();
     const found = await waitingReplies({ instantly, now, sleep, signal });
-    const reminder = waitingReminder(found.waiting, { now: now(), waitHours: number(waitHours, defaultWaitHours, 1, 72), more: found.more });
+    // Each reply still waiting gets the Sales Executive's draft, once (the task's request key is the email's id).
+    let drafts = 0;
+    if (typeof draftFor === 'function') {
+      for (const reply of found.waiting) {
+        if (!/^[0-9a-f-]{36}$/.test(reply.id)) continue;
+        try { await draftFor(reply.id); drafts += 1; } catch (error) { if (signal?.aborted) throw error; }
+      }
+    }
+    const reminder = waitingReminder(found.waiting, { now: now(), waitHours: number(waitHours, defaultWaitHours, 1, 72), more: found.more, drafts: typeof draftFor === 'function' });
     if (reminder) await tell(reminder, task);
-    return { checked: found.checked, waiting: found.waiting.length, reminded: Boolean(reminder) };
+    return { checked: found.checked, waiting: found.waiting.length, reminded: Boolean(reminder), ...(typeof draftFor === 'function' ? { drafts } : {}) };
   }
 
   async function gather(launch, { signal, task }) {
@@ -381,8 +391,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     // A lead marked interested: recorded. The reply that made the lead interested has already told the owner (and the owner marking a
     // lead himself needs no email about it).
     if (item.kind === 'interested') return { accepted: 1, recorded: 'interested' };
+    // The next run (within five minutes) reads the Unibox, so the reply's draft does not wait for the half hour.
+    if (typeof draftFor === 'function') repliesReadAt = -Infinity;
     const campaignWords = item.campaignName ? `the ${item.campaignName} campaign` : 'an Instantly campaign';
     const where = item.unibox ? `Instantly's Unibox: ${item.unibox}` : "Instantly's Unibox (https://app.instantly.ai/app/unibox)";
+    // With drafts on, the Sales Executive's answer waits on the AI team page; the owner may still answer in Instantly himself.
+    const answerIn = typeof draftFor === 'function' ? 'The Sales Executive drafts an answer for you to approve on the AI team page, or answer it yourself in' : 'Answer in';
     const key = replyKey(item);
     // A campaign built by hand (Pennsylvania's) or a lead added in Instantly by hand: the Hub has no facility for it, but every reply a
     // person must answer still reaches the owner, and a "yes" gets its report from that campaign's own Instantly workflow.
@@ -391,7 +405,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       await tell({ severity: 'info', attention: yes ? 'update' : 'now',
         subject: yes ? `${item.email} replied yes to the county report` : `Reply from ${item.email}`,
         body: yes ? `${item.email} replied yes in ${campaignWords}. That campaign's own Instantly workflow ("County report on \"yes\" reply") asks Intel to email the free county report; check the workflow's run in Instantly if the report should be confirmed. A short thank-you in ${where} is welcome.`
-          : `${item.email} replied in ${campaignWords}. Answer in ${where}. The Hub reminds you every half hour while it waits for an answer.`,
+          : `${item.email} replied in ${campaignWords}. ${answerIn} ${where}. The Hub reminds you every half hour while it waits for an answer.`,
         dedupeKey: `instantly:reply:${key}` });
       return { accepted: 1, recorded: yes ? 'reply_yes' : 'reply' };
     }
@@ -411,7 +425,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     // question asked after the owner's first answer is not lost. The reply's words stay in Instantly (agents/notify.mjs).
     if (item.kind === 'reply' && item.answer === 'yes') return { accepted: 1, recorded: 'reply' };
     await tell({ severity: 'info', attention: 'now', subject: `Reply from ${who}`,
-      body: `${who} replied in ${campaignWords}. Answer in ${where}. The Hub reminds you every half hour while it waits for an answer.`,
+      body: `${who} replied in ${campaignWords}. ${answerIn} ${where}. The Hub reminds you every half hour while it waits for an answer.`,
       dedupeKey: `state-launch:reply:${key}` });
     return { accepted: 1, recorded: 'reply' };
   }
@@ -419,6 +433,10 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   return {
     declared, readiness, webhookKey,
     useNotifier(value) { notifier = value ?? null; },
+    /** `fn(emailId)` queues the Sales Executive's draft for one Instantly email (once per email). */
+    useDrafts(fn) { draftFor = typeof fn === 'function' ? fn : null; },
+    /** The Instantly client, for the Sales Executive's drafts and the answers the owner approves. */
+    get instantly() { return instantly; },
     run, event,
     controls,
     list: async token => board(await store.list(token)),
@@ -432,8 +450,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
 }
 
 /** The Marketing Manager's `outreach.launch` task, registered once the database declares the feature. */
-export function launchHandlers({ launches, notifier = null }) {
+export function launchHandlers({ launches, notifier = null, drafts = null }) {
   if (!launches?.declared?.()) return {};
   launches.useNotifier(notifier);
+  launches.useDrafts?.(drafts);
   return { 'outreach.launch': (task, { signal } = {}) => launches.run(task, { signal }) };
 }

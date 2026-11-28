@@ -265,11 +265,11 @@ describe('replies waiting for the owner in Instantly', () => {
       if (query.email_type === 'received') return { items: inbox, next: null };
       return { items: threads[String(query.search ?? '').replace('thread:', '')] ?? [], next: null }; } };
   }
-  function watcher(instantly, clock) {
+  function watcher(instantly, clock, drafts = null) {
     const notifier = notifierFake();
     const launches = stateLaunches({ store: memoryStore(), instantly: { ...instantlyFake(), ...instantly }, features: new Set([stateLaunchesFeature]), senders: ['kevin@getcaremetricintel.com'],
       signingKey, publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0, now: () => clock.now });
-    const handlers = launchHandlers({ launches, notifier });
+    const handlers = launchHandlers({ launches, notifier, drafts });
     return { notifier, run: () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } }) };
   }
 
@@ -315,6 +315,20 @@ describe('replies waiting for the owner in Instantly', () => {
     expect((await run()).result.replies).toMatchObject({ waiting: 1 });
     expect(notifier.sent.at(-1).body).toContain('jane@valley.org');
     expect(notifier.sent.at(-1).body).not.toContain('lee@arcadia.com');
+  });
+
+  it('queues the Sales Executive\'s draft for each reply still waiting, and says so in the reminder', async () => {
+    const at = offset => new Date(start - offset).toISOString();
+    const id = n => `00000000-0000-4000-8000-00000000000${n}`;
+    const inbox = [email(id(1), { lead: 'jane@valley.org', timestamp_email: at(6 * hour), body: { text: 'What does it cost?' } }),
+      email(id(2), { lead: 'lee@arcadia.com', timestamp_email: at(1 * hour), body: { text: 'Who are you?' } }),
+      email(id(3), { lead: 'bob@river.org', timestamp_email: at(6 * hour), body: { text: 'No thanks' } })];
+    const drafts = vi.fn(async () => 'task');
+    const clock = { now: start };
+    const { notifier, run } = watcher(unibox(inbox), clock, drafts);
+    expect((await run()).result.replies).toMatchObject({ waiting: 2, drafts: 2 });
+    expect(drafts.mock.calls.map(call => call[0]).sort()).toEqual([id(1), id(2)]);
+    expect(notifier.sent.at(-1).body).toContain('The Sales Executive drafts an answer to each for you to approve on the AI team page');
   });
 
   it('carries on with the launch when the Unibox cannot be read', async () => {

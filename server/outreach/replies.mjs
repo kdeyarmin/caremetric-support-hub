@@ -97,7 +97,7 @@ export const reminderHours = Object.freeze({ from: 7, until: 21 });
  * email lists them all. Its key is the Eastern day and the newest reply on the list: a new reply that joins the list, or the next
  * morning, sends it again; nothing else does.
  */
-export function waitingReminder(waiting, { now = Date.now(), waitHours = defaultWaitHours, more = false } = {}) {
+export function waitingReminder(waiting, { now = Date.now(), waitHours = defaultWaitHours, more = false, drafts = false } = {}) {
   const hour = Number(easternHour.format(new Date(now)));
   if (hour < reminderHours.from || hour >= reminderHours.until) return null;
   const overdue = (Array.isArray(waiting) ? waiting : []).filter(reply => !reply.at || now - Date.parse(reply.at) >= waitHours * 3_600_000);
@@ -108,7 +108,7 @@ export function waitingReminder(waiting, { now = Date.now(), waitHours = default
   return {
     severity: 'warning', attention: 'now',
     subject: `${count} waiting for your answer`,
-    body: `${count} waiting for your answer, ${waitHours} hours or more after it arrived. Answer each in Instantly's Unibox (https://app.instantly.ai/app/unibox); an answer sent there takes it off this list.\n\n${lines.join('\n')}${more ? '\n\nThere may be more: the Hub reads ten threads each half hour.' : ''}\n\nA "no thanks" or an automatic reply needs no answer and is not listed.`,
+    body: `${count} waiting for your answer, ${waitHours} hours or more after it arrived. ${drafts ? 'The Sales Executive drafts an answer to each for you to approve on the AI team page; or answer' : 'Answer'} each in Instantly's Unibox (https://app.instantly.ai/app/unibox). An answer sent takes it off this list.\n\n${lines.join('\n')}${more ? '\n\nThere may be more: the Hub reads ten threads each half hour.' : ''}\n\nA "no thanks" or an automatic reply needs no answer and is not listed.`,
     dedupeKey: `instantly-waiting:${easternDay.format(new Date(now))}:${newest.id || newest.email}`,
   };
 }
