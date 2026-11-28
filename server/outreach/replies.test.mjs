@@ -1,0 +1,191 @@
+import { describe, expect, it, vi } from 'vitest';
+import { coldEmailNote, emailText, greetingName, latestWords, outreachReplies, readThread, replyHtml, replySchema, replyText, repliesFeature, signatureFor } from './replies.mjs';
+
+const campaignId = '57f2418a-c125-4fdb-b26d-a3fd04ff4f38';
+const inboundId = '0193aaaa-0000-7000-8000-000000000002';
+const lead = 'nha@cedarwood.example.org';
+const sentEmail = { id: '0193aaaa-0000-7000-8000-000000000001', ue_type: 1, timestamp_email: '2026-12-12T14:00:00Z', eaccount: 'kevin@trycaremetricintel.com',
+  subject: 'one nursing home administrator to another',
+  body: { html: '<div>Hi Michael,</div><div><br /></div><div>Want a free Blair County report? Just reply "yes" and I\'ll send it.</div><div>Kevin Deyarmin, ND, MSW, CHPCA, NCG<br />117 Jennings Rd, South Fork, PA 15956</div><div>Not a fit? Reply "no thanks" and I won\'t write again.</div>' } };
+const inbound = (text, extra = {}) => ({ id: inboundId, ue_type: 2, timestamp_email: '2026-12-12T15:00:00Z', eaccount: 'kevin@trycaremetricintel.com',
+  subject: 'Re: one nursing home administrator to another', is_auto_reply: 0,
+  body: { text: `${text}\n\nOn Thu, Dec 12, 2026 at 9:00 AM Kevin Deyarmin <kevin@trycaremetricintel.com> wrote:\n> Want a free Blair County report?` }, ...extra });
+
+function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading = {}, reportOk = true, textOn = true, status = 'auto_approved', context = {} } = {}) {
+  const claims = new Set();
+  const store = {
+    replyContext: vi.fn(async () => ({ launchId: 'l1', state: 'PA', segment: 'local', reportSent: false, target: null, ...context })),
+    claimReport: vi.fn(async (email, state) => { const key = `${email}|${state}`; if (claims.has(key)) return false; claims.add(key); return true; }),
+    releaseReport: vi.fn(async (email, state) => claims.delete(`${email}|${state}`)),
+    event: vi.fn(async () => ({ target: null })),
+    enqueueReply: vi.fn(async () => 'task-id'),
+  };
+  const instantly = {
+    configured: true, sent: [],
+    emails: vi.fn(async () => structuredClone(thread)),
+    lead: vi.fn(async () => ({ email: lead, first_name: 'MICHAEL', last_name: 'Lightner', company_name: 'Cedarwood Rehabilitation', payload: { county: 'Blair' } })),
+    reply: vi.fn(async function (body) { this.sent.push(body); return { id: 'x' }; }),
+  };
+  const feed = { configured: true, counties: vi.fn(async () => ({ counties: [{ county_fips: '42013', county_name: 'Blair', state: 'PA' }, { county_fips: '42021', county_name: 'Cambria', state: 'PA' }] })) };
+  const calls = [];
+  const fetchImpl = vi.fn(async (url, init) => { calls.push([String(url), init]); return { ok: reportOk, status: reportOk ? 200 : 503, body: null }; });
+  const model = { configured: true, run: vi.fn(async () => ({ outcome: 'ok', output: { intent: 'interested', objection: 'none', possiblePhi: false, needsOwner: false, nextStep: 'answer_only',
+    reply: 'The county report is on its way from CareMetric Intel. Let me know if any question comes up when you read it.', wantsReport: true, reportCounty: '', ...reading } })) };
+  const agents = { proposeAction: vi.fn(async () => ({ id: 'a1', status, created: true })) };
+  const notifier = { sent: [], send: vi.fn(async function (message) { this.sent.push(message); return [{ channel: 'email', delivery: 'sent' }]; }) };
+  const replies = outreachReplies({ instantly, store, feed, features: new Set([repliesFeature]), fetchImpl, log: () => {} });
+  const answer = replies.handler({ agents, notifier, model, customerTextToAi: textOn });
+  const task = { id: 'task-1', agentKey: 'sales_executive', attempts: 1, payload: { lead, campaignId, emailId: inboundId, unibox: 'https://app.instantly.ai/app/unibox?thread=1' } };
+  return { replies, answer: (over = {}) => answer({ ...task, ...over }), store, instantly, feed, calls, model, agents, notifier };
+}
+
+describe('the AI team answering Instantly replies', () => {
+  it('emails the county report for a "yes", answers in the thread as the owner, and tells him only in the summary', async () => {
+    const { answer, agents, calls, notifier, model } = setup();
+    expect(await answer()).toEqual({ result: { outcome: 'answer_approved', intent: 'interested', report: 'sent', alert: 'email:sent' } });
+    const report = calls.find(([url]) => url.includes('county-report'));
+    expect(JSON.parse(report[1].body)).toMatchObject({ state: 'PA', county_fips: '42013', email: lead, attribution: { utmCampaign: 'pa-snf-local' } });
+    const [proposal] = agents.proposeAction.mock.calls[0];
+    expect(proposal).toMatchObject({ kind: 'outreach.reply', targetKind: 'instantly_email', targetId: inboundId,
+      input: { emailId: inboundId, eaccount: 'kevin@trycaremetricintel.com', to: lead, subject: 'Re: one nursing home administrator to another', campaignId } });
+    // The local nursing homes know him: no "Dr.".
+    expect(proposal.input.body).toBe('Hi Michael,\n\nThe county report is on its way from CareMetric Intel. Let me know if any question comes up when you read it.\n\n'
+      + 'Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric Intel\nCareMetric Healthcare Advisors\n117 Jennings Rd, South Fork, PA 15956');
+    expect(proposal.preview.startsWith(`To: ${lead}\nSubject: Re: one nursing home administrator to another\n\nHi Michael,`)).toBe(true);
+    expect(notifier.sent).toEqual([expect.objectContaining({ attention: 'update', subject: 'Answered Michael Lightner (Cedarwood Rehabilitation)' })]);
+    // The model reads the prospect's words only (the quoted email is cut), and CareMetric's email without its signature.
+    const request = model.run.mock.calls[0][1];
+    expect(request.user).toContain('<prospect_message>\nYes please, send it.\n</prospect_message>');
+    expect(request.user).toContain('caremetric: Hi Michael,');
+    expect(request.user).not.toContain('Jennings');
+    expect(request.user).toContain('<cold_email>\ncounty: Blair\ncounty_report: not_sent\n</cold_email>');
+    expect(request.system.map(block => block.text)).toContain(coldEmailNote);
+    expect(request.schema).toBe(replySchema);
+  });
+
+  it('sends the report once per address and state', async () => {
+    const { answer, calls, store } = setup({ context: { reportSent: true }, reading: { wantsReport: false, reply: 'The county report was emailed from CareMetric Intel. It may be in your spam folder.' } });
+    expect((await answer()).result).toMatchObject({ outcome: 'answer_approved', report: null });
+    expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(0);
+    expect(store.claimReport).not.toHaveBeenCalled();
+  });
+
+  it('puts a "not interested" on the do-not-contact list and sends nothing', async () => {
+    const { answer, store, agents, calls } = setup({ thread: [sentEmail, inbound('We are all set, thanks.')], reading: { intent: 'not_interested', reply: '', wantsReport: false } });
+    expect(await answer()).toEqual({ result: { outcome: 'opted_out', intent: 'not_interested' } });
+    expect(store.event).toHaveBeenCalledWith(campaignId, lead, 'opted_out');
+    expect(agents.proposeAction).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('leaves a negotiation to the owner, with the report still sent for a yes', async () => {
+    const { answer, agents, notifier } = setup({ reading: { intent: 'pricing', needsOwner: true, reply: '' } });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'needs_owner', report: 'sent' });
+    expect(agents.proposeAction).not.toHaveBeenCalled();
+    expect(notifier.sent[0]).toMatchObject({ attention: 'now', subject: 'Michael Lightner (Cedarwood Rehabilitation) needs your answer' });
+    expect(notifier.sent[0].body).toContain('Intel did email them the free county report they asked for.');
+    expect(notifier.sent[0].body).toContain('https://app.instantly.ai/app/unibox?thread=1');
+  });
+
+  it('sends nothing a check refuses', async () => {
+    const { answer, agents, notifier } = setup({ reading: { wantsReport: false, reply: 'Happy to set up a quick demo call next week to walk you through it.' } });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'check_meeting_offer' });
+    expect(agents.proposeAction).not.toHaveBeenCalled();
+    expect(notifier.sent[0].attention).toBe('now');
+  });
+
+  it('gives the report claim back and tells the owner when Intel cannot send the report', async () => {
+    const { answer, store, agents } = setup({ reportOk: false });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'report_failed' });
+    expect(store.releaseReport).toHaveBeenCalledWith(lead, 'PA');
+    expect(agents.proposeAction).not.toHaveBeenCalled();
+  });
+
+  it('leaves an answered email, an automatic reply and a campaign no launch made alone', async () => {
+    const answered = setup({ thread: [sentEmail, inbound('Yes'), { id: '0193aaaa-0000-7000-8000-000000000003', ue_type: 3, timestamp_email: '2026-12-12T16:00:00Z', body: { text: 'Sent.' } }] });
+    expect(await answered.answer()).toEqual({ result: { outcome: 'skipped', reason: 'answered' } });
+    const auto = setup({ thread: [sentEmail, inbound('Out of the office', { is_auto_reply: 1 })] });
+    expect(await auto.answer()).toEqual({ result: { outcome: 'skipped', reason: 'auto_reply' } });
+    const other = setup();
+    other.store.replyContext.mockResolvedValueOnce(null);
+    expect(await other.answer()).toEqual({ result: { outcome: 'skipped', reason: 'not_a_launch' } });
+    expect(answered.model.run).not.toHaveBeenCalled();
+  });
+
+  it('waits for an email Instantly does not list yet, then gives up', async () => {
+    const { answer } = setup({ thread: [sentEmail] });
+    expect(await answer({ attempts: 1 })).toMatchObject({ status: 'queued', result: { outcome: 'waiting' } });
+    expect(await answer({ attempts: 4 })).toEqual({ result: { outcome: 'skipped', reason: 'not_found' } });
+  });
+
+  it('asks the owner, without reading the message, when customer text may not go to the model or it may carry patient details', async () => {
+    const off = setup({ textOn: false });
+    expect((await off.answer()).result).toMatchObject({ outcome: 'owner', reason: 'off' });
+    expect(off.model.run).not.toHaveBeenCalled();
+    const phi = setup({ thread: [sentEmail, inbound('Resident DOB 01/02/1940, MRN 1234567, can you help?')] });
+    expect((await phi.answer()).result).toMatchObject({ outcome: 'owner', reason: 'phi' });
+    expect(phi.model.run).not.toHaveBeenCalled();
+  });
+
+  it('proposes the answer for the owner\'s approval while Cold email replies is not automatic', async () => {
+    const { answer, notifier } = setup({ status: 'proposed' });
+    expect((await answer()).result).toMatchObject({ outcome: 'answer_proposed' });
+    expect(notifier.sent[0]).toMatchObject({ attention: 'decision', subject: 'Answer drafted for Michael Lightner (Cedarwood Rehabilitation)' });
+  });
+});
+
+describe('sending an approved answer', () => {
+  const execution = body => ({ id: 'a1', kind: 'outreach.reply', targetId: inboundId,
+    input: { emailId: inboundId, eaccount: 'kevin@trycaremetricintel.com', to: lead, subject: 'Re: one nursing home administrator to another', body, campaignId } });
+
+  it('answers in the thread from the mailbox the email reached', async () => {
+    const { replies, instantly } = setup();
+    expect(await replies.replyExecutor(execution('Hi Michael,\n\nSee https://www.caremetricintel.com/pricing.\n\nKevin'))).toEqual({ sent: true });
+    expect(instantly.sent).toEqual([{ eaccount: 'kevin@trycaremetricintel.com', replyTo: inboundId, subject: 'Re: one nursing home administrator to another',
+      text: 'Hi Michael,\n\nSee https://www.caremetricintel.com/pricing.\n\nKevin',
+      html: '<div>Hi Michael,</div><div><br /></div><div>See <a href="https://www.caremetricintel.com/pricing">https://www.caremetricintel.com/pricing</a>.</div><div><br /></div><div>Kevin</div>', signal: undefined }]);
+  });
+
+  it('sends nothing when someone answered the email since, or the answer is not valid', async () => {
+    const { replies, instantly } = setup({ thread: [sentEmail, inbound('Yes'), { id: '0193aaaa-0000-7000-8000-000000000003', ue_type: 3, timestamp_email: '2026-12-12T16:00:00Z', body: { text: 'Sent.' } }] });
+    expect(await replies.replyExecutor(execution('Hi,\n\nThanks.'))).toEqual({ sent: false, reason: 'answered' });
+    await expect(replies.replyExecutor({ ...execution('Hi'), targetId: '0193aaaa-0000-7000-8000-000000000009' })).rejects.toMatchObject({ code: 'invalid_reply' });
+    expect(instantly.sent).toHaveLength(0);
+  });
+});
+
+describe('handing replies to the Sales Executive', () => {
+  const item = { kind: 'reply', email: lead, campaign: campaignId, reply: 'Yes' };
+
+  it('enqueues one task per email Instantly reported, only while answering is on', async () => {
+    const { replies, store } = setup();
+    expect(await replies.received(item, { email_id: inboundId, email_account: 'Kevin@TryCareMetricIntel.com', unibox_url: 'https://app.instantly.ai/app/unibox?x=1' })).toBe(true);
+    expect(store.enqueueReply).toHaveBeenCalledWith(`outreach:reply:${inboundId}`, { lead, campaignId, emailId: inboundId, unibox: 'https://app.instantly.ai/app/unibox?x=1',
+      eaccount: 'kevin@trycaremetricintel.com' });
+    expect(await replies.received({ ...item, kind: 'interested' }, {})).toBe(false);
+    const off = outreachReplies({ instantly: { configured: true }, store, features: new Set([repliesFeature]), enabled: false });
+    expect(await off.received(item, {})).toBe(false);
+    const undeclared = outreachReplies({ instantly: { configured: true }, store, features: new Set() });
+    expect(undeclared.on()).toBe(false);
+  });
+});
+
+describe('the pieces of an answer', () => {
+  it('reads a thread, the prospect\'s own words and CareMetric\'s HTML email', () => {
+    expect(latestWords('Sure.\nThanks!\n\n-----Original Message-----\nFrom: Kevin')).toBe('Sure.\nThanks!');
+    expect(emailText(sentEmail)).toContain('Want a free Blair County report?');
+    const thread = readThread([inbound('Yes'), sentEmail]);
+    expect(thread).toMatchObject({ answered: false, newer: false, answeredBefore: false });
+    expect(thread.before.map(email => email.id)).toEqual([sentEmail.id]);
+    expect(readThread([sentEmail])).toBeNull();
+  });
+
+  it('greets by first name and signs as the campaign did', () => {
+    expect(greetingName('MICHAEL')).toBe('Michael');
+    expect(greetingName('Mary Ann')).toBe('Mary');
+    expect(greetingName('<b>')).toBeNull();
+    expect(signatureFor('snf').startsWith('Dr. Kevin Deyarmin')).toBe(true);
+    expect(replyText({ firstName: null, reply: 'Thanks.', segment: 'agency' }).startsWith('Hi there,\n\nThanks.\n\nDr. Kevin')).toBe(true);
+    expect(replyHtml('A & B\nC')).toBe('<div>A &amp; B<br />C</div>');
+  });
+});

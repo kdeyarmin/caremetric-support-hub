@@ -11,6 +11,7 @@ all of this is automatically done". Your choices were:
 - Instantly sends every state.
 - The Hub builds the lists and campaigns.
 - Replies and opt-outs come back to the Hub's do-not-contact list.
+- The AI team answers the replies (your decision the same day: "My ai workforce should handle all of that").
 - Pennsylvania is Instantly's too.
 - Nothing goes out until you click Launch.
 
@@ -125,12 +126,39 @@ subscribes the webhook itself once `INSTANTLY_API_KEY` is set (`server/outreach/
 | --- | --- |
 | "no thanks", "not interested", "remove me", an unsubscribe, or a lead Instantly marks not interested | Puts the address, its business's own domain and the facility on the do-not-contact list for good. That list also covers your own sequences and the Marketing Manager's cold email. |
 | A bounce | Marks the facility bounced. Instantly stops the lead. |
-| "yes" to a state launch's email | Intel emails the free county report for the lead's county, once, and you are told. |
-| Any other reply to a state launch, or a lead marked interested | You are told, with the reply, to answer in Instantly's Unibox. |
+| Any other reply to a launch's campaign, Pennsylvania's included | The AI team answers it (below). |
 | An automatic reply (out of office, has left) | Nothing. Instantly keeps or stops the lead itself. |
 
-Pennsylvania's hand-built campaigns keep their own Instantly workflows for the county report. Their opt-outs still reach the
-do-not-contact list.
+## The AI team answers the replies
+
+Your decision on November 28, 2026: "I don't want to do that. My ai workforce should handle all of that". While **Settings →
+Customer growth → Answer Instantly replies with the AI team** is on (it is by default), every reply goes to the Sales Executive
+(`server/outreach/replies.mjs`):
+
+1. It reads the thread in Instantly: the prospect's email, what you sent before it, and whether anyone answered since. An email
+   already answered, an automatic reply, or a campaign no launch made is left alone.
+2. It reads what they want, with your fact sheet and sales playbook, the same way it answers prospects in Communications.
+3. "No thanks", "not interested" or "stop": the address goes on the do-not-contact list, and nothing is sent.
+4. A request for the free county report: Intel emails the report for the lead's county, once per address and state, and the answer
+   says it is on its way.
+5. Any other question: it writes an answer that must pass every check on a sales answer (no demo or call, no price that is not on
+   the fact sheet, no promise, no named competitor, links only to CareMetric's own pages). Instantly sends it from the same mailbox,
+   in the same thread, signed the way your campaign email was (without "Dr." for your local nursing homes).
+
+The answers have their own step on the AI team page, **Cold email replies**. Like every new step it starts off, so each answer
+waits for your approval until you choose **Automatic** next to it. From then on they go out without you, and **Keep approving**
+takes them back. An answer that went out is a line in your end-of-day summary.
+
+You are emailed only when a reply needs you: a price or terms to negotiate, a contract, a security questionnaire, a complaint, a
+question about an existing account, anything the fact sheet does not answer, possible patient or resident details, a draft the
+checks refused, or a report Intel could not send. The email names the person and links the thread in Instantly.
+
+It needs **Settings → AI team → Let agents send customer messages to the AI** on and the model key, like every Sales Executive
+answer. With the setting off, the Hub goes back to telling you about each reply to answer in Instantly's Unibox, and only a launch
+the Hub built sends the county report for a "yes" itself.
+
+Pennsylvania's hand-built campaigns had their own Instantly workflows for the county report. Pause those three workflows in
+Instantly once the Hub answers the replies, so a "yes" gets one report.
 
 ## Pennsylvania
 
@@ -145,7 +173,7 @@ Batch 1's emails (December 1, 4 and 9) still go out as approved.
 
 | Part | Where |
 | --- | --- |
-| Migration and contract | `20261128100000_state_launches.sql` adds the settings, `private.state_launches`, `private.state_launch_targets`, the Hub server's functions and the owner's commands. `20261128100100_state_launches_contract.sql` declares `platform.agents.state-launches.v1`. |
-| Server | `server/outreach/`: `launch.mjs` runs each stage and handles the webhook. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs` and `store.mjs`. |
+| Migration and contract | `20261128100000_state_launches.sql` adds the settings, `private.state_launches`, `private.state_launch_targets`, the Hub server's functions and the owner's commands. `20261128100100_state_launches_contract.sql` declares `platform.agents.state-launches.v1`. `20261128200000_instantly_replies.sql` adds the answers: the `outreach.ai_replies` setting, the `outreach.reply` action kind with its own autonomy step (Cold email replies), and the county report claims. `20261128200100_instantly_replies_contract.sql` declares `platform.agents.instantly-replies.v1`. |
+| Server | `server/outreach/`: `launch.mjs` runs each stage and handles the webhook; `replies.mjs` is the Sales Executive's `outreach.reply` task and the action that sends its answer. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs` and `store.mjs`. |
 | Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore` and `launchCancel` operations. |
 | Page | `src/admin/StateLaunches.tsx`, the panel on Growth. |
