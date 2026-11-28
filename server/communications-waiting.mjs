@@ -6,8 +6,8 @@
  * Eastern, the Hub counts the conversations (new or open) whose newest message is the customer's, came in more than "Remind me about
  * unanswered messages after" hours ago (Settings → Support, 8 by default) and within the last 30 days, with no reply or note after it.
  * While any wait, the owner gets one reminder a day listing the oldest by reference, channel and waiting time (never a name, an
- * address or what was said), and another when a newer conversation joins them. Answering a conversation, adding a note to it or
- * closing it takes it off. Nothing is sent to a customer.
+ * address or what was said), and another when a newer conversation joins them (never because one was answered). Answering a
+ * conversation, adding a note to it or closing it takes it off. Nothing is sent to a customer.
  */
 import { transaction } from './sms-auth.mjs';
 
@@ -54,8 +54,22 @@ export function waitingReminder(answer, { now = Date.now(), waitHours = defaultW
 /**
  * One round: read the waiting conversations and remind the owner. `enabled` and `waitHours` are live readers. Until the database
  * declares the feature it does nothing.
+ *
+ * A reminder goes out once a day and again only when a newer conversation joins the list (Codex review of #331): the round keeps
+ * the day's high-water mark, the newest conversation a reminder has named, so answering the newest one (which makes an older one the
+ * newest) sends nothing. The mark moves only once the notifier delivered: a channel that answered `failed` (it doesn't throw) leaves
+ * it, so the next round asks again and the notifier's own retries of that key go on (Codex review of #332).
+ *
+ * After a restart the mark is gone. `toldToday(key, prefix)` reads the notifier's log: the reminder for this exact list counts as told
+ * unless its delivery failed; a list never reminded counts as told when a reminder for an earlier list went out today (so answering
+ * conversations and a restart don't add a reminder). A conversation that joined between that reminder and the restart is then named
+ * the next morning.
  */
-export function communicationsWaiting({ store, features = null, notify = null, waitHours = () => defaultWaitHours, now = () => Date.now() }) {
+const failedDelivery = result => Array.isArray(result)
+  && result.some(entry => entry?.delivery === 'failed' || (entry?.delivery === 'duplicate' && entry?.original === 'failed'));
+
+export function communicationsWaiting({ store, features = null, notify = null, waitHours = () => defaultWaitHours, now = () => Date.now(), toldToday = null }) {
+  let told = { day: null, newest: null, seeded: false };
   return {
     async tick() {
       if (features && !features.has(unansweredFeature)) return { skipped: 'not_declared' };
@@ -65,8 +79,23 @@ export function communicationsWaiting({ store, features = null, notify = null, w
       if (hour < reminderHours.from || hour >= reminderHours.until) return { skipped: 'quiet_hours' };
       const answer = await store.waiting(hours, listedAtMost);
       const reminder = waitingReminder(answer, { now: at, waitHours: hours });
-      if (reminder && typeof notify === 'function') await notify(reminder);
-      return { waiting: Number(answer?.count) || 0, reminded: Boolean(reminder) };
+      const waiting = Number(answer?.count) || 0;
+      if (!reminder) return { waiting, reminded: false };
+      const day = easternDay.format(new Date(at));
+      if (told.day !== day) told = { day, newest: null, seeded: false };
+      const newest = Date.parse(answer?.newest ?? '');
+      const mark = Number.isFinite(newest) ? newest : waiting;
+      if (!told.seeded) {
+        told.seeded = true;
+        const already = typeof toldToday === 'function'
+          ? await Promise.resolve(toldToday(reminder.dedupeKey, `communications-waiting:${day}:`)).catch(() => false) : false;
+        if (already === true) told.newest = mark;
+      }
+      if (told.newest !== null && mark <= told.newest) return { waiting, reminded: false };
+      const result = typeof notify === 'function' ? await notify(reminder) : null;
+      if (failedDelivery(result)) return { waiting, reminded: false, failed: true };
+      told.newest = mark;
+      return { waiting, reminded: true };
     },
   };
 }

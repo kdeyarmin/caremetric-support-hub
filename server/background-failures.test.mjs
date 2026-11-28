@@ -59,6 +59,35 @@ describe('a background job that keeps failing', () => {
     expect(log).toHaveBeenCalledWith(JSON.stringify({ event: 'hub_background_alert_unsent', job: 'x' }));
   });
 
+  // Codex review of #331: Stripe recovery answers how many operations failed and the catalog sync ok: false; neither throws, so
+  // every round counted as a success and nobody was told.
+  it('counts a round that answers its own failures, keeps its result, and clears on a round that worked', async () => {
+    const { failures, notify } = harness();
+    const failedWhen = result => (result.failed > 0 ? 'operations_failed' : null);
+    for (let i = 0; i < failuresBeforeAlert; i += 1) {
+      expect(await failures.guard('billing.reconcile_usage', 'Stripe usage reconciliation', async () => ({ attempted: 4, failed: 4 }), { failedWhen }))
+        .toEqual({ attempted: 4, failed: 4 });
+    }
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0].body).toContain('operations_failed');
+    await failures.guard('billing.reconcile_usage', 'Stripe usage reconciliation', async () => ({ attempted: 4, failed: 0 }), { failedWhen });
+    expect(failures.state()[0].failures).toBe(0);
+    expect(notify.mock.calls[1][0].subject).toBe('Stripe usage reconciliation works again');
+  });
+
+  it('reads the catalog sync\'s ok: false and its reason, and a failedWhen that throws as a failure', async () => {
+    const { failures } = harness();
+    const failedWhen = result => (result && result.ok === false ? (result.reason ?? 'catalog_incomplete') : null);
+    await failures.guard('billing.catalog_sync', 'The Intel price catalog sync', async () => ({ ok: false, reason: 'catalog_unreadable' }), { failedWhen });
+    await failures.guard('billing.catalog_sync', 'The Intel price catalog sync', async () => ({ ok: false, failed: 2 }), { failedWhen });
+    expect(failures.state()[0]).toMatchObject({ failures: 2, lastCode: 'catalog_incomplete' });
+    // The sync turned off answers null: a round that worked.
+    await failures.guard('billing.catalog_sync', 'The Intel price catalog sync', async () => null, { failedWhen });
+    expect(failures.state()[0].failures).toBe(0);
+    await failures.guard('y', 'Y', async () => ({}), { failedWhen: () => { throw new Error('bad reader'); } });
+    expect(failures.state().find(entry => entry.job === 'y')).toMatchObject({ failures: 1, lastCode: 'failed' });
+  });
+
   it('keeps a code it can name and calls anything else failed', async () => {
     const { failures } = harness();
     await failures.failed('a', 'A', Object.assign(new Error('x'), { code: 'has spaces and an@address.org' }));

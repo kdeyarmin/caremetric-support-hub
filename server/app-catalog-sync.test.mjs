@@ -498,6 +498,44 @@ describe('syncing Stripe from Intel\'s catalog', () => {
     expect(t.subscriptionLists.length).toBe(lists);
   });
 
+  // Codex review of #331: a move from A to a lower B that kept failing until B was itself replaced by C skipped B (no longer active),
+  // and C moved only the people on B, so the subscriber left on A paid A's higher price for good.
+  it('moves the people still on an earlier price in the chain straight to the current one', async () => {
+    const objects = stripeObjects({ addons: true });
+    const current = objects.prices.find(price => price.id === STRIPE_PLANS.starter.month[0]);
+    const base = { ...structuredClone(current), active: false };
+    objects.prices.push({ ...base, id: 'price_starter_a', unit_amount: current.unit_amount + 6000, metadata: { ...current.metadata } });
+    objects.prices.push({ ...base, id: 'price_starter_b', unit_amount: current.unit_amount + 3000,
+      metadata: { ...current.metadata, hub_replaces: 'price_starter_a', hub_migrate: 'prorate' } });
+    Object.assign(current.metadata, { hub_replaces: 'price_starter_b', hub_migrate: 'no_proration' });
+    const on = (id, price) => ({ id: `sub_${id}`, object: 'subscription', status: 'active', customer: `cus_${id}`, livemode: false, metadata: { app: 'caremetric-intel' },
+      items: { object: 'list', has_more: false, data: [{ id: `si_${id}`, object: 'subscription_item', quantity: 1, price: objects.prices.find(entry => entry.id === price) }] } });
+    objects.subscriptions = [on('a', 'price_starter_a'), on('b', 'price_starter_b')];
+    const t = harness(objects);
+    expect((await t.sync()).moves).toEqual({ checked: 2, migrated: 2, failed: 0, pending: 0 });
+    const moved = id => t.posts.filter(post => post.path === `/v1/subscription_items/si_${id}`).map(post => [post.form.get('price'), post.form.get('proration_behavior')]);
+    // Each moves as the price that replaced its own said: A's people with proration (B's choice), B's without (C's).
+    expect(moved('a')).toEqual([[current.id, 'create_prorations']]);
+    expect(moved('b')).toEqual([[current.id, 'none']]);
+    expect(current.metadata.hub_moved).toBe('done');
+  });
+
+  it('ends the chain at a link that grandfathered its people or a move that finished', async () => {
+    for (const ending of [{ hub_migrate: 'grandfather' }, { hub_moved: 'done' }]) {
+      const objects = stripeObjects({ addons: true });
+      const current = objects.prices.find(price => price.id === STRIPE_PLANS.starter.month[0]);
+      const base = { ...structuredClone(current), active: false };
+      objects.prices.push({ ...base, id: 'price_starter_a', unit_amount: current.unit_amount + 6000, metadata: { ...current.metadata } });
+      objects.prices.push({ ...base, id: 'price_starter_b', unit_amount: current.unit_amount + 3000,
+        metadata: { ...current.metadata, hub_replaces: 'price_starter_a', hub_migrate: 'no_proration', ...ending } });
+      Object.assign(current.metadata, { hub_replaces: 'price_starter_b', hub_migrate: 'no_proration' });
+      const t = harness(objects);
+      await t.sync();
+      // Only B is read; A's people stay where the earlier decision (or the finished move) left them.
+      expect(t.subscriptionLists).toEqual(['price_starter_b']);
+    }
+  });
+
   it('never moves anyone onto a price that was meant to be grandfathered, or onto a higher one', async () => {
     const objects = stripeObjects({ addons: true });
     const current = objects.prices.find(price => price.id === STRIPE_PLANS.starter.month[0]);

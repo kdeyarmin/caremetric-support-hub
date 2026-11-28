@@ -29,13 +29,24 @@ describe('a failed social post', () => {
     expect(JSON.stringify(notifier.send.mock.calls[0][0])).not.toContain('Graph said no');
   });
 
-  it('says nothing more for a LinkedIn token refusal, which brings its post to paste, or for any other kind of action', async () => {
+  it('says nothing more for a LinkedIn token refusal whose post went to the owner to paste, or for any other kind of action', async () => {
     const notifier = { send: vi.fn(async () => []) };
-    const linked = fixture({ started: execution({ kind: 'social.founder_post', input: {} }), notifier, executors: { 'social.founder_post': failing('linkedin_token_invalid') } });
+    const pasted = vi.fn(async () => { throw Object.assign(new Error('LinkedIn said no'), { code: 'linkedin_token_invalid', ownerTold: true }); });
+    const linked = fixture({ started: execution({ kind: 'social.founder_post', input: {} }), notifier, executors: { 'social.founder_post': pasted } });
     await linked.executor.executeOne('a1');
     const reply = fixture({ notifier, executors: { 'communication.reply': failing('channel_unavailable') } });
     await reply.executor.executeOne('a1');
     expect(notifier.send).not.toHaveBeenCalled();
+  });
+
+  // Codex review of #331: a refused LinkedIn video, or a post while the paste notice is off, sends no paste notice, and the code
+  // alone kept the failure alert quiet too.
+  it('tells the owner of a LinkedIn refusal that no paste notice covered', async () => {
+    const notifier = { send: vi.fn(async () => []) };
+    const started = execution({ kind: 'social.post', agentKey: 'social_media_manager', input: { platform: 'linkedin', message: 'Watch', videoUrl: 'https://x/v.mp4' } });
+    const { executor } = fixture({ started, notifier, executors: { 'social.post': failing('linkedin_token_invalid') } });
+    expect(await executor.executeOne('a1')).toMatchObject({ failed: true, error: 'linkedin_token_invalid' });
+    expect(notifier.send).toHaveBeenCalledWith(expect.objectContaining({ subject: 'An approved linkedin post failed', dedupeKey: 'social:failed:a1' }));
   });
 });
 
