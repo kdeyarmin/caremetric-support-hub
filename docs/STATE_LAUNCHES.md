@@ -165,9 +165,10 @@ you were reminded. Why it was added: the [November 28 review](AI_WORKFORCE_REVIE
 
 Your own sequences' three Pennsylvania batches (batch 1 on December 1, 4 and 9, batches 2 and 3 after it) were stopped on
 November 28, 2026, before any email went out, and Settings → Customer growth → Send your own email sequences is off. Eleven of their
-17 agencies are leads in the Instantly campaign "PA home health & hospice – owners, wave 1". Batch 1's six are not in any campaign that
-will send: three are in the HOLD campaign and three are not in Instantly at all. If they should still hear from you, add them to that
-campaign in Instantly.
+17 agencies were already leads in the Instantly campaign "PA home health & hospice – owners, wave 1". Batch 1's six, held out of
+Instantly while the Hub was to email them, were added to that campaign at your request the same day: three moved from the HOLD campaign,
+three added (All Care Home Care, which had no first name, is greeted "Hi there" as batch 1 did). The campaign holds 272 people, not the
+266 the Pennsylvania launch on Growth → State launches still shows.
 
 ## For developers
 

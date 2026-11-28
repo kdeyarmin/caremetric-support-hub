@@ -71,9 +71,13 @@ answered threads), the half-hour pace, the day's key and the quiet hours. `npm r
    Instantly mailbox** (30) is written to the campaign's own daily limit, which Instantly documents only as "the daily limit for sending
    emails". Check in Instantly whether that limit is per campaign. If it is, the setting's name says more than it does: the mailboxes'
    own limit of 30 still caps each one.
-4. **Batch 1's six agencies are in no campaign that will send.** Batches 2 and 3 have their eleven agencies in "PA home health &
-   hospice – owners, wave 1". Batch 1's six were held out of Instantly because the Hub was to email them on December 1, and that is
-   stopped: three are in HOLD and three are not in Instantly at all. Add them to the agency campaign if they should still hear from you.
+4. **Batch 1's six agencies were in no campaign that would send; they are now in the agency campaign.** Batches 2 and 3 have their
+   eleven agencies in "PA home health & hospice – owners, wave 1". Batch 1's six were held out of Instantly because the Hub was to email
+   them on December 1, and that is stopped. At your request on November 28 the three in HOLD were moved to the agency campaign and the
+   three not in Instantly were added to it, after checking none is on the do-not-contact list or suppressed and no one else from their
+   businesses is in the campaign. All Care Home Care has no first name and is greeted "Hi there", as batch 1 was. Two (Traditional Home
+   Health Care and Lifesong Hospice) are on domains that accept every address, so they may bounce. The launch on Growth → State launches
+   still counts 266 in the campaign; it holds 272.
 5. **A test event.** Instantly's webhook page can send a test to the Hub. It goes to production and could put a test address on the
    do-not-contact list, so it was not sent from this review.
 6. **Answers drafted for you.** The Sales Executive drafts answers to prospects who write to the support inbox. Replies in Instantly are
