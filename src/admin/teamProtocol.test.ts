@@ -110,6 +110,15 @@ describe("AI team display", () => {
     expect(approvalTitle({ kind: "email.external", targetId: "22222222-2222-4222-8222-222222222222", preview: "Preview unavailable" })).toBe("Email to a recipient");
   });
 
+  it("names an answer to a cold email reply by the prospect and the thread, not the email's Instantly id", () => {
+    const preview = "To: nha@example.org\nSubject: Re: one nursing home administrator to another\n\nHi Pat,\n\nThe county report is on its way.";
+    expect(actionLabel("outreach.reply")).toBe("Answer a cold email reply");
+    expect(taskLabel("outreach.reply")).toBe("Answer a cold email reply");
+    expect(approvalTitle({ kind: "outreach.reply", targetId: "33333333-3333-4333-8333-333333333333", preview }))
+      .toBe("Answer to nha@example.org: Re: one nursing home administrator to another");
+    expect(approvalTitle({ kind: "outreach.reply", targetId: "33333333-3333-4333-8333-333333333333", preview: "Preview unavailable" })).toBe("Answer to a prospect");
+  });
+
   it("distinguishes a refused owner email from an unknown outcome that must not be resent", () => {
     expect(failedActionLabel("external_email_refused")).toMatch(/provider refused.*Nothing was sent/);
     expect(failedActionLabel("external_email_not_configured")).toMatch(/not available.*Nothing was sent/);

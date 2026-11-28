@@ -11,6 +11,7 @@ all of this is automatically done". Your choices were:
 - Instantly sends every state.
 - The Hub builds the lists and campaigns.
 - Replies and opt-outs come back to the Hub's do-not-contact list.
+- The AI team answers the replies (your decision the same day: "My ai workforce should handle all of that").
 - Pennsylvania is Instantly's too.
 - Nothing goes out until you click Launch.
 
@@ -154,22 +155,48 @@ subscribes the webhook itself once `INSTANTLY_API_KEY` is set (`server/outreach/
 | --- | --- |
 | "no thanks", "not interested", "remove me", an unsubscribe, or a lead Instantly marks not interested | Puts the address, its business's own domain and the facility on the do-not-contact list for good. That list also covers your own sequences and the Marketing Manager's cold email. |
 | A bounce | Marks the facility bounced. Instantly stops the lead. |
-| "yes" to a state launch's email | Intel emails the free county report for the lead's county, once, and you are told. |
-| "yes" to one of Pennsylvania's campaigns built by hand | That campaign's own Instantly workflow ("County report on "yes" reply") emails the county report, and you are told. |
-| Any other reply, in any campaign (Pennsylvania's included) | You are told at once, one email for each reply, with the link to its thread in Instantly's Unibox. Until you answer, the reminders below follow. |
-| A lead marked interested | Recorded. The reply that made it interested has already told you. |
+| Any other reply to a launch's campaign, Pennsylvania's included | The AI team answers it (below). |
 | An automatic reply (out of office, has left) | Nothing. Instantly keeps or stops the lead itself. |
 
-The alert names the person, the facility and the campaign, never what they wrote: an alert never quotes a message someone sent us
-(`server/agents/notify.mjs`). Read the reply in the Unibox.
+## The AI team answers the replies
 
-Pennsylvania's hand-built campaigns keep their own Instantly workflows for the county report. Their opt-outs reach the do-not-contact
-list and their replies reach you, like any state's. (Until November 28, 2026 the Hub told you nothing about a reply to them.)
+Your decision on November 28, 2026: "I don't want to do that. My ai workforce should handle all of that". While **Settings →
+Customer growth → Answer Instantly replies with the AI team** is on (it is by default), every reply goes to the Sales Executive
+(`server/outreach/replies.mjs`):
+
+1. It reads the thread in Instantly: the prospect's email, what you sent before it, and whether anyone answered since. An email
+   already answered, an automatic reply, or a campaign no launch made is left alone.
+2. It reads what they want, with your fact sheet and sales playbook, the same way it answers prospects in Communications.
+3. "No thanks", "not interested" or "stop": the address goes on the do-not-contact list, and nothing is sent.
+4. A request for the free county report: Intel emails the report for the lead's county, once per address and state, and the answer
+   says it is on its way.
+5. Any other question: it writes an answer that must pass every check on a sales answer (no demo or call, no price that is not on
+   the fact sheet, no promise, no named competitor, links only to CareMetric's own pages). Instantly sends it from the same mailbox,
+   in the same thread, signed the way your campaign email was (without "Dr." for your local nursing homes).
+
+The answers have their own step on the AI team page, **Cold email replies**. Like every new step it starts off, so each answer
+waits for your approval until you choose **Automatic** next to it. From then on they go out without you, and **Keep approving**
+takes them back. An answer that went out is a line in your end-of-day summary.
+
+You are emailed only when a reply needs you: a price or terms to negotiate, a contract, a security questionnaire, a complaint, a
+question about an existing account, anything the fact sheet does not answer, possible patient or resident details, a draft the
+checks refused, or a report Intel could not send. The email names the person and links the thread in Instantly.
+
+It needs **Settings → AI team → Let agents send customer messages to the AI** on and the model key, like every Sales Executive
+answer. With the setting off, the Hub goes back to telling you about each reply to answer in Instantly's Unibox: one email for each
+reply, Pennsylvania's hand-built campaigns included, naming the person and the campaign and linking the thread, never quoting what
+they wrote (an alert never quotes a message someone sent us, `server/agents/notify.mjs`). Only a launch the Hub built then sends the
+county report for a "yes" itself; a hand-built campaign's "yes" is left to its own Instantly workflow, and you are told.
+
+Pennsylvania's hand-built campaigns had their own Instantly workflows for the county report. Pause those three workflows in
+Instantly once the Hub answers the replies, so a "yes" gets one report.
 
 ## Replies waiting for your answer
 
-You answer cold email replies yourself, in Instantly's Unibox. So that none waits forgotten (your request on November 28, 2026: "make
-sure all emails and replies are answered"), the Marketing Manager reads the Unibox every half hour (`server/outreach/unanswered.mjs`).
+So that no reply waits forgotten, whoever answers it (your request on November 28, 2026: "make sure all emails and replies are
+answered"), the Marketing Manager reads Instantly's Unibox every half hour (`server/outreach/unanswered.mjs`). With the AI team
+answering, a reply still listed is one whose answer waits for your approval (Cold email replies, until you choose Automatic), one the
+Sales Executive left to you, or one whose webhook never reached the Hub.
 
 A reply waits for you when it is the newest email a lead sent in its thread in the last 14 days and it is not:
 
@@ -203,8 +230,8 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 
 | Part | Where |
 | --- | --- |
-| Migration and contract | `20261128100000_state_launches.sql` adds the settings, `private.state_launches`, `private.state_launch_targets`, the Hub server's functions and the owner's commands. `20261128100100_state_launches_contract.sql` declares `platform.agents.state-launches.v1`. |
-| Server | `server/outreach/`: `launch.mjs` runs each stage, handles the webhook and runs the half-hourly reply check. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs`, `unanswered.mjs` and `store.mjs`. |
+| Migration and contract | `20261128100000_state_launches.sql` adds the settings, `private.state_launches`, `private.state_launch_targets`, the Hub server's functions and the owner's commands. `20261128100100_state_launches_contract.sql` declares `platform.agents.state-launches.v1`. `20261128200000_instantly_replies.sql` adds the answers: the `outreach.ai_replies` setting, the `outreach.reply` action kind with its own autonomy step (Cold email replies), and the county report claims. `20261128200100_instantly_replies_contract.sql` declares `platform.agents.instantly-replies.v1`. |
+| Server | `server/outreach/`: `launch.mjs` runs each stage, handles the webhook, builds the page's board and runs the half-hourly reply check; `replies.mjs` is the Sales Executive's `outreach.reply` task and the action that sends its answer; `unanswered.mjs` finds the replies still without an answer. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs`, `readiness.mjs` and `store.mjs`. |
 | Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore`, `launchCancel` and `launchCampaign` (pause or resume) operations. |
 | Controls | `20261128220000_state_launch_controls.sql` adds **Days a mailbox warms up before Launch** (`outreach.warmup_days`) and `hub.state_launch_campaign`, the owner's audited pause and resume. `20261128220100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1`; until then the page shows no Pause or Resume. |
 | Readiness | `server/outreach/readiness.mjs` (mailboxes, the State checker's rules); Instantly's figures and warm-up come from `instantly.mjs` (`analytics`, `mailboxes`, read at most once a minute); Intel's verdict from its signed `POST /api/hub/state-readiness` (Intel's `docs/HUB_MARKETING_FEED.md`, "State readiness"), read by `server/growth/intel-feed.mjs` (`stateReadiness`) every ten minutes. |

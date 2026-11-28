@@ -164,7 +164,7 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   launches:stateLaunches({store:stateLaunchStore(pool),feed:intelFeedReader({features,enabled:true,key:intelFeedSecret}),
     hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),instantly:instantlyClient({apiKey:process.env.INSTANTLY_API_KEY}),features,
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
-    hunterPerLaunch:setting('outreach.hunter_per_launch'),warmupDays:setting('outreach.warmup_days'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
+    hunterPerLaunch:setting('outreach.hunter_per_launch'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY,eventKeys:{carebase:process.env.HUB_GROWTH_CAREBASE_EVENT_KEY,'caremetric-intel':process.env.HUB_GROWTH_INTEL_EVENT_KEY},webhookPublicKey:process.env.HUB_SENDGRID_EVENT_PUBLIC_KEY,
   sesEvents:snsReceiver({topicArn:setting('email.ses_events_topic')}),sesEventsReady:()=>snsTopicPattern.test(settings.get('email.ses_events_topic')??''),publicOrigin,postalAddress});
 // Cold email and sales follow-ups may come from their own address (Settings → Email → Growth email sender, normally on a subdomain), so

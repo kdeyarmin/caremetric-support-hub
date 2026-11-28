@@ -80,9 +80,14 @@ answered threads), the half-hour pace, the day's key and the quiet hours. `npm r
    still counts 266 in the campaign; it holds 272.
 5. **A test event.** Instantly's webhook page can send a test to the Hub. It goes to production and could put a test address on the
    do-not-contact list, so it was not sent from this review.
-6. **Answers drafted for you.** The Sales Executive drafts answers to prospects who write to the support inbox. Replies in Instantly are
-   not given to it: you answer them yourself, as the state launch was designed. If you want drafts for Instantly replies too, for you to
-   approve and send from the Unibox, that is the next step.
+6. **The AI team now answers the replies.** [kdeyarmin/caremetric-support-hub#329](https://github.com/kdeyarmin/caremetric-support-hub/pull/329),
+   merged the same day from your instruction "I don't want to do that. My ai workforce should handle all of that", makes every reply the
+   Sales Executive's: a "no thanks" goes on the do-not-contact list, a "yes" gets the county report, and other replies get a checked
+   answer in the same thread, waiting for your approval until you set **Cold email replies** to Automatic. This review's own alerts now
+   apply only with Settings → Customer growth → **Answer Instantly replies with the AI team** off, and its half-hourly reminder covers
+   both: a reply still without an answer after four hours is listed, whoever was to answer it.
+7. **Pause the three "County report on "yes" reply" workflows in Instantly** once #329's migration is applied: from then on the Hub
+   sends the report for a "yes" to Pennsylvania's campaigns too, and the workflows would send a second one.
 
 ## Seen in passing
 

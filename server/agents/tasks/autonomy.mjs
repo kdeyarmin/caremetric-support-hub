@@ -27,6 +27,7 @@ export const autonomyWords = Object.freeze({
   learning_memo: 'the Marketing Manager uses its Monday memo for new outreach drafts as soon as it is written, as if you had chosen "Use this memo".',
   ad_campaigns: 'the Social Media Manager starts the monthly campaigns without asking you, each LinkedIn or Meta one with its first ad from creative you already approved, all within your monthly number and daily ad-set limit, each ending with its month.',
   founder_posts: 'the Social Media Manager publishes the posts for your personal LinkedIn profile at their time slots without asking you, once they pass the fact-sheet checks.',
+  cold_email_replies: 'the Sales Executive answers replies to your Instantly cold email without asking you, from the same mailbox in the same thread, once its answer passes every check of a sales answer. Negotiations, contracts, security questions and anything with personal details still come to you.',
 });
 const words = step => autonomyWords[step.category] ?? `${step.label.toLowerCase()} run without asking you.`;
 const undo = 'To keep approving each one yourself, choose Keep approving next to it on';

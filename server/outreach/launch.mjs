@@ -17,9 +17,10 @@
  * 4. after the owner clicks Launch: each campaign is started in Instantly.
  * One state at a time (owner, 2026-11-28: "Finish PA before going to the next state"): the next state can be chosen only once the open
  * one is launched or cancelled. Pennsylvania, built by hand, is the first launch, ready with its five campaigns.
- * Instantly's replies and opt-outs come back through webhook.mjs, for every campaign of the workspace: every reply a person must answer
- * alerts the owner, and unanswered.mjs reminds him, every half hour, of each one still without an answer in Instantly's Unibox (owner,
- * 2026-11-28: "make sure all emails and replies are answered"). Nothing is sent before Launch.
+ * Instantly's replies and opt-outs come back through webhook.mjs, for every campaign of the workspace, and the Sales Executive answers the
+ * replies (replies.mjs) while Settings → Customer growth → "Answer Instantly replies with the AI team" is on; with it off, every reply a
+ * person must answer alerts the owner. Either way unanswered.mjs reminds the owner, every half hour, of each reply still without an
+ * answer in Instantly's Unibox (owner, 2026-11-28: "make sure all emails and replies are answered"). Nothing is sent before Launch.
  */
 import { live } from '../live.mjs';
 import { nursingHomes } from './cms.mjs';
@@ -31,6 +32,7 @@ import { campaignStatusWords, defaultWarmupDays, mailboxesState, stateBoard } fr
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
 import { defaultLocalCounties, launchTargets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
+import { outreachReplies } from './replies.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
 /** Pausing and resuming a launched state's campaigns from the Hub (20261128220000_state_launch_controls.sql). */
@@ -50,7 +52,7 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
   localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
-  now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
+  aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000 }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
@@ -60,6 +62,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   let notifier = null;
   let subscribed = false;
   let repliesReadAt = -Infinity;
+  // The Sales Executive answers the replies while "Answer Instantly replies with the AI team" is on (replies.mjs).
+  const replies = outreachReplies({ instantly, store, feed, features, enabled: aiReplies, fetchImpl });
 
   const tell = (message, task = null) => (notifier ? notifier.send({ agentKey: task?.agentKey ?? 'marketing_manager', taskId: task?.id ?? null, ...message })
     .catch(() => {}) : Promise.resolve());
@@ -84,10 +88,10 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   // Replies in Instantly's Unibox still waiting for the owner's answer, every half hour (unanswered.mjs), whether or not a launch is open:
   // Pennsylvania's campaigns, built by hand, are read like the rest.
   async function watchReplies(signal, task) {
-    if (!instantly?.configured || typeof instantly.emails !== 'function' || now() - repliesReadAt < watchEveryMs) return null;
+    if (!instantly?.configured || typeof instantly.unibox !== 'function' || now() - repliesReadAt < watchEveryMs) return null;
     repliesReadAt = now();
     const found = await waitingReplies({ instantly, now, sleep, signal });
-    const reminder = waitingReminder(found.waiting, { now: now(), waitHours: number(waitHours, defaultWaitHours, 1, 72), more: found.more });
+    const reminder = waitingReminder(found.waiting, { now: now(), waitHours: number(waitHours, defaultWaitHours, 1, 72), more: found.more, aiAnswering: replies.on() });
     if (reminder) await tell(reminder, task);
     return { checked: found.checked, waiting: found.waiting.length, reminded: Boolean(reminder) };
   }
@@ -377,6 +381,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     // An automatic reply (out of office, has left) changes nothing: Instantly keeps or stops the lead itself.
     if (item.kind === 'reply' && item.answer === 'auto') return { accepted: 1, recorded: 'auto_reply' };
     const answer = await store.event(item.campaign, item.email, 'replied');
+    // With the AI team answering, a reply becomes the Sales Executive's task (the report for a "yes" included), and the owner hears
+    // from it only when the answer is his; a lead marked interested is the same reply again.
+    if (replies.on()) {
+      if (item.kind !== 'reply') return { accepted: 1, recorded: 'interested' };
+      return { accepted: 1, recorded: (await replies.received(item, body)) ? 'answering' : 'reply' };
+    }
     const target = answer?.target ?? null;
     // A lead marked interested: recorded. The reply that made the lead interested has already told the owner (and the owner marking a
     // lead himself needs no email about it).
@@ -417,7 +427,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   }
 
   return {
-    declared, readiness, webhookKey,
+    declared, readiness, webhookKey, replies,
     useNotifier(value) { notifier = value ?? null; },
     run, event,
     controls,
@@ -432,8 +442,19 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
 }
 
 /** The Marketing Manager's `outreach.launch` task, registered once the database declares the feature. */
-export function launchHandlers({ launches, notifier = null }) {
+export function launchHandlers({ launches, notifier = null, store = null, model = null, guides = null, customerTextToAi = false }) {
   if (!launches?.declared?.()) return {};
   launches.useNotifier(notifier);
-  return { 'outreach.launch': (task, { signal } = {}) => launches.run(task, { signal }) };
+  return {
+    'outreach.launch': (task, { signal } = {}) => launches.run(task, { signal }),
+    // The Sales Executive's answers to Instantly replies, once the database declares them (20261128200000_instantly_replies.sql).
+    ...(launches.replies?.declared?.() && typeof store?.proposeAction === 'function'
+      ? { 'outreach.reply': launches.replies.handler({ agents: store, notifier, model, guides, customerTextToAi }) } : {}),
+  };
+}
+
+/** Carries out an approved answer to an Instantly reply (replies.mjs). */
+export function launchExecutors({ launches }) {
+  if (!launches?.declared?.() || !launches.replies?.declared?.()) return {};
+  return { 'outreach.reply': execution => launches.replies.replyExecutor(execution) };
 }

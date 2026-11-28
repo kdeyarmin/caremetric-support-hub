@@ -17,6 +17,12 @@ export function stateLaunchStore(pool) {
     mark: (ids, status, note, campaign) => server('private.state_launch_mark', [json(ids), status, note, campaign]),
     event: (campaign, email, kind) => server('private.state_launch_event', [campaign, email, kind]),
     reportClaim: target => server('private.state_launch_report_claim', [target]),
+    // The AI team's answers to Instantly replies (20261128200000_instantly_replies.sql; replies.mjs).
+    replyContext: (campaign, email) => server('private.outreach_reply_context', [campaign, email]),
+    claimReport: (email, state) => server('private.outreach_report_claim', [email, state]),
+    releaseReport: (email, state) => server('private.outreach_report_release', [email, state]),
+    enqueueReply: (requestKey, payload) => server('private.agent_task_enqueue',
+      ['sales_executive', 'outreach.reply', requestKey, json(payload), 4, null, 'communication', 'instantly', false]),
     list: token => owner(token, 'hub.state_launches'),
     detail: (token, id) => owner(token, 'hub.state_launch_detail', [id]),
     request: (token, state) => owner(token, 'hub.state_launch_request', [state]),

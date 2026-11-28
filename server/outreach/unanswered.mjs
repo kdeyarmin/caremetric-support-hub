@@ -56,7 +56,7 @@ export async function waitingReplies({ instantly, now = () => Date.now(), sleep 
   for (let page = 0; page < pagesAtMost; page += 1) {
     signal?.throwIfAborted();
     if (page) await sleep(paceMs);
-    const answer = await instantly.emails({ email_type: 'received', min_timestamp_created: since, sort_order: 'desc', limit: 100, starting_after: cursor ?? undefined }, { signal });
+    const answer = await instantly.unibox({ email_type: 'received', min_timestamp_created: since, sort_order: 'desc', limit: 100, starting_after: cursor ?? undefined }, { signal });
     inbox.push(...answer.items);
     cursor = answer.next;
     if (!cursor) break;
@@ -76,7 +76,7 @@ export async function waitingReplies({ instantly, now = () => Date.now(), sleep 
     signal?.throwIfAborted();
     await sleep(paceMs);
     const query = reply.thread_id ? { search: `thread:${reply.thread_id}` } : { lead: lower(reply.lead ?? reply.from_address_email) };
-    const thread = await instantly.emails({ ...query, sort_order: 'desc', limit: 20 }, { signal });
+    const thread = await instantly.unibox({ ...query, sort_order: 'desc', limit: 20 }, { signal });
     checked += 1;
     if (answeredIn(thread.items, reply)) continue;
     const at = timeOf(reply);
@@ -97,7 +97,7 @@ export const reminderHours = Object.freeze({ from: 7, until: 21 });
  * email lists them all. Its key is the Eastern day and the newest reply on the list: a new reply that joins the list, or the next
  * morning, sends it again; nothing else does.
  */
-export function waitingReminder(waiting, { now = Date.now(), waitHours = defaultWaitHours, more = false } = {}) {
+export function waitingReminder(waiting, { now = Date.now(), waitHours = defaultWaitHours, more = false, aiAnswering = false } = {}) {
   const hour = Number(easternHour.format(new Date(now)));
   if (hour < reminderHours.from || hour >= reminderHours.until) return null;
   const overdue = (Array.isArray(waiting) ? waiting : []).filter(reply => !reply.at || now - Date.parse(reply.at) >= waitHours * 3_600_000);
@@ -108,7 +108,7 @@ export function waitingReminder(waiting, { now = Date.now(), waitHours = default
   return {
     severity: 'warning', attention: 'now',
     subject: `${count} waiting for your answer`,
-    body: `${count} waiting for your answer, ${waitHours} hours or more after it arrived. Answer each in Instantly's Unibox (https://app.instantly.ai/app/unibox); an answer sent there takes it off this list.\n\n${lines.join('\n')}${more ? '\n\nThere may be more: the Hub reads ten threads each half hour.' : ''}\n\nA "no thanks" or an automatic reply needs no answer and is not listed.`,
+    body: `${count} waiting for your answer, ${waitHours} hours or more after it arrived. ${aiAnswering ? 'The Sales Executive answers most replies on its own; these have no answer in the thread yet. Its answer may be waiting for your approval on the AI team page (Cold email replies), or the reply was left to you: answer it' : 'Answer each'} in Instantly's Unibox (https://app.instantly.ai/app/unibox). An answer sent takes it off this list.\n\n${lines.join('\n')}${more ? '\n\nThere may be more: the Hub reads ten threads each half hour.' : ''}\n\nA "no thanks" or an automatic reply needs no answer and is not listed.`,
     dedupeKey: `instantly-waiting:${easternDay.format(new Date(now))}:${newest.id || newest.email}`,
   };
 }

@@ -94,7 +94,7 @@ describe('Instantly', () => {
   it('reads a page of the Unibox with Instantly\'s own filters', async () => {
     const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ items: [{ id: 'e1' }], next_starting_after: 'e1' }) }));
     const client = instantlyClient({ apiKey: 'inst-key', fetchImpl });
-    expect(await client.emails({ email_type: 'received', min_timestamp_created: '2026-11-18T00:00:00.000Z', limit: 100, starting_after: undefined }))
+    expect(await client.unibox({ email_type: 'received', min_timestamp_created: '2026-11-18T00:00:00.000Z', limit: 100, starting_after: undefined }))
       .toEqual({ items: [{ id: 'e1' }], next: 'e1' });
     const url = new URL(fetchImpl.mock.calls[0][0]);
     expect(url.pathname).toBe('/api/v2/emails');

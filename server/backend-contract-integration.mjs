@@ -100,6 +100,7 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.growth-hunter.v1','20261127230100_growth_hunter_contract.sql'],
   ['platform.agents.owner-sequence-open.v1','20261127240100_owner_sequence_open_contract.sql'],
   ['platform.agents.state-launches.v1','20261128100100_state_launches_contract.sql'],
+  ['platform.agents.instantly-replies.v1','20261128200100_instantly_replies_contract.sql'],
   ['platform.agents.state-launch-controls.v1','20261128220100_state_launch_controls_contract.sql'],
 ].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8')})));
 // The owner's 2026-11-15 hand-over (20261115200000_autonomy_handover.sql) lifted two refusals the founder post and paid ads gates read

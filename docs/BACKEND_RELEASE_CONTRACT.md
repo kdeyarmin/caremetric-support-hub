@@ -372,6 +372,16 @@ reports reaches the do-not-contact and suppression lists (never a free mail doma
 `outreach.launch` task is scheduled. Each test fails closed. The Hub server registers the task, the webhook and the Growth panel
 only when the feature is declared ([State launches](STATE_LAUNCHES.md)).
 
+`20261128200100_instantly_replies_contract.sql` declares `platform.agents.instantly-replies.v1` only after the state launches,
+Sales Executive and autonomy features are declared, the `outreach.ai_replies` setting exists, `outreach.reply` is an
+admitted action kind whose validated check lets only the Sales Executive propose it, for one Instantly email it names in its input,
+a unique index allows one answer to each such email that is not turned down or failed, the county report claims have row level
+security and are closed to every role, the reply context, claim and release functions are executable by `hub_app_server` alone and
+require the Hub server connection, and the "Cold email replies" step hands over `outreach.reply` to the Sales Executive and nothing
+else. Each test fails
+closed. The Hub server registers the `outreach.reply` task and its executor only when the feature is declared
+([State launches](STATE_LAUNCHES.md)).
+
 `20261128220100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1` only after state launches are
 declared, the `outreach.warmup_days` setting exists, and the owner's pause and resume command (`hub.state_launch_campaign`) requires an
 owner session, a launched state and an audit record, and is closed to `anon` and `service_role`. It fails closed. The Hub server offers

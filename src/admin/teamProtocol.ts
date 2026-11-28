@@ -170,6 +170,7 @@ const stepHelp: Record<string, string> = {
   sales_followups: "The Marketing Manager's follow-ups and replies to people who contacted CareMetric or that you added, within each product's daily limit and touch cap, each with an unsubscribe link.",
   cold_email: "First emails to businesses found online, sent to the public role address on the business's own website (such as info@) or the decision-maker you permitted, and as separate emails to the other decision-makers you permitted there, up to \"Most people to email at one organization\" in Settings (each counted), at most 10 a day unless you change \"Most cold emails a day\" in Settings, each business once, never a text, each with an unsubscribe link and your postal address.",
   sales_answers: "The Sales Executive's answers to prospects by email or chat, drafted from your fact sheet, the sales playbook and your published guides and passing every check. Negotiations, contracts, security questions, cancellations and anything with personal details always come to you.",
+  cold_email_replies: "The Sales Executive's answers to replies to your Instantly cold email, sent from the same mailbox in the same thread, drafted from your fact sheet and the sales playbook and passing every check of a sales answer. A \"yes\" gets the free county report and a \"no thanks\" goes on the do-not-contact list either way. Negotiations, contracts, security questions and anything with personal details always come to you.",
   social_posts: "Facebook and Instagram posts from the weekly plan that pass the fact-sheet checks, each published at its time slot.",
   social_replies: "Replies to comments and private messages on Facebook and Instagram that pass the checks, and hiding spam. Complaints, account questions and anything with personal details always come to you.",
   ad_tuning: "Pausing ads that are losing and starting new ad copy inside each ad set's existing budget. Budget increases always come to you.",
@@ -191,7 +192,8 @@ const taskLabels: Record<string, string> = {
   "accounts.lifecycle": "Customer emails", "autonomy.graduate": "Hand over work after its supervised week", "accounts.offers": "Offers from your menu",
   "growth.pipeline": "Review sales pipeline", "growth.success": "Review customer success", "growth.discovery": "Discover prospective organizations", "growth.content": "Propose product content",
   "growth.evaluate": "Check the outreach guardrails", "growth.match": "Match web prospects to their Medicare record",
-  "sales.reply": "Answer a prospect", "sales.review": "Weekly pipeline review",
+  "sales.reply": "Answer a prospect", "sales.review": "Weekly pipeline review", "outreach.reply": "Answer a cold email reply",
+  "outreach.launch": "Build the open state launch",
   "social.plan": "Weekly social plan", "social.inbox": "Look for new comments and messages", "social.interaction": "Answer a comment or message",
   "social.ads": "Daily ad review", "social.report": "Weekly social report",
   "creative.plan": "Turn marketing plans into briefs", "creative.request": "Draft a creative brief", "creative.render": "Render and check creative",
@@ -222,7 +224,7 @@ const actionLabels: Record<string, string> = {
   "growth.message": "Send a reviewed growth message", "growth.content": "Approve a product content brief",
   "incident.open": "Open an incident", "incident.resolve": "Resolve an incident", "import.run": "Import messages",
   "email.send": "Email a customer", "offer.apply": "Make an offer from your menu",
-  "email.external": "Send an email",
+  "email.external": "Send an email", "outreach.reply": "Answer a cold email reply",
   "social.post": "Publish a social post", "social.reply": "Reply on social media", "social.moderate": "Hide a social comment",
   "social.ad_pause": "Pause an ad", "social.ad_create": "Start a new ad", "social.ad_budget": "Change an ad budget",
   "creative.asset": "Approve ad creative", "creative.asset_review": "Approve ad creative with warnings", "creative.retire": "Retire tired creative",
@@ -246,6 +248,10 @@ export function approvalTitle(approval: Pick<TeamApproval, "kind" | "targetId" |
   if (approval.kind === "email.external") {
     const subject = emailSubject(approval.preview);
     return `Email to ${externalEmailRecipient(approval.preview) || "a recipient"}${subject ? `: ${subject}` : ""}`;
+  }
+  if (approval.kind === "outreach.reply") {
+    const subject = emailSubject(approval.preview);
+    return `Answer to ${externalEmailRecipient(approval.preview) || "a prospect"}${subject ? `: ${subject}` : ""}`;
   }
   if (approval.kind === "email.send") {
     const subject = emailSubject(approval.preview);

@@ -127,11 +127,27 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     async campaignStatus(campaignId, { signal } = {}) { const campaign = await call('GET', `/campaigns/${campaignId}`, undefined, { signal }); return Number(campaign?.status); },
     async webhooks({ signal } = {}) { const answer = await call('GET', '/webhooks?limit=100', undefined, { signal }); return Array.isArray(answer?.items) ? answer.items : []; },
     createWebhook: (body, { signal } = {}) => call('POST', '/webhooks', body, { signal }),
+    /** A lead's emails in one campaign, oldest first (replies.mjs reads the thread): at most 100, whole bodies. */
+    async emails({ lead, campaignId, limit = 100, signal } = {}) {
+      const query = new URLSearchParams({ lead: String(lead), campaign_id: String(campaignId), limit: String(Math.min(100, Math.max(1, limit))), sort_order: 'asc', preview_only: 'false' });
+      const answer = await call('GET', `/emails?${query}`, undefined, { signal });
+      return Array.isArray(answer?.items) ? answer.items : [];
+    },
+    /** One lead in a campaign by its address ({ first_name, last_name, company_name, payload: the copy's variables }), or null. */
+    async lead({ email, campaignId, signal } = {}) {
+      const answer = await call('POST', '/leads/list', { campaign: campaignId, contacts: [String(email).toLowerCase()], limit: 1 }, { signal });
+      const item = Array.isArray(answer?.items) ? answer.items.find(lead => String(lead?.email ?? '').toLowerCase() === String(email).toLowerCase()) : null;
+      return item ?? null;
+    },
+    /** Answers an email in its thread from the mailbox it reached (`replyTo` is the email's Instantly id). */
+    reply: ({ eaccount, replyTo, subject, text, html, signal } = {}) => call('POST', '/emails/reply',
+      { eaccount, reply_to_uuid: replyTo, subject, body: { text, html } }, { signal }),
     /**
-     * One page of the Unibox (GET /emails; Instantly allows 20 of these a minute): { items, next }. `query` takes Instantly's own
-     * filters (email_type received|sent|manual, min_timestamp_created, search "thread:<id>", lead, sort_order, limit, starting_after).
+     * One page of the Unibox (GET /emails; Instantly allows 20 of these a minute) for the unanswered-reply check (unanswered.mjs):
+     * { items, next }. `query` takes Instantly's own filters (email_type received|sent|manual, min_timestamp_created, search
+     * "thread:<id>", lead, sort_order, limit, starting_after).
      */
-    async emails(query = {}, { signal } = {}) {
+    async unibox(query = {}, { signal } = {}) {
       const params = new URLSearchParams();
       for (const [name, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== '') params.set(name, String(value));
       const answer = await call('GET', `/emails?${params}`, undefined, { signal });
