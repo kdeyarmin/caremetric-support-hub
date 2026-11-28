@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { z } from 'zod';
-import { growthMutation, growthPost, launchDetailSchema, launchListSchema } from './growthClient';
+import { growthMutation, growthPost, launchDetailSchema, launchListSchema, type LaunchBoardRow } from './growthClient';
 
-type Launch = z.infer<typeof launchListSchema>['launches'][number];
+type Entry = z.infer<typeof launchListSchema>;
+type Launch = Entry['launches'][number];
 
 const segmentWords: Record<string, string> = {
   agency: 'Home health & hospice owners', snf: 'Skilled nursing administrators', local: 'Local nursing homes', chain: 'Chains – corporate',
@@ -21,7 +23,36 @@ const statusWords: Record<string, string> = {
   pending: 'To look up', held: 'Left out', found: 'Found', not_found: 'Not found', added: 'In a campaign', skipped: 'Left out', replied: 'Replied',
   opted_out: 'Said no: never again', bounced: 'Bounced',
 };
+/** What stops a state's next step, in the owner's words. */
+const blockedWords: Record<string, string> = {
+  switch_off: 'Turn on Settings → Customer growth → Build state launches in Instantly',
+  instantly: 'Paste an Instantly API key (all scopes) into Railway as INSTANTLY_API_KEY',
+  hunter: 'Set HUNTER_API_KEY in Railway so people can be found',
+  feed: 'Set HUB_INTEL_FEED_SECRET in Railway so agencies, hospices and county reports are included',
+  senders: 'Choose the sending mailboxes in Settings → Customer growth → Instantly mailboxes for state launches',
+  webhook: 'Set HUB_GROWTH_SIGNING_KEY in Railway so replies and opt-outs come back',
+  intel: 'Intel has not verified this state yet',
+  mailboxes: 'The mailboxes are still warming up',
+  one_at_a_time: 'One state at a time',
+};
+const intelWords: Record<string, string> = {
+  verified: 'Verified', needs_review: 'Reviews to record', blocked: 'Data not ready', unknown: 'Intel could not check', not_listed: 'Not in Intel\'s rollout',
+  unreachable: 'Could not ask Intel',
+};
+/** The checker's answer: is the state ready to release? */
+const releaseWords: Record<string, string> = {
+  released: 'Released: sending', ready: 'Yes: ready to launch', built: 'Not yet', can_build: 'Ready to build', waiting: 'Ready to build next', not_ready: 'Not yet',
+};
+/** Where the state's cold email is. */
+const coldEmailWords: Record<string, string> = {
+  queued: 'Queued', building: 'Being built', ready: 'Built', launching: 'Starting', launched: 'Sending', failed: 'Stopped', cancelled: 'Cancelled',
+};
+const mailboxWords: Record<string, string> = {
+  not_in_instantly: 'Not in Instantly', not_active: 'Instantly reports a problem', warmup_off: 'Warm-up is off', low_health: 'Warm-up health under 90',
+};
 const num = (value: unknown) => (typeof value === 'number' ? value : Number(value ?? 0) || 0);
+const day = (iso: string | null | undefined) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '');
+const ok = (value: boolean) => (value ? '✓' : '✗');
 
 function stateOf(l: Launch) {
   const p = l.progress as Record<string, unknown>;
@@ -66,11 +97,126 @@ function LaunchDetail({ id, revision }: { id: string; revision: number }) {
   </div>;
 }
 
-/** Growth → State launches: choose the next state, and launch it once the AI team has built it in Instantly. */
+/** Why a state cannot take its next step, as one sentence. */
+function blockedSentence(row: LaunchBoardRow, entry: Entry) {
+  return row.next.blocked.map(reason => {
+    if (reason === 'one_at_a_time') return `Finish ${entry.board.find(r => r.code === row.next.waitingFor)?.name ?? row.next.waitingFor} first`;
+    if (reason === 'mailboxes' && entry.mailboxes.readyOn) return `The mailboxes are warming up until about ${day(entry.mailboxes.readyOn)}`;
+    return blockedWords[reason] ?? reason;
+  }).join('. ');
+}
+
+function Checks({ entry }: { entry: Entry }) {
+  const s = entry.services;
+  const boxes = entry.mailboxes;
+  const items: [boolean, string, string][] = [
+    [entry.enabled, 'Build state launches in Instantly is on', 'Turn it on in Settings → Customer growth'],
+    [s.instantly, 'The Hub can reach Instantly', 'Paste an Instantly API key (all scopes, from Instantly\'s Settings → Integrations) into Railway as INSTANTLY_API_KEY'],
+    [s.hunter, 'Hunter finds the people', 'Set HUNTER_API_KEY in Railway'],
+    [s.feed, 'Intel\'s feed is connected (agencies, hospices, county reports, state readiness)', 'Set HUB_INTEL_FEED_SECRET in Railway'],
+    [s.webhook && s.subscribed, 'Replies and opt-outs come back to the Hub', s.webhook ? 'The Hub subscribes to Instantly\'s webhook on its next run' : 'Set HUB_GROWTH_SIGNING_KEY in Railway'],
+    [boxes.ready, boxes.mailboxes.length ? `${boxes.mailboxes.length} sending mailboxes warmed up (${s.warmupDays} days, health 90 or more)` : 'Sending mailboxes chosen',
+      boxes.error ? 'Instantly\'s mailboxes could not be read just now' : !boxes.mailboxes.length ? 'Choose them in Settings → Customer growth → Instantly mailboxes for state launches'
+        : boxes.readyOn ? `Still warming up: ready about ${day(boxes.readyOn)}. Keep warm-up on in Instantly.` : 'See each mailbox below'],
+  ];
+  return <section className="panel" aria-labelledby="launch-checks-title"><h2 id="launch-checks-title">Ready to send?</h2>
+    <ul className="launch-checks">{items.map(([pass, label, fix]) => <li key={label}><span aria-hidden="true">{ok(pass)}</span> {label}{pass ? '' : <>: <strong>{fix}</strong></>}<span className="sr-only">{pass ? ' (done)' : ' (not done)'}</span></li>)}</ul>
+    {boxes.mailboxes.length > 0 && <details><summary>Sending mailboxes</summary>
+      <table><thead><tr><th>Mailbox</th><th>Warm-up</th><th>Health</th><th>Most a day</th><th>Status</th></tr></thead><tbody>
+        {boxes.mailboxes.map(box => <tr key={box.email}><td>{box.email}</td>
+          <td>{box.days === null ? '—' : `Day ${box.days} of ${s.warmupDays}`}</td>
+          <td>{box.health === null ? '—' : `${box.health}`}</td><td>{box.dailyLimit ?? '—'}</td>
+          <td>{box.ready ? 'Ready' : box.reason === 'warming' ? `Warming, ready about ${day(box.readyOn)}` : mailboxWords[box.reason ?? ''] ?? box.reason}</td></tr>)}
+      </tbody></table></details>}
+  </section>;
+}
+
+function Campaigns({ entry, busy, act, onFacilities, open }: { entry: Entry; busy: boolean; act: (operation: string, input: unknown, done: string) => Promise<void>; onFacilities: (id: string) => void; open: string | null }) {
+  const names = new Map(entry.states.map(x => [x.code, x.name]));
+  const current = entry.launches.filter(l => ['queued', 'building', 'ready', 'launching', 'launched'].includes(l.status));
+  const board = new Map(entry.board.map(row => [row.code, row]));
+  function launch(l: Launch) {
+    const name = names.get(l.state) ?? l.state;
+    const row = board.get(l.state);
+    const worries = (row?.next.blocked ?? []).filter(reason => ['mailboxes', 'intel'].includes(reason)).map(reason => blockedSentence({ ...row!, next: { ...row!.next, blocked: [reason] } }, entry));
+    if (worries.length && !window.confirm(`${worries.join('. ')}. Launch ${name} anyway?`)) return;
+    void act('launchApprove', { id: l.id }, `${name} is starting. The campaigns begin sending within five minutes, on weekdays from 8:00.`);
+  }
+  return <section className="panel" aria-labelledby="launch-campaigns-title"><h2 id="launch-campaigns-title">Campaigns</h2>
+    {!current.length && <p>No state is being built or sending. Choose one in the State checker below.</p>}
+    {entry.reads.instantly !== 'ok' && entry.reads.instantly !== 'not_configured' && <p role="status">Instantly's figures could not be read just now; the counts below are the Hub's own.</p>}
+    {current.map(l => {
+      const name = names.get(l.state) ?? l.state;
+      const campaigns = Object.entries(l.campaigns);
+      const pendingLeft = (l.summary as Record<string, unknown>).pendingLeft === true;
+      const total = campaigns.reduce((sum, [, c]) => ({ sent: sum.sent + (c.live?.sent ?? 0), replies: sum.replies + (c.live?.replies ?? 0) }), { sent: 0, replies: 0 });
+      return <article key={l.id} className="launch-card" aria-labelledby={`launch-${l.id}`}>
+        <h3 id={`launch-${l.id}`}>{name}</h3>
+        <p>{stateOf(l)}{l.status === 'launched' ? ` · ${total.sent} emails sent · ${total.replies} people replied` : ''}</p>
+        {campaigns.length > 0 && <table><thead><tr><th>Campaign</th><th>Status</th><th>People</th><th>Contacted</th><th>Sent</th><th>Replied</th><th>Bounced</th><th>Unsubscribed</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
+          {campaigns.map(([segment, c]) => {
+            const live = c.live;
+            const sending = live && [1, 4].includes(live.status ?? -100);
+            const paused = live?.status === 2;
+            return <tr key={segment}><td>{c.name}<br /><small>{segmentWords[segment] ?? segment}</small></td>
+              <td>{live?.words ?? (c.started ? 'Started' : 'Draft')}</td><td>{live?.leads ?? c.leads}</td><td>{live?.contacted ?? '—'}</td><td>{live?.sent ?? '—'}</td>
+              <td>{live?.replies ?? '—'}</td><td>{live?.bounced ?? '—'}</td><td>{live?.unsubscribed ?? '—'}</td>
+              <td>{entry.services.controls && l.status === 'launched' && sending && <button className="button" disabled={busy} onClick={() => void act('launchCampaign', { id: l.id, campaign: c.id, action: 'pause' }, `${c.name} is paused in Instantly.`)}>Pause</button>}
+                {entry.services.controls && l.status === 'launched' && paused && <button className="button" disabled={busy} onClick={() => void act('launchCampaign', { id: l.id, campaign: c.id, action: 'resume' }, `${c.name} is sending again.`)}>Resume</button>}</td></tr>;
+          })}
+        </tbody></table>}
+        <p>
+          {l.status === 'ready' && campaigns.length > 0 && <button className="button button-primary" disabled={busy} onClick={() => launch(l)}>Launch {name}</button>}
+          {l.status === 'ready' && pendingLeft && <button className="button" disabled={busy} onClick={() => void act('launchMore', { id: l.id }, `Looking for more people in ${name}.`)}>Find more people</button>}
+          {['queued', 'building', 'ready'].includes(l.status) && <button className="button" disabled={busy} onClick={() => void act('launchCancel', { id: l.id }, `${name} cancelled. Campaigns already made stay in Instantly as drafts.`)}>Cancel</button>}
+          <button className="button" onClick={() => onFacilities(l.id)}>{open === l.id ? 'Hide facilities' : 'Facilities'}</button>
+        </p>
+      </article>;
+    })}
+  </section>;
+}
+
+function Checker({ entry, busy, act }: { entry: Entry; busy: boolean; act: (operation: string, input: unknown, done: string) => Promise<void> }) {
+  const [show, setShow] = useState<'all' | 'ready' | 'not_ready' | 'sending'>('all');
+  const counts = useMemo(() => entry.board.reduce<Record<string, number>>((c, row) => ({ ...c, [row.release]: (c[row.release] ?? 0) + 1 }), {}), [entry.board]);
+  const verified = entry.board.filter(row => row.intel.status === 'verified').length;
+  const rows = entry.board.filter(row => show === 'all' ? true : show === 'ready' ? ['ready', 'can_build', 'waiting'].includes(row.release)
+    : show === 'sending' ? row.release === 'released' : ['not_ready', 'built'].includes(row.release));
+  const intelNote = entry.reads.intel === 'ok' ? `Intel checked every state ${entry.reads.intelCheckedAt ? `at ${new Date(entry.reads.intelCheckedAt).toLocaleTimeString()}` : 'recently'}: ${verified} of ${entry.board.length} verified.`
+    : entry.reads.intel === 'checking' ? 'Intel is checking every state now (it takes about a minute). Refresh shortly.'
+      : entry.reads.intel === 'not_configured' ? 'Intel\'s feed is not connected, so states are not checked against Intel\'s data (set HUB_INTEL_FEED_SECRET in Railway).'
+        : 'Intel could not be asked just now. Building a state is still allowed; check it in Intel\'s Data Center first.';
+  return <section className="panel" aria-labelledby="launch-checker-title"><h2 id="launch-checker-title">State checker</h2>
+    <p>A state is ready to release when Intel has verified its data (Intel's Data Center, 50-state rollout) and its cold email is built, with your mailboxes warmed up. {intelNote}</p>
+    <p role="status">{counts.released ?? 0} sending · {counts.ready ?? 0} ready to launch · {(counts.can_build ?? 0) + (counts.waiting ?? 0)} ready to build · {(counts.not_ready ?? 0) + (counts.built ?? 0)} not ready yet</p>
+    <label>Show<select value={show} onChange={e => setShow(e.target.value as typeof show)}>
+      <option value="all">Every state</option><option value="ready">Ready to build or launch</option><option value="not_ready">Not ready yet</option><option value="sending">Sending</option>
+    </select></label>
+    <table><thead><tr><th>State</th><th>Intel's data</th><th>Cold email</th><th>Ready to release?</th><th>Next step</th></tr></thead><tbody>
+      {rows.map(row => <tr key={row.code}>
+        <td>{row.name}</td>
+        <td>{intelWords[row.intel.status] ?? row.intel.status}{row.intel.partial && <><br /><small>Partial list: {row.intel.partial}</small></>}
+          {row.intel.gaps.length > 0 && <details><summary>{row.intel.gaps.length === 1 ? 'One thing left' : `${row.intel.gaps.length} things left`}</summary><ul>{row.intel.gaps.map(gap => <li key={gap}>{gap}</li>)}</ul></details>}</td>
+        <td>{row.launch ? coldEmailWords[row.launch.status] ?? row.launch.status : 'Not started'}{row.launch && row.launch.leads > 0 ? ` · ${row.launch.leads} people` : ''}</td>
+        <td>{['released', 'ready'].includes(row.release) && <span aria-hidden="true">✓ </span>}{releaseWords[row.release]}</td>
+        <td>{row.next.step === 'build' && row.release === 'can_build'
+          ? <button className="button button-primary" disabled={busy} onClick={() => void act('launchRequest', { state: row.code }, `${row.name} is queued. You'll be told when it is ready to launch.`)}>Build {row.name}</button>
+          : row.next.step === 'watch' ? 'Watch its campaigns above'
+            : row.next.step === 'building' ? 'Being built: see Campaigns above'
+              : row.next.step === 'starting' ? 'Starting in Instantly'
+                : row.next.step === 'launch' && !row.next.blocked.length ? 'Launch it in Campaigns above'
+                  : blockedSentence(row, entry) || '—'}
+          {row.next.warnings.includes('intel_unchecked') && row.release !== 'released' && <><br /><small>Not checked against Intel</small></>}</td>
+      </tr>)}
+    </tbody></table>
+  </section>;
+}
+
+/** State launches: is everything ready, the campaigns and their figures, and every state with its next step. */
 export function StateLaunchesPanel({ revision }: { revision: number }) {
-  const [entry, setEntry] = useState<z.infer<typeof launchListSchema> | null>(null);
+  const [entry, setEntry] = useState<Entry | null>(null);
   const [reload, setReload] = useState(0); const [failure, setFailure] = useState(''); const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false); const [state, setState] = useState(''); const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
     const c = new AbortController();
     void growthPost('launches', {}, launchListSchema, c.signal).then(data => { if (!c.signal.aborted) { setEntry(data); setFailure(''); } })
@@ -83,43 +229,26 @@ export function StateLaunchesPanel({ revision }: { revision: number }) {
     catch (e) { setFailure(e instanceof Error ? e.message : 'Result unconfirmed. Refresh before retrying.'); } finally { setBusy(false); }
   }
   if (!entry) return <section className="panel"><h2>State launches</h2>{failure ? <p role="alert">{failure}</p> : <p role="status">Loading state launches…</p>}</section>;
-  const s = entry.services;
+  const earlier = entry.launches.filter(l => ['failed', 'cancelled'].includes(l.status));
   const names = new Map(entry.states.map(x => [x.code, x.name]));
-  // One state at a time: the next one is chosen once the open one is launched or cancelled.
-  const openLaunch = entry.launches.find(l => ['queued', 'building', 'ready', 'launching'].includes(l.status));
-  const missing = [!entry.enabled && 'turn on Settings → Customer growth → Build state launches in Instantly',
-    !s.instantly && 'paste an Instantly API key (all scopes, from Instantly\'s Settings → Integrations) into Railway as INSTANTLY_API_KEY',
-    !s.hunter && 'set HUNTER_API_KEY in Railway so people can be found',
-    !s.feed && 'set HUB_INTEL_FEED_SECRET in Railway so home health agencies, hospices and county reports are included',
-    !s.senders && 'choose the sending mailboxes in Settings → Customer growth → Instantly mailboxes for state launches',
-    !s.webhook && 'set the growth signing key (HUB_GROWTH_SIGNING_KEY) in Railway so replies and opt-outs come back'].filter(Boolean);
-  return <section className="panel" aria-labelledby="state-launches-title"><h2 id="state-launches-title">State launches</h2>
-    <p>Choose the next state. The Marketing Manager finds its nursing homes, home health agencies and hospices, a decision-maker with a checked address at each, and builds draft Instantly campaigns with your copy, the way Pennsylvania was built. You are told when it is ready. Nothing is sent until you click Launch. A "yes" gets its county report; a "no thanks" goes on the do-not-contact list.</p>
-    {missing.length > 0 && <p role="status">Before a state can be built: {missing.join('; ')}.</p>}
+  return <>
     {notice && <p role="status">{notice}</p>}{failure && <p role="alert">{failure}</p>}
-    {openLaunch ? <p role="status">One state at a time: finish {names.get(openLaunch.state) ?? openLaunch.state} first. Launch it (or cancel it), then choose the next state here.</p>
-      : <form onSubmit={e => { e.preventDefault(); if (state) void act('launchRequest', { state }, `${names.get(state) ?? state} is queued. You'll be told when it is ready to launch.`); }}>
-        <label>Next state<select value={state} onChange={e => setState(e.target.value)} required>
-          <option value="">Choose a state…</option>
-          {entry.states.map(x => <option key={x.code} value={x.code}>{x.name}</option>)}
-        </select></label>
-        <button className="button button-primary" disabled={busy || !state}>Build this state</button>
-      </form>}
-    {entry.launches.length > 0 ? <table><thead><tr><th>State</th><th>Where it is</th><th>Campaigns</th><th /></tr></thead><tbody>
-      {entry.launches.map(l => {
-        const name = names.get(l.state) ?? l.state;
-        const campaigns = Object.entries(l.campaigns);
-        const pendingLeft = (l.summary as Record<string, unknown>).pendingLeft === true;
-        return <tr key={l.id}><td>{name}</td><td>{stateOf(l)}</td>
-          <td>{campaigns.length ? campaigns.map(([segment, c]) => <div key={segment}>{c.name}: {c.leads} people{c.started ? ' · sending' : ''}</div>) : '—'}</td>
-          <td>
-            {l.status === 'ready' && campaigns.length > 0 && <button className="button button-primary" disabled={busy} onClick={() => void act('launchApprove', { id: l.id }, `${name} is starting. The campaigns begin sending within five minutes, on weekdays from 8:00.`)}>Launch {name}</button>}
-            {l.status === 'ready' && pendingLeft && <button className="button" disabled={busy} onClick={() => void act('launchMore', { id: l.id }, `Looking for more people in ${name}.`)}>Find more people</button>}
-            {['queued', 'building', 'ready', 'failed'].includes(l.status) && <button className="button" disabled={busy} onClick={() => void act('launchCancel', { id: l.id }, `${name} cancelled. Campaigns already made stay in Instantly as drafts.`)}>Cancel</button>}
-            <button className="button" onClick={() => setOpen(open === l.id ? null : l.id)}>{open === l.id ? 'Hide facilities' : 'Facilities'}</button>
-          </td></tr>;
-      })}
-    </tbody></table> : <p>No state launches yet.</p>}
-    {open && <LaunchDetail id={open} revision={revision + reload} />}
-  </section>;
+    <Checks entry={entry} />
+    <Campaigns entry={entry} busy={busy} act={act} open={open} onFacilities={id => setOpen(open === id ? null : id)} />
+    {open && <section className="panel" aria-label="Facilities"><LaunchDetail id={open} revision={revision + reload} /></section>}
+    <Checker entry={entry} busy={busy} act={act} />
+    {earlier.length > 0 && <details className="panel"><summary>Earlier launches</summary><ul>{earlier.map(l => <li key={l.id}>{names.get(l.state) ?? l.state}: {stateOf(l)}
+      {l.status === 'failed' && <> <button className="button" disabled={busy} onClick={() => void act('launchCancel', { id: l.id }, `${names.get(l.state) ?? l.state} cancelled.`)}>Cancel</button></>}</li>)}</ul></details>}
+  </>;
+}
+
+/** State launches (/admin/launches), its own page: choose a state, check it, launch it, and run its campaigns. */
+export function StateLaunches() {
+  const [revision, setRevision] = useState(0);
+  return <div className="admin-workspace growth-workspace"><header className="admin-page-header"><h1>State launches</h1>
+    <p>Choose a state, and the Marketing Manager builds its cold email in Instantly: its facilities, a decision-maker with a checked address at each, and your campaigns. Check it here, launch it with one click, and watch its campaigns. Nothing is sent until you click Launch. A "yes" gets its county report; a "no thanks" goes on the do-not-contact list; every other reply is emailed to you.</p>
+    <Link to="/admin/growth">Customer growth</Link></header>
+    <button className="button" onClick={() => setRevision(n => n + 1)}>Refresh</button>
+    <StateLaunchesPanel revision={revision} />
+  </div>;
 }

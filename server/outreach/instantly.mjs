@@ -78,6 +78,51 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
         created: Array.isArray(answer?.created_leads) ? answer.created_leads.map(lead => String(lead?.email ?? '').toLowerCase()).filter(Boolean) : null };
     },
     activate: (campaignId, { signal } = {}) => call('POST', `/campaigns/${campaignId}/activate`, {}, { signal }),
+    pause: (campaignId, { signal } = {}) => call('POST', `/campaigns/${campaignId}/pause`, {}, { signal }),
+    /**
+     * Every campaign's figures in the workspace (GET /campaigns/analytics with no id): { [campaignId]: { status, leads, contacted, sent,
+     * replies, autoReplies, bounced, unsubscribed, completed } }. Replies count people (Instantly's unique replies), not messages.
+     */
+    async analytics({ signal } = {}) {
+      const answer = await call('GET', '/campaigns/analytics', undefined, { signal });
+      const rows = Array.isArray(answer) ? answer : Array.isArray(answer?.result) ? answer.result : Array.isArray(answer?.items) ? answer.items : [];
+      const n = value => (Number.isFinite(Number(value)) ? Number(value) : 0);
+      return Object.fromEntries(rows.filter(row => /^[0-9a-f-]{36}$/.test(String(row?.campaign_id ?? ''))).map(row => [row.campaign_id, {
+        status: Number.isFinite(Number(row.campaign_status)) ? Number(row.campaign_status) : null, leads: n(row.leads_count), contacted: n(row.contacted_count),
+        sent: n(row.emails_sent_count), replies: n(row.reply_count_unique ?? row.reply_count), autoReplies: n(row.reply_count_automatic_unique),
+        bounced: n(row.bounced_count), unsubscribed: n(row.unsubscribed_count), completed: n(row.completed_count) }]));
+    },
+    /**
+     * The sending mailboxes' warm-up: [{ email, status, warmupStartedAt, dailyLimit, health }]. `health` is Instantly's warm-up health
+     * score (0 to 100) from its warm-up analytics, else the account's own score; null when Instantly has none yet.
+     */
+    async mailboxes(emails, { signal } = {}) {
+      const wanted = new Set((Array.isArray(emails) ? emails : []).map(email => String(email).trim().toLowerCase()).filter(Boolean));
+      if (!wanted.size) return [];
+      const accounts = [];
+      let cursor = null;
+      for (let page = 0; page < 5; page += 1) {
+        const answer = await call('GET', `/accounts?limit=100${cursor ? `&starting_after=${encodeURIComponent(cursor)}` : ''}`, undefined, { signal });
+        accounts.push(...(Array.isArray(answer?.items) ? answer.items : []));
+        cursor = typeof answer?.next_starting_after === 'string' && answer.next_starting_after ? answer.next_starting_after : null;
+        if (!cursor) break;
+      }
+      let health = {};
+      try {
+        const answer = await call('POST', '/accounts/warmup-analytics', { emails: [...wanted] }, { signal });
+        health = answer?.aggregate_data && typeof answer.aggregate_data === 'object' ? answer.aggregate_data : {};
+      } catch (error) { if (signal?.aborted) throw error; }
+      const byEmail = new Map(accounts.map(account => [String(account?.email ?? '').toLowerCase(), account]));
+      return [...wanted].map(email => {
+        const account = byEmail.get(email);
+        const score = Number(health[email]?.health_score ?? account?.stat_warmup_score);
+        const started = Date.parse(account?.timestamp_warmup_start ?? '');
+        return { email, found: Boolean(account), status: account ? Number(account.status) : null, warmup: account ? Number(account.warmup_status) === 1 : false,
+          warmupStartedAt: Number.isFinite(started) ? new Date(started).toISOString() : null,
+          dailyLimit: Number.isFinite(Number(account?.daily_limit)) ? Number(account.daily_limit) : null,
+          health: Number.isFinite(score) && (health[email] || score > 0) ? Math.max(0, Math.min(100, score)) : null };
+      });
+    },
     /** The campaign's status in Instantly: 0 draft, 1 active, 2 paused, 3 completed (or another number Instantly adds). */
     async campaignStatus(campaignId, { signal } = {}) { const campaign = await call('GET', `/campaigns/${campaignId}`, undefined, { signal }); return Number(campaign?.status); },
     async webhooks({ signal } = {}) { const answer = await call('GET', '/webhooks?limit=100', undefined, { signal }); return Array.isArray(answer?.items) ? answer.items : []; },
@@ -97,5 +142,16 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     /** Answers an email in its thread from the mailbox it reached (`replyTo` is the email's Instantly id). */
     reply: ({ eaccount, replyTo, subject, text, html, signal } = {}) => call('POST', '/emails/reply',
       { eaccount, reply_to_uuid: replyTo, subject, body: { text, html } }, { signal }),
+    /**
+     * One page of the Unibox (GET /emails; Instantly allows 20 of these a minute) for the unanswered-reply check (unanswered.mjs):
+     * { items, next }. `query` takes Instantly's own filters (email_type received|sent|manual, min_timestamp_created, search
+     * "thread:<id>", lead, sort_order, limit, starting_after).
+     */
+    async unibox(query = {}, { signal } = {}) {
+      const params = new URLSearchParams();
+      for (const [name, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== '') params.set(name, String(value));
+      const answer = await call('GET', `/emails?${params}`, undefined, { signal });
+      return { items: Array.isArray(answer?.items) ? answer.items : [], next: typeof answer?.next_starting_after === 'string' && answer.next_starting_after ? answer.next_starting_after : null };
+    },
   };
 }

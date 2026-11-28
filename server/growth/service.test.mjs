@@ -96,3 +96,21 @@ it('offers the owner\'s "Use this site" only once the database declares it, and 
  await expect(service.admin('token',{operation:'rosterUseSite',data:{ccn:'397001',domain:'valleyhh.org'}})).resolves.toEqual({graduated:true,organizationId:'org'});
  expect(rosterUseSite).toHaveBeenCalledWith('token','397001','valleyhh.org');
 });
+
+const launchId='00000000-0000-4000-8000-000000000009',launchCampaign='01a22025-ddd5-70e2-97ec-decc9bca9484';
+it('state launches pause or resume one campaign once the controls are declared, and words Instantly\'s refusal',async()=>{
+ const launches={declared:()=>true,controls:()=>true,campaign:vi.fn(async(token,launch,c,action)=>({id:launch,campaign:c,action}))};
+ const service=growthService({store:{},launches,features:new Set(['platform.agents.customer-growth.v1'])});
+ await expect(service.admin('token',{operation:'launchCampaign',data:{id:launchId,campaign:launchCampaign,action:'pause'}})).resolves.toEqual({id:launchId,campaign:launchCampaign,action:'pause'});
+ expect(launches.campaign).toHaveBeenCalledWith('token',launchId,launchCampaign,'pause');
+ await expect(service.admin('token',{operation:'launchCampaign',data:{id:launchId,campaign:launchCampaign,action:'start'}})).rejects.toMatchObject({status:400});
+ await expect(service.admin('token',{operation:'launchCampaign',data:{id:launchId,campaign:'x',action:'pause'}})).rejects.toMatchObject({status:400});
+ launches.campaign.mockRejectedValueOnce(Object.assign(new Error('Instantly answered 404: Campaign not found'),{code:'instantly_rejected'}));
+ await expect(service.admin('token',{operation:'launchCampaign',data:{id:launchId,campaign:launchCampaign,action:'resume'}})).rejects.toMatchObject({status:502,message:expect.stringContaining('Instantly answered 404')});
+});
+it('state launch campaign controls are refused until the database declares them',async()=>{
+ const launches={declared:()=>true,controls:()=>false,campaign:vi.fn()};
+ const service=growthService({store:{},launches,features:new Set(['platform.agents.customer-growth.v1'])});
+ await expect(service.admin('token',{operation:'launchCampaign',data:{id:launchId,campaign:launchCampaign,action:'pause'}})).rejects.toMatchObject({status:503});
+ expect(launches.campaign).not.toHaveBeenCalled();
+});

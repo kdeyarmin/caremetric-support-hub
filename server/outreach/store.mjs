@@ -29,5 +29,6 @@ export function stateLaunchStore(pool) {
     approve: (token, id) => owner(token, 'hub.state_launch_approve', [id]),
     more: (token, id) => owner(token, 'hub.state_launch_more', [id]),
     cancel: (token, id) => owner(token, 'hub.state_launch_cancel', [id]),
+    campaign: (token, id, campaign, action) => owner(token, 'hub.state_launch_campaign', [id, campaign, action]),
   };
 }

@@ -1,6 +1,6 @@
 # State launches
 
-You choose the next state on **Growth → State launches**. The Marketing Manager builds that state's cold email in Instantly the
+You choose the next state on **State launches** (`/admin/launches`, in the sidebar under Administration). The Marketing Manager builds that state's cold email in Instantly the
 way Pennsylvania was built by hand on November 27 and 28, 2026. It finds the facilities, a decision-maker and a checked address at
 each, your five campaigns with your copy, and the do-not-contact checks. When it is ready you are told, and nothing is sent until
 you click **Launch**.
@@ -21,9 +21,38 @@ Your rule, November 28: "Finish PA before going to the next state. I want to jus
 state is open at a time: queued, building, ready to launch or starting. The next state can be chosen once that one is launched
 or cancelled.
 
-Pennsylvania is the first launch on the page. It is ready, with the five draft campaigns built by hand (573 people). The
-same-company extras and batch 1's agencies stay in the HOLD campaign, which is never launched. Click **Launch Pennsylvania** when
-the mailboxes are warm. A campaign you already started in Instantly yourself is left as it is. Then choose the next state.
+Pennsylvania is the first launch on the page. It is ready, with the five draft campaigns built by hand. The same-company extras stay
+in the HOLD campaign, which is never launched. Click **Launch Pennsylvania** when the mailboxes are warm. A campaign you already
+started in Instantly yourself is left as it is. Then choose the next state.
+
+## The State launches page
+
+The page has three parts, each answering one question (your request on November 28, 2026: "make sure the ui for me in the support hub
+is easy to run campaigns, run new states, a checker that tells me what states are completely ready to be released").
+
+1. **Ready to send?** Each thing a launch needs, with a tick or the exact fix: the setting, the Instantly key, Hunter, Intel's feed,
+   the reply webhook, and the sending mailboxes. **Sending mailboxes** lists each one: its warm-up day, Instantly's warm-up health
+   score, its daily limit, and when it will be ready. A mailbox is ready once it has warmed up for **Days a mailbox warms up before
+   Launch** (Settings → Customer growth, default 14) with a health score of 90 or more.
+2. **Campaigns.** Every state being built or sending, each campaign with Instantly's own figures: status (Draft, Sending, Paused,
+   Finished), people, contacted, sent, people who replied, bounced and unsubscribed. **Launch** starts a built state. While a mailbox is
+   still warming, or Intel has not verified the state, Launch tells you so and asks before going ahead. Once a state is sending, each
+   campaign has **Pause** and **Resume**: the Hub records your choice and asks Instantly at once. A draft is never started here: Launch
+   starts a state. **Find more people**, **Cancel** and **Facilities** are where they were.
+3. **State checker.** Every state, in one table:
+
+   | Column | What it says |
+   | --- | --- |
+   | Intel's data | Intel's own verdict from its Data Center (50-state rollout): **Verified**, **Reviews to record** (the data is in; reviews are left), **Data not ready**, or that Intel could not check. **N things left** opens Intel's own list of what remains. A partial licensing list says what it holds. |
+   | Cold email | Not started, queued, being built, built (with its people), starting or sending. |
+   | Ready to release? | **Released: sending**; **Yes: ready to launch** (built, Intel verified, mailboxes warm, Instantly and replies connected); **Ready to build** (Intel verified, nothing else open); **Ready to build next** (waiting for the open state); or **Not yet**. |
+   | Next step | **Build <state>** when it can be built, else exactly what stands in the way: Intel has not verified it, the mailboxes are warming until a date, finish the open state first, or a setting or key to set. |
+
+   **Show** narrows the table to the states ready to build or launch, the ones not ready yet, or the ones sending. Intel is asked every
+   ten minutes. Its full check takes about a minute, so a page opened while it runs says so; refresh shortly. If Intel cannot be asked,
+   building is still allowed and the row says it was not checked against Intel.
+
+Customer growth keeps a link to the page.
 
 ## Before the first state
 
@@ -33,7 +62,7 @@ the mailboxes are warm. A campaign you already started in Instantly yourself is 
 3. **Instantly mailboxes for state launches** already lists the four Google mailboxes bought on November 28. The Airmail Rocket
    inbox is left out, as it was for Pennsylvania. Keep them warming in Instantly.
 
-Growth → State launches lists anything still missing.
+State launches lists anything still missing (Ready to send?).
 
 ## What happens after you choose a state
 
@@ -154,11 +183,34 @@ question about an existing account, anything the fact sheet does not answer, pos
 checks refused, or a report Intel could not send. The email names the person and links the thread in Instantly.
 
 It needs **Settings → AI team → Let agents send customer messages to the AI** on and the model key, like every Sales Executive
-answer. With the setting off, the Hub goes back to telling you about each reply to answer in Instantly's Unibox, and only a launch
-the Hub built sends the county report for a "yes" itself.
+answer. With the setting off, the Hub goes back to telling you about each reply to answer in Instantly's Unibox: one email for each
+reply, Pennsylvania's hand-built campaigns included, naming the person and the campaign and linking the thread, never quoting what
+they wrote (an alert never quotes a message someone sent us, `server/agents/notify.mjs`). Only a launch the Hub built then sends the
+county report for a "yes" itself; a hand-built campaign's "yes" is left to its own Instantly workflow, and you are told.
 
 Pennsylvania's hand-built campaigns had their own Instantly workflows for the county report. Pause those three workflows in
 Instantly once the Hub answers the replies, so a "yes" gets one report.
+
+## Replies waiting for your answer
+
+So that no reply waits forgotten, whoever answers it (your request on November 28, 2026: "make sure all emails and replies are
+answered"), the Marketing Manager reads Instantly's Unibox every half hour (`server/outreach/unanswered.mjs`). With the AI team
+answering, a reply still listed is one whose answer waits for your approval (Cold email replies, until you choose Automatic), one the
+Sales Executive left to you, or one whose webhook never reached the Hub.
+
+A reply waits for you when it is the newest email a lead sent in its thread in the last 14 days and it is not:
+
+- an automatic reply (Instantly's own flag, or an out-of-office or "no longer with the company");
+- a "no thanks" (Instantly stops the lead and it goes on the do-not-contact list, so an answer would be one more email they asked not to get);
+- a short "yes" to the county report, which the report answers.
+
+It is answered once its thread holds an email you sent, or scheduled, from the Unibox after it. A reply still waiting four hours after it
+arrived is listed in one email to you, "A reply in Instantly is waiting for your answer", between 7:00 and 21:00 Eastern. It comes again
+when a new reply joins the list, and each morning while any waits. Mail that reaches the mailboxes without a lead or a campaign (warm-up, notices) is never listed.
+
+The Hub reads ten threads a run, oldest first, to stay inside Instantly's limit of 20 reads a minute. Nothing is written to Instantly and
+nothing is sent to anyone but you. The task's result on the AI team page shows `replies`: threads checked, replies waiting, and whether
+you were reminded. Why it was added: the [November 28 review](AI_WORKFORCE_REVIEW_2026-11-28_INSTANTLY.md).
 
 ## Pennsylvania
 
@@ -167,13 +219,20 @@ Instantly once the Hub answers the replies, so a "yes" gets one report.
 - your weekly sequence batches stop (Settings → Customer growth → Build your next sequence batch), so an agency never gets both;
 - Hunter's owner lookups for those batches stop too, keeping the searches for state launches.
 
-Batch 1's emails (December 1, 4 and 9) still go out as approved.
+Your own sequences' three Pennsylvania batches (batch 1 on December 1, 4 and 9, batches 2 and 3 after it) were stopped on
+November 28, 2026, before any email went out, and Settings → Customer growth → Send your own email sequences is off. Eleven of their
+17 agencies were already leads in the Instantly campaign "PA home health & hospice – owners, wave 1". Batch 1's six, held out of
+Instantly while the Hub was to email them, were added to that campaign at your request the same day: three moved from the HOLD campaign,
+three added (All Care Home Care, which had no first name, is greeted "Hi there" as batch 1 did). The campaign holds 272 people, not the
+266 the Pennsylvania launch on State launches still shows.
 
 ## For developers
 
 | Part | Where |
 | --- | --- |
 | Migration and contract | `20261128100000_state_launches.sql` adds the settings, `private.state_launches`, `private.state_launch_targets`, the Hub server's functions and the owner's commands. `20261128100100_state_launches_contract.sql` declares `platform.agents.state-launches.v1`. `20261128200000_instantly_replies.sql` adds the answers: the `outreach.ai_replies` setting, the `outreach.reply` action kind with its own autonomy step (Cold email replies), and the county report claims. `20261128200100_instantly_replies_contract.sql` declares `platform.agents.instantly-replies.v1`. |
-| Server | `server/outreach/`: `launch.mjs` runs each stage and handles the webhook; `replies.mjs` is the Sales Executive's `outreach.reply` task and the action that sends its answer. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs` and `store.mjs`. |
-| Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore` and `launchCancel` operations. |
-| Page | `src/admin/StateLaunches.tsx`, the panel on Growth. |
+| Server | `server/outreach/`: `launch.mjs` runs each stage, handles the webhook, builds the page's board and runs the half-hourly reply check; `replies.mjs` is the Sales Executive's `outreach.reply` task and the action that sends its answer; `unanswered.mjs` finds the replies still without an answer. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs`, `readiness.mjs` and `store.mjs`. |
+| Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore`, `launchCancel` and `launchCampaign` (pause or resume) operations. |
+| Controls | `20261128220000_state_launch_controls.sql` adds **Days a mailbox warms up before Launch** (`outreach.warmup_days`) and `hub.state_launch_campaign`, the owner's audited pause and resume. `20261128220100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1`; until then the page shows no Pause or Resume. |
+| Readiness | `server/outreach/readiness.mjs` (mailboxes, the State checker's rules); Instantly's figures and warm-up come from `instantly.mjs` (`analytics`, `mailboxes`, read at most once a minute); Intel's verdict from its signed `POST /api/hub/state-readiness` (Intel's `docs/HUB_MARKETING_FEED.md`, "State readiness"), read by `server/growth/intel-feed.mjs` (`stateReadiness`) every ten minutes. |
+| Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |

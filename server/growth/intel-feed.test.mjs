@@ -127,3 +127,22 @@ describe('releases and observances', () => {
       .rejects.toMatchObject({ code: 'feed_response_invalid' });
   });
 });
+
+describe('state readiness', () => {
+  it('asks Intel which states are verified, signed like the feed, and keys the answer by state', async () => {
+    const fetchImpl = answer({ contract: 'caremetric.state-readiness.v1', at: '2026-11-28T18:00:00.000Z', verified: 1, total: 2, unreadable: false, states: [
+      { state: 'PA', status: 'verified', licensing_reviewed: true, coverage_reviewed: true, workflows_reviewed: true, partial: null, review_due: '2027-02-26T00:00:00.000Z', counties: 67, homes: 1180, gaps: [] },
+      { state: 'CT', status: 'needs_review', licensing_reviewed: false, coverage_reviewed: true, workflows_reviewed: false, partial: 'residential care homes only', review_due: null, counties: 9, homes: 96,
+        gaps: ['Record passing application workflow checks on this data release.'] }] });
+    const result = await reader(fetchImpl).stateReadiness();
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://www.caremetricintel.com/api/hub/state-readiness');
+    expect(init.body).toBe('{}');
+    expect(init.headers['X-CareMetric-Signature']).toBe(leadSignature(key, init.headers['X-CareMetric-Timestamp'], '{}'));
+    expect(result).toMatchObject({ checkedAt: '2026-11-28T18:00:00.000Z', verified: 1, total: 2, unreadable: false });
+    expect(result.states.CT).toEqual({ status: 'needs_review', gaps: ['Record passing application workflow checks on this data release.'], partial: 'residential care homes only',
+      reviewDue: null, counties: 9, homes: 96, reviews: { licensing: false, coverage: true, workflows: false } });
+    await expect(reader(answer({ contract: 'caremetric.state-readiness.v1', at: 'x', verified: 0, total: 1, unreadable: false, states: [{ state: 'PA', status: 'great' }] }))
+      .stateReadiness()).rejects.toMatchObject({ code: 'feed_response_invalid' });
+  });
+});

@@ -17,6 +17,8 @@ export const intelFeedUrl = 'https://www.caremetricintel.com/api/hub/marketing-f
 export const intelFeedContract = 'caremetric.marketing-feed.v1';
 /** Which agency report links the Hub emailed were opened (Intel docs/HUB_MARKETING_FEED.md "Report views"), signed like the feed. */
 export const intelReportViewsUrl = 'https://www.caremetricintel.com/api/hub/report-views';
+/** Which states Intel has verified, and why not for the rest (Intel docs/HUB_MARKETING_FEED.md "State readiness"). */
+export const intelStateReadinessUrl = 'https://www.caremetricintel.com/api/hub/state-readiness';
 /** The feed allows 60 requests a minute per caller; pages are read at most one a second. */
 export const intelFeedPaceMs = 1100;
 const maxBytes = 2_000_000;
@@ -94,6 +96,13 @@ const briefSchema = z.object({ contract: z.literal(intelFeedContract), action: z
     moves: z.array(z.object({ title: z.string().max(200), body: z.string().max(1500) })).max(3).default([]),
   }).nullable() });
 
+// state_readiness (Intel 2026-11-28): the Data Center's 50-state rollout, each state's status and the sentences that say what is left.
+const readinessSchema = z.object({ contract: z.literal('caremetric.state-readiness.v1'), at: z.string().max(40), verified: z.number().int().min(0),
+  total: z.number().int().min(0), unreadable: z.boolean(),
+  states: z.array(z.object({ state: z.string().regex(/^[A-Z]{2}$/), status: z.enum(['verified', 'needs_review', 'blocked', 'unknown']),
+    licensing_reviewed: z.boolean(), coverage_reviewed: z.boolean(), workflows_reviewed: z.boolean(), partial: z.string().max(500).nullable(),
+    review_due: z.string().max(40).nullable(), counties: z.number().int().min(0).nullable(), homes: z.number().int().min(0),
+    gaps: z.array(z.string().max(500)).max(40) })).max(60) });
 const viewsSchema = z.object({ contract: z.literal('caremetric.report-views.v1'),
   views: z.array(z.object({ id: z.number().int().nonnegative(), ref: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/), ccn: z.string().max(10).nullable(),
     county_fips: z.string().max(5).nullable(), setting: z.string().max(10).nullable(), viewed_at: z.string().max(40) })).max(500),
@@ -122,15 +131,16 @@ async function readJson(response) {
  * `enabled` is a live setting (Settings → Customer growth → Find prospects from the Medicare roster); `key` the process secret.
  * Readiness makes no request.
  */
-export function intelFeedReader({ features = null, enabled = false, key = '', fetchImpl = fetch, now = Date.now, timeoutMs = 30_000, url = intelFeedUrl, viewsUrl = intelReportViewsUrl } = {}) {
+export function intelFeedReader({ features = null, enabled = false, key = '', fetchImpl = fetch, now = Date.now, timeoutMs = 30_000, url = intelFeedUrl, viewsUrl = intelReportViewsUrl,
+  readinessUrl = intelStateReadinessUrl } = {}) {
   const readiness = () => ({ declared: features?.has?.(intelFeedFeature) === true, enabled: live(enabled) === true, signing: validKey(key) });
   const configured = () => Object.values(readiness()).every(Boolean);
-  async function call(body, schema, { signal, target = url } = {}) {
+  async function call(body, schema, { signal, target = url, timeout = timeoutMs } = {}) {
     if (!configured()) throw failure('feed_not_configured');
     signal?.throwIfAborted();
     const raw = JSON.stringify(body);
     const timestamp = String(Math.floor(now() / 1000));
-    const bounded = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+    const bounded = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
     let response;
     try {
       response = await fetchImpl(target, { method: 'POST', redirect: 'error', cache: 'no-store', signal: bounded,
@@ -176,5 +186,15 @@ export function intelFeedReader({ features = null, enabled = false, key = '', fe
     agencyBrief: ({ ccn, signal } = {}) => call({ action: 'agency_brief', ccn }, briefSchema, { signal }),
     /** One page of the report opens Intel recorded after `afterId`: { views: [{ id, ref, ccn, viewed_at }], next_after_id }. */
     reportViews: ({ afterId = 0, limit = 200, signal } = {}) => call({ after_id: afterId, limit }, viewsSchema, { signal, target: viewsUrl }),
+    /**
+     * Which states Intel has verified: { checkedAt, verified, total, unreadable, states: { PA: { status, gaps, partial, reviewDue, counties,
+     * homes, reviews } } }. Intel runs its 50-state audit for it (kept ten minutes there), so it may take up to a minute.
+     */
+    async stateReadiness({ signal } = {}) {
+      const answer = await call({}, readinessSchema, { signal, target: readinessUrl, timeout: Math.max(timeoutMs, 90_000) });
+      return { checkedAt: answer.at, verified: answer.verified, total: answer.total, unreadable: answer.unreadable,
+        states: Object.fromEntries(answer.states.map(s => [s.state, { status: s.status, gaps: s.gaps, partial: s.partial, reviewDue: s.review_due,
+          counties: s.counties, homes: s.homes, reviews: { licensing: s.licensing_reviewed, coverage: s.coverage_reviewed, workflows: s.workflows_reviewed } }])) };
+    },
   };
 }
