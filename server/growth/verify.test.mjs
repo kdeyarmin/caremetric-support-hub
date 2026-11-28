@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { growthAddressCheckFeature, growthExecutors, growthHandlers } from './worker.mjs';
-import { growthDiagnosticsFeature, guardAlert, serviceRefusedAlert, verifyHandlers, verifyPerRun } from './verify.mjs';
+import { growthDiagnosticsFeature, guardAlert, verifyHandlers, verifyPerRun } from './verify.mjs';
 
 const features = new Set([growthAddressCheckFeature]);
 const task = { id: 'task', agentKey: 'marketing_manager', agent: { autonomy: 'act' }, kind: 'growth.verify' };
@@ -21,15 +21,6 @@ describe('checking an address before the first email (20261116100000_growth_addr
   it('is registered only with the feature declared', () => {
     expect(verifyHandlers({ growth: { store: { mailboxCandidates: vi.fn() } } })).toEqual({});
     expect(Object.keys(verifyHandlers({ growth: { store: { mailboxCandidates: vi.fn() } }, features }))).toEqual(['growth.verify']);
-  });
-
-  it('counts the answers the verification service gave when the mail server would not, and records them as answers', async () => {
-    const mailbox = checker({ 'info@a.example.org': { result: 'verified', email: 'info@a.example.org', via: 'service' },
-      'info@b.example.org': { result: 'rejected', via: 'service' } });
-    const { store, run } = handler({ mailbox, candidates: [{ id: 'a', email: 'info@a.example.org' }, { id: 'b', email: 'info@b.example.org' }] });
-    const outcome = await run(task);
-    expect(store.mailboxRecord.mock.calls).toEqual([['a', 'verified'], ['b', 'rejected']]);
-    expect(outcome.result).toMatchObject({ checked: 2, verified: 1, rejected: 1, byService: 2 });
   });
 
   it('asks each handed-out address of its own business\'s mail server and records the answer, keeping only counts', async () => {
@@ -102,22 +93,6 @@ describe('checking an address before the first email (20261116100000_growth_addr
     expect(guardAlert({ ...guard, complaints: 1 }).body).toMatch(/^Someone marked a cold email as spam\./);
     const off = handler({ guard: { on: false, tripped: false }, notifier: { send: vi.fn() }, mailbox: checker({}) });
     expect((await off.run(task)).result).toEqual({ checked: 0 });
-  });
-
-  it('counts what the verification service said when it settled nothing, and tells the owner once a day while it refuses', async () => {
-    const notifier = { send: vi.fn() };
-    const mailbox = { ...checker({ 'info@a.example.org': { result: 'unknown', reason: 'blocked', service: 'service_refused' },
-      'info@b.example.org': { result: 'unknown', reason: 'blocked', service: 'refused_today' } }), serviceRefusedOn: () => '2026-11-24' };
-    const { run } = handler({ mailbox, notifier, candidates: [{ id: 'a', email: 'info@a.example.org' }, { id: 'b', email: 'info@b.example.org' }] });
-    const outcome = await run(task, { now: () => new Date('2026-11-24T15:00:00Z') });
-    expect(outcome.result).toMatchObject({ checked: 2, unknown: 2, service: { service_refused: 1, refused_today: 1 }, serviceAlerted: true });
-    expect(notifier.send).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', subject: serviceRefusedAlert().subject,
-      dedupeKey: 'growth:address-service-refused:2026-11-24' }));
-    expect(serviceRefusedAlert().body).toMatch(/no credits left or the API key is wrong/);
-    expect(serviceRefusedAlert({ name: 'Bouncer', keyVariable: 'BOUNCER_API_KEY' }).body).toMatch(/^Bouncer refused[\s\S]*Add credits in Bouncer, or check the BOUNCER_API_KEY variable in Railway\./);
-    // Another day, or a service that never refused: no alert.
-    const quiet = handler({ mailbox: { ...checker({}), serviceRefusedOn: () => '2026-11-23' }, notifier: { send: vi.fn() } });
-    expect((await quiet.run(task, { now: () => new Date('2026-11-24T15:00:00Z') })).result).toEqual({ guard: 'clear', checked: 0 });
   });
 
   it('does nothing in Observe', async () => {

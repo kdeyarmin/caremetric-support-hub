@@ -87,7 +87,7 @@ Once a week, on its `growth.sequences` run, it:
    - it is not stopped (opted out, do-not-contact, or the guard above);
    - it is in no owner sequence, by domain or CCN;
    - it has a person whose work address the people step confirmed on that domain. The people step names owners from CMS, the NPI
-     registry and the agency's own pages, then checks the address with the mail server or the verification service. Never a guessed
+     registry and the agency's own pages, then checks the address with the mail server. Never a guessed
      address.
 
    Smaller organizations come first: fewer offices, then fewer Medicare patients.

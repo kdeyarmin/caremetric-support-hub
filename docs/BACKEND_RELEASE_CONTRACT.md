@@ -118,8 +118,8 @@ nothing new from it.
 people finder and work recovery features are declared, `private.growth_address_service_reserve` is executable by `hub_app_server` alone,
 requires its connection and reads the owner's switch, `private.growth_address_service_cap` and `private.growth_address_service_days`
 are closed to every role, both settings have rows, and `private.growth_person_address` and the `growth_people.address_found` check take
-'service'. Each test fails closed. The Hub server asks the verification service only when the feature is declared, the owner's switch is
-on and its key is set.
+'service'. Each test fails closed. Since 2026-11-28 the Hub server asks no verification service (owner decision): the feature, its
+functions, its table and its two settings' rows stay because this gate checks for them, and nothing calls them.
 
 `20261117240100_support_truth_contract.sql` declares `platform.agents.support-truth.v1` once the support answers, trial path, watchdog,
 strategist and settings features are declared, `communication.acknowledge` is a checked action kind whose shape admits only the standard

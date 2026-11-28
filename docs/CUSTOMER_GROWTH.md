@@ -499,25 +499,10 @@ owner decision 2026-11-13, replacing Apollo). It needs no paid service and no ke
     An address is kept only when the server refuses a made-up mailbox and accepts the guess: a server that accepts everything,
     refuses the Hub, or answers "try later" confirms nothing. Settings → Customer growth → Most address checks a day limits how
     many agencies are checked (10 until you save a number).
-  - *A verification service when the mail server won't answer* (since 2026-11-17, off until you switch on Settings → Customer
-    growth → Ask a verification service when a mail server won't answer). Most mail servers refuse to answer the Hub's cloud
-    server: on 2026-11-16 the check confirmed 2 of 27 addresses, and every reason recorded since was a policy refusal. With the
-    switch on, when the mail server gives no clear answer (a refusal about the Hub, a temporary answer, no answer at all, or the
-    checker resting), ZeroBounce is asked about the same shapes, best first, at most three a person, and stops at the first it
-    answers for. Valid confirms the address (recorded as found by the verification service, auto-permitted under your hand-over like
-    a mail server's confirmation); catch-all and unknown confirm nothing; invalid, spam trap, abuse and do-not-mail refuse it (a
-    role address such as info@ that is do-not-mail only for being a role address counts as its mailbox answering). Each check is
-    one ZeroBounce credit, about a cent (its first 100 a month are free), reserved first under Settings → Customer growth → Most
-    verification service checks a day (50 until you save a number). It needs the ZeroBounce API key (`ZEROBOUNCE_API_KEY`, a
-    Railway secret). The `growth.people` and `growth.verify` results count its answers (`byService`). Only the address is sent to
-    ZeroBounce; no name or page.
-  - *Bouncer instead of ZeroBounce* (owner decision 2026-11-24: not ZeroBounce). When `BOUNCER_API_KEY` is set (a Railway secret),
-    Bouncer answers in ZeroBounce's place under the same switch, daily number and three-shapes rule (`bouncer` in
-    `server/growth/address-service.mjs`; its real-time check, `GET https://api.usebouncer.com/v1.1/email/verify`, the key in the
-    `x-api-key` header, Bouncer's own 10-second limit). Deliverable confirms the address; undeliverable refuses it, and so does a
-    toxicity of 4 or 5 (Bouncer says to suppress those); risky on an accept-all domain is catch-all; any other risky answer and unknown
-    confirm nothing. No credits left (402) or a wrong key (401, 403) is a refusal: the Hub stops asking that day and tells the owner;
-    busy (429, 5xx) is tried again later. Only the address is sent to Bouncer.
+  - *No verification service* (owner decision 2026-11-28). From 2026-11-17 a verification service (ZeroBounce, and from 2026-11-24
+    Bouncer under the same switch) could be asked about an address a mail server would not confirm. It is removed: only the
+    business's own mail server is asked, and its two settings and the `ZEROBOUNCE_API_KEY` and `BOUNCER_API_KEY` variables are no
+    longer read. Addresses it confirmed before stay recorded as found by the verification service.
 - **Every address waits for you** on Growth → Decision-makers to review, which shows how it was found (with the page that publishes
   it) and nothing is sent to it until you permit it. Never a personal address on another domain, never a phone number, never an
   unsubscribed address.
@@ -817,9 +802,7 @@ emails a day" is under 2%. Two settings, both off until you save them (`20261116
     later try answers, and each
     run counts them (`why`). On the first day 25 of 47 addresses went unanswered; these say whether asking again ever helps.
   - It needs Railway's Pro plan (port 25), like the people finder's checks, and is not counted in "Most address checks a day". When
-    three servers in a row cannot be reached the checker rests six hours and spends no tries. A server that gives no clear answer
-    sends the address to the verification service while that is switched on (see "Finding decision-makers and their addresses"):
-    one check, within its own daily number.
+    three servers in a row cannot be reached the checker rests six hours and spends no tries.
   - Since 2026-11-17 ([review](AI_WORKFORCE_REVIEW_2026-11-17.md): 25 of 44 checks had no answer and nothing said why):
     - A server that offers STARTTLS is asked over TLS, as servers that refuse a plain sender expect (the certificate is not checked:
       nothing but the questions crosses it); one that asks for TLS without offering it says so (`tls_required`), and a TLS
@@ -843,15 +826,11 @@ that week, 4 of 55, went to a shared address its mail server never confirmed, 4 
 addresses bounced; `20261124150000_first_replies.sql`):
 
 - **Strict holds a shared address until it is confirmed.** A role address (info@ and the like, from the Medicare record or the
-  agency's website) is written to only once its mail server or the verification service confirmed it. One that can no longer be
+  agency's website) is written to only once its mail server confirmed it. One that can no longer be
   confirmed (a catch-all domain, which accepts any address, or no clear answer after three tries) goes to your review: its waiting
   emails are cancelled, the business's never-emailed opportunities are free for another contact, and the people finder looks there
   again for a named person, as for an address that does not exist. A named person's address keeps the rule above. Check and Off are
   unchanged. Shared addresses whose three tries ended while the service refused every check (from November 18) were given one more.
-- **A refusing verification service is reported.** ZeroBounce answers 200 with an error when the account has no credits left or the
-  key is wrong; it answered nothing after November 17 while the Hub reserved 22 to 38 checks a day. Now a refusal stops the Hub
-  asking it for the rest of the Eastern day, the owner is told once a day ("The address verification service is refusing checks"),
-  and `growth.verify` counts what the service said (`service` in its result).
 
 The send claim (`private.growth_claim_message`) is unchanged and still decides every send; the checks above only make an email wait.
 Growth → Send guard shows the mode, the guard's counts and how many addresses were confirmed, accept anything, do not exist, have not

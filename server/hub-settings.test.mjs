@@ -20,7 +20,8 @@ describe('the settings catalog', () => {
     const rows = [...migration.matchAll(/\('([a-z_]+\.[a-z_]+)', '(flag|text|number|list)'\)/g)].map(match => [match[1], match[2]]);
     // A retired setting keeps its row (the release gates still check for it) and leaves the catalog, so no page shows it.
     expect([...settingsCatalog, ...retiredSettings].map(item => [item.key, item.kind]).sort()).toEqual(rows.sort());
-    expect(retiredSettings.map(item => item.key)).toEqual(['growth.short_first_email', 'creative.county_snapshots_per_week']);
+    expect(retiredSettings.map(item => item.key)).toEqual(['growth.short_first_email', 'creative.county_snapshots_per_week', 'growth.address_service',
+      'growth.address_service_daily']);
     for (const retired of retiredSettings) expect(settingsCatalog.some(item => item.key === retired.key), retired.key).toBe(false);
     // The release gate refuses a database without the first release's 32 rows.
     expect(rows.length).toBeGreaterThanOrEqual(32);
@@ -42,7 +43,7 @@ describe('the settings catalog', () => {
     }
     // No secret ever becomes a setting: settings are shown on screen and copied into the database.
     for (const item of settingsCatalog) if (item.env) expect(item.env, item.key).not.toMatch(/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS)$/);
-    expect(retiredVariables).toEqual(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKING_URL', 'HUB_APOLLO_API_KEY']);
+    expect(retiredVariables).toEqual(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKING_URL', 'HUB_APOLLO_API_KEY', 'ZEROBOUNCE_API_KEY', 'BOUNCER_API_KEY']);
   });
 
   it('never accepts a longer list than the database stores', async () => {

@@ -64,8 +64,6 @@ export function growthStore(pool) {
     peopleCandidates:limit=>server('private.growth_people_candidates',[limit]),
     peopleRecord:(org,people)=>server('private.growth_people_record',[org,JSON.stringify(people)]),
     enrichmentReserve:credits=>server('private.growth_enrichment_reserve',[credits]),
-    // The verification service's checks today (20261117233000_growth_address_service.sql): false once the owner's daily number is used.
-    addressServiceReserve:checks=>server('private.growth_address_service_reserve',[checks]),
     // Hunter's lookups for the owners' batches (20261127230000_growth_hunter.sql): the agencies, a reserved lookup (null once the day's number
     // is used or the setting is off) and its answer.
     hunterNext:limit=>server('private.growth_hunter_next',[limit]),

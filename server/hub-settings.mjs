@@ -156,15 +156,11 @@ export const settingsCatalog = Object.freeze([
       { value: 'check', label: 'Check: never write to a mailbox the business\'s mail server says does not exist' },
       { value: 'strict', label: 'Strict: also hold an address its mail server never answered for, and a shared address (info@) nobody confirmed, for your review' }],
     valid: value => ['off', 'check', 'strict'].includes(value),
-    label: 'Check an address before the first email', help: 'Before the first cold email to an address, the Marketing Manager asks the business\'s mail server whether the mailbox exists, sending nothing. One that does not is never written to. A silent server is asked up to three times. Strict writes to a shared address (info@) only once a server or the verification service confirmed it, and holds the rest for your review. Needs Railway\'s Pro plan (port 25).' },
+    label: 'Check an address before the first email', help: 'Before the first cold email to an address, the Marketing Manager asks the business\'s mail server whether the mailbox exists, sending nothing. One that does not is never written to. A silent server is asked up to three times. Strict writes to a shared address (info@) only once its mail server confirmed it, and holds the rest for your review. Needs Railway\'s Pro plan (port 25).' },
   { key: 'growth.bounce_guard_percent', group: 'growth', kind: 'number', input: 'number', default: null, min: 1, max: 50, unit: 'percent', env: null, valid: wholeNumber(1, 50),
     label: 'Pause cold email at this bounce rate', help: 'When two or more cold emails sent in the last seven days bounced for good and they are more than this percent of those sent (counted as at least 20), or anyone marks one as spam, cold email waits until you resume it on Growth. Replies to people who wrote in and customer emails still go. 5 suits a small volume; empty: off. Saving the number starts the seven days afresh.' },
   { key: 'growth.enrichment_daily_credits', group: 'growth', kind: 'number', input: 'number', default: 10, min: 0, max: 500, unit: 'checks', env: null, valid: wholeNumber(0, 500),
     label: 'Most address checks a day', help: 'Businesses whose mail server is asked about a person\'s address, per Eastern day (0 to 500). Each check asks about at most six addresses and sends nothing. Addresses a business publishes are not counted. 0 stops checks.' },
-  { key: 'growth.address_service', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
-    label: 'Ask a verification service when a mail server won\'t answer', help: 'Most businesses\' mail servers refuse to say whether an address exists when the Hub asks. With this on, a verification service is asked instead, only then, about a cent a check: Bouncer when its API key (BOUNCER_API_KEY) is set, else ZeroBounce (ZEROBOUNCE_API_KEY). An address it confirms counts as confirmed. Off: only the mail server is asked.' },
-  { key: 'growth.address_service_daily', group: 'growth', kind: 'number', input: 'number', default: 50, min: 0, max: 1000, unit: 'checks', env: null, valid: wholeNumber(0, 1000),
-    label: 'Most verification service checks a day', help: 'Addresses the verification service is asked about per Eastern day (0 to 1,000), each one credit. 0 stops asking.' },
   { key: 'growth.deep_research', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
     label: 'Research prospects with web search', help: 'The Marketing Manager researches one prospect at a time with the model\'s web search and page reading (services, service area, hiring, expansion, referral partners) and keeps what it finds as evidence. Uses the Marketing Manager\'s daily model budget; searches cost about a cent each.' },
   { key: 'growth.deep_research_per_day', group: 'growth', kind: 'number', input: 'number', default: 5, min: 0, max: 50, unit: 'prospects', env: null, valid: wholeNumber(0, 50),
@@ -347,17 +343,22 @@ export const settingsCatalog = Object.freeze([
 const byKey = new Map(settingsCatalog.map(entry => [entry.key, entry]));
 // Variables nothing reads any more and no setting replaces. HUB_BOOKING_URL: CareMetric offers no demos, calls or meetings (owner
 // decision 2026-11-09), so no message carries a booking page. HUB_APOLLO_API_KEY: the Hub finds people and addresses itself (owner
-// decision 2026-11-13).
-export const retiredVariables = Object.freeze(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKING_URL', 'HUB_APOLLO_API_KEY']);
+// decision 2026-11-13). ZEROBOUNCE_API_KEY and BOUNCER_API_KEY: the Hub asks no address verification service (owner decision
+// 2026-11-28).
+export const retiredVariables = Object.freeze(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKING_URL', 'HUB_APOLLO_API_KEY', 'ZEROBOUNCE_API_KEY', 'BOUNCER_API_KEY']);
 /**
  * Settings nothing reads any more. Their rows stay in the database, because the release gates that created them still check for them,
  * and no page shows them. growth.short_first_email ("Test a short first email") was a half-and-half test of a first email that holds
  * only the agency's market report: every such first email is that form since 2026-11-17 (growth/draft.mjs), by the owner's decision.
  * creative.county_snapshots_per_week ("County snapshots a week") drew one county's figure for ads and posts that reach the roster's
  * whole states: no marketing names one county unless it is shown only in that county (owner decision 2026-11-20), so none is drawn.
+ * growth.address_service ("Ask a verification service when a mail server won't answer") and growth.address_service_daily ("Most
+ * verification service checks a day") asked ZeroBounce or Bouncer about an address a business's mail server would not confirm: the Hub
+ * uses no verification service (owner decision 2026-11-28), so only the mail server is asked.
  */
 export const retiredSettings = Object.freeze([Object.freeze({ key: 'growth.short_first_email', kind: 'flag' }),
-  Object.freeze({ key: 'creative.county_snapshots_per_week', kind: 'number' })]);
+  Object.freeze({ key: 'creative.county_snapshots_per_week', kind: 'number' }),
+  Object.freeze({ key: 'growth.address_service', kind: 'flag' }), Object.freeze({ key: 'growth.address_service_daily', kind: 'number' })]);
 const usable = (entry, value) => {
   if (value === null || value === undefined) return false;
   if (entry.kind === 'flag') return typeof value === 'boolean';
