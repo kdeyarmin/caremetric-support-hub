@@ -1,6 +1,6 @@
 # State launches
 
-You choose the next state on **Growth → State launches**. The Marketing Manager builds that state's cold email in Instantly the
+You choose the next state on **State launches** (`/admin/launches`, in the sidebar under Administration). The Marketing Manager builds that state's cold email in Instantly the
 way Pennsylvania was built by hand on November 27 and 28, 2026. It finds the facilities, a decision-maker and a checked address at
 each, your five campaigns with your copy, and the do-not-contact checks. When it is ready you are told, and nothing is sent until
 you click **Launch**.
@@ -20,9 +20,38 @@ Your rule, November 28: "Finish PA before going to the next state. I want to jus
 state is open at a time: queued, building, ready to launch or starting. The next state can be chosen once that one is launched
 or cancelled.
 
-Pennsylvania is the first launch on the page. It is ready, with the five draft campaigns built by hand (573 people). The
-same-company extras and batch 1's agencies stay in the HOLD campaign, which is never launched. Click **Launch Pennsylvania** when
-the mailboxes are warm. A campaign you already started in Instantly yourself is left as it is. Then choose the next state.
+Pennsylvania is the first launch on the page. It is ready, with the five draft campaigns built by hand. The same-company extras stay
+in the HOLD campaign, which is never launched. Click **Launch Pennsylvania** when the mailboxes are warm. A campaign you already
+started in Instantly yourself is left as it is. Then choose the next state.
+
+## The State launches page
+
+The page has three parts, each answering one question (your request on November 28, 2026: "make sure the ui for me in the support hub
+is easy to run campaigns, run new states, a checker that tells me what states are completely ready to be released").
+
+1. **Ready to send?** Each thing a launch needs, with a tick or the exact fix: the setting, the Instantly key, Hunter, Intel's feed,
+   the reply webhook, and the sending mailboxes. **Sending mailboxes** lists each one: its warm-up day, Instantly's warm-up health
+   score, its daily limit, and when it will be ready. A mailbox is ready once it has warmed up for **Days a mailbox warms up before
+   Launch** (Settings → Customer growth, default 14) with a health score of 90 or more.
+2. **Campaigns.** Every state being built or sending, each campaign with Instantly's own figures: status (Draft, Sending, Paused,
+   Finished), people, contacted, sent, people who replied, bounced and unsubscribed. **Launch** starts a built state. While a mailbox is
+   still warming, or Intel has not verified the state, Launch tells you so and asks before going ahead. Once a state is sending, each
+   campaign has **Pause** and **Resume**: the Hub records your choice and asks Instantly at once. A draft is never started here: Launch
+   starts a state. **Find more people**, **Cancel** and **Facilities** are where they were.
+3. **State checker.** Every state, in one table:
+
+   | Column | What it says |
+   | --- | --- |
+   | Intel's data | Intel's own verdict from its Data Center (50-state rollout): **Verified**, **Reviews to record** (the data is in; reviews are left), **Data not ready**, or that Intel could not check. **N things left** opens Intel's own list of what remains. A partial licensing list says what it holds. |
+   | Cold email | Not started, queued, being built, built (with its people), starting or sending. |
+   | Ready to release? | **Released: sending**; **Yes: ready to launch** (built, Intel verified, mailboxes warm, Instantly and replies connected); **Ready to build** (Intel verified, nothing else open); **Ready to build next** (waiting for the open state); or **Not yet**. |
+   | Next step | **Build <state>** when it can be built, else exactly what stands in the way: Intel has not verified it, the mailboxes are warming until a date, finish the open state first, or a setting or key to set. |
+
+   **Show** narrows the table to the states ready to build or launch, the ones not ready yet, or the ones sending. Intel is asked every
+   ten minutes. Its full check takes about a minute, so a page opened while it runs says so; refresh shortly. If Intel cannot be asked,
+   building is still allowed and the row says it was not checked against Intel.
+
+Customer growth keeps a link to the page.
 
 ## Before the first state
 
@@ -32,7 +61,7 @@ the mailboxes are warm. A campaign you already started in Instantly yourself is 
 3. **Instantly mailboxes for state launches** already lists the four Google mailboxes bought on November 28. The Airmail Rocket
    inbox is left out, as it was for Pennsylvania. Keep them warming in Instantly.
 
-Growth → State launches lists anything still missing.
+State launches lists anything still missing (Ready to send?).
 
 ## What happens after you choose a state
 
@@ -168,7 +197,7 @@ November 28, 2026, before any email went out, and Settings → Customer growth �
 17 agencies were already leads in the Instantly campaign "PA home health & hospice – owners, wave 1". Batch 1's six, held out of
 Instantly while the Hub was to email them, were added to that campaign at your request the same day: three moved from the HOLD campaign,
 three added (All Care Home Care, which had no first name, is greeted "Hi there" as batch 1 did). The campaign holds 272 people, not the
-266 the Pennsylvania launch on Growth → State launches still shows.
+266 the Pennsylvania launch on State launches still shows.
 
 ## For developers
 
@@ -176,5 +205,7 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 | --- | --- |
 | Migration and contract | `20261128100000_state_launches.sql` adds the settings, `private.state_launches`, `private.state_launch_targets`, the Hub server's functions and the owner's commands. `20261128100100_state_launches_contract.sql` declares `platform.agents.state-launches.v1`. |
 | Server | `server/outreach/`: `launch.mjs` runs each stage, handles the webhook and runs the half-hourly reply check. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs`, `replies.mjs` and `store.mjs`. |
-| Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore` and `launchCancel` operations. |
-| Page | `src/admin/StateLaunches.tsx`, the panel on Growth. |
+| Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore`, `launchCancel` and `launchCampaign` (pause or resume) operations. |
+| Controls | `20261128200000_state_launch_controls.sql` adds **Days a mailbox warms up before Launch** (`outreach.warmup_days`) and `hub.state_launch_campaign`, the owner's audited pause and resume. `20261128200100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1`; until then the page shows no Pause or Resume. |
+| Readiness | `server/outreach/readiness.mjs` (mailboxes, the State checker's rules); Instantly's figures and warm-up come from `instantly.mjs` (`analytics`, `mailboxes`, read at most once a minute); Intel's verdict from its signed `POST /api/hub/state-readiness` (Intel's `docs/HUB_MARKETING_FEED.md`, "State readiness"), read by `server/growth/intel-feed.mjs` (`stateReadiness`) every ten minutes. |
+| Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |

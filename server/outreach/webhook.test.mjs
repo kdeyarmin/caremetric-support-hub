@@ -102,3 +102,31 @@ describe('Instantly', () => {
     expect(fetchImpl.mock.calls[0][1].method).toBe('GET');
   });
 });
+
+describe('Instantly\'s figures for State launches', () => {
+  const reply = body => vi.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify(body) }));
+  it('reads every campaign\'s figures, counting people who replied', async () => {
+    const fetchImpl = reply([{ campaign_id: '01a22025-ddd5-70e2-97ec-decc9bca9484', campaign_status: 1, leads_count: 272, contacted_count: 40, emails_sent_count: 41,
+      reply_count: 5, reply_count_unique: 3, reply_count_automatic_unique: 1, bounced_count: 1, unsubscribed_count: 0, completed_count: 0 }, { campaign_id: 'not-a-campaign' }]);
+    expect(await instantlyClient({ apiKey: 'k', fetchImpl }).analytics()).toEqual({ '01a22025-ddd5-70e2-97ec-decc9bca9484':
+      { status: 1, leads: 272, contacted: 40, sent: 41, replies: 3, autoReplies: 1, bounced: 1, unsubscribed: 0, completed: 0 } });
+    expect(new URL(fetchImpl.mock.calls[0][0]).pathname).toBe('/api/v2/campaigns/analytics');
+  });
+
+  it('reads the sending mailboxes\' warm-up and health, and says which Instantly does not have', async () => {
+    const fetchImpl = vi.fn(async url => ({ ok: true, status: 200, text: async () => JSON.stringify(String(url).includes('warmup-analytics')
+      ? { aggregate_data: { 'kevin@getcaremetricintel.com': { health_score: 100 } } }
+      : { items: [{ email: 'kevin@getcaremetricintel.com', status: 1, warmup_status: 1, timestamp_warmup_start: '2026-11-28T03:13:07.333Z', daily_limit: 30, stat_warmup_score: 0 }] }) }));
+    expect(await instantlyClient({ apiKey: 'k', fetchImpl }).mailboxes(['Kevin@getcaremetricintel.com', 'gone@trycaremetricintel.com'])).toEqual([
+      { email: 'kevin@getcaremetricintel.com', found: true, status: 1, warmup: true, warmupStartedAt: '2026-11-28T03:13:07.333Z', dailyLimit: 30, health: 100 },
+      { email: 'gone@trycaremetricintel.com', found: false, status: null, warmup: false, warmupStartedAt: null, dailyLimit: null, health: null }]);
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ emails: ['kevin@getcaremetricintel.com', 'gone@trycaremetricintel.com'] });
+  });
+
+  it('pauses a campaign', async () => {
+    const fetchImpl = reply({});
+    await instantlyClient({ apiKey: 'k', fetchImpl }).pause('01a22025-ddd5-70e2-97ec-decc9bca9484');
+    expect(String(fetchImpl.mock.calls[0][0])).toBe('https://api.instantly.ai/api/v2/campaigns/01a22025-ddd5-70e2-97ec-decc9bca9484/pause');
+    expect(fetchImpl.mock.calls[0][1].method).toBe('POST');
+  });
+});

@@ -183,9 +183,9 @@ export const settingsCatalog = Object.freeze([
     label: 'Most Hunter lookups a day', help: 'Hunter lookups per Eastern day (0 to 100). Hunter charges a credit only when it finds an address; its free plan has about 25 a month. 0 stops asking.' },
   { key: 'growth.owner_sequence_batch_approve', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
     label: 'Approve the batches the AI team builds', help: 'On: each batch the Marketing Manager builds is approved as soon as it is prepared, and its emails go out on its dates. Off: it waits for you on Growth → Your own sequences. Either way you can stop anyone there.' },
-  // State launches (docs/STATE_LAUNCHES.md): the owner picks a state on Growth → State launches; the AI team builds it in Instantly.
+  // State launches (docs/STATE_LAUNCHES.md): the owner picks a state on State launches; the AI team builds it in Instantly.
   { key: 'outreach.instantly', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
-    label: 'Build state launches in Instantly', help: 'When you choose a state on Growth → State launches, the Marketing Manager finds its nursing homes, home health agencies and hospices, a decision-maker and a checked address at each (Hunter), and builds draft Instantly campaigns with your copy, as Pennsylvania was built. Nothing is sent until you click Launch. Needs INSTANTLY_API_KEY and HUNTER_API_KEY in Railway. Off: launches wait.' },
+    label: 'Build state launches in Instantly', help: 'When you choose a state on State launches, the Marketing Manager finds its nursing homes, home health agencies and hospices, a decision-maker and a checked address at each (Hunter), and builds draft Instantly campaigns with your copy, as Pennsylvania was built. Nothing is sent until you click Launch. Needs INSTANTLY_API_KEY and HUNTER_API_KEY in Railway. Off: launches wait.' },
   // The four Google mailboxes bought with Instantly on 2026-11-28 (warming since then); the Airmail Rocket inbox is left out, as by hand.
   { key: 'outreach.instantly_senders', group: 'growth', kind: 'list', input: 'lines', env: null, valid: listOf(isEmail, 20),
     default: ['kevin@trycaremetricintel.com', 'kevin.deyarmin@trycaremetricintel.com', 'kevin@getcaremetricintel.com', 'kevin.deyarmin@getcaremetricintel.com'],
@@ -197,6 +197,8 @@ export const settingsCatalog = Object.freeze([
   { key: 'outreach.local_counties', group: 'growth', kind: 'list', input: 'lines', default: ['42021', '42033', '42027', '42013', '42009', '42111', '42129', '42063'], env: null,
     valid: listOf(matches(/^\d{5}$/), 60),
     label: 'Your local counties', help: 'County FIPS codes, one per line. Nursing homes here get the local email, signed without "Dr.", since they know you. Home health agencies and hospices in Cambria County are never written to. Default: Cambria and the seven counties around it.' },
+  { key: 'outreach.warmup_days', group: 'growth', kind: 'number', input: 'number', default: 14, min: 0, max: 60, unit: 'days', env: null, valid: wholeNumber(0, 60),
+    label: 'Days a mailbox warms up before Launch', help: 'State launches marks a state ready to launch only once every sending mailbox has warmed up this long in Instantly (0 to 60 days) with a warm-up health score of 90 or more. Until then Launch asks you to confirm. 14 suits a new mailbox.' },
   { key: 'outreach.hunter_per_launch', group: 'growth', kind: 'number', input: 'number', default: 400, min: 0, max: 5000, unit: 'searches', env: null, valid: wholeNumber(0, 5000),
     label: 'Most Hunter searches for one state', help: 'Hunter searches one state launch may use to find people (0 to 5,000), chains, groups and your local nursing homes first, then smaller facilities. A search costs a Hunter credit only when Hunter finds an address. Choose "Find more people" on the launch to go on after Hunter is topped up.' },
   { key: 'growth.account_brief', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,

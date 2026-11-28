@@ -98,6 +98,7 @@ import { prepareMutationRequest, type PendingMutationRequest } from "./security/
 import { PageBoundary } from "./PageBoundary";
 
 const Growth = lazy(() => import("./admin/Growth").then(module => ({ default: module.Growth })));
+const StateLaunches = lazy(() => import("./admin/StateLaunches").then(module => ({ default: module.StateLaunches })));
 const AdminWorkspace = lazy(() => import("./admin/AdminWorkspace").then(module => ({ default: module.AdminWorkspace })));
 const ControlCenter = lazy(() => import("./admin/ControlCenter").then(module => ({ default: module.ControlCenter })));
 const PortfolioRollup = lazy(() => import("./admin/PortfolioRollup").then(module => ({ default: module.PortfolioRollup })));
@@ -410,6 +411,7 @@ function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (
             <Route path="/admin/portfolio" element={data.actor.role === "platform_admin" ? <PortfolioRollup key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/go-live-readiness" element={data.actor.role === "platform_admin" ? <GoLiveReadiness key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/growth" element={data.actor.role === "platform_admin" ? <Growth key={data.actor.id} /> : <Navigate to="/overview" replace />} />
+            <Route path="/admin/launches" element={data.actor.role === "platform_admin" ? <StateLaunches key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/team" element={data.actor.role === "platform_admin" ? <Team key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/creative" element={data.actor.role === "platform_admin" ? <Creative key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/settings" element={data.actor.role === "platform_admin" ? <Settings key={data.actor.id} /> : <Navigate to="/overview" replace />} />

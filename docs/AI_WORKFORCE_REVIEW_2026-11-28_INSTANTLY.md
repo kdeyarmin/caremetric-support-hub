@@ -76,7 +76,7 @@ answered threads), the half-hour pace, the day's key and the quiet hours. `npm r
    them on December 1, and that is stopped. At your request on November 28 the three in HOLD were moved to the agency campaign and the
    three not in Instantly were added to it, after checking none is on the do-not-contact list or suppressed and no one else from their
    businesses is in the campaign. All Care Home Care has no first name and is greeted "Hi there", as batch 1 was. Two (Traditional Home
-   Health Care and Lifesong Hospice) are on domains that accept every address, so they may bounce. The launch on Growth → State launches
+   Health Care and Lifesong Hospice) are on domains that accept every address, so they may bounce. The launch on State launches
    still counts 266 in the campaign; it holds 272.
 5. **A test event.** Instantly's webhook page can send a test to the Hub. It goes to production and could put a test address on the
    do-not-contact list, so it was not sent from this review.

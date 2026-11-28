@@ -81,13 +81,26 @@ export const sequenceSchema=z.object({id,name:z.string(),template:z.string(),cam
 export const sequencePrepareSchema=z.object({saved:z.object({id,version:z.number()}).nullable(),problems:z.array(z.object({row:z.number().nullable(),ref:z.string().nullable(),agency:z.string().nullable(),reason:z.string()}))});
 
 // State launches (docs/STATE_LAUNCHES.md; 20261128100000_state_launches.sql): the owner picks a state; the AI team builds it in Instantly.
-const launchCampaign=z.object({id:z.string(),name:z.string(),leads:z.coerce.number().default(0),started:z.boolean().optional()});
+const launchLive=z.object({status:z.number().nullable(),words:z.string(),leads:count,contacted:count,sent:count,replies:count,autoReplies:count.default(0),bounced:count,unsubscribed:count,completed:count});
+const launchCampaign=z.object({id:z.string(),name:z.string(),leads:z.coerce.number().default(0),started:z.boolean().optional(),live:launchLive.optional()});
+const launchMailbox=z.object({email:z.string(),ready:z.boolean(),reason:z.string().nullable(),days:z.number().nullable(),readyOn:z.string().nullable(),health:z.number().nullable(),dailyLimit:z.number().nullable()});
+const launchIntel=z.object({status:z.string(),gaps:z.array(z.string()).default([]),partial:z.string().nullable().optional(),reviewDue:z.string().nullable().optional(),
+ counties:z.number().nullable().optional(),homes:z.number().nullable().optional(),reviews:z.record(z.string(),z.boolean()).nullable().optional()});
+export const launchBoardRowSchema=z.object({code:z.string(),name:z.string(),intel:launchIntel,
+ launch:z.object({id,status:z.string(),stage:z.string(),leads:count,campaigns:count}).nullable(),
+ release:z.enum(['released','ready','built','can_build','waiting','not_ready']),
+ next:z.object({step:z.string(),blocked:z.array(z.string()).default([]),warnings:z.array(z.string()).default([]),waitingFor:z.string().optional()})});
+export type LaunchBoardRow=z.infer<typeof launchBoardRowSchema>;
 export const launchListSchema=z.object({enabled:z.boolean(),
  launches:z.array(z.object({id,state:z.string(),status:z.string(),stage:z.string(),progress:z.record(z.string(),z.unknown()),summary:z.record(z.string(),z.unknown()),
   campaigns:z.record(z.string(),launchCampaign),error:z.string().nullable(),createdAt:z.string(),readyAt:z.string().nullable(),launchedAt:z.string().nullable(),
   counts:z.record(z.string(),count)})),
- services:z.object({declared:z.boolean(),instantly:z.boolean(),hunter:z.boolean(),feed:z.boolean(),senders:z.number(),webhook:z.boolean(),subscribed:z.boolean()}),
- states:z.array(z.object({code:z.string(),name:z.string()}))});
+ services:z.object({declared:z.boolean(),instantly:z.boolean(),hunter:z.boolean(),feed:z.boolean(),senders:z.number(),webhook:z.boolean(),subscribed:z.boolean(),
+  controls:z.boolean().default(false),warmupDays:z.number().default(14)}),
+ states:z.array(z.object({code:z.string(),name:z.string()})),
+ mailboxes:z.object({ready:z.boolean(),readyOn:z.string().nullable(),mailboxes:z.array(launchMailbox),error:z.string().optional()}).default({ready:false,readyOn:null,mailboxes:[]}),
+ reads:z.object({instantly:z.string(),mailboxes:z.string(),intel:z.string(),intelCheckedAt:z.string().nullable()}).default({instantly:'ok',mailboxes:'ok',intel:'not_configured',intelCheckedAt:null}),
+ board:z.array(launchBoardRowSchema).default([])});
 export const launchDetailSchema=z.array(z.object({id,ccn:z.string(),setting:z.string(),name:z.string(),city:z.string().nullable(),county:z.string().nullable(),
  segment:z.string(),status:z.string(),note:z.string().nullable(),chainName:z.string().nullable(),personName:z.string().nullable(),title:z.string().nullable(),
  email:z.string().nullable(),domain:z.string().nullable()}));

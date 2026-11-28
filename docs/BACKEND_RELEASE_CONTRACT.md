@@ -372,6 +372,11 @@ reports reaches the do-not-contact and suppression lists (never a free mail doma
 `outreach.launch` task is scheduled. Each test fails closed. The Hub server registers the task, the webhook and the Growth panel
 only when the feature is declared ([State launches](STATE_LAUNCHES.md)).
 
+`20261128200100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1` only after state launches are
+declared, the `outreach.warmup_days` setting exists, and the owner's pause and resume command (`hub.state_launch_campaign`) requires an
+owner session, a launched state and an audit record, and is closed to `anon` and `service_role`. It fails closed. The Hub server offers
+Pause and Resume only when the feature is declared ([State launches](STATE_LAUNCHES.md)).
+
 `20261116120100_growth_report_views_contract.sql` declares `platform.agents.growth-report-views.v1` only after the settings, growth autonomy
 and roster features are declared, the `growth.report_views` setting exists, an activity event may be `report_viewed`, the read cursor has row
 level security and is closed to every role, `private.growth_report_views_cursor` and `private.growth_report_views_record` are executable by

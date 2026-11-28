@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { launchHandlers, stateLaunches, stateLaunchesFeature, webhookEvents } from './launch.mjs';
+import { launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, webhookEvents } from './launch.mjs';
 import { webhookHeader, webhookKeyFor } from './webhook.mjs';
 
 const signingKey = 'k'.repeat(40);
@@ -126,7 +126,7 @@ describe('a state launch, from the owner\'s choice to Launch', () => {
     expect(store.launches.get(id)).toMatchObject({ status: 'ready', summary: { leads: 2, skipped: { do_not_contact: 1 }, pendingLeft: false } });
     expect(instantly.activated).toEqual([]);
     expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Ohio is ready to launch (2 people)', attention: 'decision' });
-    expect(notifier.sent.at(-1).body).toContain('Nothing is sent until you open Growth → State launches and click Launch.');
+    expect(notifier.sent.at(-1).body).toContain('Nothing is sent until you open State launches and click Launch.');
 
     // Nothing else happens until the owner clicks Launch.
     expect((await run()).result).toEqual({ idle: true });
@@ -339,5 +339,64 @@ describe('the reminder itself', () => {
     expect(morning.subject).toBe('2 replies in Instantly are waiting for your answer');
     expect(morning.dedupeKey).toBe('instantly-waiting:2026-12-03:b');
     expect(waitingReminder([], { now: Date.parse('2026-12-03T12:05:00.000Z') })).toBeNull();
+  });
+});
+
+describe('State launches: the board and the campaign controls', () => {
+  const live = { status: 1, leads: 272, contacted: 40, sent: 40, replies: 2, autoReplies: 1, bounced: 0, unsubscribed: 0, completed: 0 };
+  function boardSetup({ controls = true, intel = async () => ({ checkedAt: '2026-11-28T18:00:00Z', verified: 1, total: 1, unreadable: false, states: { OH: { status: 'verified', gaps: [] } } }) } = {}) {
+    const store = memoryStore();
+    const launch = { id: '00000000-0000-4000-8000-000000000009', state: 'OH', status: 'launched', stage: 'done', progress: {}, summary: { leads: 3 },
+      campaigns: { agency: { id: campaignIds[0], name: 'Ohio – Home health & hospice owners', leads: 3, started: true } }, createdAt: '2026-11-28T06:00:00Z' };
+    store.list = async token => { if (token !== 'owner') throw new Error('not the owner'); return { enabled: true, launches: [launch] }; };
+    store.campaign = vi.fn(async (token, id, campaign, action) => ({ id, state: 'OH', campaign, action }));
+    const instantly = { ...instantlyFake(), paused: [], analytics: vi.fn(async () => ({ [campaignIds[0]]: live })),
+      mailboxes: vi.fn(async emails => emails.map(email => ({ email, found: true, status: 1, warmup: true, warmupStartedAt: '2026-11-01T00:00:00Z', dailyLimit: 30, health: 99 }))),
+      async pause(id) { this.paused.push(id); return {}; } };
+    const launches = stateLaunches({ store, feed: { ...feed, stateReadiness: vi.fn(intel) }, hunter: hunter(), instantly, features: new Set([stateLaunchesFeature, ...(controls ? [stateLaunchControlsFeature] : [])]),
+      senders: ['kevin@getcaremetricintel.com'], signingKey, publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0,
+      now: () => Date.parse('2026-11-28T18:00:00Z'), intelWaitMs: 20 });
+    return { store, instantly, launches, launch };
+  }
+
+  it('puts Instantly\'s figures on each campaign, the mailboxes\' warm-up and every state\'s next step', async () => {
+    const { launches, instantly } = boardSetup();
+    const answer = await launches.list('owner');
+    expect(answer.launches[0].campaigns.agency.live).toEqual({ ...live, words: 'Sending' });
+    expect(answer.mailboxes).toMatchObject({ ready: true, mailboxes: [{ email: 'kevin@getcaremetricintel.com', ready: true, days: 27 }] });
+    expect(answer.board.find(row => row.code === 'OH')).toMatchObject({ release: 'released', intel: { status: 'verified' } });
+    expect(answer.board.find(row => row.code === 'TX')).toMatchObject({ release: 'not_ready', intel: { status: 'not_listed' } });
+    expect(answer.reads).toMatchObject({ instantly: 'ok', mailboxes: 'ok', intel: 'ok', intelCheckedAt: '2026-11-28T18:00:00Z' });
+    expect(answer.services).toMatchObject({ controls: true, warmupDays: 14 });
+    // Read at most once a minute, whoever opens the page.
+    await launches.list('owner');
+    expect(instantly.analytics).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers at once while Intel is still checking, and says so', async () => {
+    const { launches } = boardSetup({ intel: () => new Promise(() => {}) });
+    const answer = await launches.list('owner');
+    expect(answer.reads.intel).toBe('checking');
+    expect(answer.board.find(row => row.code === 'TX')).toMatchObject({ release: 'can_build', next: { warnings: ['intel_unchecked'] } });
+  });
+
+  it('pauses and resumes a launched state\'s campaign after the database checks the owner', async () => {
+    const { launches, store, instantly, launch } = boardSetup();
+    expect(await launches.campaign('owner', launch.id, campaignIds[0], 'pause')).toMatchObject({ action: 'pause' });
+    expect(store.campaign).toHaveBeenCalledWith('owner', launch.id, campaignIds[0], 'pause');
+    expect(instantly.paused).toEqual([campaignIds[0]]);
+    await launches.campaign('owner', launch.id, campaignIds[0], 'resume');
+    expect(instantly.activated).toEqual([campaignIds[0]]);
+    // The database refuses first (not the owner, not launched, not its campaign): Instantly is never asked.
+    store.campaign.mockRejectedValueOnce(Object.assign(new Error('That campaign is not one of this launch\'s'), { code: '22023' }));
+    await expect(launches.campaign('owner', launch.id, campaignIds[1], 'pause')).rejects.toMatchObject({ code: '22023' });
+    expect(instantly.paused).toHaveLength(1);
+  });
+
+  it('offers no controls until the database declares them', async () => {
+    const { launches } = boardSetup({ controls: false });
+    expect(launches.controls()).toBe(false);
+    await expect(launches.campaign('owner', 'x', campaignIds[0], 'pause')).rejects.toMatchObject({ code: 'not_declared' });
+    expect((await launches.list('owner')).services.controls).toBe(false);
   });
 });

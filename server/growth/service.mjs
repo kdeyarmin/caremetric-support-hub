@@ -53,6 +53,9 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
   const launchSafe=async work=>{try{return await work();}catch(e){
     if(e instanceof HttpError)throw e;
     if(e?.code==='state')throw new HttpError(400,e.message);
+    // Instantly's refusal of a pause or resume, in the Hub's own words (instantly.mjs never puts the key or the request in a message).
+    if(['not_declared','instantly_not_configured'].includes(e?.code))throw new HttpError(503,e.message);
+    if(typeof e?.code==='string'&&e.code.startsWith('instantly_')&&typeof e.message==='string'&&e.message.length<=300)throw new HttpError(502,`${e.message}. Nothing changed in Instantly; try again, or use Instantly itself.`);
     if(['22023','P0002'].includes(e?.code)&&typeof e.message==='string'&&e.message.length<=300)throw new HttpError(e.code==='P0002'?404:400,e.message);
     if(e?.code==='40001')throw new HttpError(409,typeof e.message==='string'&&e.message.length<=300?e.message:'This launch changed. Refresh it.');
     return safe(()=>{throw e;});}};
@@ -142,11 +145,17 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
         if(operation==='sequenceStop'){const parsed=parse(z.object({id:uuid,recipient:uuid.optional()}).strict(),data);return sequenceSafe(()=>sequences.stop(token,parsed.id,parsed.recipient??null));}
         return sequenceSafe(()=>sequences.discard(token,parse(z.object({id:uuid}).strict(),data).id));
       }
-      if(['launches','launch','launchRequest','launchApprove','launchMore','launchCancel'].includes(operation)) {
+      if(['launches','launch','launchRequest','launchApprove','launchMore','launchCancel','launchCampaign'].includes(operation)) {
         // State launches (docs/STATE_LAUNCHES.md): the owner picks a state; the Marketing Manager builds it in Instantly.
         if(!launches?.declared?.())throw new HttpError(503,'Apply the state launches database migration first.');
         if(operation==='launches'){parse(z.object({}).strict(),data);return launchSafe(()=>launches.list(token));}
         if(operation==='launchRequest')return launchSafe(()=>launches.request(token,parse(z.object({state:z.string().regex(/^[A-Z]{2}$/)}).strict(),data).state));
+        // Pause or resume one campaign of a launched state (20261128200000_state_launch_controls.sql).
+        if(operation==='launchCampaign'){
+          if(!launches.controls?.())throw new HttpError(503,'Apply the state launch controls database migration first.');
+          const input=parse(z.object({id:uuid,campaign:z.string().regex(/^[0-9a-f-]{36}$/),action:z.enum(['pause','resume'])}).strict(),data);
+          return launchSafe(()=>launches.campaign(token,input.id,input.campaign,input.action));
+        }
         const {id}=parse(z.object({id:uuid}).strict(),data);
         if(operation==='launch')return launchSafe(()=>launches.detail(token,id));
         if(operation==='launchApprove')return launchSafe(()=>launches.approve(token,id));

@@ -1,5 +1,5 @@
 /**
- * State launches (docs/STATE_LAUNCHES.md; 20261128100000_state_launches.sql): the owner picks the next state on Growth → State launches,
+ * State launches (docs/STATE_LAUNCHES.md; 20261128100000_state_launches.sql): the owner picks the next state on State launches,
  * and the Marketing Manager builds that state's cold email in Instantly the way Pennsylvania was built by hand, then waits for the owner's
  * one click (owner, 2026-11-28: "I'd prefer this to be fully automated so that I can just choose the next state and all of this is
  * automatically done"; his choices: Instantly sends, the Hub builds, nothing goes out until he clicks Launch).
@@ -27,11 +27,14 @@ import { campaignName, launchSequences, segments, utmCampaigns } from './copy.mj
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
+import { campaignStatusWords, defaultWarmupDays, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './replies.mjs';
 import { defaultLocalCounties, launchTargets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
+/** Pausing and resuming a launched state's campaigns from the Hub (20261128200000_state_launch_controls.sql). */
+export const stateLaunchControlsFeature = 'platform.agents.state-launch-controls.v1';
 export const defaultHunterPerLaunch = 400;
 export const defaultDailyLimit = 30;
 /** Instantly events the Hub subscribes to (webhook.mjs reads each). */
@@ -47,9 +50,11 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
   localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
-  now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours }) {
-  const declared = () => (features instanceof Set ? features.has(stateLaunchesFeature) : Array.isArray(features) && features.includes(stateLaunchesFeature))
-    && typeof store?.next === 'function';
+  now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
+  warmupDays = defaultWarmupDays, intelWaitMs = 8_000 }) {
+  const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
+  const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
+  const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
   const webhookKey = webhookKeyFor(signingKey);
   const hookUrl = () => (/^https:\/\//.test(publicOrigin ?? '') ? `${String(publicOrigin).replace(/\/+$/, '')}/api/growth/instantly` : null);
   let notifier = null;
@@ -146,7 +151,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
           if (error?.code === 'hunter_limited') { await store.save(launch.id, { progress }); return { looked: progress.looked, waiting: 'hunter_rate' }; }
           if (error?.code === 'hunter_refused') {
             await tell({ severity: 'warning', attention: 'now', subject: `Hunter refused the ${stateNames[launch.state]} launch`,
-              body: 'Hunter refused the API key (HUNTER_API_KEY in Railway), or its searches ran out. The launch goes on with the people found so far; once Hunter is topped up, open Growth → State launches and choose "Find more people".',
+              body: 'Hunter refused the API key (HUNTER_API_KEY in Railway), or its searches ran out. The launch goes on with the people found so far; once Hunter is topped up, open State launches and choose "Find more people".',
               dedupeKey: `state-launch:hunter-refused:${launch.id}` }, task);
             return done({ stoppedAt: 'hunter_refused' });
           }
@@ -238,8 +243,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     await tell({ severity: 'info', attention: summary.leads ? 'decision' : 'update',
       subject: summary.leads ? `${stateNames[state]} is ready to launch (${summary.leads} people)` : `${stateNames[state]}: nobody to email yet`,
       body: summary.leads
-        ? `The AI team built ${stateNames[state]}'s cold email in Instantly, as Pennsylvania's: ${summary.leads} people in ${summary.campaigns.length} draft campaigns, your copy word for word.\n\n${lines.join('\n')}\n\nNothing is sent until you open Growth → State launches and click Launch.${summary.pendingLeft ? ' Some facilities were not looked up: the Hunter searches for this state ran out. Choose "Find more people" when Hunter is topped up.' : ''}${planFull ? ' Instantly\'s plan is full: some people could not be added.' : ''}`
-        : `The ${stateNames[state]} launch found nobody it may email (${summary.found} found, ${summary.notFound} not found). See Growth → State launches.`,
+        ? `The AI team built ${stateNames[state]}'s cold email in Instantly, as Pennsylvania's: ${summary.leads} people in ${summary.campaigns.length} draft campaigns, your copy word for word.\n\n${lines.join('\n')}\n\nNothing is sent until you open State launches and click Launch.${summary.pendingLeft ? ' Some facilities were not looked up: the Hunter searches for this state ran out. Choose "Find more people" when Hunter is topped up.' : ''}${planFull ? ' Instantly\'s plan is full: some people could not be added.' : ''}`
+        : `The ${stateNames[state]} launch found nobody it may email (${summary.found} found, ${summary.notFound} not found). See State launches.`,
       dedupeKey: `state-launch:ready:${launch.id}:${summary.leads}` }, task);
     return { ready: summary.leads };
   }
@@ -289,10 +294,73 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       }
       await store.save(launch.id, { status: 'failed', error: String(error?.message ?? code).slice(0, 300) });
       await tell({ severity: 'warning', attention: 'now', subject: `The ${stateNames[launch.state]} launch stopped`,
-        body: `The ${stateNames[launch.state]} launch stopped at "${launch.stage}" (${String(error?.message ?? code).slice(0, 200)}). Nothing was sent. Choose the state again on Growth → State launches to start over; facilities and campaigns already made are kept in Instantly as drafts.`,
+        body: `The ${stateNames[launch.state]} launch stopped at "${launch.stage}" (${String(error?.message ?? code).slice(0, 200)}). Nothing was sent. Choose the state again on State launches to start over; facilities and campaigns already made are kept in Instantly as drafts.`,
         dedupeKey: `state-launch:failed:${launch.id}` }, task);
       return { result: { state: launch.state, failed: code } };
     }
+  }
+
+  // ---- State launches (/admin/launches): what is ready, and the campaigns' own figures (readiness.mjs). ----
+  // Instantly's figures are read at most once a minute and Intel's state readiness once every ten, whoever opens the page; a read that
+  // fails is said on the page and never kept.
+  // Intel's 50-state audit can take a minute when its own ten-minute copy is cold, longer than the page waits: the page gets the last
+  // answer (or "checking") at once and the next refresh the new one.
+  const kept = new Map();
+  const reading = new Map();
+  async function cachedRead(key, ttlMs, read, { waitMs = Infinity } = {}) {
+    const hit = kept.get(key);
+    if (hit && now() - hit.at < ttlMs) return hit.value;
+    if (!reading.has(key)) {
+      reading.set(key, read().then(value => { kept.set(key, { at: now(), value }); return value; }).finally(() => reading.delete(key)));
+    }
+    const pending = reading.get(key);
+    if (!Number.isFinite(waitMs)) return pending;
+    pending.catch(() => {});
+    const late = Symbol('late');
+    let first;
+    try { first = await Promise.race([pending, new Promise(resolve => { setTimeout(() => resolve(late), waitMs).unref?.(); })]); }
+    catch (error) { if (hit) return hit.value; throw error; }
+    if (first !== late) return first;
+    if (hit) return hit.value;
+    throw Object.assign(new Error('Intel is still checking every state'), { code: 'checking' });
+  }
+  const failed = error => String(error?.code ?? 'failed').slice(0, 60);
+  async function board(base) {
+    const services = readiness();
+    const boxes = list(senders);
+    const [mailboxRead, campaignRead, intelRead] = await Promise.all([
+      instantly?.configured && typeof instantly.mailboxes === 'function' && boxes.length
+        ? cachedRead(`mailboxes:${boxes.join(',')}`, 60_000, () => instantly.mailboxes(boxes)).then(value => ({ value }), error => ({ error: failed(error) }))
+        : { value: [], skipped: true },
+      instantly?.configured && typeof instantly.analytics === 'function'
+        ? cachedRead('analytics', 60_000, () => instantly.analytics()).then(value => ({ value }), error => ({ error: failed(error) })) : { value: {}, skipped: true },
+      feed?.configured && typeof feed.stateReadiness === 'function'
+        ? cachedRead('intel', 600_000, () => feed.stateReadiness(), { waitMs: intelWaitMs }).then(value => ({ value }), error => ({ error: failed(error) })) : { value: null, skipped: true },
+    ]);
+    const mailboxes = mailboxesState(mailboxRead.value ?? [], { now: now(), warmupDays: number(warmupDays, defaultWarmupDays, 0, 60) });
+    const figures = campaignRead.value ?? {};
+    const launches = (base.launches ?? []).map(launch => ({ ...launch, campaigns: Object.fromEntries(Object.entries(launch.campaigns ?? {}).map(([segment, campaign]) => {
+      const live = figures[campaign.id];
+      return [segment, { ...campaign, ...(live ? { live: { ...live, words: campaignStatusWords[live.status] ?? 'Unknown' } } : {}) }];
+    })) }));
+    const states = Object.entries(stateNames).filter(([code]) => isState(code)).map(([code, name]) => ({ code, name }));
+    return { ...base, launches, services: { ...services, controls: controls(), warmupDays: number(warmupDays, defaultWarmupDays, 0, 60) }, states,
+      mailboxes: { ...mailboxes, ...(mailboxRead.error ? { error: mailboxRead.error } : {}) },
+      reads: { instantly: campaignRead.error ?? (campaignRead.skipped ? 'not_configured' : 'ok'), mailboxes: mailboxRead.error ?? (mailboxRead.skipped ? 'not_configured' : 'ok'),
+        intel: intelRead.error ?? (intelRead.skipped ? 'not_configured' : 'ok'), intelCheckedAt: intelRead.value?.checkedAt ?? null },
+      board: stateBoard({ states, launches, intel: intelRead.value ?? null, services: { ...services, enabled: base.enabled !== false }, mailboxes }) };
+  }
+
+  // The owner pauses or resumes one campaign of a launched state: the database checks the owner, the launch and the campaign and records
+  // it, then Instantly is asked. A draft campaign is never started here.
+  async function campaignAction(token, id, campaign, action) {
+    if (!controls()) throw fail('Apply the state launch controls migration first.', 'not_declared');
+    if (!instantly?.configured) throw fail('The Hub cannot reach Instantly: set INSTANTLY_API_KEY in Railway.', 'instantly_not_configured');
+    const checked = await store.campaign(token, id, campaign, action);
+    if (action === 'pause') await instantly.pause(checked.campaign);
+    else await instantly.activate(checked.campaign);
+    kept.delete('analytics');
+    return checked;
   }
 
   // ---- Instantly's webhook (POST /api/growth/instantly). ----
@@ -352,7 +420,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     declared, readiness, webhookKey,
     useNotifier(value) { notifier = value ?? null; },
     run, event,
-    list: async token => ({ ...await store.list(token), services: readiness(), states: Object.entries(stateNames).filter(([code]) => isState(code)).map(([code, name]) => ({ code, name })) }),
+    controls,
+    list: async token => board(await store.list(token)),
+    campaign: (token, id, campaign, action) => campaignAction(token, id, campaign, action),
     detail: (token, id) => store.detail(token, id),
     request: (token, state) => { if (!isState(state)) throw fail('Choose a state by its two-letter code', 'state'); return store.request(token, state); },
     approve: (token, id) => store.approve(token, id),

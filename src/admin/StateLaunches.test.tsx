@@ -1,22 +1,28 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { StateLaunchesPanel } from './StateLaunches';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { StateLaunches, StateLaunchesPanel } from './StateLaunches';
 const settings = vi.hoisted(() => ({ demoMode: false }));
 vi.mock('../lib/config', () => ({ config: settings }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const services = { declared: true, instantly: true, hunter: true, feed: true, senders: 4, webhook: true, subscribed: true };
-const states = [{ code: 'OH', name: 'Ohio' }, { code: 'PA', name: 'Pennsylvania' }];
-const ready = { id: 'l-1', state: 'OH', status: 'ready', stage: 'done', progress: { looked: 120, found: 80, hunterSearches: 150 },
-  summary: { leads: 78, pendingLeft: true }, error: null, createdAt: '2026-11-28T10:00:00Z', readyAt: '2026-11-28T14:00:00Z', launchedAt: null,
-  campaigns: { agency: { id: '01a22025-ddd5-70e2-97ec-decc9bca9484', name: 'Ohio – Home health & hospice owners', leads: 50 },
-    snf: { id: '01a22041-dcaa-750b-a51e-3c80d6742fbf', name: 'Ohio – Skilled nursing administrators', leads: 28 } }, counts: { added: 78, held: 40 } };
-const facilities = [
-  { id: 't-1', ccn: '367001', setting: 'hospice', name: 'Valley Hospice', city: 'Akron', county: 'Summit', segment: 'agency', status: 'added', note: null, chainName: null,
-    personName: 'Mary Smith', title: 'Owner', email: 'mary@valleyhospice.com', domain: 'valleyhospice.com' },
-  { id: 't-2', ccn: '365003', setting: 'nursing_home', name: 'General Hospital TCU', city: 'Akron', county: 'Summit', segment: 'snf', status: 'held', note: 'hospital_based',
-    chainName: null, personName: null, title: null, email: null, domain: null },
+const services = { declared: true, instantly: true, hunter: true, feed: true, senders: 8, webhook: true, subscribed: true, controls: true, warmupDays: 14 };
+const states = [{ code: 'OH', name: 'Ohio' }, { code: 'PA', name: 'Pennsylvania' }, { code: 'TX', name: 'Texas' }];
+const warming = { ready: false, readyOn: '2026-12-12', mailboxes: [
+  { email: 'kevin@getcaremetricintel.com', ready: false, reason: 'warming', days: 0, readyOn: '2026-12-12', health: 100, dailyLimit: 30 }] };
+const warm = { ready: true, readyOn: null, mailboxes: [{ email: 'kevin@getcaremetricintel.com', ready: true, reason: null, days: 20, readyOn: '2026-12-12', health: 98, dailyLimit: 30 }] };
+const reads = { instantly: 'ok', mailboxes: 'ok', intel: 'ok', intelCheckedAt: '2026-11-28T18:00:00Z' };
+const live = (status: number, words: string, sent = 0, replies = 0) => ({ status, words, leads: 272, contacted: sent, sent, replies, autoReplies: 0, bounced: 0, unsubscribed: 0, completed: 0 });
+const pa = { id: '00000000-0000-4000-8000-000000000001', state: 'PA', status: 'ready', stage: 'done', progress: {}, summary: { leads: 579, builtByHand: true, pendingLeft: false },
+  error: null, createdAt: '2026-11-28T06:00:00Z', readyAt: '2026-11-28T06:00:00Z', launchedAt: null, counts: {},
+  campaigns: { agency: { id: 'f00275f1-631f-4b7f-94e2-c121f78014a8', name: 'PA home health & hospice – owners, wave 1 (draft)', leads: 266, live: live(0, 'Draft') } } };
+const row = (code: string, name: string, release: string, next: Record<string, unknown>, intel: Record<string, unknown> = { status: 'verified', gaps: [] }, launch: unknown = null) =>
+  ({ code, name, release, intel, launch, next: { blocked: [], warnings: [], ...next } });
+const board = [
+  row('OH', 'Ohio', 'not_ready', { step: 'build', blocked: ['intel'] }, { status: 'blocked', gaps: ['Publish an actual statewide licensing roster.', 'Record passing application workflow checks on this data release.'] }),
+  row('PA', 'Pennsylvania', 'built', { step: 'launch', blocked: ['mailboxes'] }, { status: 'verified', gaps: [] }, { id: pa.id, status: 'ready', stage: 'done', leads: 579, campaigns: 1 }),
+  row('TX', 'Texas', 'waiting', { step: 'build', blocked: ['one_at_a_time'], waitingFor: 'PA' }),
 ];
 
 function api(answers: Record<string, unknown>) {
@@ -28,44 +34,86 @@ function api(answers: Record<string, unknown>) {
   }));
   return calls;
 }
+const entry = (overrides: Record<string, unknown> = {}) => ({ enabled: true, launches: [pa], services, states, mailboxes: warming, reads, board, ...overrides });
 
-it('queues the state the owner chooses, and says what is missing first', async () => {
-  const calls = api({ launches: { enabled: false, launches: [], services: { ...services, instantly: false }, states }, launchRequest: { id: 'l-2' } });
+it('says what is ready and what is not, with the fix for each', async () => {
+  api({ launches: entry({ enabled: false, services: { ...services, instantly: false } }) });
   render(<StateLaunchesPanel revision={0} />);
-  const missing = await screen.findByText(/Before a state can be built/);
-  expect(missing.textContent).toContain('Build state launches in Instantly');
-  expect(missing.textContent).toContain('INSTANTLY_API_KEY');
-  fireEvent.change(screen.getByLabelText('Next state'), { target: { value: 'OH' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Build this state' }));
-  await waitFor(() => expect(calls.some(c => c.operation === 'launchRequest')).toBe(true));
-  expect(calls.find(c => c.operation === 'launchRequest')?.data).toEqual({ state: 'OH' });
-  expect(await screen.findByText(/Ohio is queued/)).toBeTruthy();
+  const checks = within(await screen.findByRole('region', { name: 'Ready to send?' }));
+  expect(checks.getByText(/Build state launches in Instantly is on/).textContent).toContain('Turn it on in Settings → Customer growth');
+  expect(checks.getByText(/The Hub can reach Instantly/).textContent).toContain('INSTANTLY_API_KEY');
+  expect(checks.getByText(/sending mailboxes warmed up/).textContent).toContain('ready about December 12, 2026');
+  fireEvent.click(checks.getByText('Sending mailboxes'));
+  expect(checks.getByText(/Day 0 of 14/)).toBeTruthy();
 });
 
-it('launches a ready state with one click, and shows who is in it', async () => {
-  const calls = api({ launches: { enabled: true, launches: [ready], services, states }, launch: facilities, launchApprove: { id: 'l-1', status: 'launching' } });
+it('lists every state with Intel\'s verdict, what is left and the next step, and builds a state with one click', async () => {
+  const ready = row('TX', 'Texas', 'can_build', { step: 'build' });
+  const calls = api({ launches: entry({ launches: [], board: [board[0], ready] }), launchRequest: { id: 'l-2' } });
   render(<StateLaunchesPanel revision={0} />);
-  expect(await screen.findByText(/Ready: 78 people in draft campaigns. Nothing is sent until you click Launch./)).toBeTruthy();
-  expect(screen.getByText('Ohio – Home health & hospice owners: 50 people')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Find more people' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Facilities' }));
-  expect(await screen.findByText('Mary Smith')).toBeTruthy();
-  expect(screen.queryByText('General Hospital TCU')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Show all 2 facilities' }));
-  expect(await screen.findByText('In a hospital')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Launch Ohio' }));
-  await waitFor(() => expect(calls.find(c => c.operation === 'launchApprove')?.data).toEqual({ id: 'l-1' }));
-  expect(await screen.findByText(/Ohio is starting/)).toBeTruthy();
+  const checker = within(await screen.findByRole('region', { name: 'State checker' }));
+  expect(checker.getByText(/0 sending · 0 ready to launch · 1 ready to build · 1 not ready yet/)).toBeTruthy();
+  expect(checker.getByText(/Intel checked every state .*: 1 of 2 verified/)).toBeTruthy();
+  const ohio = checker.getByText('Ohio').closest('tr') as HTMLElement;
+  expect(within(ohio).getByText('Data not ready')).toBeTruthy();
+  expect(within(ohio).getByText('Not started')).toBeTruthy();
+  expect(within(ohio).getByText('Not yet')).toBeTruthy();
+  expect(within(ohio).getByText('Intel has not verified this state yet')).toBeTruthy();
+  fireEvent.click(within(ohio).getByText('2 things left'));
+  expect(within(ohio).getByText('Publish an actual statewide licensing roster.')).toBeTruthy();
+  expect(within(ohio).queryByRole('button')).toBeNull();
+  fireEvent.change(checker.getByLabelText('Show'), { target: { value: 'ready' } });
+  expect(checker.queryByText('Ohio')).toBeNull();
+  fireEvent.click(checker.getByRole('button', { name: 'Build Texas' }));
+  await waitFor(() => expect(calls.find(c => c.operation === 'launchRequest')?.data).toEqual({ state: 'TX' }));
+  expect(await screen.findByText(/Texas is queued/)).toBeTruthy();
 });
 
-it('lets the owner choose the next state only once the open one is launched or cancelled', async () => {
-  const pa = { ...ready, id: 'l-pa', state: 'PA', summary: { leads: 576, builtByHand: true, pendingLeft: false } };
-  api({ launches: { enabled: true, launches: [pa], services, states }, launch: [] });
+it('shows a built state\'s campaigns, and asks before launching while the mailboxes still warm', async () => {
+  const calls = api({ launches: entry(), launchApprove: { id: pa.id, status: 'launching' }, launch: [] });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   render(<StateLaunchesPanel revision={0} />);
-  expect((await screen.findByText(/One state at a time/)).textContent).toContain('finish Pennsylvania first');
-  expect(screen.queryByLabelText('Next state')).toBeNull();
-  expect(screen.getByText(/built by hand on November 28/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Launch Pennsylvania' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Facilities' }));
+  const campaigns = within(await screen.findByRole('region', { name: 'Campaigns' }));
+  expect(campaigns.getByText(/Ready: 579 people in draft campaigns, built by hand on November 28/)).toBeTruthy();
+  expect(campaigns.getByText('272')).toBeTruthy();
+  // Texas waits for Pennsylvania: one state at a time.
+  expect(screen.getByText('Finish Pennsylvania first')).toBeTruthy();
+  fireEvent.click(campaigns.getByRole('button', { name: 'Launch Pennsylvania' }));
+  expect(confirm.mock.calls[0][0]).toContain('warming up until about December 12, 2026');
+  expect(calls.some(c => c.operation === 'launchApprove')).toBe(false);
+  fireEvent.click(campaigns.getByRole('button', { name: 'Launch Pennsylvania' }));
+  await waitFor(() => expect(calls.find(c => c.operation === 'launchApprove')?.data).toEqual({ id: pa.id }));
+  fireEvent.click(campaigns.getByRole('button', { name: 'Facilities' }));
   expect(await screen.findByText(/This state was built by hand/)).toBeTruthy();
+});
+
+it('launches without asking once everything is ready', async () => {
+  const calls = api({ launches: entry({ mailboxes: warm, board: [row('PA', 'Pennsylvania', 'ready', { step: 'launch' })] }), launchApprove: {} });
+  const confirm = vi.spyOn(window, 'confirm');
+  render(<StateLaunchesPanel revision={0} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Launch Pennsylvania' }));
+  await waitFor(() => expect(calls.some(c => c.operation === 'launchApprove')).toBe(true));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.getByText('Launch it in Campaigns above')).toBeTruthy();
+});
+
+it('pauses and resumes a sending campaign, and shows its figures', async () => {
+  const sending = { ...pa, status: 'launched', launchedAt: '2026-12-15T13:00:00Z',
+    campaigns: { agency: { ...pa.campaigns.agency, live: live(1, 'Sending', 120, 4) }, snf: { id: 'd1dead79-7e80-44dd-850c-6c06fdb4732a', name: 'PA skilled nursing', leads: 216, live: live(2, 'Paused', 40, 1) } } };
+  const calls = api({ launches: entry({ launches: [sending], mailboxes: warm, board: [row('PA', 'Pennsylvania', 'released', { step: 'watch' })] }), launchCampaign: {} });
+  render(<StateLaunchesPanel revision={0} />);
+  const campaigns = within(await screen.findByRole('region', { name: 'Campaigns' }));
+  expect(campaigns.getByText(/160 emails sent · 5 people replied/)).toBeTruthy();
+  fireEvent.click(campaigns.getByRole('button', { name: 'Pause' }));
+  await waitFor(() => expect(calls.find(c => c.operation === 'launchCampaign')?.data).toEqual({ id: pa.id, campaign: 'f00275f1-631f-4b7f-94e2-c121f78014a8', action: 'pause' }));
+  fireEvent.click(campaigns.getByRole('button', { name: 'Resume' }));
+  await waitFor(() => expect(calls.filter(c => c.operation === 'launchCampaign').at(-1)?.data).toMatchObject({ campaign: 'd1dead79-7e80-44dd-850c-6c06fdb4732a', action: 'resume' }));
+});
+
+it('is its own page, linked back to Customer growth', async () => {
+  api({ launches: entry() });
+  render(<MemoryRouter><StateLaunches /></MemoryRouter>);
+  expect(screen.getByRole('heading', { level: 1, name: 'State launches' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Customer growth' }).getAttribute('href')).toBe('/admin/growth');
+  expect(await screen.findByRole('region', { name: 'State checker' })).toBeTruthy();
 });
