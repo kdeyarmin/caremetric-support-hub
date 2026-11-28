@@ -1,0 +1,35 @@
+{
+  "about": "Test vectors every contract between CareMetric Intel and the CareMetric Support Hub is held to (review of November 28, 2026, Phase 2 item 1). The same file is checked into both repositories, at contracts/cross-app-vectors.json, and each side's test runs its own code against every vector and pins this file's SHA-256, so a change to one copy fails until the other repository gets the same change. Intel: tests/crossAppVectors.test.ts. Hub: server/cross-app-vectors.test.mjs.",
+  "contracts": {
+    "appCatalog": "caremetric.app-catalog.v1",
+    "marketingFeed": "caremetric.marketing-feed.v1",
+    "stateReadiness": "caremetric.state-readiness.v1",
+    "reportViews": "caremetric.report-views.v1"
+  },
+  "leadSignature": {
+    "use": "Intel to the Hub's lead intake (X-CareMetric-Signature), and the Hub to Intel's signed routes: the marketing feed, state readiness, report views and the county report. v1= and the hex HMAC-SHA256 of <timestamp>.<raw body>.",
+    "secret": "0123456789abcdef0123456789abcdef",
+    "timestamp": "1762171200",
+    "body": "{\"version\":1}",
+    "signature": "v1=925c0d4709fd7bbe7e4211206bd3646fbe4fbdddc3079c85e65dd9a254c8cfdf"
+  },
+  "leadProbe": {
+    "use": "The Hub's lead-intake probe to Intel (X-CareMetric-Probe): v1= and the hex HMAC-SHA256 of <timestamp>.probe.",
+    "secret": "0123456789abcdef0123456789abcdef",
+    "timestamp": "1762171200",
+    "signature": "v1=ffff8e075686e4868cdf6d7c9914fd14eab8c7b4af27a8ca5d0f9abe78111bf0"
+  },
+  "visitorMetrics": {
+    "use": "The Hub's signed read of Intel's website visitor counts: the hex HMAC-SHA256 of <timestamp>.visitor-metrics.<raw body>.",
+    "secret": "0123456789abcdef0123456789abcdef",
+    "timestamp": "1794225600",
+    "body": "{\"since\":\"2026-11-21T00:00:00Z\"}",
+    "signature": "49453588bbe018666b47c77845a4e5784eab38b8e8a3adf7be917a010fc3511b"
+  },
+  "agencyReportToken": {
+    "use": "The Hub's signed link to one agency's market report on Intel (GET /report/<token>): a key derived with the label caremetric.agency-report.v1, then base64url JSON and a 16-byte HMAC.",
+    "secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "claims": { "ccn": "397001", "setting": "hha", "expires": 1800000000, "ref": "abc123" },
+    "token": "eyJ2IjoxLCJjIjoiMzk3MDAxIiwicyI6ImhoYSIsImUiOjE4MDAwMDAwMDAsInIiOiJhYmMxMjMifQ.h66vqv89QWcLMaTDJI7xXQ"
+  }
+}
