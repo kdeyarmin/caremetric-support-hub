@@ -5,7 +5,7 @@ import { billingCommandSchema, localBillingActions, entitlementRequestSchema, us
 import { customerBillingWorkspace } from '../src/billing/customerBillingProtocol.ts';
 import { stripeClient, StripeError, STRIPE_ACCOUNT_ID, verifyStripeSignature, eventTarget, retrievePaths, normalizers, withAllSubscriptionItems } from './stripe.mjs';
 import { customerBillingService } from './customer-billing.mjs';
-import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowProducts, foundersMetadata } from './founders-sale.mjs';
+import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowLoaded, foundersFollowProducts, foundersMetadata } from './founders-sale.mjs';
 import { FOR_PLAN_KEY, appCatalogSources, deterministicKey, parseAppCatalog, planCatalogSync } from './app-catalog-sync.mjs';
 import { useAppCatalogFacts } from './agents/content/facts.mjs';
 import { facilityEntitlementRequest, facilityEntitlementSnapshot } from '../src/billing/facilityEntitlements.ts';
@@ -195,7 +195,12 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       || !Number.isInteger(event.created) || !event.data?.object) throw new HttpError(400, 'Invalid event.');
     const live = client && (await verify()) ? client : null;
     try {
-      if (live && event.type === 'invoice.created' && event.data.object.subtotal > 0) await applyFoundersToInvoice(live, event.data.object.id);
+      if (live && event.type === 'invoice.created' && event.data.object.subtotal > 0) {
+        // The Founders prices that replacements keep are read before an invoice is judged: in the minutes after a start
+        // they weren't yet, and a renewal on a replacement price was held as if it had left the sale (review of November 28).
+        if (!foundersFollowLoaded()) await refreshFounders();
+        await applyFoundersToInvoice(live, event.data.object.id);
+      }
       const receipt = await transaction(pool, async db => {
         await db.query("select pg_advisory_xact_lock(hashtextextended('billing_event:'||$1,0))", [event.id]);
         if ((await one(db, 'select private.billing_event_seen($1) as seen', [event.id])).seen) return { received: true, duplicate: true };
@@ -936,7 +941,10 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         // Already at the quantity: an earlier attempt may have changed Stripe and then lost its own mirror write (its
         // transaction rolled back after the Stripe call), so the subscription just read is mirrored before answering.
         if (previous === body.quantity) {
-          await mirror(db, 'subscription', current, new Date(now()), { live });
+          // Read again as the webhook reads it, discounts expanded: the subscription read above has them as bare ids, and
+          // mirroring it emptied the copy's discounts, so an invitation or Founders coupon vanished from the Hub (review of
+          // November 28, 2026).
+          await refresh(db, live, 'subscription', current.id);
           return { outcome: 'unchanged', addon: body.addon, quantity: body.quantity, previous };
         }
         let price = null;
