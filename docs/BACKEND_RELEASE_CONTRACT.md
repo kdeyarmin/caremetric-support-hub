@@ -399,6 +399,13 @@ fails closed. The Hub server sends opt-outs to Instantly only when the feature i
 and reads the conversations' own messages. It fails closed. The Hub server reminds the owner of unanswered conversations only when
 the feature is declared ([Unified communications](UNIFIED_COMMUNICATIONS.md#messages-still-waiting)).
 
+`20261129110100_outreach_guards_contract.sql` declares `platform.agents.outreach-guards.v1` only after the outreach guards are in
+place: `private.outreach_email_stopped` (read before an approved answer to an Instantly reply is sent) reads the suppression and
+do-not-contact lists; `private.state_launch_event` matches an event only to a facility of its campaign's launch;
+`private.state_launch_report_release` and `private.state_launch_used_domains` exist; each is the Hub server's alone and requires its
+connection; and `private.growth_outreach_stopped` reads the do-not-contact list's facilities. It fails closed: until it is declared,
+an approved answer is not sent at all ([State launches](STATE_LAUNCHES.md)).
+
 `20261116120100_growth_report_views_contract.sql` declares `platform.agents.growth-report-views.v1` only after the settings, growth autonomy
 and roster features are declared, the `growth.report_views` setting exists, an activity event may be `report_viewed`, the read cursor has row
 level security and is closed to every role, `private.growth_report_views_cursor` and `private.growth_report_views_record` are executable by

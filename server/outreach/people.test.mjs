@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { acceptedEmail, choosePerson, corporateRank, domainFits, facilityRank, findPerson, hunterSearch, npiOfficials, properName } from './people.mjs';
+import { acceptedEmail, choosePerson, corporateRank, domainFits, facilityRank, findPerson, hunterSearch, npiOfficials, properName, hunterPlace } from './people.mjs';
 
 const entry = (value, position, extra = {}) => {
   const [first, last] = value.split('@')[0].split('.');
@@ -57,6 +57,21 @@ describe('looking one facility\'s person up', () => {
       emails: [entry('mary.smith@valleyhospice.org', 'Owner')] } } });
     const found = await findPerson({ name: 'Valley Hospice', segment: 'agency' }, { hunter: h, state: 'OH' });
     expect(found).toMatchObject({ status: 'found', email: 'mary.smith@valleyhospice.org', firstName: 'Mary', lastName: 'Smith', title: 'Owner', source: 'hunter_domain', searches: 1 });
+  });
+
+  // Phase 1 review, November 28, 2026: a business of the same name in another state took the facility's email and report.
+  it('refuses a same-named business Hunter places in another state or country, and keeps a chain\'s head office anywhere', async () => {
+    const at = place => hunter({ company: { 'Heritage Home Health': { result: 'found', domain: 'heritagehomehealth.com', organization: 'Heritage Home Health', charged: 1, place,
+      emails: [entry('ann.owner@heritagehomehealth.com', 'Owner')] } } });
+    for (const place of [{ country: 'US', state: 'TX' }, { country: 'CA', state: null }]) {
+      expect(await findPerson({ name: 'Heritage Home Health', segment: 'agency' }, { hunter: at(place), state: 'OH' })).toMatchObject({ status: 'not_found', note: 'domain_elsewhere' });
+    }
+    for (const place of [{ country: 'US', state: 'OH' }, { country: null, state: null }, undefined]) {
+      expect(await findPerson({ name: 'Heritage Home Health', segment: 'agency' }, { hunter: at(place), state: 'OH' })).toMatchObject({ status: 'found' });
+    }
+    expect(hunterPlace({ country: 'us', state: 'Ohio' })).toEqual({ country: 'US', state: 'OH' });
+    expect(hunterPlace({ state: 'TX' })).toEqual({ country: null, state: 'TX' });
+    expect(hunterPlace({ state: 'Somewhere' })).toEqual({ country: null, state: null });
   });
 
   it('looks up an owner CMS lists when nobody on the domain decides', async () => {

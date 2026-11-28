@@ -42,6 +42,8 @@ export function instantlyOptOuts({ store, instantly = null, features = null, ena
   const declared = () => has(instantlyOptOutsFeature) && typeof store?.next === 'function';
   const on = () => live(enabled) !== false;
   let running = false;
+  // Rounds stopped in a row by Instantly itself (down, slowing the Hub, the key refused): not any one opt-out's failure.
+  let stoppedRounds = 0;
 
   async function alert(entry, code) {
     if (typeof notify !== 'function') return;
@@ -71,12 +73,23 @@ export function instantlyOptOuts({ store, instantly = null, features = null, ena
         } catch (error) {
           if (signal?.aborted) throw error;
           const code = /^[a-z_]{1,60}$/.test(String(error?.code ?? '')) ? error.code : 'failed';
+          // Instantly down, slowing the Hub or refusing the key says nothing about this opt-out: it is not counted against it (it
+          // waited longer each time and was reported as refused; Phase 1 review, November 28, 2026). The round stops and the next
+          // one asks again; the owner is told when Instantly stops three rounds in a row.
+          if (stopsTheRound.has(code)) { result.stopped = code; break; }
           const attempts = await store.done(entry.kind, entry.value, false, code);
           result.failed += 1;
           if (attempts === failuresBeforeAlert) await alert(entry, code);
-          if (stopsTheRound.has(code)) { result.stopped = code; break; }
         }
       }
+      if (result.stopped) {
+        stoppedRounds += 1;
+        if (stoppedRounds === failuresBeforeAlert && typeof notify === 'function') {
+          await notify({ severity: 'warning', attention: 'now', subject: 'Instantly is not taking opt-outs right now',
+            body: `Instantly stopped the Hub's opt-outs three rounds in a row (${result.stopped}). Until it takes them, people who opted out may still get campaign emails from Instantly. The Hub keeps trying every five minutes. Check INSTANTLY_API_KEY on the Hub service in Railway, and that Instantly is up.`,
+            dedupeKey: `instantly-optout:stopped:${new Date().toISOString().slice(0, 10)}` }).catch(() => {});
+        }
+      } else stoppedRounds = 0;
       return result;
     } finally { running = false; }
   }

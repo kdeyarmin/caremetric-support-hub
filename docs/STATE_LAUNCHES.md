@@ -206,6 +206,16 @@ The answers have their own step on the AI team page, **Cold email replies**. Lik
 waits for your approval until you choose **Automatic** next to it. From then on they go out without you, and **Keep approving**
 takes them back. An answer that went out is a line in your end-of-day summary.
 
+An answer you approve is checked again just before it is sent. It is not sent when someone has already answered the email, when the
+prospect has written again since the email it answers (a "remove me" included), or when the address is suppressed or on the
+do-not-contact list, by itself, by its domain or by its facility (`private.outreach_email_stopped`).
+
+A reply is matched to a facility only within the launch whose campaign it came from, so a "yes" in a campaign built by hand never
+sends the county report of a facility another launch holds at the same address. A report Intel could not send gives its claim back,
+so the next "yes" asks again. **Find more people** keeps one person per business: a domain a launch has already put in a campaign
+counts, as on the first pass. A facility on the do-not-contact list also stops the Marketing Manager's own cold email to its
+organization.
+
 You are emailed only when a reply needs you: a price or terms to negotiate, a contract, a security questionnaire, a complaint, a
 question about an existing account, anything the fact sheet does not answer, possible patient or resident details, a draft the
 checks refused, or a report Intel could not send. The email names the person and links the thread in Instantly.

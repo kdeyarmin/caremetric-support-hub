@@ -49,7 +49,12 @@ export function answeredIn(thread, reply) {
  * The replies still waiting, oldest first: [{ id, email, campaignId, at }]. `checked` is how many threads were read; `more` says some
  * threads were left for the next run (at most ten a run, to stay inside Instantly's limit).
  */
-export async function waitingReplies({ instantly, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), signal } = {}) {
+/**
+ * `answered`: the replies already found answered on an earlier run (by Instantly's email id), kept by the caller. They are not read
+ * again, so the threads read each run are the ones still open: with no memory, the ten oldest were read every run and, once all ten
+ * were answered, a newer reply was never read until they aged out (Phase 1 review, November 28, 2026).
+ */
+export async function waitingReplies({ instantly, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), signal, answered = new Set() } = {}) {
   const since = new Date(now() - windowDays * 86_400_000).toISOString();
   const inbox = [];
   let cursor = null;
@@ -69,7 +74,8 @@ export async function waitingReplies({ instantly, now = () => Date.now(), sleep 
     const kept = newest.get(thread);
     if (!kept || timeOf(email) > timeOf(kept)) newest.set(thread, email);
   }
-  const candidates = [...newest.values()].filter(needsAnswer).sort((a, b) => (timeOf(a) || 0) - (timeOf(b) || 0));
+  const candidates = [...newest.values()].filter(needsAnswer).filter(reply => !answered.has(String(reply.id ?? '')))
+    .sort((a, b) => (timeOf(a) || 0) - (timeOf(b) || 0));
   const waiting = [];
   let checked = 0;
   for (const reply of candidates.slice(0, threadsAtMost)) {
@@ -78,7 +84,7 @@ export async function waitingReplies({ instantly, now = () => Date.now(), sleep 
     const query = reply.thread_id ? { search: `thread:${reply.thread_id}` } : { lead: lower(reply.lead ?? reply.from_address_email) };
     const thread = await instantly.unibox({ ...query, sort_order: 'desc', limit: 20 }, { signal });
     checked += 1;
-    if (answeredIn(thread.items, reply)) continue;
+    if (answeredIn(thread.items, reply)) { if (reply.id) answered.add(String(reply.id)); continue; }
     const at = timeOf(reply);
     waiting.push({ id: String(reply.id ?? ''), email: lower(reply.lead ?? reply.from_address_email), campaignId: reply.campaign_id ?? null,
       at: Number.isFinite(at) ? new Date(at).toISOString() : null });
