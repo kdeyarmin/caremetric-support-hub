@@ -169,7 +169,10 @@ Customer growth → Answer Instantly replies with the AI team** is on (it is by 
 2. It reads what they want, with your fact sheet and sales playbook, the same way it answers prospects in Communications.
 3. "No thanks", "not interested" or "stop": the address goes on the do-not-contact list, and nothing is sent.
 4. A request for the free county report: Intel emails the report for the lead's county, once per address and state, and the answer
-   says it is on its way.
+   says it is on its way. The Hub asks through Intel's signed route (`POST /api/hub/county-report`, Intel's
+   docs/HUB_MARKETING_FEED.md "County report"), which allows the Hub 120 reports an hour; the public form's endpoint, used before,
+   allows each caller five an hour, so the sixth "yes" in an hour got no report. The public endpoint is used only when Intel's feed is
+   not set up or Intel's release has no signed route yet.
 5. Any other question: it writes an answer that must pass every check on a sales answer (no demo or call, no price that is not on
    the fact sheet, no promise, no named competitor, links only to CareMetric's own pages). Instantly sends it from the same mailbox,
    in the same thread, signed the way your campaign email was (without "Dr." for your local nursing homes).

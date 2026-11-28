@@ -280,7 +280,7 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
           report = 'already_sent';
         } else {
           const utmCampaign = utmCampaigns(context.state)[context.segment] ?? `${context.state.toLowerCase()}-starter`;
-          const sent = await sendCountyReport({ state: context.state, countyFips: fips, email: lead, utmCampaign, fetchImpl, signal });
+          const sent = await sendCountyReport({ state: context.state, countyFips: fips, email: lead, utmCampaign, fetchImpl, signal, feed });
           if (!sent.sent) {
             await store.releaseReport(lead, context.state).catch(() => false);
             return ownerNeeded('report_failed', `they asked for the county report, but Intel could not send it (${sent.why}), so neither the report nor an answer was sent. Send it from Intel and answer them.`);

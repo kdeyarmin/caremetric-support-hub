@@ -83,14 +83,22 @@ export function replyKey(item) {
 }
 
 /**
- * Asks Intel to email the county report to the person who said yes, as the Pennsylvania workflows do. { sent: true } or { sent: false, why }.
+ * Asks Intel to email the county report to the person who said yes. { sent: true } or { sent: false, why }. With Intel's feed (`feed`,
+ * growth/intel-feed.mjs) it asks through the signed route, which has the Hub's own caps; the public form's endpoint allows each caller
+ * five an hour, and every request comes from this one server, so the sixth yes in an hour got no report. The public endpoint is used
+ * only when the feed is not set up or Intel's release has no signed route yet.
  */
-export async function sendCountyReport({ state, countyFips, email, utmCampaign, fetchImpl = globalThis.fetch, signal } = {}) {
+export async function sendCountyReport({ state, countyFips, email, utmCampaign, fetchImpl = globalThis.fetch, signal, feed = null } = {}) {
   if (!/^[A-Z]{2}$/.test(state ?? '') || !/^\d{5}$/.test(countyFips ?? '')) return { sent: false, why: 'no_county' };
+  const attribution = { utmSource: 'cold-email', utmMedium: 'email', utmCampaign, utmContent: 'reply-yes' };
+  if (typeof feed?.countyReport === 'function') {
+    const answer = await feed.countyReport({ state, countyFips, email, attribution, signal });
+    if (!answer?.missing) return answer;
+  }
   let response;
   try {
     response = await fetchImpl(countyReportUrl, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'CareMetric-Hub/1.0 (+https://help.caremetric.ai)' },
-      body: JSON.stringify({ state, county_fips: countyFips, email, attribution: { utmSource: 'cold-email', utmMedium: 'email', utmCampaign, utmContent: 'reply-yes' } }),
+      body: JSON.stringify({ state, county_fips: countyFips, email, attribution }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000) });
   } catch (error) {
     if (signal?.aborted) throw error;

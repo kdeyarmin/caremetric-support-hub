@@ -409,7 +409,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     if (item.kind === 'reply' && item.answer === 'yes' && !target.reportSent) {
       if (!(await store.reportClaim(target.id))) return { accepted: 1, recorded: 'reply' };
       const segmentUtm = utmCampaigns(target.state)[target.segment] ?? `${target.state.toLowerCase()}-starter`;
-      const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal });
+      const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal, feed });
       await tell({ severity: report.sent ? 'info' : 'warning', attention: report.sent ? 'update' : 'now',
         subject: report.sent ? `${who} asked for the county report: sent` : `${who} asked for the county report`,
         body: report.sent ? `${who} replied yes in ${campaignWords}. Intel emailed the free ${target.county ?? ''} County report. A short thank-you in ${where} is welcome.`

@@ -19,6 +19,8 @@ export const intelFeedContract = 'caremetric.marketing-feed.v1';
 export const intelReportViewsUrl = 'https://www.caremetricintel.com/api/hub/report-views';
 /** Which states Intel has verified, and why not for the rest (Intel docs/HUB_MARKETING_FEED.md "State readiness"). */
 export const intelStateReadinessUrl = 'https://www.caremetricintel.com/api/hub/state-readiness';
+/** The free county report for a prospect who said yes (Intel docs/HUB_MARKETING_FEED.md "County report"), signed like the feed. */
+export const intelCountyReportUrl = 'https://www.caremetricintel.com/api/hub/county-report';
 /** The feed allows 60 requests a minute per caller; pages are read at most one a second. */
 export const intelFeedPaceMs = 1100;
 const maxBytes = 2_000_000;
@@ -132,7 +134,7 @@ async function readJson(response) {
  * Readiness makes no request.
  */
 export function intelFeedReader({ features = null, enabled = false, key = '', fetchImpl = fetch, now = Date.now, timeoutMs = 30_000, url = intelFeedUrl, viewsUrl = intelReportViewsUrl,
-  readinessUrl = intelStateReadinessUrl } = {}) {
+  readinessUrl = intelStateReadinessUrl, countyReportUrl = intelCountyReportUrl } = {}) {
   const readiness = () => ({ declared: features?.has?.(intelFeedFeature) === true, enabled: live(enabled) === true, signing: validKey(key) });
   const configured = () => Object.values(readiness()).every(Boolean);
   async function call(body, schema, { signal, target = url, timeout = timeoutMs } = {}) {
@@ -190,6 +192,29 @@ export function intelFeedReader({ features = null, enabled = false, key = '', fe
      * Which states Intel has verified: { checkedAt, verified, total, unreadable, states: { PA: { status, gaps, partial, reviewDue, counties,
      * homes, reviews } } }. Intel runs its 50-state audit for it (kept ten minutes there), so it may take up to a minute.
      */
+    /**
+     * Asks Intel to email the free county report to someone who asked for it: { sent: true }, { sent: false, why }, or { missing: true }
+     * when this route can't be used (the feed is not set up, or an Intel release without the route answers 404 with no message), so the
+     * caller asks through the public form instead (outreach/webhook.mjs sendCountyReport). Never throws but for the caller's own abort.
+     */
+    async countyReport({ state, countyFips, email, attribution, signal } = {}) {
+      if (!configured()) return { missing: true };
+      const raw = JSON.stringify({ state, county_fips: countyFips, email, ...(attribution ? { attribution } : {}) });
+      const timestamp = String(Math.floor(now() / 1000));
+      let response;
+      try {
+        response = await fetchImpl(countyReportUrl, { method: 'POST', redirect: 'error', cache: 'no-store',
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CareMetric-Timestamp': timestamp,
+            'X-CareMetric-Signature': leadSignature(key, timestamp, raw) }, body: raw });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return { sent: false, why: 'unreachable' };
+      }
+      const body = await readJson(response).catch(() => null);
+      if (response.status === 404 && !(body && typeof body.message === 'string')) return { missing: true };
+      return response.ok ? { sent: true } : { sent: false, why: `status_${response.status}` };
+    },
     async stateReadiness({ signal } = {}) {
       const answer = await call({}, readinessSchema, { signal, target: readinessUrl, timeout: Math.max(timeoutMs, 90_000) });
       return { checkedAt: answer.at, verified: answer.verified, total: answer.total, unreadable: answer.unreadable,

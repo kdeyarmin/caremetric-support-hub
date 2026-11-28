@@ -59,6 +59,21 @@ describe('what a reply says', () => {
       attribution: { utmSource: 'cold-email', utmMedium: 'email', utmCampaign: 'oh-snf', utmContent: 'reply-yes' } });
     expect(await sendCountyReport({ state: 'OH', countyFips: null, email: 'x@y.org', fetchImpl })).toEqual({ sent: false, why: 'no_county' });
   });
+
+  it('asks through Intel\'s signed route when the feed is set up, and falls back to the public form only while that route is missing', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, body: null }));
+    const signed = { countyReport: vi.fn(async () => ({ sent: true })) };
+    expect(await sendCountyReport({ state: 'OH', countyFips: '39061', email: 'jane@valley.org', utmCampaign: 'oh-snf', fetchImpl, feed: signed })).toEqual({ sent: true });
+    expect(signed.countyReport).toHaveBeenCalledWith(expect.objectContaining({ state: 'OH', countyFips: '39061', email: 'jane@valley.org',
+      attribution: { utmSource: 'cold-email', utmMedium: 'email', utmCampaign: 'oh-snf', utmContent: 'reply-yes' } }));
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const refused = { countyReport: vi.fn(async () => ({ sent: false, why: 'status_429' })) };
+    expect(await sendCountyReport({ state: 'OH', countyFips: '39061', email: 'jane@valley.org', utmCampaign: 'oh-snf', fetchImpl, feed: refused })).toEqual({ sent: false, why: 'status_429' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const missing = { countyReport: vi.fn(async () => ({ missing: true })) };
+    expect(await sendCountyReport({ state: 'OH', countyFips: '39061', email: 'jane@valley.org', utmCampaign: 'oh-snf', fetchImpl, feed: missing })).toEqual({ sent: true });
+    expect(fetchImpl.mock.calls[0][0]).toBe('https://www.caremetricintel.com/api/public/county-report');
+  });
 });
 
 describe('Instantly', () => {

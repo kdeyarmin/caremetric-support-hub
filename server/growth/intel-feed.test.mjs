@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { intelFeedFeature, intelFeedReader, intelFeedUrl } from './intel-feed.mjs';
+import { intelCountyReportUrl, intelFeedFeature, intelFeedReader, intelFeedUrl } from './intel-feed.mjs';
 import { leadSignature } from '../leads.mjs';
 
 const key = 'feed-secret-0123456789abcdef0123456789';
@@ -144,5 +144,31 @@ describe('state readiness', () => {
       reviewDue: null, counties: 9, homes: 96, reviews: { licensing: false, coverage: true, workflows: false } });
     await expect(reader(answer({ contract: 'caremetric.state-readiness.v1', at: 'x', verified: 0, total: 1, unreadable: false, states: [{ state: 'PA', status: 'great' }] }))
       .stateReadiness()).rejects.toMatchObject({ code: 'feed_response_invalid' });
+  });
+});
+
+describe('county report', () => {
+  const ask = { state: 'OH', countyFips: '39061', email: 'jane@valley.org', attribution: { utmSource: 'cold-email', utmCampaign: 'oh-snf' } };
+
+  it('asks Intel to email the report through the signed route and says whether it went', async () => {
+    const fetchImpl = answer({ ok: true, sent: true, message: 'Your report for Hamilton County, OH is on its way.' });
+    expect(await reader(fetchImpl).countyReport(ask)).toEqual({ sent: true });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(intelCountyReportUrl);
+    expect(JSON.parse(init.body)).toEqual({ state: 'OH', county_fips: '39061', email: 'jane@valley.org', attribution: ask.attribution });
+    expect(init.headers['X-CareMetric-Signature']).toBe(leadSignature(key, init.headers['X-CareMetric-Timestamp'], init.body));
+    expect(await reader(answer({ message: 'That address has been sent several reports this hour.', sent: false }, 429)).countyReport(ask))
+      .toEqual({ sent: false, why: 'status_429' });
+    expect(await reader(answer({ message: "We don't have data for that county yet.", sent: false }, 404)).countyReport(ask))
+      .toEqual({ sent: false, why: 'status_404' });
+  });
+
+  it('says the route is missing for an Intel release without it, or a feed not set up, so the caller uses the public form', async () => {
+    const html = vi.fn(async () => new Response('<!doctype html><title>Not found</title>', { status: 404, headers: { 'Content-Type': 'text/html' } }));
+    expect(await reader(html).countyReport(ask)).toEqual({ missing: true });
+    const none = vi.fn();
+    expect(await reader(none, { key: '' }).countyReport(ask)).toEqual({ missing: true });
+    expect(none).not.toHaveBeenCalled();
+    expect(await reader(vi.fn(async () => { throw new TypeError('fetch failed'); })).countyReport(ask)).toEqual({ sent: false, why: 'unreachable' });
   });
 });
