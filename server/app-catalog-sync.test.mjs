@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_CATALOG_CONTRACT, FOR_PLAN_KEY, REVIEWED_PRICE_MOVES, REVIEWED_RENAMES, deterministicKey, migrationFor, parseAppCatalog, planCatalogSync, reviewedMove } from './app-catalog-sync.mjs';
-import { platformBilling } from './billing.mjs';
+import { auditName, billingAuditProblem, platformBilling } from './billing.mjs';
 import { FOUNDERS_FOLLOW_APPS, followFoundersReplacements, foundersAmounts, foundersFollowProducts, foundersPrice } from './founders-sale.mjs';
 import { intelFactsFromCatalog, intelReviewedFacts, products as facts, resetAppCatalogFacts } from './agents/content/facts.mjs';
 import { STRIPE_ACCOUNT_ID } from './stripe.mjs';
@@ -332,10 +332,20 @@ describe('syncing Stripe from Intel\'s catalog', () => {
       if (init.method === 'GET' && pathname === '/v1/prices') return json({ object: 'list', data: stripe.prices.filter(price => price.product === searchParams.get('product')), has_more: false });
       if (init.method === 'GET' && pathname.startsWith('/v1/prices/')) return json(stripe.prices.find(price => price.id === pathname.split('/').pop()));
       if (init.method === 'GET' && pathname.startsWith('/v1/products/')) return json(stripe.products.find(product => product.id === pathname.split('/').pop()));
-      // Who is on a price, when a lower one moves them (migrateSubscribers): nobody in these tests.
+      // Who is on a price, when a lower one moves them (migrateSubscribers, reconcilePriceMoves): nobody, unless a test says.
       if (init.method === 'GET' && pathname === '/v1/subscriptions') {
         subscriptionLists.push(searchParams.get('price'));
-        return json({ object: 'list', data: [], has_more: false });
+        const on = (stripe.subscriptions ?? []).filter(sub => sub.items.data.some(item => item.price.id === searchParams.get('price')));
+        return json({ object: 'list', data: on, has_more: false });
+      }
+      if (init.method === 'GET' && pathname.startsWith('/v1/subscriptions/')) return json((stripe.subscriptions ?? []).find(sub => sub.id === pathname.split('/').pop()));
+      if (init.method === 'POST' && pathname.startsWith('/v1/subscription_items/')) {
+        const form = new URLSearchParams(init.body);
+        posts.push({ path: pathname, key: init.headers['Idempotency-Key'], form });
+        if (stripe.declineMoves && stripe.declineMoves-- > 0) return { ok: false, status: 402, json: async () => ({ error: { type: 'card_error', message: 'Your card was declined.' } }) };
+        const item = (stripe.subscriptions ?? []).flatMap(sub => sub.items.data).find(entry => entry.id === pathname.split('/').pop());
+        item.price = stripe.prices.find(price => price.id === form.get('price'));
+        return json(item);
       }
       if (init.method === 'POST' && pathname === '/v1/products') {
         const form = new URLSearchParams(init.body);
@@ -366,7 +376,8 @@ describe('syncing Stripe from Intel\'s catalog', () => {
         const form = new URLSearchParams(init.body);
         posts.push({ path: pathname, key: init.headers['Idempotency-Key'], form });
         const price = stripe.prices.find(item => item.id === pathname.split('/').pop());
-        price.active = form.get('active') === 'true';
+        if (form.has('active')) price.active = form.get('active') === 'true';
+        Object.assign(price.metadata, metadataOf(form));
         return json(price);
       }
       throw new Error(`Unexpected Stripe request ${init.method} ${pathname}`);
@@ -376,7 +387,12 @@ describe('syncing Stripe from Intel\'s catalog', () => {
       if (sql.includes('billing_set_account') || sql.includes('billing_lock')) return { rows: [] };
       if (sql.includes('pg_try_advisory_xact_lock')) return { rows: [{ ok: true }] };
       if (sql.includes('billing_sync')) return { rows: [{ outcome: 'applied' }] };
-      if (sql.includes('billing_audit')) { audits.push({ action: params[1], metadata: JSON.parse(params[4]) }); return { rows: [] }; }
+      if (sql.includes('billing_audit')) {
+        // The database's own rule, so a row production would refuse fails here too.
+        const problem = billingAuditProblem(params[1], JSON.parse(params[4]));
+        if (problem) throw Object.assign(new Error('Billing audit carries states, amounts and identifiers only.'), { code: '22023', problem });
+        audits.push({ action: params[1], metadata: JSON.parse(params[4]) }); return { rows: [] };
+      }
       if (sql.includes('billing_lookup')) {
         const [kind, id] = params;
         if (kind === 'app') return { rows: [{ v: { id: '00000000-0000-4000-8000-000000000006', slug: id } }] };
@@ -453,6 +469,58 @@ describe('syncing Stripe from Intel\'s catalog', () => {
     expect(higher.subscriptionLists).toEqual([]);
   });
 
+  it('moves the people a lower price missed on a later sync, and stops looking once nobody is left on the old price', async () => {
+    const objects = stripeObjects({ addons: true });
+    const current = objects.prices.find(price => price.id === STRIPE_PLANS.starter.month[0]);
+    // An earlier, higher price this one replaced, with one subscriber the first move did not reach.
+    objects.prices.push({ ...structuredClone(current), id: 'price_starter_old', active: false, unit_amount: current.unit_amount + 5000, metadata: { ...current.metadata } });
+    Object.assign(current.metadata, { hub_replaces: 'price_starter_old', hub_migrate: 'no_proration' });
+    objects.subscriptions = [{ id: 'sub_left', object: 'subscription', status: 'active', customer: 'cus_1', livemode: false, metadata: { app: 'caremetric-intel' },
+      items: { object: 'list', has_more: false, data: [{ id: 'si_left', object: 'subscription_item', quantity: 1, price: objects.prices.at(-1) }] } }];
+    objects.declineMoves = 1;
+    const t = harness(objects);
+    expect((await t.sync()).moves).toEqual({ checked: 1, migrated: 0, failed: 1, pending: 1 });
+    expect(t.log.warn).toHaveBeenCalledWith(expect.stringMatching(/1 subscription items are still on price price_starter_old/));
+    expect(current.metadata.hub_moved).toBeUndefined();
+    // The next sync asks again with its own request key, moves the subscriber without proration, and marks the move done.
+    expect((await t.sync()).moves).toEqual({ checked: 1, migrated: 1, failed: 0, pending: 0 });
+    const moves = t.posts.filter(post => post.path === '/v1/subscription_items/si_left');
+    expect(moves.map(post => [post.form.get('price'), post.form.get('proration_behavior')])).toEqual([[current.id, 'none'], [current.id, 'none']]);
+    expect(moves[1].key).toBe(`hub-price-move-${deterministicKey('caremetric-intel', 'price_starter_old', current.id, 'si_left', String(Math.floor(Date.now() / 3_600_000)))}`);
+    expect(current.metadata.hub_moved).toBe('done');
+    expect(current.active).toBe(true);
+    expect(t.audits.filter(entry => entry.action === 'billing.price.migrate').map(entry => entry.metadata))
+      .toEqual([{ source: 'reconcile', price_from: 'price_starter_old', price_to: current.id, migrated: 0, failed: 1 },
+        { source: 'reconcile', price_from: 'price_starter_old', price_to: current.id, migrated: 1, failed: 0 }]);
+    // Done: the old price is not read again.
+    const lists = t.subscriptionLists.length;
+    expect((await t.sync()).moves).toEqual({ checked: 0, migrated: 0, failed: 0, pending: 0 });
+    expect(t.subscriptionLists.length).toBe(lists);
+  });
+
+  it('never moves anyone onto a price that was meant to be grandfathered, or onto a higher one', async () => {
+    const objects = stripeObjects({ addons: true });
+    const current = objects.prices.find(price => price.id === STRIPE_PLANS.starter.month[0]);
+    objects.prices.push({ ...structuredClone(current), id: 'price_starter_lower', active: false, unit_amount: current.unit_amount - 1000, metadata: { ...current.metadata } });
+    Object.assign(current.metadata, { hub_replaces: 'price_starter_lower', hub_migrate: 'no_proration' });
+    const growth = objects.prices.find(price => price.id === STRIPE_PLANS.growth.month[0]);
+    objects.prices.push({ ...structuredClone(growth), id: 'price_growth_old', active: false, unit_amount: growth.unit_amount + 1000, metadata: { ...growth.metadata } });
+    Object.assign(growth.metadata, { hub_replaces: 'price_growth_old', hub_migrate: 'grandfather' });
+    const t = harness(objects);
+    expect((await t.sync()).moves).toEqual({ checked: 0, migrated: 0, failed: 0, pending: 0 });
+    expect(t.subscriptionLists).toEqual([]);
+  });
+
+  it('records on a replacement whether its subscribers move, and never carries a finished move over', async () => {
+    const objects = stripeObjects({ addons: true });
+    Object.assign(objects.prices.find(price => price.id === STRIPE_PLANS.starter.month[0]).metadata, { hub_moved: 'done' });
+    const t = harness(objects);
+    await t.sync({ 'starter.month': 9900 });
+    const created = t.posts.find(post => post.path === '/v1/prices');
+    expect(created.form.get('metadata[hub_migrate]')).toBe('no_proration');
+    expect(created.form.has('metadata[hub_moved]')).toBe(false);
+  });
+
   it('replaces a changed add-on price, priced per unit like the one it replaces', async () => {
     const t = harness(stripeObjects({ addons: true }));
     expect(await t.sync({ 'extra_branch.month': 10900 })).toMatchObject({ ok: true, applied: 1 });
@@ -502,7 +570,9 @@ describe('syncing Stripe from Intel\'s catalog', () => {
     const audited = t.audits.filter(entry => entry.action === 'billing.catalog.rename');
     expect(audited).toHaveLength(6);
     expect(audited.find(entry => entry.metadata.product === STRIPE_PLANS.growth.product).metadata).toEqual({
-      source: 'app_catalog', version: CURRENT.version, entitlement: 'growth', product: STRIPE_PLANS.growth.product, from: 'CareMetric Intel Growth', to: 'CareMetric Intel Team' });
+      source: 'app_catalog', version: CURRENT.version, entitlement: 'growth', product: STRIPE_PLANS.growth.product, from: 'CareMetric-Intel-Growth', to: 'CareMetric-Intel-Team' });
+    expect(audited.find(entry => entry.metadata.plan === 'starter').metadata).toMatchObject({ from: 'Extra-seat-Starter', to: 'Additional-marketer-Local' });
+    expect(t.log.warn).not.toHaveBeenCalledWith(expect.stringMatching(/could not be renamed/));
     expect(t.log.warn).not.toHaveBeenCalledWith(expect.stringMatching(/rename it on the Billing page/));
     // The next run finds them renamed; a retried first run sends the same requests.
     const before = t.posts.length;
@@ -564,5 +634,23 @@ describe('syncing Stripe from Intel\'s catalog', () => {
       type: 'recurring', recurring: { interval: 'month', interval_count: 1 }, metadata: { app: 'caremetric-intel', hub_replaces: STRIPE_PLANS.starter.month[0] }, livemode: false });
     expect(await t.billing.refreshFounders()).toBe(1);
     expect(foundersPrice('price_starter_later')).toMatchObject({ app: 'caremetric-intel', amount: 37900 });
+  });
+});
+
+
+describe('billing audit rule', () => {
+  it('follows the database function, so a row the database refuses fails in tests too', () => {
+    const sql = readFileSync(new URL('../supabase/migrations/20261027120000_platform_billing.sql', import.meta.url), 'utf8');
+    // The same three patterns as private.billing_audit.
+    expect(sql).toContain("p_action !~ '^billing(\\.[a-z_]+){1,3}$'");
+    expect(sql).toContain("e.key !~ '^[a-z_]{1,40}$'");
+    expect(sql).toContain("(e.value#>>'{}') ~ '^[A-Za-z0-9_.:-]{0,255}$'");
+    expect(billingAuditProblem('billing.catalog.rename', { product: 'prod_1', to: 'CareMetric Intel Team' })).toBe('invalid_value:to');
+    expect(billingAuditProblem('billing.catalog.rename', { product: 'prod_1', to: auditName('Additional marketer (Multi-state)') })).toBeNull();
+    expect(auditName('Additional marketer (Multi-state)')).toBe('Additional-marketer-Multi-state');
+    expect(billingAuditProblem('billing.Catalog', {})).toBe('invalid_action');
+    expect(billingAuditProblem('billing.catalog.sync', { Bad: 1 })).toBe('invalid_key:Bad');
+    expect(billingAuditProblem('billing.catalog.sync', { nested: { a: 1 } })).toBe('invalid_value:nested');
+    expect(billingAuditProblem('billing.catalog.sync', Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`k_${'a'.repeat(i)}`, 1])))).toBe('too_many_keys');
   });
 });

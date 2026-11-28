@@ -211,6 +211,18 @@ describe('agent scheduler', () => {
     expect(logs.join()).not.toContain('db down');
   });
 
+  // Review of November 28, C5: a step that kept failing was swallowed here, so its tick never failed and nobody was told.
+  it('counts a failing step as a background failure and clears it when the step works again', async () => {
+    const failures = { failed: vi.fn(async () => {}), cleared: vi.fn(async () => {}) };
+    const { scheduler, store } = fixture({ failures });
+    store.maintenance.mockRejectedValueOnce(Object.assign(new Error('db down'), { code: '57014' }));
+    await scheduler.tick();
+    expect(failures.failed).toHaveBeenCalledWith('agents.maintenance', "The AI team's housekeeping", expect.objectContaining({ code: '57014' }), { quiet: true });
+    expect(failures.cleared).toHaveBeenCalledWith('agents.fire');
+    await scheduler.tick();
+    expect(failures.cleared).toHaveBeenCalledWith('agents.maintenance');
+  });
+
   it('runs claimed tasks side by side', async () => {
     const order = [];
     const handler = async current => { order.push(`start ${current.id}`); await new Promise(resolve => setTimeout(resolve, 20)); order.push(`end ${current.id}`); return {}; };

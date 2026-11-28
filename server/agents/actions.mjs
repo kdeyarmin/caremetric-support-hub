@@ -31,7 +31,14 @@ export const recordOnlyExecutors = Object.freeze({
 /** Marks an executor that needs the owner's live session. */
 export const sessionExecutor = executor => Object.assign(executor, { requiresSession: true });
 
-export function actionExecutor({ store, executors = {}, log = line => console.warn(line) }) {
+/**
+ * A social post that failed tells the owner (review of November 28, 2026, A1): nine posts failed in the fortnight before, Meta's
+ * meta_invalid_request among them, and only the two LinkedIn token refusals said so (their own email brings the post to paste).
+ */
+const socialPostKinds = new Set(['social.post', 'social.founder_post']);
+const toldElsewhere = new Set(['linkedin_token_invalid', 'linkedin_permission', 'approval_required', 'action_deferred']);
+
+export function actionExecutor({ store, executors = {}, log = line => console.warn(line), notifier = null }) {
   const needsSession = kind => executors[kind]?.requiresSession === true;
   const sessionKinds = () => Object.keys(executors).filter(needsSession);
 
@@ -71,6 +78,14 @@ export function actionExecutor({ store, executors = {}, log = line => console.wa
         }
         result = { error: code, ...linkedinFailureDetails(error) };
         log(JSON.stringify({ event: 'hub_agent_action_error', action_id: execution.id, agent: execution.agentKey, kind: execution.kind, code: result.error, ...linkedinFailureDetails(error) }));
+        if (socialPostKinds.has(execution.kind) && !toldElsewhere.has(code) && typeof notifier?.send === 'function') {
+          const where = execution.input?.platform ? String(execution.input.platform).replace(/[^a-z]/g, '') : 'social';
+          await notifier.send({ severity: 'warning', attention: 'now', agentKey: execution.agentKey ?? null, taskId: execution.taskId ?? null,
+            subject: `An approved ${where === 'social' ? 'social' : where} post failed`,
+            body: `An approved ${execution.kind === 'social.founder_post' ? 'post for your LinkedIn profile' : `${where} post`} could not be published (${code.replaceAll('_', ' ')}). `
+              + 'It is marked failed on the AI team page, with the post, so you can fix the connection (Settings → Social media) or publish it yourself.',
+            dedupeKey: `social:failed:${execution.id}` }).catch(() => log(JSON.stringify({ event: 'hub_social_failure_unsent', action_id: execution.id })));
+        }
       }
     }
     await store.completeExecution(execution.id, ok, result, execution.execution ?? null);

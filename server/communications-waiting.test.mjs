@@ -1,0 +1,61 @@
+import { describe, expect, it, vi } from 'vitest';
+import { communicationsWaiting, unansweredFeature, waitingReminder } from './communications-waiting.mjs';
+
+// Review of November 28, 2026, U1: 14 of 16 emails in Communications had no answer, and nothing reminded anyone after the first alert.
+
+const at = iso => Date.parse(iso);
+const answer = {
+  count: 3,
+  newest: '2026-11-24T18:00:00+00:00',
+  oldest: [
+    { reference: 1042, channel: 'email', receivedAt: '2026-11-15T14:10:00+00:00' },
+    { reference: 1047, channel: 'web_form', receivedAt: '2026-11-20T16:00:00+00:00' },
+  ],
+};
+
+describe('the unanswered conversations reminder', () => {
+  it('lists the oldest by reference and channel only, and says how many more there are', () => {
+    const reminder = waitingReminder(answer, { now: at('2026-11-28T15:00:00Z'), waitHours: 8 });
+    expect(reminder).toMatchObject({ severity: 'warning', attention: 'now', subject: '3 customer messages are waiting for an answer',
+      dedupeKey: 'communications-waiting:2026-11-28:2026-11-24T18:00:00.000Z' });
+    expect(reminder.body).toContain('- #1042, email, waiting since');
+    expect(reminder.body).toContain('- #1047, web form, waiting since');
+    expect(reminder.body).toContain('…and 1 more, newer.');
+    expect(reminder.body).toContain('8 hours or more');
+  });
+
+  it('says nothing when nothing waits, or outside 7:00 to 21:00 Eastern', () => {
+    expect(waitingReminder({ count: 0, oldest: [] }, { now: at('2026-11-28T15:00:00Z') })).toBeNull();
+    expect(waitingReminder(answer, { now: at('2026-11-28T11:30:00Z') })).toBeNull(); // 6:30 Eastern
+    expect(waitingReminder(answer, { now: at('2026-11-29T02:30:00Z') })).toBeNull(); // 21:30 Eastern
+  });
+
+  it('is sent again the next day, and when a newer conversation joins the list', () => {
+    const first = waitingReminder(answer, { now: at('2026-11-28T15:00:00Z') });
+    const nextDay = waitingReminder(answer, { now: at('2026-11-29T15:00:00Z') });
+    const joined = waitingReminder({ ...answer, count: 4, newest: '2026-11-28T09:00:00+00:00' }, { now: at('2026-11-28T18:00:00Z') });
+    expect(new Set([first.dedupeKey, nextDay.dedupeKey, joined.dedupeKey]).size).toBe(3);
+    expect(waitingReminder(answer, { now: at('2026-11-28T19:00:00Z') }).dedupeKey).toBe(first.dedupeKey);
+  });
+
+  it('reads the setting live, keeps it in range and tells the owner', async () => {
+    const store = { waiting: vi.fn(async () => answer) };
+    const notify = vi.fn(async () => {});
+    let hours = 500;
+    const watch = communicationsWaiting({ store, notify, features: new Set([unansweredFeature]), waitHours: () => hours, now: () => at('2026-11-28T15:00:00Z') });
+    expect(await watch.tick()).toEqual({ waiting: 3, reminded: true });
+    expect(store.waiting).toHaveBeenLastCalledWith(72, 10);
+    hours = 4;
+    await watch.tick();
+    expect(store.waiting).toHaveBeenLastCalledWith(4, 10);
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for the database to declare it, and reads nothing at night', async () => {
+    const store = { waiting: vi.fn(async () => answer) };
+    expect(await communicationsWaiting({ store, features: new Set() }).tick()).toEqual({ skipped: 'not_declared' });
+    expect(await communicationsWaiting({ store, features: new Set([unansweredFeature]), now: () => at('2026-11-28T08:00:00Z') }).tick())
+      .toEqual({ skipped: 'quiet_hours' });
+    expect(store.waiting).not.toHaveBeenCalled();
+  });
+});

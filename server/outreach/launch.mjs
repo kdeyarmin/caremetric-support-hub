@@ -21,6 +21,7 @@
  * replies (replies.mjs) while Settings → Customer growth → "Answer Instantly replies with the AI team" is on; with it off, every reply a
  * person must answer alerts the owner. Either way unanswered.mjs reminds the owner, every half hour, of each reply still without an
  * answer in Instantly's Unibox (owner, 2026-11-28: "make sure all emails and replies are answered"). Nothing is sent before Launch.
+ * An opt-out through any Hub email reaches Instantly's blocklist within five minutes (optouts.mjs), the hand-built campaigns included.
  */
 import { live } from '../live.mjs';
 import { nursingHomes } from './cms.mjs';
@@ -53,7 +54,7 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
   localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
-  warmupDays = defaultWarmupDays, intelWaitMs = 8_000 }) {
+  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -332,7 +333,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   async function board(base) {
     const services = readiness();
     const boxes = list(senders);
-    const [mailboxRead, campaignRead, intelRead] = await Promise.all([
+    const [mailboxRead, campaignRead, intelRead, optOutRead] = await Promise.all([
       instantly?.configured && typeof instantly.mailboxes === 'function' && boxes.length
         ? cachedRead(`mailboxes:${boxes.join(',')}`, 60_000, () => instantly.mailboxes(boxes)).then(value => ({ value }), error => ({ error: failed(error) }))
         : { value: [], skipped: true },
@@ -340,6 +341,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
         ? cachedRead('analytics', 60_000, () => instantly.analytics()).then(value => ({ value }), error => ({ error: failed(error) })) : { value: {}, skipped: true },
       feed?.configured && typeof feed.stateReadiness === 'function'
         ? cachedRead('intel', 600_000, () => feed.stateReadiness(), { waitMs: intelWaitMs }).then(value => ({ value }), error => ({ error: failed(error) })) : { value: null, skipped: true },
+      // Opt-outs told to Instantly's blocklist (optouts.mjs): null before its migration or when it cannot be read.
+      typeof optOuts?.summary === 'function' ? optOuts.summary().catch(() => null) : null,
     ]);
     const mailboxes = mailboxesState(mailboxRead.value ?? [], { now: now(), warmupDays: number(warmupDays, defaultWarmupDays, 0, 60) });
     const figures = campaignRead.value ?? {};
@@ -348,7 +351,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       return [segment, { ...campaign, ...(live ? { live: { ...live, words: campaignStatusWords[live.status] ?? 'Unknown' } } : {}) }];
     })) }));
     const states = Object.entries(stateNames).filter(([code]) => isState(code)).map(([code, name]) => ({ code, name }));
-    return { ...base, launches, services: { ...services, controls: controls(), warmupDays: number(warmupDays, defaultWarmupDays, 0, 60) }, states,
+    return { ...base, launches, services: { ...services, controls: controls(), warmupDays: number(warmupDays, defaultWarmupDays, 0, 60), optOuts: optOutRead ?? null }, states,
       mailboxes: { ...mailboxes, ...(mailboxRead.error ? { error: mailboxRead.error } : {}) },
       reads: { instantly: campaignRead.error ?? (campaignRead.skipped ? 'not_configured' : 'ok'), mailboxes: mailboxRead.error ?? (mailboxRead.skipped ? 'not_configured' : 'ok'),
         intel: intelRead.error ?? (intelRead.skipped ? 'not_configured' : 'ok'), intelCheckedAt: intelRead.value?.checkedAt ?? null },
@@ -409,7 +412,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     if (item.kind === 'reply' && item.answer === 'yes' && !target.reportSent) {
       if (!(await store.reportClaim(target.id))) return { accepted: 1, recorded: 'reply' };
       const segmentUtm = utmCampaigns(target.state)[target.segment] ?? `${target.state.toLowerCase()}-starter`;
-      const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal });
+      const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal, feed });
       await tell({ severity: report.sent ? 'info' : 'warning', attention: report.sent ? 'update' : 'now',
         subject: report.sent ? `${who} asked for the county report: sent` : `${who} asked for the county report`,
         body: report.sent ? `${who} replied yes in ${campaignWords}. Intel emailed the free ${target.county ?? ''} County report. A short thank-you in ${where} is welcome.`

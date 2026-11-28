@@ -387,6 +387,18 @@ declared, the `outreach.warmup_days` setting exists, and the owner's pause and r
 owner session, a launched state and an audit record, and is closed to `anon` and `service_role`. It fails closed. The Hub server offers
 Pause and Resume only when the feature is declared ([State launches](STATE_LAUNCHES.md)).
 
+`20261128230100_instantly_optouts_contract.sql` declares `platform.agents.instantly-optouts.v1` only after state launches are declared,
+the `outreach.instantly_optouts` setting exists, `private.instantly_blocks` is closed to every role with row level security, the
+sweep's functions (`private.outreach_block_next`, `private.outreach_block_done`, `private.outreach_block_counts`) and
+`private.state_launch_event` are the Hub server's alone and require its connection, the sweep reads the suppression and do-not-contact
+lists for every address the Hub holds, a block is audited, and an opt-out Instantly reports is queued for Instantly's blocklist. It
+fails closed. The Hub server sends opt-outs to Instantly only when the feature is declared ([State launches](STATE_LAUNCHES.md#opt-outs-reach-instantly)).
+
+`20261129100100_unanswered_reminders_contract.sql` declares `support.unanswered-reminders.v1` only after the
+`support.unanswered_hours` setting exists and `private.communications_waiting` is the Hub server's alone, requires its connection
+and reads the conversations' own messages. It fails closed. The Hub server reminds the owner of unanswered conversations only when
+the feature is declared ([Unified communications](UNIFIED_COMMUNICATIONS.md#messages-still-waiting)).
+
 `20261116120100_growth_report_views_contract.sql` declares `platform.agents.growth-report-views.v1` only after the settings, growth autonomy
 and roster features are declared, the `growth.report_views` setting exists, an activity event may be `report_viewed`, the read cursor has row
 level security and is closed to every role, `private.growth_report_views_cursor` and `private.growth_report_views_record` are executable by

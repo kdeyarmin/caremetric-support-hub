@@ -47,6 +47,29 @@ it('says what is ready and what is not, with the fix for each', async () => {
   expect(checks.getByText(/Day 0 of 14/)).toBeTruthy();
 });
 
+it('says whether opt-outs reach Instantly\'s blocklist, and what to do when they do not', async () => {
+  api({ launches: entry({ services: { ...services, optOuts: { on: true, blocked: 6, waiting: 0, failing: 0 } } }) });
+  render(<StateLaunchesPanel revision={0} />);
+  const checks = within(await screen.findByRole('region', { name: 'Ready to send?' }));
+  const line = checks.getByText(/Opt-outs from any Hub email reach Instantly's blocklist/);
+  expect(line.textContent).toContain('(6 so far)');
+  expect(line.textContent).toContain('(done)');
+  cleanup();
+  api({ launches: entry({ services: { ...services, optOuts: { on: false, blocked: 0, waiting: 6, failing: 0 } } }) });
+  render(<StateLaunchesPanel revision={0} />);
+  expect((await screen.findByText(/Opt-outs from any Hub email reach/)).textContent).toContain('Tell Instantly about opt-outs');
+  cleanup();
+  api({ launches: entry({ services: { ...services, optOuts: { on: true, blocked: 5, waiting: 1, failing: 1 } } }) });
+  render(<StateLaunchesPanel revision={0} />);
+  expect((await screen.findByText(/Opt-outs from any Hub email reach/)).textContent).toContain('1 was refused by Instantly three times or more');
+  cleanup();
+  // Before the migration there is no line at all.
+  api({ launches: entry() });
+  render(<StateLaunchesPanel revision={0} />);
+  await screen.findByRole('region', { name: 'Ready to send?' });
+  expect(screen.queryByText(/Opt-outs from any Hub email reach/)).toBeNull();
+});
+
 it('lists every state with Intel\'s verdict, what is left and the next step, and builds a state with one click', async () => {
   const ready = row('TX', 'Texas', 'can_build', { step: 'build' });
   const calls = api({ launches: entry({ launches: [], board: [board[0], ready] }), launchRequest: { id: 'l-2' } });

@@ -77,6 +77,25 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
       return { uploaded, skipped: Math.max(0, leads.length - uploaded), remaining: Number.isFinite(Number(answer?.remaining_in_plan)) ? Number(answer.remaining_in_plan) : null,
         created: Array.isArray(answer?.created_leads) ? answer.created_leads.map(lead => String(lead?.email ?? '').toLowerCase()).filter(Boolean) : null };
     },
+    /**
+     * Adds an address or a domain to the workspace's blocklist (optouts.mjs): { id } or { already: true }. Instantly checks the
+     * blocklist across ongoing campaigns, so a blocked address stops getting email even when it is already in a sequence (Instantly's
+     * help, "How to Stop Sending to Specific Leads"). An entry Instantly refuses is looked for before it counts as a refusal: Instantly
+     * may refuse one it already has (an unsubscribe in Instantly blocks the address itself).
+     */
+    async block(value, { signal } = {}) {
+      const entry = String(value ?? '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$|^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(entry)) throw Object.assign(new Error('Not an address or a domain'), { code: 'instantly_invalid' });
+      try {
+        const created = await call('POST', '/block-lists-entries', { bl_value: entry }, { signal });
+        return { id: typeof created?.id === 'string' ? created.id : null };
+      } catch (error) {
+        if (error?.code !== 'instantly_rejected') throw error;
+        const answer = await call('GET', `/block-lists-entries?${new URLSearchParams({ search: entry, limit: '10' })}`, undefined, { signal });
+        if ((Array.isArray(answer?.items) ? answer.items : []).some(item => String(item?.bl_value ?? '').trim().toLowerCase() === entry)) return { already: true };
+        throw error;
+      }
+    },
     activate: (campaignId, { signal } = {}) => call('POST', `/campaigns/${campaignId}/activate`, {}, { signal }),
     pause: (campaignId, { signal } = {}) => call('POST', `/campaigns/${campaignId}/pause`, {}, { signal }),
     /**

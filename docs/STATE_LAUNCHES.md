@@ -10,7 +10,7 @@ all of this is automatically done". Your choices were:
 
 - Instantly sends every state.
 - The Hub builds the lists and campaigns.
-- Replies and opt-outs come back to the Hub's do-not-contact list.
+- Replies and opt-outs come back to the Hub's do-not-contact list, and an opt-out through any Hub email reaches Instantly's blocklist.
 - The AI team answers the replies (your decision the same day: "My ai workforce should handle all of that").
 - Pennsylvania is Instantly's too.
 - Nothing goes out until you click Launch.
@@ -158,6 +158,31 @@ subscribes the webhook itself once `INSTANTLY_API_KEY` is set (`server/outreach/
 | Any other reply to a launch's campaign, Pennsylvania's included | The AI team answers it (below). |
 | An automatic reply (out of office, has left) | Nothing. Instantly keeps or stops the lead itself. |
 
+### Opt-outs reach Instantly
+
+Before a state's people go into Instantly, each is checked against the do-not-contact and suppression lists. After that, an
+opt-out through any other Hub email (a growth email's unsubscribe link, one of your own sequences, a complaint, a bounce) used to
+stay in the Hub: Instantly was never told and kept sending the campaign's remaining steps. Now, every five minutes, the Hub adds to
+Instantly's blocklist:
+
+- each address the Hub holds (a state launch's people, growth contacts, your own sequences' people) that is suppressed or on the
+  do-not-contact list, or whose facility is on it;
+- each business domain on the do-not-contact list;
+- each address Instantly itself reported as opted out, so a "no thanks" in one campaign stops it in every other campaign too.
+
+Instantly checks its blocklist across ongoing campaigns, so a blocked address stops getting email even when it is already in a
+sequence ([Instantly's help](https://help.instantly.ai/en/articles/7913412-how-to-stop-sending-to-specific-leads)). That covers
+Pennsylvania's campaigns built by hand as well. No lead is deleted from Instantly, so its history stays in the Unibox. The sweep only
+ever stops email.
+
+It runs while **Settings → Customer growth → Tell Instantly about opt-outs** is on (on by default) and `INSTANTLY_API_KEY` is set,
+whether or not the AI team runs. An entry Instantly refuses is tried again, waiting a little longer each time (at most a day); after the
+third refusal you get an alert naming it, so you can add it in Instantly yourself (Settings → Blocklist). The **Ready to send?** list
+on State launches says how many opt-outs Instantly has and whether any are stuck. The Hub keeps an address only as its hash once
+Instantly has it; a block is audited (`growth.instantly_blocked`) without the address.
+
+An address that is later taken off a Hub list stays on Instantly's blocklist; remove it there by hand if that is ever wanted.
+
 ## The AI team answers the replies
 
 Your decision on November 28, 2026: "I don't want to do that. My ai workforce should handle all of that". While **Settings →
@@ -169,7 +194,10 @@ Customer growth → Answer Instantly replies with the AI team** is on (it is by 
 2. It reads what they want, with your fact sheet and sales playbook, the same way it answers prospects in Communications.
 3. "No thanks", "not interested" or "stop": the address goes on the do-not-contact list, and nothing is sent.
 4. A request for the free county report: Intel emails the report for the lead's county, once per address and state, and the answer
-   says it is on its way.
+   says it is on its way. The Hub asks through Intel's signed route (`POST /api/hub/county-report`, Intel's
+   docs/HUB_MARKETING_FEED.md "County report"), which allows the Hub 120 reports an hour; the public form's endpoint, used before,
+   allows each caller five an hour, so the sixth "yes" in an hour got no report. The public endpoint is used only when Intel's feed is
+   not set up or Intel's release has no signed route yet.
 5. Any other question: it writes an answer that must pass every check on a sales answer (no demo or call, no price that is not on
    the fact sheet, no promise, no named competitor, links only to CareMetric's own pages). Instantly sends it from the same mailbox,
    in the same thread, signed the way your campaign email was (without "Dr." for your local nursing homes).
@@ -235,4 +263,5 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 | Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore`, `launchCancel` and `launchCampaign` (pause or resume) operations. |
 | Controls | `20261128220000_state_launch_controls.sql` adds **Days a mailbox warms up before Launch** (`outreach.warmup_days`) and `hub.state_launch_campaign`, the owner's audited pause and resume. `20261128220100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1`; until then the page shows no Pause or Resume. |
 | Readiness | `server/outreach/readiness.mjs` (mailboxes, the State checker's rules); Instantly's figures and warm-up come from `instantly.mjs` (`analytics`, `mailboxes`, read at most once a minute); Intel's verdict from its signed `POST /api/hub/state-readiness` (Intel's `docs/HUB_MARKETING_FEED.md`, "State readiness"), read by `server/growth/intel-feed.mjs` (`stateReadiness`) every ten minutes. |
+| Opt-outs | `20261128230000_instantly_optouts.sql` adds **Tell Instantly about opt-outs** (`outreach.instantly_optouts`), `private.instantly_blocks` (what Instantly was told), `private.outreach_block_next`, `private.outreach_block_done` and `private.outreach_block_counts`, and makes `private.state_launch_event` queue an opted-out address. `20261128230100_instantly_optouts_contract.sql` declares `platform.agents.instantly-optouts.v1`. `server/outreach/optouts.mjs` runs the five-minute sweep from `server/main.mjs`; `instantly.mjs`'s `block()` adds one entry. |
 | Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |

@@ -22,7 +22,8 @@ const rate = (input, output, cacheRead) => Object.freeze({ input, output, cacheR
 
 export const prices = Object.freeze({
   'claude-haiku-5-5': Object.freeze({ short: rate(0.10, 0.50, 0.01), long: rate(0.50, 2.50, 0.05), longAbove: 100_000 }),
-  'claude-sonnet-5-5': Object.freeze({ short: rate(2, 10, 0.20) }),
+  // Sonnet 5.5's cache reads are half Sonnet 5's: $0.10 per million.
+  'claude-sonnet-5-5': Object.freeze({ short: rate(2, 10, 0.10) }),
   'claude-opus-5-5': Object.freeze({ short: rate(4, 20, 0.20) }),
 });
 

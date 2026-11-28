@@ -1,0 +1,72 @@
+/**
+ * Conversations still waiting for an answer (review of 2026-11-28, finding U1; 20261129100000_unanswered_reminders.sql).
+ *
+ * The Concierge alerts the owner once about each new customer message. Of the 16 emails that reached Communications from November 15
+ * to 24, 14 had no answer on November 28, and nothing had reminded anyone after that first alert. Every half hour, from 7:00 to 21:00
+ * Eastern, the Hub counts the conversations (new or open) whose newest message is the customer's, came in more than "Remind me about
+ * unanswered messages after" hours ago (Settings → Support, 8 by default) and within the last 30 days, with no reply or note after it.
+ * While any wait, the owner gets one reminder a day listing the oldest by reference, channel and waiting time (never a name, an
+ * address or what was said), and another when a newer conversation joins them. Answering a conversation, adding a note to it or
+ * closing it takes it off. Nothing is sent to a customer.
+ */
+import { transaction } from './sms-auth.mjs';
+
+export const unansweredFeature = 'support.unanswered-reminders.v1';
+export const waitingEveryMs = 30 * 60_000;
+export const listedAtMost = 10;
+export const defaultWaitHours = 8;
+/** Reminders go out from 7:00 to 21:00 Eastern, as the Instantly reply reminders do. */
+export const reminderHours = Object.freeze({ from: 7, until: 21 });
+
+const channelNames = { phone: 'phone call', sms: 'text', email: 'email', chat: 'chat', web_form: 'web form' };
+const eastern = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const easternDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const easternHour = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' });
+
+/** The Hub server's read of the waiting conversations (hub_app_server only). */
+export function waitingStore(pool) {
+  return {
+    waiting: (hours, limit) => transaction(pool, db => db.query('select private.communications_waiting($1, $2) as result', [hours, limit])
+      .then(result => result.rows[0].result)),
+  };
+}
+
+/**
+ * The owner's reminder, or null when nothing waits or it is outside 7:00 to 21:00 Eastern. Its key is the Eastern day and the newest
+ * waiting conversation: the next morning, or a newer conversation joining the list, sends it again; nothing else does.
+ */
+export function waitingReminder(answer, { now = Date.now(), waitHours = defaultWaitHours } = {}) {
+  const hour = Number(easternHour.format(new Date(now)));
+  if (hour < reminderHours.from || hour >= reminderHours.until) return null;
+  const count = Number(answer?.count) || 0;
+  if (count < 1) return null;
+  const oldest = Array.isArray(answer?.oldest) ? answer.oldest : [];
+  const lines = oldest.map(item => `- #${item.reference}, ${channelNames[item.channel] ?? 'message'}, waiting since ${eastern.format(new Date(item.receivedAt))}`);
+  const subject = count === 1 ? 'A customer message is waiting for an answer' : `${count} customer messages are waiting for an answer`;
+  const newest = Date.parse(answer?.newest ?? '');
+  return {
+    severity: 'warning', attention: 'now', subject,
+    body: `${subject}, ${waitHours} hours or more after it came in, with no reply or note after it. Answer each in Communications (or close the ones that need no answer, such as automatic mail); an answer, a note or closing it takes it off this list.\n\n${lines.join('\n')}${count > oldest.length ? `\n\n…and ${count - oldest.length} more, newer.` : ''}`,
+    dedupeKey: `communications-waiting:${easternDay.format(new Date(now))}:${Number.isFinite(newest) ? new Date(newest).toISOString() : count}`,
+  };
+}
+
+/**
+ * One round: read the waiting conversations and remind the owner. `enabled` and `waitHours` are live readers. Until the database
+ * declares the feature it does nothing.
+ */
+export function communicationsWaiting({ store, features = null, notify = null, waitHours = () => defaultWaitHours, now = () => Date.now() }) {
+  return {
+    async tick() {
+      if (features && !features.has(unansweredFeature)) return { skipped: 'not_declared' };
+      const hours = Math.max(1, Math.min(72, Math.round(Number(waitHours()) || defaultWaitHours)));
+      const at = now();
+      const hour = Number(easternHour.format(new Date(at)));
+      if (hour < reminderHours.from || hour >= reminderHours.until) return { skipped: 'quiet_hours' };
+      const answer = await store.waiting(hours, listedAtMost);
+      const reminder = waitingReminder(answer, { now: at, waitHours: hours });
+      if (reminder && typeof notify === 'function') await notify(reminder);
+      return { waiting: Number(answer?.count) || 0, reminded: Boolean(reminder) };
+    },
+  };
+}

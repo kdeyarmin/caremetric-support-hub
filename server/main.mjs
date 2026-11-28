@@ -38,6 +38,10 @@ import { stateLaunches } from './outreach/launch.mjs';
 import { stateLaunchStore } from './outreach/store.mjs';
 import { hunterSearch, npiOfficials } from './outreach/people.mjs';
 import { instantlyClient } from './outreach/instantly.mjs';
+import { instantlyOptOuts, optOutEveryMs, optOutStore } from './outreach/optouts.mjs';
+import { communicationsWaiting, waitingEveryMs, waitingStore } from './communications-waiting.mjs';
+import { intelWatch, intelWatchEveryMs } from './intel-watch.mjs';
+import { backgroundFailures } from './background-failures.mjs';
 import { growthService } from './growth/service.mjs';
 import { growthResearch } from './growth/research.mjs';
 import { growthContactFinder } from './growth/contacts.mjs';
@@ -129,6 +133,13 @@ const roster={feed:intelFeedReader({features,enabled:setting('growth.roster'),ke
 const people={mode:setting('growth.enrichment_provider'),registry:npiRegistry(),hunter:hunterFinder({apiKey:process.env.HUNTER_API_KEY}),handedOver:setting('outreach.instantly_states'),
   mailbox:mailboxChecker({heloName:(()=>{try{return new URL(publicOrigin).hostname;}catch{return '';}})()})};
 // The roster's website search: Brave first (HUB_GROWTH_SEARCH_API_KEY), then Hunter's company search (HUNTER_API_KEY; growth/hunter.mjs).
+// One Instantly client for state launches and opt-outs (INSTANTLY_API_KEY is the secret). Opt-outs reach Instantly's blocklist every five
+// minutes while Settings → Customer growth → "Tell Instantly about opt-outs" is on (server/outreach/optouts.mjs), whether or not the AI
+// team runs; the owner is told, through the AI team's notifier, about an entry Instantly refuses three times.
+const instantly=instantlyClient({apiKey:process.env.INSTANTLY_API_KEY});
+let tellOwner=null;
+const optOuts=instantlyOptOuts({store:optOutStore(pool),instantly,features,enabled:setting('outreach.instantly_optouts'),
+  notify:message=>tellOwner?tellOwner(message):Promise.resolve()});
 const growth=growthService({store:growthStore(pool),research:growthResearch({apiKey:process.env.HUB_GROWTH_SEARCH_API_KEY}),sites:hunterCompanyFinder({apiKey:process.env.HUNTER_API_KEY}),contacts:growthContactFinder(),roster,people,
   // Deeper research with web tools (Settings → Customer growth → Research prospects with web search).
   deepResearch:{enabled:setting('growth.deep_research'),perDay:setting('growth.deep_research_per_day'),cents:setting('growth.deep_research_cents')},
@@ -162,7 +173,7 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   // the Marketing Manager builds its Instantly campaigns. INSTANTLY_API_KEY and HUNTER_API_KEY are the secrets it needs; Instantly's
   // webhook key is made from HUB_GROWTH_SIGNING_KEY.
   launches:stateLaunches({store:stateLaunchStore(pool),feed:intelFeedReader({features,enabled:true,key:intelFeedSecret}),
-    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),instantly:instantlyClient({apiKey:process.env.INSTANTLY_API_KEY}),features,
+    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),instantly,optOuts,features,
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
     hunterPerLaunch:setting('outreach.hunter_per_launch'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY,eventKeys:{carebase:process.env.HUB_GROWTH_CAREBASE_EVENT_KEY,'caremetric-intel':process.env.HUB_GROWTH_INTEL_EVENT_KEY},webhookPublicKey:process.env.HUB_SENDGRID_EVENT_PUBLIC_KEY,
@@ -180,7 +191,11 @@ const growthMail=chosenMail(setting('email.growth_provider'),{sendgrid:sendgridB
 // The Account Manager's customer emails: from the support address, replies to it, one-click unsubscribe headers, and the postal address in every footer.
 const customerMail=bulkSender({from:supportFrom,replyTo:supportReplyTo,category:'hub-lifecycle-email'});
 // The AI team: inert until "Run the AI team" is switched on in Settings, and every agent starts paused until the owner resumes it.
-const team=agentTeam({pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products')}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
+// Background jobs that fail tell the owner (server/background-failures.mjs; review of November 28, finding C5): three failures in a
+// row of one job, once a job a day, through the AI team's notifier, and again when it works. The
+// AI team's scheduler steps are counted too (they swallow their errors); the notifier is read only once a job has run.
+const failures=backgroundFailures({notify:message=>team.notifier.send({agentKey:null,...message})});
+const team=agentTeam({failures,pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products')}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
   leadSecrets:leadSecrets(process.env),
   // Website leads followed up by email (Settings → Customer growth → Follow up website leads by email).
   inboundFollowup:setting('growth.inbound_followup'),
@@ -242,18 +257,19 @@ const syncCatalogs=async()=>{
     if(result?.applied) console.info(`Intel prices: ${result.applied} Stripe product(s) and price(s) brought in step with catalog ${result.version}.`);
     // A sync that read the catalog has refreshed them already.
     if(!result?.version) await billing.refreshFounders();
-  }catch{console.warn('The Intel price catalog or Founders Sale prices could not be synced; it will retry.');}
-  finally{catalogSyncRunning=false;}
+  }finally{catalogSyncRunning=false;}
 };
-void billing.reconcileOnce().then(()=>syncCatalogs()).catch(() => {});
-const catalogTimer=setInterval(()=>void syncCatalogs(),15*60*1000);catalogTimer.unref();
+const syncCatalogsGuarded=()=>failures.guard('billing.catalog_sync','The Intel price catalog sync',syncCatalogs);
+void billing.reconcileOnce().catch(()=>{}).then(()=>syncCatalogsGuarded());
+const catalogTimer=setInterval(()=>void syncCatalogsGuarded(),15*60*1000);catalogTimer.unref();
 let billingSweepRunning=false;
 const billingTimer=setInterval(()=>{
   if(billingSweepRunning)return;
   billingSweepRunning=true;
-  void Promise.allSettled([billing.reconcileUsage(),billing.reconcileCustomerCheckouts()]).then(results=>{
-    if(results.some(result=>result.status==='rejected')) console.warn('Customer billing reconciliation could not run.');
-  }).finally(()=>{billingSweepRunning=false;});
+  void Promise.all([
+    failures.guard('billing.reconcile_usage','Stripe usage reconciliation',()=>billing.reconcileUsage()),
+    failures.guard('billing.reconcile_checkouts','Customer checkout reconciliation',()=>billing.reconcileCustomerCheckouts()),
+  ]).finally(()=>{billingSweepRunning=false;});
 },60*1000);billingTimer.unref();
 const readiness=goLiveReadiness({pool,rpc:(name,args,sessionToken)=>api.rpc(name,args,sessionToken),automationEnabled:setting('support.ai_automation')});
 // Website leads: answered only when the database declares support.leads.v1 and the product's secret is set.
@@ -284,20 +300,33 @@ const cleanup=async()=>{
   if(cleanupRunning) return;
   cleanupRunning=true;
   try {
-    try { await publicationService.cleanupExpired(); } catch { console.warn('Private media cleanup could not complete; it will retry.'); }
+    await failures.guard('media.cleanup','Private media cleanup',()=>publicationService.cleanupExpired());
     // At most once every six hours, and only while support.leads.v1 is declared; it never throws.
     await leadRetentionJob.tick();
   } finally { cleanupRunning=false; }
 };
 const cleanupTimer=setInterval(()=>void cleanup(),15*60*1000); cleanupTimer.unref();
 void cleanup();
-const checkCourses=async()=>{try{await observer.tick();}catch{console.warn('Course availability observation could not complete; it will retry.');}};
+const checkCourses=()=>failures.guard('learning.course_observer','Course availability observation',()=>observer.tick());
 const courseTimer=setInterval(()=>void checkCourses(),5*60*1000);courseTimer.unref();void checkCourses();
-const sweepAi=async()=>{try{await automation.tick();}catch{console.warn('AI case automation could not complete; it will retry.');}};
+const sweepAi=()=>failures.guard('support.ai_automation','AI case automation',()=>automation.tick());
 const aiTimer=setInterval(()=>void sweepAi(),60*1000);aiTimer.unref();void sweepAi();
-const runAgents=async()=>{try{await team.tick();}catch{console.warn('The AI team could not complete a tick; it will retry.');}};
+const runAgents=()=>failures.guard('agents.tick','The AI team\'s tick',()=>team.tick());
 const agentTimer=setInterval(()=>void runAgents(),60*1000);agentTimer.unref();void runAgents();
-const deliverEmail=async()=>{try{await announcements.tick();}catch{console.warn('Bulk email delivery could not complete; it will retry.');}};
+tellOwner=message=>team.notifier.send({agentKey:'marketing_manager',...message});
+const blockOptOuts=()=>failures.guard('outreach.instantly_optouts','Telling Instantly about opt-outs',async()=>{const result=await optOuts.tick();if(result.blocked||result.failed)console.info(`Opt-outs told to Instantly: ${result.blocked} blocked, ${result.already} already there, ${result.failed} refused.`);});
+const optOutTimer=setInterval(()=>void blockOptOuts(),optOutEveryMs);optOutTimer.unref();void blockOptOuts();
+// Conversations still waiting for an answer remind the owner every half hour from 7:00 to 21:00 Eastern, once a day and when a newer one
+// joins (Settings → Support → "Remind me about unanswered messages after"; server/communications-waiting.mjs).
+const waiting=communicationsWaiting({store:waitingStore(pool),features,waitHours:()=>settings.get('support.unanswered_hours'),
+  notify:message=>team.notifier.send({agentKey:null,...message})});
+const remindWaiting=()=>failures.guard('support.unanswered_reminders','The unanswered messages reminder',()=>waiting.tick());
+const waitingTimer=setInterval(()=>void remindWaiting(),waitingEveryMs);waitingTimer.unref();void remindWaiting();
+// Whether Intel answers: its readiness check and home page every five minutes (server/intel-watch.mjs). Intel can't say it is down.
+const watchIntel=intelWatch();
+const checkIntel=()=>failures.guard('intel.uptime',"CareMetric Intel's website",()=>watchIntel.tick(),{hint:'check the Intel service and its database on Railway (Deployments, then Logs).'});
+const intelTimer=setInterval(()=>void checkIntel(),intelWatchEveryMs);intelTimer.unref();void checkIntel();
+const deliverEmail=()=>failures.guard('email.bulk_delivery','Bulk email delivery',()=>announcements.tick());
 const emailTimer=setInterval(()=>void deliverEmail(),60*1000);emailTimer.unref();void deliverEmail();
 // Started: from here a stray rejection is logged and the Hub keeps running; an uncaught exception is logged and still stops it.
 guardProcess();
@@ -306,4 +335,4 @@ server.listen(Number(process.env.PORT || 8080),'0.0.0.0');
 // A second signal while the first is still closing connections must not end the pool again: pg rejects that, and the
 // unhandled rejection would crash the shutdown it interrupts.
 let stopping=false;
-for(const signal of ['SIGTERM','SIGINT']) process.on(signal,() => { if(stopping)return; stopping=true; settings.stop(); connections.stop(); clearInterval(billingTimer); clearInterval(catalogTimer); clearInterval(cleanupTimer); clearInterval(courseTimer); clearInterval(aiTimer); clearInterval(agentTimer); clearInterval(emailTimer); server.close(() => { void pool.end(); }); });
+for(const signal of ['SIGTERM','SIGINT']) process.on(signal,() => { if(stopping)return; stopping=true; settings.stop(); connections.stop(); clearInterval(billingTimer); clearInterval(catalogTimer); clearInterval(cleanupTimer); clearInterval(courseTimer); clearInterval(aiTimer); clearInterval(agentTimer); clearInterval(emailTimer); clearInterval(optOutTimer); server.close(() => { void pool.end(); }); });

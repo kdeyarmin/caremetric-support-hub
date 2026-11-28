@@ -53,7 +53,7 @@ describe('setting an application customer\'s add-on quantity', () => {
   const FOR_PLAN = { prod_seat_local: 'starter', prod_seat_team: 'growth', prod_aiplus: '' };
 
   function harness({ items = [], status = 'active', schedule = null, decline = false } = {}) {
-    const posts = [], deletes = [], audits = [];
+    const posts = [], deletes = [], audits = [], syncs = [];
     const stripe = { subscription: { id: 'sub_1', object: 'subscription', customer: 'cus_1', status, schedule, metadata: { app: 'caremetric-intel' }, livemode: false,
       items: { object: 'list', has_more: false, data: [{ id: 'si_plan', quantity: 1, price: { id: 'price_team_month', product: 'prod_team', unit_amount: 19900, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } }, ...items] } } };
     const fetchImpl = vi.fn(async (url, init) => {
@@ -95,7 +95,7 @@ describe('setting an application customer\'s add-on quantity', () => {
           subscription: { id: 'sub_1', version: 3, status, current_period_end: null, interval: 'month', currency: 'usd',
             items: stripe.subscription.items.data.map(item => ({ id: item.id, price: item.price.id, quantity: item.quantity })) } } }] };
       }
-      if (sql.includes('billing_sync')) return { rows: [{ outcome: 'applied' }] };
+      if (sql.includes('billing_sync')) { syncs.push({ kind: params[0], id: JSON.parse(params[1]).id }); return { rows: [{ outcome: 'applied' }] }; }
       if (sql.includes('billing_audit')) { audits.push({ action: params[1], tenant: params[2], metadata: JSON.parse(params[4]) }); return { rows: [] }; }
       throw new Error(`Unexpected query ${sql}`);
     });
@@ -103,7 +103,7 @@ describe('setting an application customer\'s add-on quantity', () => {
     const log = { warn: vi.fn(), info: vi.fn() };
     const billing = platformBilling({ pool, secretKey: 'sk_test_synthetic', publicOrigin: 'https://hub.test', fetchImpl, log });
     const set = (addon, quantity, request_key = REQUEST) => billing.appAddons(`Bearer ${KEY}`, { account: 'acct-1', actor: { id: 'admin-1' }, addon, quantity, request_key });
-    return { set, posts, deletes, audits, stripe };
+    return { set, posts, deletes, audits, stripe, syncs };
   }
 
   it('adds the seat priced for the subscription\'s own plan, charged now, and refused with nothing changed if the card fails', async () => {
@@ -138,8 +138,11 @@ describe('setting an application customer\'s add-on quantity', () => {
     const t = harness();
     await t.set('ai_plus', 1);
     expect(t.posts.at(-1).form).toMatchObject({ price: 'price_aiplus_month', quantity: '1' });
+    const synced = t.syncs.length;
     expect(await t.set('ai_plus', 1, '95000000-0000-4000-8000-000000000004')).toEqual({ outcome: 'unchanged', addon: 'ai_plus', quantity: 1, previous: 1 });
     expect(t.posts).toHaveLength(1);
+    // The subscription as Stripe has it is mirrored again, in case the first attempt's own mirror write was lost.
+    expect(t.syncs.slice(synced)).toEqual([{ kind: 'subscription', id: 'sub_1' }]);
     expect(t.audits.at(-1).metadata).toMatchObject({ addon: 'ai_plus', outcome: 'unchanged' });
   });
 

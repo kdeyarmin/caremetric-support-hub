@@ -36,6 +36,7 @@ does nothing. A setting you saved, or cleared back to its default, is never over
 | Customer support | AI answers on new support cases | `HUB_AI_AUTOMATION_ENABLED` |
 | Customer support | AI answer quality | `HUB_AI_DRAFT_TIER` |
 | Customer support | Follow up after (hours) | `HUB_AI_FOLLOW_UP_DELAY_HOURS` |
+| Customer support | Remind me about unanswered messages after (hours) | none: a setting from the start (default 8) |
 | Email | Support sender | `HUB_SUPPORT_FROM_EMAIL` |
 | Email | Reply-To | `HUB_SUPPORT_REPLY_TO` |
 | Email | Mailing address in email footers | `HUB_BULK_EMAIL_POSTAL_ADDRESS` |
@@ -124,6 +125,7 @@ Settings added with the AI workforce build-out (2026-11-13), all settings from t
 | Customer growth | States Instantly sends to | Your weekly sequence batches, and Hunter's lookups for them, stop for these states (default PA) |
 | Customer growth | Days a mailbox warms up before Launch | State launches marks a state ready to launch only once every sending mailbox has warmed up this long in Instantly (default 14) with a warm-up health of 90 or more; until then Launch asks you to confirm ([STATE_LAUNCHES.md](STATE_LAUNCHES.md)) |
 | Customer growth | Your local counties; Most Hunter searches for one state | Nursing homes in these counties get the local email without "Dr." (default Cambria and the seven around it); the Hunter searches one state launch may use (default 400) |
+| Customer growth | Tell Instantly about opt-outs | On by default. Every five minutes the Hub adds to Instantly's blocklist each address that unsubscribed, complained or bounced through any Hub email, each business on the do-not-contact list and each "no thanks" Instantly reported, so that person stops getting email in every Instantly campaign, Pennsylvania's built by hand included. It runs whether or not the AI team runs. Off: Instantly keeps sending to them ([STATE_LAUNCHES.md](STATE_LAUNCHES.md#opt-outs-reach-instantly)) |
 | Customer growth | Answer Instantly replies with the AI team | On by default. The Sales Executive answers every reply to a state launch's Instantly campaign, Pennsylvania's included: a "yes" gets the county report, a "no thanks" goes on the do-not-contact list, and any other reply gets a checked answer sent from the same mailbox (on its own once AI team → Cold email replies is automatic). Off: you answer in Instantly's Unibox ([STATE_LAUNCHES.md](STATE_LAUNCHES.md)) |
 | Customer growth | Write an account brief before the first email; Most account briefs a day; Most to spend on one account brief | A brief per Intel agency from Intel's data, its county's figures for its own setting and dated web triggers, written on the top model ([Customer growth](CUSTOMER_GROWTH.md#an-account-brief-before-the-first-email-written-and-reviewed-on-the-top-model)) |
 | Customer growth | Write first emails on the top model; Have a reader review each first email | The first email written from the brief on the top model, and a second model's 1-to-5 review with one rewrite below 4 |
@@ -183,8 +185,9 @@ Secrets, which are never shown on screen or stored in the database:
 - `HUB_SOCIAL_CREDENTIALS_KEY` (server encryption key for the Meta and LinkedIn connection cards)
 - `HUB_META_ACCESS_TOKEN` (legacy fallback until the Meta card is first saved)
 - `HUB_LINKEDIN_ACCESS_TOKEN`, `HUB_LINKEDIN_REFRESH_TOKEN`, `HUB_LINKEDIN_CLIENT_SECRET`,
-  `HUB_LINKEDIN_ADS_ACCESS_TOKEN`, `HUB_LINKEDIN_ADS_REFRESH_TOKEN`, `HUB_LINKEDIN_ADS_CLIENT_SECRET`
-  (legacy fallbacks until the LinkedIn card is first saved)
+  `HUB_LINKEDIN_ADS_ACCESS_TOKEN`, `HUB_LINKEDIN_ADS_REFRESH_TOKEN`, `HUB_LINKEDIN_ADS_CLIENT_SECRET`,
+  `HUB_LINKEDIN_MEMBER_ACCESS_TOKEN` (legacy fallbacks until the LinkedIn card is first saved; the last is the founder's own
+  profile token, for "Share on LinkedIn")
 - `HUB_SEARCH_CONSOLE_CREDENTIALS` (also reads Google Analytics for the Monday scorecard's website visitors, and signs in to
   Google Ads to create approved search campaigns once Settings → Paid ads → Google Ads customer id is set and the service
   account is a Standard user on that account or its manager)
@@ -196,7 +199,9 @@ Secrets, which are never shown on screen or stored in the database:
   of the service account). `HUB_GOOGLE_ADS_DEVELOPER_TOKEN` is optional too; Google stopped requiring developer tokens on
   September 9, 2026, and the Hub sends one only when it is set. Without any Google Ads sign-in, approved campaigns are
   emailed as an import file.
-- Your personal LinkedIn token is not a Railway variable: save it on the LinkedIn connection card (Settings → Social media).
+- Your personal LinkedIn token belongs on the LinkedIn connection card (Settings → Social media), not in Railway. Once the card
+  is saved, `HUB_LINKEDIN_MEMBER_ACCESS_TOKEN` is no longer read. LinkedIn member tokens expire after about 60 days: when a founder
+  post fails with `linkedin_token_invalid`, paste a new one on the card.
 - `CAREBASE_DISTRIBUTION_OBSERVER_TOKEN`
 
 The service's wiring, which has to be right before the Hub can start or sign you in:

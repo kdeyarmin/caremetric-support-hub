@@ -72,6 +72,7 @@ export function agentTeam({
   anthropicApiKey = null, record = null, model = null, guides = null, customerTextToAi = false, autoAcknowledge = false, contentCountyTopics = false, leadSecrets = {}, lifecycle = null, offerBilling = null,
   social = null, meta = null, marketed = null, searchConsoleSites = undefined, searchConsoleCredentials = '', creative = null, visitorMetrics = null,
   inboundFollowup = false, concurrentTasks = 3, ads = null, watchdogIdleDays = 3, salesContext = false, strategist = false, summary = null,
+  failures = null,
 }) {
   // Fenced operations (the attempt a task was claimed under, the execution an action started) exist once the database declares the hardening feature.
   const marketing = features?.has?.(marketingFeature) === true;
@@ -123,7 +124,7 @@ export function agentTeam({
     ...(creativeOn && typeof store.creativeHandoff === 'function' ? creativeExecutors({ store }) : {}),
     ...launchExecutors({ launches: growth?.launches }),
     ...(typeof executors === 'function' ? executors(shared) : executors),
-  }, log });
+  }, log, notifier });
   // The handlers every server ships with, then any the caller adds (a caller's handler for the same kind wins).
   const registry = { ...growthHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}), ...peopleHandlers({growth,features,marketed:marketedSource}), ...matchHandlers({growth,features,marketed:marketedSource}), ...researchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...siteSearchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...verifyHandlers({growth,features,notifier}), ...briefHandlers({growth,model:runtime,features,marketed:marketedSource}), ...viewsHandlers({growth,features,notifier}), ...sequenceHandlers({sequences:growth?.sequences,notifier}), ...launchHandlers({launches:growth?.launches,notifier,store,model:runtime,guides,customerTextToAi}), ...learningHandlers({growth,features,marketed:marketedSource,enabled:growth?.learning?.enabled??false}), ...liveEvaluationHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}),
     ...salesHandlers({ store, notifier, model: runtime, growth, features, customerTextToAi, publicOrigin, guides, marketed: marketedSource, log,
@@ -137,7 +138,7 @@ export function agentTeam({
     ...strategistHandlers({ store, model: runtime, features, enabled: strategist, log }), ...builtInHandlers(shared, { publicOrigin, fetchImpl, log, communications, features, guides, customerTextToAi, autoAcknowledge, leadSecrets, lifecycle: customerEmail, marketed: marketedSource, searchConsoleSites, inboundFollowup, toolkit: toolkitNow, watchdogIdleDays, services: senderServices(sms, email),
       feed: growth?.roster?.feed ?? null, rosterStates: growth?.roster?.states ?? null, contentCountyTopics, summary: summarySettings }), ...(typeof handlers === 'function' ? handlers({ ...shared, actions }) : handlers) };
   // Settings → AI team → Tasks at once: how many tasks may run side by side.
-  const scheduler = agentScheduler({ store, handlers: registry, actions, enabled, log, now, claimLimit: concurrentTasks });
+  const scheduler = agentScheduler({ store, handlers: registry, actions, enabled, log, now, claimLimit: concurrentTasks, failures });
   const admin = agentAdmin({
     pool, actions, kick: () => scheduler.tick(), waiting: scheduler.runWaiting,
     externalEmailReady: externalEmailRecovery({ store, features }),

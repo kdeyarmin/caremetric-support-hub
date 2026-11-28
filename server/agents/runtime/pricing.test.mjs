@@ -27,7 +27,8 @@ describe('model prices', () => {
   });
 
   it('prices cache reads below input and five-minute cache writes at 1.25 times input', () => {
-    expect(costCents(draft, { cacheReadTokens: 10_000 })).toBe(0.2);
+    // Sonnet 5.5 reads at $0.10 per million, Opus 5.5 at $0.20.
+    expect(costCents(draft, { cacheReadTokens: 10_000 })).toBe(0.1);
     expect(costCents(quality, { cacheReadTokens: 10_000 })).toBe(0.2);
     expect(costCents(fast, { cacheReadTokens: 10_000 })).toBe(0.01);
     expect(costCents(draft, { cacheWriteTokens: 4000 })).toBe(1);
