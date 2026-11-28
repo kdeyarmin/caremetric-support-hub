@@ -106,6 +106,14 @@ function blockedSentence(row: LaunchBoardRow, entry: Entry) {
   }).join('. ');
 }
 
+/** Opt-outs through any Hub email reach Instantly's blocklist (server/outreach/optouts.mjs). */
+function optOutCheck(o: NonNullable<Entry['services']['optOuts']>): [boolean, string, string] {
+  const told = o.blocked ? ` (${o.blocked} so far)` : '';
+  return [o.on && o.failing === 0, `Opt-outs from any Hub email reach Instantly's blocklist${told}`,
+    !o.on ? 'Turn on Settings → Customer growth → Tell Instantly about opt-outs'
+      : `${o.failing} ${o.failing === 1 ? 'was' : 'were'} refused by Instantly three times or more; the Hub keeps trying, or add ${o.failing === 1 ? 'it' : 'them'} in Instantly (Settings → Blocklist)`];
+}
+
 function Checks({ entry }: { entry: Entry }) {
   const s = entry.services;
   const boxes = entry.mailboxes;
@@ -118,6 +126,7 @@ function Checks({ entry }: { entry: Entry }) {
     [boxes.ready, boxes.mailboxes.length ? `${boxes.mailboxes.length} sending mailboxes warmed up (${s.warmupDays} days, health 90 or more)` : 'Sending mailboxes chosen',
       boxes.error ? 'Instantly\'s mailboxes could not be read just now' : !boxes.mailboxes.length ? 'Choose them in Settings → Customer growth → Instantly mailboxes for state launches'
         : boxes.readyOn ? `Still warming up: ready about ${day(boxes.readyOn)}. Keep warm-up on in Instantly.` : 'See each mailbox below'],
+    ...(s.optOuts ? [optOutCheck(s.optOuts)] : []),
   ];
   return <section className="panel" aria-labelledby="launch-checks-title"><h2 id="launch-checks-title">Ready to send?</h2>
     <ul className="launch-checks">{items.map(([pass, label, fix]) => <li key={label}><span aria-hidden="true">{ok(pass)}</span> {label}{pass ? '' : <>: <strong>{fix}</strong></>}<span className="sr-only">{pass ? ' (done)' : ' (not done)'}</span></li>)}</ul>

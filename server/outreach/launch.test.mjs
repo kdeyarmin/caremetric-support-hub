@@ -367,7 +367,7 @@ describe('the reminder itself', () => {
 
 describe('State launches: the board and the campaign controls', () => {
   const live = { status: 1, leads: 272, contacted: 40, sent: 40, replies: 2, autoReplies: 1, bounced: 0, unsubscribed: 0, completed: 0 };
-  function boardSetup({ controls = true, intel = async () => ({ checkedAt: '2026-11-28T18:00:00Z', verified: 1, total: 1, unreadable: false, states: { OH: { status: 'verified', gaps: [] } } }) } = {}) {
+  function boardSetup({ controls = true, optOuts = null, intel = async () => ({ checkedAt: '2026-11-28T18:00:00Z', verified: 1, total: 1, unreadable: false, states: { OH: { status: 'verified', gaps: [] } } }) } = {}) {
     const store = memoryStore();
     const launch = { id: '00000000-0000-4000-8000-000000000009', state: 'OH', status: 'launched', stage: 'done', progress: {}, summary: { leads: 3 },
       campaigns: { agency: { id: campaignIds[0], name: 'Ohio – Home health & hospice owners', leads: 3, started: true } }, createdAt: '2026-11-28T06:00:00Z' };
@@ -378,7 +378,7 @@ describe('State launches: the board and the campaign controls', () => {
       async pause(id) { this.paused.push(id); return {}; } };
     const launches = stateLaunches({ store, feed: { ...feed, stateReadiness: vi.fn(intel) }, hunter: hunter(), instantly, features: new Set([stateLaunchesFeature, ...(controls ? [stateLaunchControlsFeature] : [])]),
       senders: ['kevin@getcaremetricintel.com'], signingKey, publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0,
-      now: () => Date.parse('2026-11-28T18:00:00Z'), intelWaitMs: 20 });
+      now: () => Date.parse('2026-11-28T18:00:00Z'), intelWaitMs: 20, optOuts });
     return { store, instantly, launches, launch };
   }
 
@@ -414,6 +414,13 @@ describe('State launches: the board and the campaign controls', () => {
     store.campaign.mockRejectedValueOnce(Object.assign(new Error('That campaign is not one of this launch\'s'), { code: '22023' }));
     await expect(launches.campaign('owner', launch.id, campaignIds[1], 'pause')).rejects.toMatchObject({ code: '22023' });
     expect(instantly.paused).toHaveLength(1);
+  });
+
+  it('says how many opt-outs Instantly has, and leaves the line out when it cannot be read', async () => {
+    const counts = { on: true, blocked: 6, waiting: 0, failing: 0 };
+    expect((await boardSetup({ optOuts: { summary: async () => counts } }).launches.list('owner')).services.optOuts).toEqual(counts);
+    expect((await boardSetup({ optOuts: { summary: async () => { throw new Error('down'); } } }).launches.list('owner')).services.optOuts).toBeNull();
+    expect((await boardSetup().launches.list('owner')).services.optOuts).toBeNull();
   });
 
   it('offers no controls until the database declares them', async () => {

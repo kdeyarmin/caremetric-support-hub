@@ -38,6 +38,7 @@ import { stateLaunches } from './outreach/launch.mjs';
 import { stateLaunchStore } from './outreach/store.mjs';
 import { hunterSearch, npiOfficials } from './outreach/people.mjs';
 import { instantlyClient } from './outreach/instantly.mjs';
+import { instantlyOptOuts, optOutEveryMs, optOutStore } from './outreach/optouts.mjs';
 import { growthService } from './growth/service.mjs';
 import { growthResearch } from './growth/research.mjs';
 import { growthContactFinder } from './growth/contacts.mjs';
@@ -129,6 +130,13 @@ const roster={feed:intelFeedReader({features,enabled:setting('growth.roster'),ke
 const people={mode:setting('growth.enrichment_provider'),registry:npiRegistry(),hunter:hunterFinder({apiKey:process.env.HUNTER_API_KEY}),handedOver:setting('outreach.instantly_states'),
   mailbox:mailboxChecker({heloName:(()=>{try{return new URL(publicOrigin).hostname;}catch{return '';}})()})};
 // The roster's website search: Brave first (HUB_GROWTH_SEARCH_API_KEY), then Hunter's company search (HUNTER_API_KEY; growth/hunter.mjs).
+// One Instantly client for state launches and opt-outs (INSTANTLY_API_KEY is the secret). Opt-outs reach Instantly's blocklist every five
+// minutes while Settings → Customer growth → "Tell Instantly about opt-outs" is on (server/outreach/optouts.mjs), whether or not the AI
+// team runs; the owner is told, through the AI team's notifier, about an entry Instantly refuses three times.
+const instantly=instantlyClient({apiKey:process.env.INSTANTLY_API_KEY});
+let tellOwner=null;
+const optOuts=instantlyOptOuts({store:optOutStore(pool),instantly,features,enabled:setting('outreach.instantly_optouts'),
+  notify:message=>tellOwner?tellOwner(message):Promise.resolve()});
 const growth=growthService({store:growthStore(pool),research:growthResearch({apiKey:process.env.HUB_GROWTH_SEARCH_API_KEY}),sites:hunterCompanyFinder({apiKey:process.env.HUNTER_API_KEY}),contacts:growthContactFinder(),roster,people,
   // Deeper research with web tools (Settings → Customer growth → Research prospects with web search).
   deepResearch:{enabled:setting('growth.deep_research'),perDay:setting('growth.deep_research_per_day'),cents:setting('growth.deep_research_cents')},
@@ -162,7 +170,7 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   // the Marketing Manager builds its Instantly campaigns. INSTANTLY_API_KEY and HUNTER_API_KEY are the secrets it needs; Instantly's
   // webhook key is made from HUB_GROWTH_SIGNING_KEY.
   launches:stateLaunches({store:stateLaunchStore(pool),feed:intelFeedReader({features,enabled:true,key:intelFeedSecret}),
-    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),instantly:instantlyClient({apiKey:process.env.INSTANTLY_API_KEY}),features,
+    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),instantly,optOuts,features,
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
     hunterPerLaunch:setting('outreach.hunter_per_launch'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY,eventKeys:{carebase:process.env.HUB_GROWTH_CAREBASE_EVENT_KEY,'caremetric-intel':process.env.HUB_GROWTH_INTEL_EVENT_KEY},webhookPublicKey:process.env.HUB_SENDGRID_EVENT_PUBLIC_KEY,
@@ -297,6 +305,9 @@ const sweepAi=async()=>{try{await automation.tick();}catch{console.warn('AI case
 const aiTimer=setInterval(()=>void sweepAi(),60*1000);aiTimer.unref();void sweepAi();
 const runAgents=async()=>{try{await team.tick();}catch{console.warn('The AI team could not complete a tick; it will retry.');}};
 const agentTimer=setInterval(()=>void runAgents(),60*1000);agentTimer.unref();void runAgents();
+tellOwner=message=>team.notifier.send({agentKey:'marketing_manager',...message});
+const blockOptOuts=async()=>{try{const result=await optOuts.tick();if(result.blocked||result.failed)console.info(`Opt-outs told to Instantly: ${result.blocked} blocked, ${result.already} already there, ${result.failed} refused.`);}catch{console.warn('Opt-outs could not be told to Instantly; it will retry.');}};
+const optOutTimer=setInterval(()=>void blockOptOuts(),optOutEveryMs);optOutTimer.unref();void blockOptOuts();
 const deliverEmail=async()=>{try{await announcements.tick();}catch{console.warn('Bulk email delivery could not complete; it will retry.');}};
 const emailTimer=setInterval(()=>void deliverEmail(),60*1000);emailTimer.unref();void deliverEmail();
 // Started: from here a stray rejection is logged and the Hub keeps running; an uncaught exception is logged and still stops it.
@@ -306,4 +317,4 @@ server.listen(Number(process.env.PORT || 8080),'0.0.0.0');
 // A second signal while the first is still closing connections must not end the pool again: pg rejects that, and the
 // unhandled rejection would crash the shutdown it interrupts.
 let stopping=false;
-for(const signal of ['SIGTERM','SIGINT']) process.on(signal,() => { if(stopping)return; stopping=true; settings.stop(); connections.stop(); clearInterval(billingTimer); clearInterval(catalogTimer); clearInterval(cleanupTimer); clearInterval(courseTimer); clearInterval(aiTimer); clearInterval(agentTimer); clearInterval(emailTimer); server.close(() => { void pool.end(); }); });
+for(const signal of ['SIGTERM','SIGINT']) process.on(signal,() => { if(stopping)return; stopping=true; settings.stop(); connections.stop(); clearInterval(billingTimer); clearInterval(catalogTimer); clearInterval(cleanupTimer); clearInterval(courseTimer); clearInterval(aiTimer); clearInterval(agentTimer); clearInterval(emailTimer); clearInterval(optOutTimer); server.close(() => { void pool.end(); }); });
