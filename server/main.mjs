@@ -40,6 +40,7 @@ import { hunterSearch, npiOfficials } from './outreach/people.mjs';
 import { instantlyClient } from './outreach/instantly.mjs';
 import { instantlyOptOuts, optOutEveryMs, optOutStore } from './outreach/optouts.mjs';
 import { communicationsWaiting, waitingEveryMs, waitingStore } from './communications-waiting.mjs';
+import { intelWatch, intelWatchEveryMs } from './intel-watch.mjs';
 import { backgroundFailures } from './background-failures.mjs';
 import { growthService } from './growth/service.mjs';
 import { growthResearch } from './growth/research.mjs';
@@ -321,6 +322,10 @@ const waiting=communicationsWaiting({store:waitingStore(pool),features,waitHours
   notify:message=>team.notifier.send({agentKey:null,...message})});
 const remindWaiting=()=>failures.guard('support.unanswered_reminders','The unanswered messages reminder',()=>waiting.tick());
 const waitingTimer=setInterval(()=>void remindWaiting(),waitingEveryMs);waitingTimer.unref();void remindWaiting();
+// Whether Intel answers: its readiness check and home page every five minutes (server/intel-watch.mjs). Intel can't say it is down.
+const watchIntel=intelWatch();
+const checkIntel=()=>failures.guard('intel.uptime',"CareMetric Intel's website",()=>watchIntel.tick(),{hint:'check the Intel service and its database on Railway (Deployments, then Logs).'});
+const intelTimer=setInterval(()=>void checkIntel(),intelWatchEveryMs);intelTimer.unref();void checkIntel();
 const deliverEmail=()=>failures.guard('email.bulk_delivery','Bulk email delivery',()=>announcements.tick());
 const emailTimer=setInterval(()=>void deliverEmail(),60*1000);emailTimer.unref();void deliverEmail();
 // Started: from here a stray rejection is logged and the Hub keeps running; an uncaught exception is logged and still stops it.

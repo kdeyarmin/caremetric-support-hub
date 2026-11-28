@@ -24,7 +24,7 @@ export function backgroundFailures({ notify = null, now = () => new Date(), thre
     try { await notify(message); } catch { log(JSON.stringify({ event: 'hub_background_alert_unsent', job: message.job })); }
   };
 
-  async function failed(job, label, error, { quiet = false } = {}) {
+  async function failed(job, label, error, { quiet = false, hint = null } = {}) {
     const code = codeOf(error);
     const at = now();
     const entry = jobs.get(job) ?? { label, failures: 0, since: at.toISOString(), toldOn: null, told: false };
@@ -40,7 +40,7 @@ export function backgroundFailures({ notify = null, now = () => new Date(), thre
     entry.told = true;
     await tell({ job, severity: 'warning', attention: 'now', subject: `${label} keeps failing`,
       body: `${label} has failed ${entry.failures} times in a row since ${entry.since} (last error: ${code}). It keeps retrying on its own; `
-        + 'if it doesn\'t recover, check the Hub\'s logs on Railway for that job. You are told once a day while it fails, and again when it works.',
+        + `${hint ?? 'if it doesn\'t recover, check the Hub\'s logs on Railway for that job.'} You are told once a day while it fails, and again when it works.`,
       dedupeKey: `background:${job}:${day()}` });
     return entry;
   }
@@ -57,10 +57,10 @@ export function backgroundFailures({ notify = null, now = () => new Date(), thre
     }
   }
 
-  /** Runs one tick of a job; a failure is counted and answered with undefined, never thrown. */
-  async function guard(job, label, work) {
+  /** Runs one tick of a job; a failure is counted and answered with undefined, never thrown. `hint` says where to look. */
+  async function guard(job, label, work, { hint = null } = {}) {
     let result;
-    try { result = await work(); } catch (error) { await failed(job, label, error); return undefined; }
+    try { result = await work(); } catch (error) { await failed(job, label, error, { hint }); return undefined; }
     await cleared(job);
     return result;
   }

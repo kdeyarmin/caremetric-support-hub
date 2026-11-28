@@ -2,6 +2,21 @@
 
 Production: `https://help.caremetric.ai`. Latest verification completed November 8, 2026 at 03:57 UTC against commit `40121ee1c9c7ddb1ec5dcfdef8cf72317c3a5a47`, after the audit and password-login releases. These observations supplement the automated tests and cover the specific flows below.
 
+## Watched without anyone running it
+
+Two checks run on their own on the Hub server, and reach the owner (Settings → AI team: the owner's email and phone) after
+three failures in a row, once a day while they last and again when they pass (`server/background-failures.mjs`):
+
+- **Every background job of the Hub** (Stripe reconciliation, the Intel price catalog sync, bulk email, AI case automation,
+  media cleanup, the AI team's tick and its scheduler steps, the Instantly opt-outs, the unanswered messages reminder), by
+  the error's code.
+- **Whether CareMetric Intel answers** (`server/intel-watch.mjs`): every five minutes, its readiness check (`/api/ready`,
+  which needs its database) and its home page, each within ten seconds. Three failures in a row is about fifteen minutes, so
+  a deploy's restart never alerts. Codes: `intel_unreachable`, `intel_http_<status>`, `intel_not_ready`, `intel_slow`.
+
+The contracts between the two apps are held to the shared vectors in `contracts/cross-app-vectors.json` (the same file in
+Intel, `server/cross-app-vectors.test.mjs` here and `tests/crossAppVectors.test.ts` there, each pinning its hash).
+
 ## Latest production evidence
 
 | Flow | Observed evidence | What it establishes |
