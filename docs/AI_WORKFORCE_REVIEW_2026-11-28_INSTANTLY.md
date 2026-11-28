@@ -64,10 +64,9 @@ answered threads), the half-hour pace, the day's key and the quiet hours. `npm r
 
 1. **Launch after the warm-up.** The eight mailboxes began warming on November 28 and score 0. Two to three weeks of warm-up before the
    first cold email is the usual practice, so not before about December 12 to 19. Watch the warm-up score in Instantly.
-2. **Open tracking is on in the five Pennsylvania drafts.** Each has `open_tracking: true` (the mailboxes carry custom tracking domains for it). The campaigns
-   the Hub builds for the next states have it off, as the code says Pennsylvania's were built, and your owner-sequence rules said no
-   tracking pixel. A pixel on cold email from new domains is a deliverability risk. Turn it off in the five drafts, or say that you want
-   it, and the Hub's campaigns will follow.
+2. **Open tracking was on in the five Pennsylvania drafts; it is now off.** Each had `open_tracking: true` (the mailboxes carry custom
+   tracking domains for it). The campaigns the Hub builds for the next states have it off, and your owner-sequence rules said no tracking
+   pixel. At your request on November 28 it was turned off in all five drafts, nothing else changed; the HOLD campaign was already off.
 3. **Daily limits.** The Pennsylvania drafts send at most 10 a day each, so 50 a day across 8 mailboxes. **Most emails a day from each
    Instantly mailbox** (30) is written to the campaign's own daily limit, which Instantly documents only as "the daily limit for sending
    emails". Check in Instantly whether that limit is per campaign. If it is, the setting's name says more than it does: the mailboxes'
