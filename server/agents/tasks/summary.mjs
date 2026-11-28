@@ -67,7 +67,6 @@ const actionWords = {
   'communication.reply': ['reply to a customer', 'replies to customers'],
   'communication.answer': ['answer to a customer', 'answers to customers'],
   'communication.acknowledge': ['acknowledgment to a customer', 'acknowledgments to customers'],
-  'instantly.reply': ['answer to a cold email reply', 'answers to cold email replies'],
   'email.send': ['customer email', 'customer emails'],
   'email.external': ['email you wrote', 'emails you wrote'],
   'growth.message': ['prospect email', 'prospect emails'],

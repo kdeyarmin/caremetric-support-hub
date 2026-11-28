@@ -26,8 +26,7 @@ import { externalEmailAvailable, externalEmailExecutors, externalEmailRecovery }
 import { offerExecutors } from './accounts/offers.mjs';
 import { contentExecutors } from './content/executor.mjs';
 import { modelRuntime } from './runtime/index.mjs';
-import { salesDraftingFor, salesHandlers } from './sales/index.mjs';
-import { instantlyReplyKind, instantlyReplyWork } from './sales/instantly.mjs';
+import { salesHandlers } from './sales/index.mjs';
 import { salesGrowthContextReader } from './sales/context.mjs';
 import { hasGrowthPriority } from '../growth/priority.mjs';
 import { socialDeclared, socialTeam } from './social/index.mjs';
@@ -116,15 +115,7 @@ export function agentTeam({
   } : null;
   // Kept as getters, not copied: the postal address is a Hub setting the Account Manager reads on each run.
   const customerEmail = Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(lifecycle ?? {}), publicOrigin: { value: publicOrigin, enumerable: true } });
-  // Drafted answers to Instantly replies (platform.agents.instantly-replies.v1): the Sales Executive drafts, the owner approves, the Hub
-  // answers in the Instantly thread. The Marketing Manager's reading of the Unibox queues one draft per reply.
-  const instantlyReplies = instantlyReplyWork({ store, launches: growth?.launches ?? null, features, model: runtime, customerTextToAi, guides, notifier, marketed: marketedSource,
-    draftingFor: salesDraftingFor, log });
-  const instantlyDrafts = Object.keys(instantlyReplies.handlers).length
-    ? emailId => store.enqueue('sales_executive', instantlyReplyKind, `instantly-reply:${emailId}`, { payload: { emailId }, priority: 4, sourceKind: 'agent', sourceRef: 'outreach.replies' })
-    : null;
   const actions = actionExecutor({ store, executors: {
-    ...instantlyReplies.executors,
     ...recordOnlyExecutors, ...growthExecutors({growth,mail:growthMail,publicOrigin,postalAddress,features}), ...conciergeExecutors({ communications, store, notifier, features, log }), ...lifecycleExecutors({ store, features, lifecycle: customerEmail, log }),
     ...offerExecutors({ store, features, billing: offerBilling, notifier, log }),
     ...contentExecutors({ store, features, log }), ...externalEmailExecutors({ store, features, email, log }), ...socialWork.executors({ notifier, log, creative: creativeLink, store, publicOrigin }),
@@ -133,8 +124,7 @@ export function agentTeam({
     ...(typeof executors === 'function' ? executors(shared) : executors),
   }, log });
   // The handlers every server ships with, then any the caller adds (a caller's handler for the same kind wins).
-  const registry = { ...growthHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}), ...peopleHandlers({growth,features,marketed:marketedSource}), ...matchHandlers({growth,features,marketed:marketedSource}), ...researchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...siteSearchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...verifyHandlers({growth,features,notifier}), ...briefHandlers({growth,model:runtime,features,marketed:marketedSource}), ...viewsHandlers({growth,features,notifier}), ...sequenceHandlers({sequences:growth?.sequences,notifier}), ...launchHandlers({launches:growth?.launches,notifier,drafts:instantlyDrafts}), ...learningHandlers({growth,features,marketed:marketedSource,enabled:growth?.learning?.enabled??false}), ...liveEvaluationHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}),
-    ...instantlyReplies.handlers,
+  const registry = { ...growthHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}), ...peopleHandlers({growth,features,marketed:marketedSource}), ...matchHandlers({growth,features,marketed:marketedSource}), ...researchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...siteSearchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...verifyHandlers({growth,features,notifier}), ...briefHandlers({growth,model:runtime,features,marketed:marketedSource}), ...viewsHandlers({growth,features,notifier}), ...sequenceHandlers({sequences:growth?.sequences,notifier}), ...launchHandlers({launches:growth?.launches,notifier}), ...learningHandlers({growth,features,marketed:marketedSource,enabled:growth?.learning?.enabled??false}), ...liveEvaluationHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}),
     ...salesHandlers({ store, notifier, model: runtime, growth, features, customerTextToAi, publicOrigin, guides, marketed: marketedSource, log,
       // A growth prospect's account brief, the email answered and whether the report was opened (Settings → Customer growth).
       salesContext, growthContext: pool && hasGrowthPriority(features) ? salesGrowthContextReader(pool) : null }),

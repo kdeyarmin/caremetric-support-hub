@@ -188,7 +188,6 @@ const taskLabels: Record<string, string> = {
   "brief.daily": "Morning brief", "summary.daily": "End-of-day summary", "scorecard.weekly": "Monday scorecard", "strategy.weekly": "Name the week's constraint", "seo.weekly": "Weekly SEO check", "concierge.sweep": "Look for new messages", "concierge.communication": "Triage a message",
   "import.advisors": "Import Advisors requests", "import.breathe": "Import phone messages", "accounts.weekly": "Weekly account report",
   "growth.leads": "Look for new leads", "growth.followup": "Chase unanswered leads", "growth.weekly": "Weekly growth report",
-  "sales.instantly_reply": "Answer a cold email reply", "outreach.launch": "Build and run state launches",
   "accounts.lifecycle": "Customer emails", "autonomy.graduate": "Hand over work after its supervised week", "accounts.offers": "Offers from your menu",
   "growth.pipeline": "Review sales pipeline", "growth.success": "Review customer success", "growth.discovery": "Discover prospective organizations", "growth.content": "Propose product content",
   "growth.evaluate": "Check the outreach guardrails", "growth.match": "Match web prospects to their Medicare record",
@@ -219,7 +218,7 @@ export function targetLabel(targetKind: string | null, targetId: string): string
 
 const actionLabels: Record<string, string> = {
   "content.publish": "Publish a help article",
-  "communication.reply": "Reply to a customer", "communication.answer": "Answer a customer from your guides", "instantly.reply": "Answer a reply in Instantly", "communication.note": "Add an internal note", "communication.update": "Update a conversation",
+  "communication.reply": "Reply to a customer", "communication.answer": "Answer a customer from your guides", "communication.note": "Add an internal note", "communication.update": "Update a conversation",
   "growth.message": "Send a reviewed growth message", "growth.content": "Approve a product content brief",
   "incident.open": "Open an incident", "incident.resolve": "Resolve an incident", "import.run": "Import messages",
   "email.send": "Email a customer", "offer.apply": "Make an offer from your menu",
@@ -248,10 +247,6 @@ export function approvalTitle(approval: Pick<TeamApproval, "kind" | "targetId" |
     const subject = emailSubject(approval.preview);
     return `Email to ${externalEmailRecipient(approval.preview) || "a recipient"}${subject ? `: ${subject}` : ""}`;
   }
-  if (approval.kind === "instantly.reply") {
-    const subject = emailSubject(approval.preview);
-    return `Answer to ${externalEmailRecipient(approval.preview) || "a prospect"} in Instantly${subject ? `: ${subject}` : ""}`;
-  }
   if (approval.kind === "email.send") {
     const subject = emailSubject(approval.preview);
     return `Email to ${approval.targetId || "a customer"}${subject ? `: ${subject}` : ""}`;
@@ -266,12 +261,6 @@ const errorLabels: Record<string, string> = {
   product_unavailable: "The article's product is retired or closed to support, so it was not published.",
   publish_failed: "The article could not be published.",
   thread_changed: "The customer wrote again after this reply was written, so nothing was sent. Open the conversation and answer their latest message.",
-  prospect_wrote_again: "The prospect wrote again in Instantly after this answer was drafted, so nothing was sent. Their new reply gets its own draft.",
-  do_not_contact: "The address went on the do-not-contact list, so nothing was sent.",
-  reply_gone: "Instantly no longer has the reply this answers, so nothing was sent.",
-  instantly_not_configured: "The Hub cannot reach Instantly (INSTANTLY_API_KEY in Railway), so nothing was sent.",
-  instantly_unavailable: "Instantly did not answer. Open the thread in Instantly's Unibox and check before sending again.",
-  instantly_rejected: "Instantly refused to send the answer. Nothing was sent; answer in Instantly's Unibox.",
   conversation_closed: "The conversation was closed, so nothing was sent.",
   conversation_missing: "The conversation no longer exists, so nothing was sent.",
   target_mismatch: "The answer named a different conversation from the one it would have gone to, so nothing was sent.",

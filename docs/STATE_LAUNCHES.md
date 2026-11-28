@@ -185,30 +185,6 @@ The Hub reads ten threads a run, oldest first, to stay inside Instantly's limit 
 nothing is sent to anyone but you. The task's result on the AI team page shows `replies`: threads checked, replies waiting, and whether
 you were reminded. Why it was added: the [November 28 review](AI_WORKFORCE_REVIEW_2026-11-28_INSTANTLY.md).
 
-## Drafted answers
-
-The Sales Executive drafts the answer to each reply that waits for you, and you approve it (your choice on November 28, 2026, "Build AI
-reply drafts"; your rule stands: you approve every answer). It works like its answers in the support inbox, with the same prompt, fact
-sheet, playbook and checks, but the answer goes back through Instantly: from the mailbox the prospect wrote to, in the same thread.
-
-1. Each half hour (within five minutes of a reply's alert) the Marketing Manager reads the Unibox, and each reply that waits for an
-   answer (see "Replies waiting for your answer") gets one task for the Sales Executive.
-2. The Sales Executive reads the email from Instantly and makes no draft when the thread was answered meanwhile, the prospect wrote
-   again, or the address is on the do-not-contact list. It reads only the prospect's own words (the quoted email below them is left
-   out), with personal details removed, and only while Settings → AI team → **Let agents send customer messages to the AI** is on. A
-   reply that may carry a patient's or resident's details is never sent to the model.
-3. The draft is checked exactly as every sales answer is (fact sheet prices only, no demo, call or meeting, no promise, no identifier, no
-   quoting them, links only to Intel's own pages, with campaign tags). Anything the model leaves to you (a negotiation, a contract, a
-   complaint, "remove me") and any draft that fails a check gets no draft: the alert and the reminders still reach you.
-4. A draft that passes waits on **AI team → Waiting for you** as "Answer to <address> in Instantly", with the whole email: "Hi <first
-   name>,", the answer, and your sign-off (Kevin Deyarmin, Founder, CareMetric Intel). You get one email saying it is there.
-5. **Approve and send** answers in the thread. Just before sending, the Hub reads the thread again and sends nothing if you answered it
-   in Instantly yourself, the prospect wrote again (their new reply gets its own draft), or the address went on the do-not-contact list.
-   An answer already in the thread is never sent twice. **Reject** leaves it to you in the Unibox.
-
-The database refuses an answer approved on its own (`agent_actions_instantly_reply_check`), so no autonomy step can hand these over.
-Nothing the prospect wrote is kept in the task, the run or your email: the draft is in the approval, which you read in full.
-
 ## Pennsylvania
 
 **States Instantly sends to** is Pennsylvania by default. While it lists Pennsylvania:
@@ -231,6 +207,5 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 | Server | `server/outreach/`: `launch.mjs` runs each stage, handles the webhook and runs the half-hourly reply check. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs`, `replies.mjs` and `store.mjs`. |
 | Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore`, `launchCancel` and `launchCampaign` (pause or resume) operations. |
 | Controls | `20261128200000_state_launch_controls.sql` adds **Days a mailbox warms up before Launch** (`outreach.warmup_days`) and `hub.state_launch_campaign`, the owner's audited pause and resume. `20261128200100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1`; until then the page shows no Pause or Resume. |
-| Drafted answers | `server/agents/sales/instantly.mjs` (the Sales Executive's `sales.instantly_reply` task and the `instantly.reply` executor). `20261128210000_instantly_reply_drafts.sql` admits the action, refuses one approved on its own and adds `private.instantly_reply_blocked`; `20261128210100_instantly_reply_drafts_contract.sql` declares `platform.agents.instantly-replies.v1`. |
 | Readiness | `server/outreach/readiness.mjs` (mailboxes, the State checker's rules); Instantly's figures and warm-up come from `instantly.mjs` (`analytics`, `mailboxes`, read at most once a minute); Intel's verdict from its signed `POST /api/hub/state-readiness` (Intel's `docs/HUB_MARKETING_FEED.md`, "State readiness"), read by `server/growth/intel-feed.mjs` (`stateReadiness`) every ten minutes. |
 | Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |

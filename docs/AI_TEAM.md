@@ -1202,14 +1202,6 @@ gets the fixed notice asking to resend without them. A request not to be contact
 or security question, a cancellation or anything the fact sheet does not answer is left to the owner (the alert already went out).
 Nothing the prospect wrote is kept in the task, the run or the owner's email.
 
-**Answering cold email replies in Instantly** (task `sales.instantly_reply`, "Answer a cold email reply"; owner decision 2026-11-28,
-`platform.agents.instantly-replies.v1`). A prospect's reply to a state launch's cold email waits in Instantly's Unibox, not in
-Communications. The Marketing Manager's half-hourly reading of the Unibox queues one task per reply that waits for an answer. The Sales
-Executive drafts it with the same prompt, fact sheet, playbook and checks, from the prospect's own words, and proposes an `instantly.reply`.
-That is the whole email ("Hi <first name>,", the answer, the owner's sign-off), which only the owner can approve: the table refuses one
-approved on its own. Once approved it is sent through Instantly from the mailbox that received the reply, in its thread, after the thread
-and the do-not-contact list are read again. See [State launches](STATE_LAUNCHES.md), "Drafted answers".
-
 **Weekly pipeline review** (task `sales.review`, "Weekly pipeline review", daily at 07:45 Eastern, sent once a week). It reads every
 page of the growth pipeline, leaves out internal organizations and emails the owner, per product, how many prospects, conversations,
 trials and customers there are, what moved this week (replies, trials started, new paying customers), and which deals

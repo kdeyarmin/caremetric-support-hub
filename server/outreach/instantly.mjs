@@ -127,27 +127,6 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     async campaignStatus(campaignId, { signal } = {}) { const campaign = await call('GET', `/campaigns/${campaignId}`, undefined, { signal }); return Number(campaign?.status); },
     async webhooks({ signal } = {}) { const answer = await call('GET', '/webhooks?limit=100', undefined, { signal }); return Array.isArray(answer?.items) ? answer.items : []; },
     createWebhook: (body, { signal } = {}) => call('POST', '/webhooks', body, { signal }),
-    /** One email of the Unibox with its whole body (GET /emails/{id}), or null when Instantly no longer has it. */
-    async email(id, { signal } = {}) {
-      if (!/^[0-9a-f-]{36}$/.test(String(id ?? ''))) return null;
-      try { return await call('GET', `/emails/${id}`, undefined, { signal }); }
-      catch (error) { if (/answered 404/.test(error?.message ?? '')) return null; throw error; }
-    },
-    /** A lead's first name as Instantly holds it (GET /leads/{id}), or '' when it has none or cannot be read. */
-    async leadFirstName(id, { signal } = {}) {
-      if (!/^[0-9a-f-]{36}$/.test(String(id ?? ''))) return '';
-      try { const lead = await call('GET', `/leads/${id}`, undefined, { signal }); return String(lead?.first_name ?? lead?.payload?.firstName ?? '').trim().slice(0, 60); }
-      catch (error) { if (signal?.aborted) throw error; return ''; }
-    },
-    /**
-     * Answers an email in its own thread from the mailbox that received it (POST /emails/reply): { id } of the email Instantly sent.
-     * `text` is plain text; Instantly is given the same words as HTML with line breaks.
-     */
-    async reply({ replyTo, eaccount, subject, text }, { signal } = {}) {
-      const html = String(text).split('\n').map(line => line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')).join('<br/>');
-      const sent = await call('POST', '/emails/reply', { reply_to_uuid: replyTo, eaccount, subject: String(subject).slice(0, 300), body: { text, html } }, { signal });
-      return { id: typeof sent?.id === 'string' ? sent.id : null };
-    },
     /**
      * One page of the Unibox (GET /emails; Instantly allows 20 of these a minute): { items, next }. `query` takes Instantly's own
      * filters (email_type received|sent|manual, min_timestamp_created, search "thread:<id>", lead, sort_order, limit, starting_after).

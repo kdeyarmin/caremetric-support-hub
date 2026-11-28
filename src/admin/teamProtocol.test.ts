@@ -73,12 +73,6 @@ describe("AI team display", () => {
     const preview = "Subject: Welcome to CareMetric CareBase\n\nHello,\n\nThank you for starting a CareMetric CareBase trial for Maple Grove.";
     expect(emailSubject(preview)).toBe("Welcome to CareMetric CareBase");
     expect(approvalTitle({ kind: "email.send", targetId: "maple-grove", preview })).toBe("Email to maple-grove: Welcome to CareMetric CareBase");
-    // A drafted answer to an Instantly reply: named by the prospect and the thread's subject, its target being the Instantly email's id.
-    expect(approvalTitle({ kind: "instantly.reply", targetId: "01a22349-5d29-709a-acb2-b4572decf858", preview: "To: jane@valleyhospice.com\nSubject: Re: the tool I wished I'd had\n\nHi Jane," }))
-      .toBe("Answer to jane@valleyhospice.com in Instantly: Re: the tool I wished I'd had");
-    expect(actionLabel("instantly.reply")).toBe("Answer a reply in Instantly");
-    expect(taskLabel("sales.instantly_reply")).toBe("Answer a cold email reply");
-    expect(errorLabel("prospect_wrote_again")).toContain("Their new reply gets its own draft");
     expect(approvalTitle({ kind: "email.send", targetId: "maple-grove", preview: "Subject: How is your CareMetric Intel trial going?" }))
       .toBe("Email to maple-grove: How is your CareMetric Intel trial going?");
     // A preview that does not open with a subject still names the account; one that names none still reads.

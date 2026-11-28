@@ -327,12 +327,11 @@ function RecordLink({ reference }: { reference: string }) {
 
 function ApprovalCard({ approval, busy, onDecide }: { approval: TeamApproval; busy: string; onDecide: (approval: TeamApproval, decision: "approve" | "reject", note: string) => void }) {
   const [note, setNote] = useState("");
-  // An email the preview addresses ("To: …\nSubject: …"): named by its recipient and subject.
-  const email = approval.kind === "email.send" || approval.kind === "email.external" || approval.kind === "instantly.reply";
+  const email = approval.kind === "email.send" || approval.kind === "email.external";
   // A customer email is named by its account and subject, so two waiting emails never share a name.
   const what = email ? approvalTitle(approval) : actionLabel(approval.kind);
   // Approving a reply or a customer email sends it.
-  const sends = ["communication.reply", "communication.answer", "growth.message", "instantly.reply"].includes(approval.kind) || email;
+  const sends = ["communication.reply", "communication.answer", "growth.message"].includes(approval.kind) || email;
   return <li className="team-approval">
     <div className="team-approval-head"><strong>{approval.agentName}</strong> proposes: {email ? what
       : <>{what}{approval.targetId ? <> for <span className="team-target">{targetLabel(approval.targetKind, approval.targetId)}</span></> : null}</>}</div>
