@@ -257,9 +257,12 @@ const syncCatalogs=async()=>{
     if(result?.applied) console.info(`Intel prices: ${result.applied} Stripe product(s) and price(s) brought in step with catalog ${result.version}.`);
     // A sync that read the catalog has refreshed them already.
     if(!result?.version) await billing.refreshFounders();
+    return result;
   }finally{catalogSyncRunning=false;}
 };
-const syncCatalogsGuarded=()=>failures.guard('billing.catalog_sync','The Intel price catalog sync',syncCatalogs);
+// A sync that couldn't read the catalog, or left some products or prices behind, answers ok: false rather than throwing.
+const syncCatalogsGuarded=()=>failures.guard('billing.catalog_sync','The Intel price catalog sync',syncCatalogs,
+  {failedWhen:result=>result&&result.ok===false?(result.reason??'catalog_incomplete'):null});
 void billing.reconcileOnce().catch(()=>{}).then(()=>syncCatalogsGuarded());
 const catalogTimer=setInterval(()=>void syncCatalogsGuarded(),15*60*1000);catalogTimer.unref();
 let billingSweepRunning=false;
@@ -267,8 +270,11 @@ const billingTimer=setInterval(()=>{
   if(billingSweepRunning)return;
   billingSweepRunning=true;
   void Promise.all([
-    failures.guard('billing.reconcile_usage','Stripe usage reconciliation',()=>billing.reconcileUsage()),
-    failures.guard('billing.reconcile_checkouts','Customer checkout reconciliation',()=>billing.reconcileCustomerCheckouts()),
+    // Both answer how many operations Stripe refused instead of throwing: a round with any is a failed round.
+    failures.guard('billing.reconcile_usage','Stripe usage reconciliation',()=>billing.reconcileUsage(),
+      {failedWhen:result=>Number(result?.failed)>0?'operations_failed':null}),
+    failures.guard('billing.reconcile_checkouts','Customer checkout reconciliation',()=>billing.reconcileCustomerCheckouts(),
+      {failedWhen:result=>Number(result?.failed)>0?'operations_failed':null}),
   ]).finally(()=>{billingSweepRunning=false;});
 },60*1000);billingTimer.unref();
 const readiness=goLiveReadiness({pool,rpc:(name,args,sessionToken)=>api.rpc(name,args,sessionToken),automationEnabled:setting('support.ai_automation')});
@@ -319,7 +325,9 @@ const optOutTimer=setInterval(()=>void blockOptOuts(),optOutEveryMs);optOutTimer
 // Conversations still waiting for an answer remind the owner every half hour from 7:00 to 21:00 Eastern, once a day and when a newer one
 // joins (Settings → Support → "Remind me about unanswered messages after"; server/communications-waiting.mjs).
 const waiting=communicationsWaiting({store:waitingStore(pool),features,waitHours:()=>settings.get('support.unanswered_hours'),
-  notify:message=>team.notifier.send({agentKey:null,...message})});
+  notify:message=>team.notifier.send({agentKey:null,...message}),
+  // After a restart: whether today's reminder already went out (the key names the Eastern day; 36 hours covers it).
+  sentToday:async prefix=>Number(await team.store.notificationCount({prefix,since:new Date(Date.now()-36*3600_000).toISOString()}))>0});
 const remindWaiting=()=>failures.guard('support.unanswered_reminders','The unanswered messages reminder',()=>waiting.tick());
 const waitingTimer=setInterval(()=>void remindWaiting(),waitingEveryMs);waitingTimer.unref();void remindWaiting();
 // Whether Intel answers: its readiness check and home page every five minutes (server/intel-watch.mjs). Intel can't say it is down.

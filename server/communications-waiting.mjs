@@ -6,8 +6,8 @@
  * Eastern, the Hub counts the conversations (new or open) whose newest message is the customer's, came in more than "Remind me about
  * unanswered messages after" hours ago (Settings → Support, 8 by default) and within the last 30 days, with no reply or note after it.
  * While any wait, the owner gets one reminder a day listing the oldest by reference, channel and waiting time (never a name, an
- * address or what was said), and another when a newer conversation joins them. Answering a conversation, adding a note to it or
- * closing it takes it off. Nothing is sent to a customer.
+ * address or what was said), and another when a newer conversation joins them (never because one was answered). Answering a
+ * conversation, adding a note to it or closing it takes it off. Nothing is sent to a customer.
  */
 import { transaction } from './sms-auth.mjs';
 
@@ -54,8 +54,15 @@ export function waitingReminder(answer, { now = Date.now(), waitHours = defaultW
 /**
  * One round: read the waiting conversations and remind the owner. `enabled` and `waitHours` are live readers. Until the database
  * declares the feature it does nothing.
+ *
+ * A reminder goes out once a day and again only when a newer conversation joins the list (Codex review of #331): the round keeps
+ * the day's high-water mark, the newest conversation a reminder has named, so answering the newest one (which makes an older one the
+ * newest) sends nothing. After a restart the mark is gone; `sentToday(prefix)` (the notifier's log) says whether today's reminder
+ * already went out, and if it did, the list as it stands counts as told. A conversation that joined between that reminder and the
+ * restart is then named the next morning.
  */
-export function communicationsWaiting({ store, features = null, notify = null, waitHours = () => defaultWaitHours, now = () => Date.now() }) {
+export function communicationsWaiting({ store, features = null, notify = null, waitHours = () => defaultWaitHours, now = () => Date.now(), sentToday = null }) {
+  let told = { day: null, newest: null, seeded: false };
   return {
     async tick() {
       if (features && !features.has(unansweredFeature)) return { skipped: 'not_declared' };
@@ -65,8 +72,21 @@ export function communicationsWaiting({ store, features = null, notify = null, w
       if (hour < reminderHours.from || hour >= reminderHours.until) return { skipped: 'quiet_hours' };
       const answer = await store.waiting(hours, listedAtMost);
       const reminder = waitingReminder(answer, { now: at, waitHours: hours });
-      if (reminder && typeof notify === 'function') await notify(reminder);
-      return { waiting: Number(answer?.count) || 0, reminded: Boolean(reminder) };
+      const waiting = Number(answer?.count) || 0;
+      if (!reminder) return { waiting, reminded: false };
+      const day = easternDay.format(new Date(at));
+      if (told.day !== day) told = { day, newest: null, seeded: false };
+      const newest = Date.parse(answer?.newest ?? '');
+      const mark = Number.isFinite(newest) ? newest : waiting;
+      if (!told.seeded) {
+        told.seeded = true;
+        const already = typeof sentToday === 'function' ? await Promise.resolve(sentToday(`communications-waiting:${day}:`)).catch(() => false) : false;
+        if (already) told.newest = mark;
+      }
+      if (told.newest !== null && mark <= told.newest) return { waiting, reminded: false };
+      if (typeof notify === 'function') await notify(reminder);
+      told.newest = mark;
+      return { waiting, reminded: true };
     },
   };
 }

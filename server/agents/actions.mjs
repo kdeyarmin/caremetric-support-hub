@@ -36,7 +36,9 @@ export const sessionExecutor = executor => Object.assign(executor, { requiresSes
  * meta_invalid_request among them, and only the two LinkedIn token refusals said so (their own email brings the post to paste).
  */
 const socialPostKinds = new Set(['social.post', 'social.founder_post']);
-const toldElsewhere = new Set(['linkedin_token_invalid', 'linkedin_permission', 'approval_required', 'action_deferred']);
+// Failures the owner hears about another way. A refused LinkedIn sign-in is one only when its paste notice actually went out
+// (`error.ownerTold`, social/executor.mjs): a video, or a post while that notice is off, was told nowhere (Codex review of #331).
+const toldElsewhere = new Set(['approval_required', 'action_deferred']);
 
 export function actionExecutor({ store, executors = {}, log = line => console.warn(line), notifier = null }) {
   const needsSession = kind => executors[kind]?.requiresSession === true;
@@ -78,7 +80,7 @@ export function actionExecutor({ store, executors = {}, log = line => console.wa
         }
         result = { error: code, ...linkedinFailureDetails(error) };
         log(JSON.stringify({ event: 'hub_agent_action_error', action_id: execution.id, agent: execution.agentKey, kind: execution.kind, code: result.error, ...linkedinFailureDetails(error) }));
-        if (socialPostKinds.has(execution.kind) && !toldElsewhere.has(code) && typeof notifier?.send === 'function') {
+        if (socialPostKinds.has(execution.kind) && !toldElsewhere.has(code) && error?.ownerTold !== true && typeof notifier?.send === 'function') {
           const where = execution.input?.platform ? String(execution.input.platform).replace(/[^a-z]/g, '') : 'social';
           await notifier.send({ severity: 'warning', attention: 'now', agentKey: execution.agentKey ?? null, taskId: execution.taskId ?? null,
             subject: `An approved ${where === 'social' ? 'social' : where} post failed`,

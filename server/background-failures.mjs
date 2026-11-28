@@ -7,7 +7,8 @@
  * `guard(job, label, work)` runs a tick, counts the failures in a row of each job and clears them on a success. On the third
  * failure in a row the owner is told, through the AI team's notifier (Settings → AI team: the owner's email and phone), once a job
  * a day: the job, how long it has failed, and the last error's code, never its message (an error can carry an address or a body).
- * When an alerted job works again the owner is told that too. A failure is still logged as before, by its code.
+ * When an alerted job works again the owner is told that too. A failure is still logged as before, by its code. A job that answers
+ * its failures instead of throwing them (Stripe recovery, the catalog sync) says so through `failedWhen`.
  */
 export const failuresBeforeAlert = 3;
 
@@ -57,11 +58,21 @@ export function backgroundFailures({ notify = null, now = () => new Date(), thre
     }
   }
 
-  /** Runs one tick of a job; a failure is counted and answered with undefined, never thrown. `hint` says where to look. */
-  async function guard(job, label, work, { hint = null } = {}) {
+  /**
+   * Runs one tick of a job; a failure is counted and answered with undefined, never thrown. `hint` says where to look.
+   * `failedWhen(result)` is for a job that reports failures in what it returns instead of throwing them (Stripe recovery answers
+   * how many operations failed, the catalog sync `ok: false`): it names the failure's code, or answers nothing for a tick that
+   * worked. Such a tick is counted like a thrown failure and its result still returned (Codex review of #331).
+   */
+  async function guard(job, label, work, { hint = null, failedWhen = null } = {}) {
     let result;
     try { result = await work(); } catch (error) { await failed(job, label, error, { hint }); return undefined; }
-    await cleared(job);
+    let code = null;
+    if (typeof failedWhen === 'function') {
+      try { code = failedWhen(result) || null; } catch { code = 'failed'; }
+    }
+    if (code) await failed(job, label, { code }, { hint });
+    else await cleared(job);
     return result;
   }
 

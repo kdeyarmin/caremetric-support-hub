@@ -674,40 +674,62 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
    * says its subscribers move (`hub_migrate`), until a pass finds nobody left (`hub_moved` on the new price). A higher
    * price, or one an administrator chose to grandfather, never moves anyone. Prices replaced before `hub_migrate`
    * existed are not reconciled (the Nov 28, 2026 moves all succeeded). A move whose first attempt Stripe refused is asked
-   * again under a new request key rather than replayed.
+   * again under a new request key rather than replayed. People still on an earlier price in the chain, whose move to the
+   * price between never finished, move straight to the current one.
    */
   async function reconcilePriceMoves(live, app, prices) {
     const byId = new Map(prices.map(price => [price.id, price]));
+    const moves = migrate => ['no_proration', 'prorate'].includes(migrate);
     const outcome = { checked: 0, migrated: 0, failed: 0, pending: 0 };
     for (const price of prices) {
-      const migrate = price.metadata?.hub_migrate;
-      const from = byId.get(price.metadata?.hub_replaces);
-      if (!price.active || !['no_proration', 'prorate'].includes(migrate) || price.metadata?.hub_moved === 'done' || !from || from.active
-        || price.type !== 'recurring' || !Number.isInteger(price.unit_amount) || !(Number(from.unit_amount) > price.unit_amount)) continue;
-      outcome.checked++;
-      let moved;
-      try {
-        moved = await moveItems(live, { from: from.id, to: price.id, prorate: migrate === 'prorate',
-          // Stripe answers a reused key with its first answer for 24 hours, a failure included: a key of the hour lets
-          // syncs inside the hour share a request and a later hour ask again.
-          keyFor: item => `hub-price-move-${deterministicKey(app, from.id, price.id, item.id, String(Math.floor(now() / 3_600_000)))}` });
-      } catch (error) {
-        outcome.pending++;
-        log.warn(`${app}: the subscribers still on price ${from.id} could not be read to move them to ${price.id} (${error?.message ?? 'error'}); the next sync tries again.`);
-        continue;
+      if (!price.active || !moves(price.metadata?.hub_migrate) || price.metadata?.hub_moved === 'done'
+        || price.type !== 'recurring' || !Number.isInteger(price.unit_amount)) continue;
+      // The prices this one stands in for: the one it replaced and, while each link moved its people and the move into it was not
+      // finished (`hub_moved`), the ones before it. A move from A to a lower B that kept failing until B was itself replaced by C
+      // left A's people on A for good (Codex review of #331): C now moves them. A link that grandfathered its people ends the chain,
+      // and each source's people move as the price that replaced it said (with or without proration).
+      const sources = [];
+      const seen = new Set([price.id]);
+      for (let link = price; moves(link.metadata?.hub_migrate) && sources.length < 10;) {
+        const from = byId.get(link.metadata?.hub_replaces);
+        if (!from || from.active || seen.has(from.id)) break;
+        seen.add(from.id);
+        sources.push({ from, prorate: link.metadata.hub_migrate === 'prorate' });
+        if (from.metadata?.hub_moved === 'done') break;
+        link = from;
       }
-      outcome.migrated += moved.migrated;
-      outcome.failed += moved.failed;
-      if (moved.migrated || moved.failed) {
-        await transaction(pool, async db => audit(db, null, 'billing.price.migrate', null, await appId(db, app),
-          { source: 'reconcile', price_from: from.id, price_to: price.id, migrated: moved.migrated, failed: moved.failed }))
-          .catch(() => log.warn('A price move retry could not be recorded in the audit trail.'));
+      // Never onto a higher price: a source the current price is not below keeps its people.
+      const lower = sources.filter(({ from }) => Number(from.unit_amount) > price.unit_amount);
+      if (!lower.length) continue;
+      let pending = false;
+      for (const { from, prorate } of lower) {
+        outcome.checked++;
+        let moved;
+        try {
+          moved = await moveItems(live, { from: from.id, to: price.id, prorate,
+            // Stripe answers a reused key with its first answer for 24 hours, a failure included: a key of the hour lets
+            // syncs inside the hour share a request and a later hour ask again.
+            keyFor: item => `hub-price-move-${deterministicKey(app, from.id, price.id, item.id, String(Math.floor(now() / 3_600_000)))}` });
+        } catch (error) {
+          pending = true;
+          outcome.pending++;
+          log.warn(`${app}: the subscribers still on price ${from.id} could not be read to move them to ${price.id} (${error?.message ?? 'error'}); the next sync tries again.`);
+          continue;
+        }
+        outcome.migrated += moved.migrated;
+        outcome.failed += moved.failed;
+        if (moved.migrated || moved.failed) {
+          await transaction(pool, async db => audit(db, null, 'billing.price.migrate', null, await appId(db, app),
+            { source: 'reconcile', price_from: from.id, price_to: price.id, migrated: moved.migrated, failed: moved.failed }))
+            .catch(() => log.warn('A price move retry could not be recorded in the audit trail.'));
+        }
+        if (moved.failed || moved.truncated) {
+          pending = true;
+          outcome.pending++;
+          log.warn(`${app}: ${moved.failed} subscription items are still on price ${from.id} instead of the lower ${price.id}${moved.truncated ? ', and more remain' : ''}; the next sync tries again.`);
+        }
       }
-      if (moved.failed || moved.truncated) {
-        outcome.pending++;
-        log.warn(`${app}: ${moved.failed} subscription items are still on price ${from.id} instead of the lower ${price.id}${moved.truncated ? ', and more remain' : ''}; the next sync tries again.`);
-        continue;
-      }
+      if (pending) continue;
       try {
         const marked = await live.post(`/v1/prices/${price.id}`, { metadata: { hub_moved: 'done' } }, { idempotencyKey: `hub-price-moved-${deterministicKey(app, price.id)}` });
         await transaction(pool, db => mirror(db, 'price', marked, new Date(now()), { live }));

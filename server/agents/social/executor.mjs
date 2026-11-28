@@ -29,6 +29,9 @@ const failure = code => Object.assign(new Error('The social action was not carri
  */
 const checkFailure = (what, checked) => failure(`${what}_check_${checked.ok ? 'changed' : /^[a-z][a-z_]{0,40}$/.test(checked.reason ?? '') ? checked.reason : 'refused'}`);
 const deferred = () => Object.assign(new Error('The post waits for its time slot.'), { code: 'action_deferred' });
+// A failure the owner was already sent, with the post to paste: actionExecutor (../actions.mjs) then sends no general failure alert.
+// Only the paste notice that went out marks it; a refused video, or a post while that notice is off, still gets the alert.
+const ownerTold = error => { try { if (error && typeof error === 'object') error.ownerTold = true; } catch { /* a frozen error is alerted */ } };
 const ctas = new Set(['LEARN_MORE', 'SIGN_UP']);
 
 export function socialExecutors({ meta, linkedin = null, settings = {}, notifier = null, now = () => new Date(), log = line => console.warn(line), creative = null, store = null, publicOrigin = null, handover = false }) {
@@ -114,6 +117,8 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
             await notifier.send({ severity: 'warning', subject: 'A LinkedIn post to paste: LinkedIn refused the team', body: why,
               blocks: [{ type: 'paragraph', text: why }, { type: 'paragraph', text: 'Paste this on the LinkedIn Page:' }, { type: 'message', text }],
               dedupeKey: `social:linkedin:paste:${execution.id}`, agentKey: execution.agentKey, taskId: execution.taskId, attention: 'now' });
+            // The owner has this failure, with the post: the general failure alert (actions.mjs) stays quiet.
+            ownerTold(error);
           } catch { log(JSON.stringify({ event: 'hub_social_linkedin_paste_unsent', action_id: execution.id })); }
         }
         throw error;
@@ -150,6 +155,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
             await notifier.send({ severity: 'warning', subject: 'A post for your LinkedIn profile to paste: LinkedIn refused your personal token', body: why,
               blocks: [{ type: 'paragraph', text: why }, { type: 'paragraph', text: 'Paste this on your LinkedIn profile:' }, { type: 'message', text: input.message }],
               dedupeKey: `social:linkedin:founder-paste:${execution.id}`, agentKey: execution.agentKey, taskId: execution.taskId, attention: 'now' });
+            ownerTold(error);
           } catch { log(JSON.stringify({ event: 'hub_social_founder_paste_unsent', action_id: execution.id })); }
         }
         throw error;

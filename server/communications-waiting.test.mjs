@@ -48,7 +48,57 @@ describe('the unanswered conversations reminder', () => {
     hours = 4;
     await watch.tick();
     expect(store.waiting).toHaveBeenLastCalledWith(4, 10);
-    expect(notify).toHaveBeenCalledTimes(2);
+    // The same list later the same day is already told.
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  // Codex review of #331: answering the newest conversation made an older one the newest, a new key, and another reminder every
+  // half hour while the owner worked through the list.
+  it('reminds again only when a newer conversation joins or a new day starts, never because one was answered', async () => {
+    let list = { ...answer, count: 3, newest: '2026-11-24T18:00:00+00:00' };
+    let clock = at('2026-11-28T15:00:00Z');
+    const store = { waiting: vi.fn(async () => list) };
+    const notify = vi.fn(async () => {});
+    const watch = communicationsWaiting({ store, notify, features: new Set([unansweredFeature]), now: () => clock });
+    expect(await watch.tick()).toEqual({ waiting: 3, reminded: true });
+    // The newest is answered: an older one is now the newest.
+    list = { ...answer, count: 2, newest: '2026-11-20T16:00:00+00:00' };
+    clock = at('2026-11-28T15:30:00Z');
+    expect(await watch.tick()).toEqual({ waiting: 2, reminded: false });
+    list = { ...answer, count: 1, newest: '2026-11-15T14:10:00+00:00' };
+    clock = at('2026-11-28T16:00:00Z');
+    expect(await watch.tick()).toEqual({ waiting: 1, reminded: false });
+    // A newer one joins.
+    list = { ...answer, count: 2, newest: '2026-11-28T06:00:00+00:00' };
+    clock = at('2026-11-28T16:30:00Z');
+    expect(await watch.tick()).toEqual({ waiting: 2, reminded: true });
+    // The next morning, the list as it stands.
+    clock = at('2026-11-29T13:00:00Z');
+    expect(await watch.tick()).toEqual({ waiting: 2, reminded: true });
+    expect(notify).toHaveBeenCalledTimes(3);
+  });
+
+  it('after a restart, counts the list as told when today\'s reminder already went out', async () => {
+    const store = { waiting: vi.fn(async () => answer) };
+    const notify = vi.fn(async () => {});
+    const sentToday = vi.fn(async () => true);
+    const restarted = communicationsWaiting({ store, notify, sentToday, features: new Set([unansweredFeature]), now: () => at('2026-11-28T18:00:00Z') });
+    expect(await restarted.tick()).toEqual({ waiting: 3, reminded: false });
+    expect(sentToday).toHaveBeenCalledWith('communications-waiting:2026-11-28:');
+    expect(notify).not.toHaveBeenCalled();
+    // Nothing went out today yet (or the log can't be read): the reminder goes out.
+    for (const sent of [async () => false, async () => { throw new Error('down'); }]) {
+      const fresh = communicationsWaiting({ store, notify, sentToday: sent, features: new Set([unansweredFeature]), now: () => at('2026-11-28T18:00:00Z') });
+      expect(await fresh.tick()).toEqual({ waiting: 3, reminded: true });
+    }
+  });
+
+  it('tries again next round when the reminder could not be sent', async () => {
+    const store = { waiting: vi.fn(async () => answer) };
+    const notify = vi.fn().mockRejectedValueOnce(new Error('smtp')).mockResolvedValue(undefined);
+    const watch = communicationsWaiting({ store, notify, features: new Set([unansweredFeature]), now: () => at('2026-11-28T15:00:00Z') });
+    await expect(watch.tick()).rejects.toThrow('smtp');
+    expect(await watch.tick()).toEqual({ waiting: 3, reminded: true });
   });
 
   it('waits for the database to declare it, and reads nothing at night', async () => {
