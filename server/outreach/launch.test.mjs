@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { launchHandlers, stateLaunches, stateLaunchesFeature, webhookEvents } from './launch.mjs';
 import { webhookHeader, webhookKeyFor } from './webhook.mjs';
+import { repliesFeature } from './replies.mjs';
 
 const signingKey = 'k'.repeat(40);
 const campaignIds = ['01a22025-ddd5-70e2-97ec-decc9bca9484', '01a22041-dcaa-750b-a51e-3c80d6742fbf', '01a22053-bc99-7100-b2a6-6290fcca0fdc'];
@@ -225,5 +226,27 @@ describe('Instantly\'s webhook', () => {
     expect(await launches.event(reply('owner@pa-agency.org', 'Tell me more'), headers)).toEqual({ accepted: 1, recorded: 'reply' });
     expect(await launches.event(reply('mary.smith@valleyhospice.com', 'I am out of the office until Monday.'), headers)).toEqual({ accepted: 1, recorded: 'auto_reply' });
     expect(notifier.sent.length).toBe(before);
+  });
+
+  it('hands every reply to the Sales Executive while the AI team answers them, a yes included, and tells the owner nothing itself', async () => {
+    const store = memoryStore();
+    store.replyContext = async () => null;
+    store.enqueueReply = vi.fn(async () => 'task');
+    const calls = [];
+    const launches = stateLaunches({ store, feed, instantly: instantlyFake(), features: new Set([stateLaunchesFeature, repliesFeature]), signingKey,
+      publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls) });
+    const notifier = notifierFake();
+    launches.useNotifier(notifier);
+    const id = '0193aaaa-0000-7000-8000-00000000000a';
+    expect(await launches.event(JSON.stringify({ event_type: 'reply_received', lead_email: 'owner@pa-agency.org', campaign_id: 'f00275f1-631f-4b7f-94e2-c121f78014a8',
+      reply_text: 'Yes please', email_id: id }), headers)).toEqual({ accepted: 1, recorded: 'answering' });
+    expect(store.enqueueReply).toHaveBeenCalledWith(`outreach:reply:${id}`, expect.objectContaining({ lead: 'owner@pa-agency.org', emailId: id }));
+    expect(await launches.event(JSON.stringify({ event_type: 'lead_interested', lead_email: 'owner@pa-agency.org', campaign_id: 'f00275f1-631f-4b7f-94e2-c121f78014a8' }), headers))
+      .toEqual({ accepted: 1, recorded: 'interested' });
+    // Opt-outs still go straight on the list.
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'No thanks.'), headers)).toEqual({ accepted: 1, recorded: 'opted_out' });
+    expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(0);
+    expect(notifier.sent).toHaveLength(0);
+    expect(store.enqueueReply).toHaveBeenCalledTimes(1);
   });
 });

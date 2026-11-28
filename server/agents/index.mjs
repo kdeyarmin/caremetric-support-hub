@@ -6,7 +6,7 @@ import { verifyHandlers } from '../growth/verify.mjs';
 import { briefHandlers } from '../growth/brief.mjs';
 import { viewsHandlers } from '../growth/views.mjs';
 import { sequenceHandlers } from '../growth/owner-sequence.mjs';
-import { launchHandlers } from '../outreach/launch.mjs';
+import { launchExecutors, launchHandlers } from '../outreach/launch.mjs';
 import { learningHandlers } from '../growth/learning.mjs';
 import { liveEvaluationHandlers } from '../growth/live-evaluation.mjs';
 import { siteSearchHandlers } from '../growth/site-search.mjs';
@@ -121,10 +121,11 @@ export function agentTeam({
     ...contentExecutors({ store, features, log }), ...externalEmailExecutors({ store, features, email, log }), ...socialWork.executors({ notifier, log, creative: creativeLink, store, publicOrigin }),
     ...adsWork.executors({ meta: socialWork.meta, linkedin: socialWork.linkedin, social: socialWork.ads?.settings ?? {}, notifier, store, creative: creativeLink, publicOrigin, log }),
     ...(creativeOn && typeof store.creativeHandoff === 'function' ? creativeExecutors({ store }) : {}),
+    ...launchExecutors({ launches: growth?.launches }),
     ...(typeof executors === 'function' ? executors(shared) : executors),
   }, log });
   // The handlers every server ships with, then any the caller adds (a caller's handler for the same kind wins).
-  const registry = { ...growthHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}), ...peopleHandlers({growth,features,marketed:marketedSource}), ...matchHandlers({growth,features,marketed:marketedSource}), ...researchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...siteSearchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...verifyHandlers({growth,features,notifier}), ...briefHandlers({growth,model:runtime,features,marketed:marketedSource}), ...viewsHandlers({growth,features,notifier}), ...sequenceHandlers({sequences:growth?.sequences,notifier}), ...launchHandlers({launches:growth?.launches,notifier}), ...learningHandlers({growth,features,marketed:marketedSource,enabled:growth?.learning?.enabled??false}), ...liveEvaluationHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}),
+  const registry = { ...growthHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}), ...peopleHandlers({growth,features,marketed:marketedSource}), ...matchHandlers({growth,features,marketed:marketedSource}), ...researchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...siteSearchHandlers({growth,model:runtime,features,marketed:marketedSource}), ...verifyHandlers({growth,features,notifier}), ...briefHandlers({growth,model:runtime,features,marketed:marketedSource}), ...viewsHandlers({growth,features,notifier}), ...sequenceHandlers({sequences:growth?.sequences,notifier}), ...launchHandlers({launches:growth?.launches,notifier,store,model:runtime,guides,customerTextToAi}), ...learningHandlers({growth,features,marketed:marketedSource,enabled:growth?.learning?.enabled??false}), ...liveEvaluationHandlers({growth,model:runtime,notifier,features,marketed:marketedSource}),
     ...salesHandlers({ store, notifier, model: runtime, growth, features, customerTextToAi, publicOrigin, guides, marketed: marketedSource, log,
       // A growth prospect's account brief, the email answered and whether the report was opened (Settings → Customer growth).
       salesContext, growthContext: pool && hasGrowthPriority(features) ? salesGrowthContextReader(pool) : null }),
