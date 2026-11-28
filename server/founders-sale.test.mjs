@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FOUNDERS_COUPON, FOUNDERS_OFFER, applyFoundersToInvoice, foundersAmounts, foundersEligibility, foundersWindow, verifyFoundersCoupon, FOUNDERS_ENROLLING_APPS } from './founders-sale.mjs';
+import { FOUNDERS_COUPON, FOUNDERS_OFFER, applyFoundersToInvoice, followFoundersReplacements, foundersAmounts, foundersEligibility, foundersFollowLoaded, foundersWindow, verifyFoundersCoupon, FOUNDERS_ENROLLING_APPS } from './founders-sale.mjs';
 import { foundersCatalog } from './founders-catalog.mjs';
 
 const price = 'price_1UUyUyB06O2UFlNzdfXwJUXW';
@@ -34,6 +34,13 @@ function fixture() {
   return { live, sub, invoice, lines: [{ price, quantity: 1 }],
     history: rows => { history = rows; }, paid: rows => { paid = rows; }, invoiceLines: rows => { invoiceLines = rows; } };
 }
+// Review of November 28, 2026: the webhook reads the followed replacements before judging an invoice when this says no.
+it('says the followed replacements are unread until the first read after a start', () => {
+  expect(foundersFollowLoaded()).toBe(false);
+  followFoundersReplacements([]);
+  expect(foundersFollowLoaded()).toBe(true);
+});
+
 describe('automatic Founders Sale', () => {
   it('requests the restricted product scope when verifying a Stripe coupon', async () => {
     const t = fixture();
@@ -150,14 +157,28 @@ describe('automatic Founders Sale', () => {
     const t = fixture(); t.sub.metadata.hub_founders_sale = FOUNDERS_OFFER;
     t.invoiceLines([{ price: { id: price }, amount: 19900, period: { start: start + 86400, end: foundersWindow(t.sub).end + 86400 } }]);
     await expect(applyFoundersToInvoice(t.live, t.invoice.id)).rejects.toMatchObject({ status: 409 });
-    expect(t.live.post).toHaveBeenCalledWith('/v1/invoices/in_first', { auto_advance: false }, { idempotencyKey: 'hub-founders-hold-in_first' });
+    expect(t.live.post).toHaveBeenCalledWith('/v1/invoices/in_first', { auto_advance: false, metadata: { hub_founders_hold: 'held' } }, { idempotencyKey: 'hub-founders-hold-v2-in_first' });
   });
   it('holds a change to private contract pricing instead of silently discounting it', async () => {
     const t = fixture(); t.sub.metadata.hub_founders_sale = FOUNDERS_OFFER;
     t.sub.items.data[0].price.id = 'price_private_contract';
     await expect(applyFoundersToInvoice(t.live, t.invoice.id)).rejects.toMatchObject({ status: 409 });
-    expect(t.live.post).toHaveBeenCalledWith('/v1/invoices/in_first', { auto_advance: false }, { idempotencyKey: 'hub-founders-hold-in_first' });
+    expect(t.live.post).toHaveBeenCalledWith('/v1/invoices/in_first', { auto_advance: false, metadata: { hub_founders_hold: 'held' } }, { idempotencyKey: 'hub-founders-hold-v2-in_first' });
     expect(t.sub.discounts).toEqual([]);
+  });
+  // Review of November 28, 2026: a hold used to stay for good, so an invoice held once was never charged.
+  it('lets a held draft go when a later attempt passes, and leaves a draft it did not hold alone', async () => {
+    const t = fixture(); t.sub.metadata.hub_founders_sale = FOUNDERS_OFFER;
+    t.sub.items.data[0].price.id = 'price_private_contract';
+    await expect(applyFoundersToInvoice(t.live, t.invoice.id)).rejects.toMatchObject({ status: 409 });
+    t.invoice.auto_advance = false;
+    t.sub.items.data[0].price.id = price;
+    t.live.post.mockClear();
+    await applyFoundersToInvoice(t.live, t.invoice.id);
+    expect(t.live.post).toHaveBeenCalledWith('/v1/invoices/in_first', { auto_advance: true, metadata: { hub_founders_hold: '' } }, { idempotencyKey: 'hub-founders-release-in_first' });
+    const other = fixture(); other.sub.metadata.hub_founders_sale = FOUNDERS_OFFER; other.invoice.auto_advance = false;
+    await applyFoundersToInvoice(other.live, other.invoice.id);
+    expect(other.live.post.mock.calls.some(([, body]) => body.auto_advance === true)).toBe(false);
   });
   it.each(['expired', 'removed'])('leaves an %s offer out of later ordinary contract pricing', async reason => {
     const t = fixture(); t.sub.metadata = { ...t.sub.metadata, hub_founders_sale: FOUNDERS_OFFER, hub_founders_start: String(start) };
