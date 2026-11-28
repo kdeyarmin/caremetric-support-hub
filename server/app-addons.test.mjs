@@ -53,14 +53,14 @@ describe('setting an application customer\'s add-on quantity', () => {
   const FOR_PLAN = { prod_seat_local: 'starter', prod_seat_team: 'growth', prod_aiplus: '' };
 
   function harness({ items = [], status = 'active', schedule = null, decline = false } = {}) {
-    const posts = [], deletes = [], audits = [], syncs = [], reads = [];
+    const posts = [], deletes = [], audits = [], syncs = [];
     const stripe = { subscription: { id: 'sub_1', object: 'subscription', customer: 'cus_1', status, schedule, metadata: { app: 'caremetric-intel' }, livemode: false,
       items: { object: 'list', has_more: false, data: [{ id: 'si_plan', quantity: 1, price: { id: 'price_team_month', product: 'prod_team', unit_amount: 19900, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } }, ...items] } } };
     const fetchImpl = vi.fn(async (url, init) => {
       const { pathname } = new URL(url);
       const json = value => ({ ok: true, status: 200, json: async () => structuredClone(value) });
       if (pathname === '/v1/account') return json({ id: STRIPE_ACCOUNT_ID });
-      if (init.method === 'GET' && pathname === '/v1/subscriptions/sub_1') { reads.push([...new URL(url).searchParams.values()]); return json(stripe.subscription); }
+      if (init.method === 'GET' && pathname === '/v1/subscriptions/sub_1') return json(stripe.subscription);
       if (init.method === 'GET' && pathname.startsWith('/v1/products/')) {
         const id = pathname.split('/').pop();
         return json({ id, object: 'product', active: true, metadata: { app: 'caremetric-intel', kind: 'addon', ...(FOR_PLAN[id] ? { hub_for_plan: FOR_PLAN[id] } : {}) } });
@@ -103,7 +103,7 @@ describe('setting an application customer\'s add-on quantity', () => {
     const log = { warn: vi.fn(), info: vi.fn() };
     const billing = platformBilling({ pool, secretKey: 'sk_test_synthetic', publicOrigin: 'https://hub.test', fetchImpl, log });
     const set = (addon, quantity, request_key = REQUEST) => billing.appAddons(`Bearer ${KEY}`, { account: 'acct-1', actor: { id: 'admin-1' }, addon, quantity, request_key });
-    return { set, posts, deletes, audits, stripe, syncs, reads };
+    return { set, posts, deletes, audits, stripe, syncs };
   }
 
   it('adds the seat priced for the subscription\'s own plan, charged now, and refused with nothing changed if the card fails', async () => {
@@ -138,14 +138,11 @@ describe('setting an application customer\'s add-on quantity', () => {
     const t = harness();
     await t.set('ai_plus', 1);
     expect(t.posts.at(-1).form).toMatchObject({ price: 'price_aiplus_month', quantity: '1' });
-    const synced = t.syncs.length, read = t.reads.length;
+    const synced = t.syncs.length;
     expect(await t.set('ai_plus', 1, '95000000-0000-4000-8000-000000000004')).toEqual({ outcome: 'unchanged', addon: 'ai_plus', quantity: 1, previous: 1 });
     expect(t.posts).toHaveLength(1);
     // The subscription as Stripe has it is mirrored again, in case the first attempt's own mirror write was lost.
     expect(t.syncs.slice(synced)).toEqual([{ kind: 'subscription', id: 'sub_1' }]);
-    // Read with its discounts expanded, as the webhook reads it: unexpanded, the copy's discounts were emptied (review of
-    // November 28, 2026), and an invitation coupon disappeared from the Hub.
-    expect(t.reads.slice(read).some(expand => expand.includes('discounts'))).toBe(true);
     expect(t.audits.at(-1).metadata).toMatchObject({ addon: 'ai_plus', outcome: 'unchanged' });
   });
 

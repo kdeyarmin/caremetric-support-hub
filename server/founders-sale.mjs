@@ -9,14 +9,8 @@ const discounts = object => object.discounts ?? (object.discount ? [object.disco
 const couponOf = discount => ref(discount.source?.coupon ?? discount.coupon);
 const isFounders = discount => couponOf(discount) === FOUNDERS_COUPON;
 const invoiceSubscription = invoice => normalizers.invoice(invoice).subscription;
-// Replacements of verified prices that keep the offer (followFoundersReplacements). Empty until the first read after a
-// start: an invoice judged before it treated a replacement price as unknown and was held (foundersFollowLoaded).
+// Replacements of verified prices that keep the offer (followFoundersReplacements).
 const followed = new Map();
-let followedLoaded = false;
-/** Whether the replacements have been read since this process started (billing.mjs reads them before judging an invoice). */
-export const foundersFollowLoaded = () => followedLoaded;
-/** The Hub's own hold on a draft invoice, marked so a later attempt that passes can take it off (review of November 28, 2026). */
-export const FOUNDERS_HOLD_METADATA = 'hub_founders_hold';
 export const foundersPrice = price => foundersCatalog[ref(price)] ?? followed.get(ref(price));
 
 /**
@@ -73,7 +67,6 @@ export function followFoundersReplacements(prices, apps = FOUNDERS_FOLLOW_APPS) 
   }
   followed.clear();
   for (const [id, entry] of next) followed.set(id, entry);
-  followedLoaded = true;
   return next.size;
 }
 export const foundersMetadata = { hub_founders_sale: FOUNDERS_OFFER, hub_founders_origin: 'paid' };
@@ -154,26 +147,8 @@ export function foundersWindow(subscription) {
  * window is anchored to paid service, so a delayed webhook cannot grant a thirteenth discounted bill.
  * No customer is charged here; duplicate deliveries repeat the same provider idempotency keys.
  */
-/** Stops Stripe finalizing a draft that needs review, and marks the hold as the Hub's. */
-const hold = (live, invoice) => live.post(`/v1/invoices/${invoice.id}`, { auto_advance: false, metadata: { [FOUNDERS_HOLD_METADATA]: 'held' } },
-  { idempotencyKey: `hub-founders-hold-v2-${invoice.id}` });
-
-/**
- * Applies or ends the Founders Sale on an invoice the moment Stripe creates it, or holds a draft that needs review. A draft
- * the Hub held on an earlier attempt that passes now is let go, so Stripe finalizes and charges it as it would have: a hold
- * used to stay for good, and the invoice was never charged (review of November 28, 2026).
- */
 export async function applyFoundersToInvoice(live, invoiceId) {
-  const invoice = await live.get(`/v1/invoices/${invoiceId}`, { expand: ['discounts'] });
-  await reconcileFoundersInvoice(live, invoice);
-  if (invoice.status === 'draft' && invoice.auto_advance === false && invoice.metadata?.[FOUNDERS_HOLD_METADATA] === 'held') {
-    await live.post(`/v1/invoices/${invoice.id}`, { auto_advance: true, metadata: { [FOUNDERS_HOLD_METADATA]: '' } },
-      { idempotencyKey: `hub-founders-release-${invoice.id}` });
-  }
-}
-
-async function reconcileFoundersInvoice(live, fetched) {
-  let invoice = fetched;
+  let invoice = await live.get(`/v1/invoices/${invoiceId}`, { expand: ['discounts'] });
   const subscriptionId = invoiceSubscription(invoice);
   if (!subscriptionId || !['subscription_create', 'subscription_cycle', 'subscription_update'].includes(invoice.billing_reason)) return;
   let sub = await withAllSubscriptionItems(live, await live.get(`/v1/subscriptions/${subscriptionId}`, { expand: ['discounts'] }));
@@ -200,7 +175,7 @@ async function reconcileFoundersInvoice(live, fetched) {
   const replacementAgreement = subDiscounts.some(discount => !isFounders(discount)) || invoiceDiscounts.some(discount => !isFounders(discount));
   if (replacementAgreement && !subHas && !invoiceHas) return;
   if (!replacementAgreement && !await selectionEligible(live, app, lines)) {
-    if (invoice.status === 'draft') await hold(live, invoice);
+    if (invoice.status === 'draft') await live.post(`/v1/invoices/${invoice.id}`, { auto_advance: false }, { idempotencyKey: `hub-founders-hold-${invoice.id}` });
     throw new HttpError(409, 'This subscription changed to pricing outside the Founders Sale. Reconcile its agreement before payment.');
   }
   const invoiceLines = await live.list(`/v1/invoices/${invoice.id}/lines`, {}, 1000);
@@ -211,7 +186,7 @@ async function reconcileFoundersInvoice(live, fetched) {
   const outside = eligibleLines.every(line => line.period?.start >= window.end);
   if (replacementAgreement && !outside) return;
   if (!inside && !outside) {
-    if (invoice.status === 'draft') await hold(live, invoice);
+    if (invoice.status === 'draft') await live.post(`/v1/invoices/${invoice.id}`, { auto_advance: false }, { idempotencyKey: `hub-founders-hold-${invoice.id}` });
     throw new HttpError(409, 'This invoice crosses the Founders Sale renewal boundary. Review its service dates before payment.');
   }
   if (invoice.status !== 'draft') {

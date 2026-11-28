@@ -350,7 +350,8 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
   it('emails a LinkedIn post LinkedIn refused at publishing to paste, its link included, and still fails it', async () => {
     const notifier = { send: vi.fn(async () => [{ channel: 'email', delivery: 'sent' }]) };
     const { promise } = run('social.post', post, { linkedin: refusing('linkedin_permission'), settings: { reach: true }, notifier });
-    await expect(promise).rejects.toMatchObject({ code: 'linkedin_permission' });
+    // The owner has it, with the post: the general failure alert (actions.mjs) stays quiet.
+    await expect(promise).rejects.toMatchObject({ code: 'linkedin_permission', ownerTold: true });
     const sent = notifier.send.mock.calls[0][0];
     expect(sent).toMatchObject({ severity: 'warning', subject: 'A LinkedIn post to paste: LinkedIn refused the team', dedupeKey: 'social:linkedin:paste:a1' });
     expect(sent.blocks[2]).toEqual({ type: 'message', text: `${message}\n\n${post.link}` });
@@ -369,7 +370,7 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
     for (const code of ['linkedin_token_invalid', 'linkedin_permission']) {
       const notifier = { send: vi.fn(async () => [{ channel: 'email', delivery: 'sent' }]) };
       const executors = socialExecutors({ meta: metaOf(), linkedin: memberRefusing(code), settings: { reach: true }, notifier, now, log: () => {} });
-      await expect(executors['social.founder_post'](action)).rejects.toMatchObject({ code });
+      await expect(executors['social.founder_post'](action)).rejects.toMatchObject({ code, ownerTold: true });
       const sent = notifier.send.mock.calls[0][0];
       expect(sent).toMatchObject({ severity: 'warning', attention: 'now', dedupeKey: 'social:linkedin:founder-paste:f1', taskId: 't9' });
       expect(sent.blocks.slice(1)).toEqual([{ type: 'paragraph', text: 'Paste this on your LinkedIn profile:' }, { type: 'message', text: founderMessage }]);
@@ -381,9 +382,16 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
     for (const [code, settings] of [['linkedin_unavailable', { reach: true }], ['linkedin_token_invalid', {}]]) {
       const notifier = { send: vi.fn(async () => []) };
       const executors = socialExecutors({ meta: metaOf(), linkedin: memberRefusing(code), settings, notifier, now, log: () => {} });
-      await expect(executors['social.founder_post'](action)).rejects.toMatchObject({ code });
+      const refused = await executors['social.founder_post'](action).catch(error => error);
+      expect(refused).toMatchObject({ code });
+      // Nobody was told here, so the general failure alert must go out.
+      expect(refused.ownerTold).toBeUndefined();
       expect(notifier.send).not.toHaveBeenCalled();
     }
+    // A paste notice that couldn't be sent leaves it to the general alert too.
+    const unsent = { send: vi.fn(async () => { throw new Error('smtp'); }) };
+    const quiet = socialExecutors({ meta: metaOf(), linkedin: memberRefusing('linkedin_token_invalid'), settings: { reach: true }, notifier: unsent, now, log: () => {} });
+    expect((await quiet['social.founder_post'](action).catch(error => error)).ownerTold).toBeUndefined();
   });
 
   it('says nothing for any other failure, or without the feature', async () => {
