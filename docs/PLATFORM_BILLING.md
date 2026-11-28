@@ -79,7 +79,11 @@ reads that catalog and keeps Stripe in step (`syncAppCatalog` in
   higher one never does (**grandfather**: they keep their price, which is
   Intel's founding member pricing promise), and new subscriptions get the new
   one. Each change is audited as `billing.price.change` and
-  `billing.catalog.sync`.
+  `billing.catalog.sync`. The new price records whether its subscribers move
+  (`hub_migrate`); a subscriber a move did not reach (Stripe refused it, or more
+  than one pass reads) is moved on a later sync, every 15 minutes, until nobody is
+  left on the old price (`hub_moved` on the new one). Each retry is audited as
+  `billing.price.migrate` with `source: reconcile`.
 - A plan or add-on product's description follows the catalog's: when Stripe's
   says something else, or nothing, the Hub writes the catalog's description and
   nothing else (audited as `billing.catalog.description`, with the product and
@@ -89,7 +93,11 @@ reads that catalog and keeps Stripe in step (`syncAppCatalog` in
   `server/app-catalog-sync.mjs`): it is made once the catalog itself uses the
   new name, and only while the Stripe product still carries the exact old
   name, so a name an administrator chose is never overwritten (audited as
-  `billing.catalog.rename`). Intel's 2026-11-28 renames: "CareMetric Intel
+  `billing.catalog.rename`, with each name as an identifier: "Additional
+  marketer (Local)" is `Additional-marketer-Local`, because the billing audit
+  carries identifiers only). The six 2026-11-28 renames reached Stripe but were
+  not audited: the audit then refused the names with spaces, and the Hub logged
+  them as failed at 07:01 UTC. Intel's 2026-11-28 renames: "CareMetric Intel
   Starter", "Growth" and "Pro" become "CareMetric Intel Local", "Team" and
   "Multi-state", and "Extra seat (Starter)" and so on become "Additional
   marketer (Local)" and so on. A plan product whose name doesn't say the

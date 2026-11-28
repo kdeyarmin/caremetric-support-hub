@@ -57,6 +57,30 @@ function firstIssue(error) {
 /** The applications that set their own add-on quantities through the Hub (appAddons): Intel counts its marketer seats. */
 export const appAddonApps = Object.freeze(['caremetric-intel']);
 
+/**
+ * Why private.billing_audit would refuse this row, or null (20261027120000_platform_billing.sql): an action of
+ * `billing.` and one to three lowercase words, at most 20 keys of lowercase letters and underscores, and values that
+ * are numbers, booleans, null or identifiers (letters, digits and `_.:-`, at most 255). A product's name is not an
+ * identifier; `auditName` turns one into one. Tests run their fake audit through this, so a refused row fails a test
+ * as it fails in production: the Nov 28 renames all reached Stripe and were then refused here.
+ */
+export function billingAuditProblem(action, metadata) {
+  if (typeof action !== 'string' || !/^billing(\.[a-z_]+){1,3}$/.test(action)) return 'invalid_action';
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return 'invalid_metadata';
+  const entries = Object.entries(metadata);
+  if (entries.length > 20) return 'too_many_keys';
+  for (const [key, value] of entries) {
+    if (!/^[a-z_]{1,40}$/.test(key)) return `invalid_key:${key}`;
+    if (value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) continue;
+    if (typeof value === 'string' && /^[A-Za-z0-9_.:-]{0,255}$/.test(value)) continue;
+    return `invalid_value:${key}`;
+  }
+  return null;
+}
+
+/** A name as the billing audit can carry it: "Additional marketer (Local)" is "Additional-marketer-Local". */
+export const auditName = name => String(name ?? '').replace(/[^A-Za-z0-9_.:-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 255);
+
 function asHttpError(error) {
   if (error instanceof HttpError) return error;
   if (error instanceof StripeError) {
@@ -448,13 +472,16 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         if (price.unit_amount === null) throw new HttpError(400, 'Tiered and customer-entered prices change in the Stripe Dashboard.');
         await lock(db, 'price', request.price, request.expected_version);
         const current = await live.get(`/v1/prices/${request.price}`);
+        // `hub_migrate` says whether the people on the old price move to this one (reconcilePriceMoves retries those who
+        // didn't); a move the old price finished (`hub_moved`) is the old price's, never this one's.
+        const { hub_moved: _finished, ...kept } = current.metadata ?? {};
         const replacement = await live.post('/v1/prices', {
           product: price.product, currency: current.currency, unit_amount: request.unit_amount,
           ...(current.recurring ? { recurring: { interval: current.recurring.interval, interval_count: current.recurring.interval_count } } : {}),
           ...(current.nickname ? { nickname: current.nickname } : {}),
           ...(current.lookup_key ? { lookup_key: current.lookup_key, transfer_lookup_key: true } : {}),
           ...(current.tax_behavior && current.tax_behavior !== 'unspecified' ? { tax_behavior: current.tax_behavior } : {}),
-          metadata: { ...current.metadata, hub_replaces: request.price },
+          metadata: { ...kept, hub_replaces: request.price, hub_migrate: request.migrate },
         }, { idempotencyKey: idem(request) });
         const archived = await live.post(`/v1/prices/${request.price}`, { active: false }, { idempotencyKey: idem(request, '-archive') });
         await mirror(db, 'price', replacement, new Date(now()), { live });
@@ -609,28 +636,86 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
     throw new HttpError(400, 'Unsupported billing command.');
   }
 
-  // Moves every live subscription item on the old price to the new one, each in
-  // its own transaction, after the price change has committed.
-  async function migrateSubscribers(live, actor, request, newPrice, oldPrice) {
+  // Moves every live subscription item on price `from` to price `to`, each item its own Stripe request (keyed by
+  // `keyFor`). A move Stripe accepted counts as moved even if mirroring it fails: the webhook brings the mirror in.
+  async function moveItems(live, { from, to, prorate, keyFor }) {
     let migrated = 0, failed = 0;
-    const subscriptions = await live.list('/v1/subscriptions', { price: request.price, status: 'all' }, 1000);
+    const subscriptions = await live.list('/v1/subscriptions', { price: from, status: 'all' }, 1000);
     for (const listed of subscriptions) {
       if (['canceled', 'incomplete_expired'].includes(listed.status)) continue;
       // Stripe lists a subscription with its first ten items only; the old price may be further down.
       let subscription;
       try { subscription = await withAllSubscriptionItems(live, listed); } catch { failed++; continue; }
-      for (const item of subscription.items.data.filter(entry => (entry.price?.id ?? entry.price) === request.price)) {
+      for (const item of subscription.items.data.filter(entry => (entry.price?.id ?? entry.price) === from)) {
         try {
-          await live.post(`/v1/subscription_items/${item.id}`, { price: newPrice, quantity: item.quantity,
-            proration_behavior: request.migrate === 'prorate' ? 'create_prorations' : 'none' }, { idempotencyKey: idem(request, `-${item.id}`) });
-          await transaction(pool, db => refresh(db, live, 'subscription', subscription.id));
-          migrated++;
-        } catch { failed++; }
+          await live.post(`/v1/subscription_items/${item.id}`, { price: to, quantity: item.quantity,
+            proration_behavior: prorate ? 'create_prorations' : 'none' }, { idempotencyKey: keyFor(item) });
+        } catch { failed++; continue; }
+        migrated++;
+        await transaction(pool, db => refresh(db, live, 'subscription', subscription.id))
+          .catch(() => log.warn(`Subscription ${subscription.id} moved to a new price; its mirror waits for Stripe's webhook.`));
       }
     }
+    return { migrated, failed, truncated: Boolean(subscriptions.truncated) };
+  }
+
+  // Moves every live subscription item on the old price to the new one, after the price change has committed.
+  async function migrateSubscribers(live, actor, request, newPrice, oldPrice) {
+    const { migrated, failed, truncated } = await moveItems(live, { from: request.price, to: newPrice, prorate: request.migrate === 'prorate',
+      keyFor: item => idem(request, `-${item.id}`) });
     await transaction(pool, db => audit(db, actor, 'billing.price.migrate', oldPrice.tenant_id, null, { price_from: request.price, price_to: newPrice, migrated, failed }));
     // More subscriptions were on the old price than one pass reads (1000): the rest are still on it, and the administrator is told so.
-    return { migrated, failed, ...(subscriptions.truncated ? { incomplete: true } : {}) };
+    return { migrated, failed, ...(truncated ? { incomplete: true } : {}) };
+  }
+
+  /**
+   * The people a lower price was meant to move and who are still on the old one: a move that failed, or a list longer
+   * than one pass reads. Each catalog sync looks again at every active price that replaced a higher, archived one and
+   * says its subscribers move (`hub_migrate`), until a pass finds nobody left (`hub_moved` on the new price). A higher
+   * price, or one an administrator chose to grandfather, never moves anyone. Prices replaced before `hub_migrate`
+   * existed are not reconciled (the Nov 28, 2026 moves all succeeded). A move whose first attempt Stripe refused is asked
+   * again under a new request key rather than replayed.
+   */
+  async function reconcilePriceMoves(live, app, prices) {
+    const byId = new Map(prices.map(price => [price.id, price]));
+    const outcome = { checked: 0, migrated: 0, failed: 0, pending: 0 };
+    for (const price of prices) {
+      const migrate = price.metadata?.hub_migrate;
+      const from = byId.get(price.metadata?.hub_replaces);
+      if (!price.active || !['no_proration', 'prorate'].includes(migrate) || price.metadata?.hub_moved === 'done' || !from || from.active
+        || price.type !== 'recurring' || !Number.isInteger(price.unit_amount) || !(Number(from.unit_amount) > price.unit_amount)) continue;
+      outcome.checked++;
+      let moved;
+      try {
+        moved = await moveItems(live, { from: from.id, to: price.id, prorate: migrate === 'prorate',
+          // Stripe answers a reused key with its first answer for 24 hours, a failure included: a key of the hour lets
+          // syncs inside the hour share a request and a later hour ask again.
+          keyFor: item => `hub-price-move-${deterministicKey(app, from.id, price.id, item.id, String(Math.floor(now() / 3_600_000)))}` });
+      } catch (error) {
+        outcome.pending++;
+        log.warn(`${app}: the subscribers still on price ${from.id} could not be read to move them to ${price.id} (${error?.message ?? 'error'}); the next sync tries again.`);
+        continue;
+      }
+      outcome.migrated += moved.migrated;
+      outcome.failed += moved.failed;
+      if (moved.migrated || moved.failed) {
+        await transaction(pool, async db => audit(db, null, 'billing.price.migrate', null, await appId(db, app),
+          { source: 'reconcile', price_from: from.id, price_to: price.id, migrated: moved.migrated, failed: moved.failed }))
+          .catch(() => log.warn('A price move retry could not be recorded in the audit trail.'));
+      }
+      if (moved.failed || moved.truncated) {
+        outcome.pending++;
+        log.warn(`${app}: ${moved.failed} subscription items are still on price ${from.id} instead of the lower ${price.id}${moved.truncated ? ', and more remain' : ''}; the next sync tries again.`);
+        continue;
+      }
+      try {
+        const marked = await live.post(`/v1/prices/${price.id}`, { metadata: { hub_moved: 'done' } }, { idempotencyKey: `hub-price-moved-${deterministicKey(app, price.id)}` });
+        await transaction(pool, db => mirror(db, 'price', marked, new Date(now()), { live }));
+      } catch {
+        log.warn(`${app}: price ${price.id} could not be marked as moved; the next sync checks it again.`);
+      }
+    }
+    return outcome;
   }
 
   // ---------------------------------------------------------------------------
@@ -826,7 +911,12 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         const item = existing[0] ?? null;
         const previous = item?.quantity ?? 0;
         Object.assign(record, { previous, subscription: current.id });
-        if (previous === body.quantity) return { outcome: 'unchanged', addon: body.addon, quantity: body.quantity, previous };
+        // Already at the quantity: an earlier attempt may have changed Stripe and then lost its own mirror write (its
+        // transaction rolled back after the Stripe call), so the subscription just read is mirrored before answering.
+        if (previous === body.quantity) {
+          await mirror(db, 'subscription', current, new Date(now()), { live });
+          return { outcome: 'unchanged', addon: body.addon, quantity: body.quantity, previous };
+        }
         let price = null;
         if (!item) {
           // The add-on's price for this plan and cycle: a product made for the plan, else the one product sold to every plan.
@@ -1315,7 +1405,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
           await mirror(db, 'product', product, new Date(now()), { live });
           await audit(db, null, 'billing.catalog.rename', null, await appId(db, app), {
             source: 'app_catalog', version: catalog.version, entitlement: step.entitlement_key, ...(step.plan ? { plan: step.plan } : {}), product: step.product,
-            from: step.from, to: step.to,
+            from: auditName(step.from), to: auditName(step.to),
           });
           return true;
         });
@@ -1329,6 +1419,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       log.warn(`${app}'s ${named.entitlement_key} plan product ${named.product} is named "${named.name}", but the catalog calls the plan "${named.catalog_name}"; rename it on the Billing page.`);
     }
     await refreshFounders().catch(() => log.warn('Founders Sale replacements could not be refreshed; they will be on the next run.'));
+    const moves = await reconcilePriceMoves(live, app, prices);
     for (const held of plan.held) log.warn(`${app} ${held.entitlement_key}${held.plan ? ` (${held.plan})` : ''}${held.interval ? ` ${held.interval}` : ''} price held for an administrator: ${held.reason}.`);
     for (const missing of plan.missing) log.warn(`${app} sells ${missing.entitlement_key}, but ${missing.reason}.`);
     if (plan.held.length || plan.missing.length) {
@@ -1344,7 +1435,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       })).catch(() => {});
     }
     return { ok: failed.length === 0, app, version: catalog.version, applied: applied.length, failed: failed.length,
-      unchanged: plan.unchanged, held: plan.held, missing: plan.missing, skipped: plan.skipped, facts_stale: stale };
+      unchanged: plan.unchanged, held: plan.held, missing: plan.missing, skipped: plan.skipped, facts_stale: stale, moves };
   }
 
   return {
