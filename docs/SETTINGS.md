@@ -112,7 +112,7 @@ Settings added with the AI workforce build-out (2026-11-13), all settings from t
 | Customer growth | Follow up website leads by email | County report, contact and savings-model leads get a two-email follow-up, after your approval |
 | Customer growth | Days before asking again | When a "not now" or a silent prospect is asked once more (at least 30) |
 | Customer growth | Win-back and cancellation emails | The Account Manager proposes, for your approval, one email when a trial ends unpaid and one when a plan is set to cancel |
-| Customer growth | Finding people's addresses; Most address checks a day; Ask a verification service when a mail server won't answer; Most verification service checks a day | Named decision-makers from the CMS owners file, the NPI registry and their own websites; an address they publish, or one their mail server confirms; every address waits for your review until you hand "Named people's email addresses" over on the AI team page |
+| Customer growth | Finding people's addresses; Most address checks a day | Named decision-makers from the CMS owners file, the NPI registry and their own websites; an address they publish, or one their mail server confirms; every address waits for your review until you hand "Named people's email addresses" over on the AI team page |
 | Customer growth | Learn which agencies opened their report | Reads from Intel which market report links were opened (agency and time only), alerts you on an agency's first open, and shapes its second email ([Customer growth](CUSTOMER_GROWTH.md#which-agencies-opened-their-market-report)) |
 | Customer growth | Send your own email sequences | Sends the sequences you approve on Growth → Your own sequences: your words, plain text, from the growth sender in your name, on weekdays in the morning window; a reply, bounce or "no thanks" stops that person ([Your own email sequences](OWNER_SEQUENCES.md)) |
 | Customer growth | Build your next sequence batch | Weekly, the Marketing Manager builds your next Pennsylvania batch itself and queues it in your name: any agency it never emailed, smaller ones first, each with an owner or administrator whose address it confirmed ([The AI team builds the next batch](OWNER_SEQUENCES.md#the-ai-team-builds-the-next-batch)) |
@@ -148,7 +148,8 @@ Settings added with the AI workforce build-out (2026-11-13), all settings from t
 | Paid ads | Bid on competitor names | Competitor names as search keywords only, never in ad text |
 
 `HUB_BULK_EMAIL_FROM` and `HUB_BOOKING_URL` are no longer used at all (CareMetric offers no demos, calls or meetings), nor is
-`HUB_APOLLO_API_KEY` (the Hub finds people and their addresses itself); the Hub warns at start while any of them is set. Delete them.
+`HUB_APOLLO_API_KEY` (the Hub finds people and their addresses itself), `ZEROBOUNCE_API_KEY` or `BOUNCER_API_KEY` (the Hub asks no
+address verification service, owner decision 2026-11-28); the Hub warns at start while any of them is set. Delete them.
 
 **Retired settings.** "Test a short first email" (Customer growth) left the Settings page on 2026-11-17: every first email built around
 a market report has one form now, a short opening and the email's own sections ([Customer growth](CUSTOMER_GROWTH.md#each-agencys-own-market-report)). Its row stays in the database,
@@ -156,6 +157,9 @@ because the release gate that created it checks for it, and nothing reads it (`r
 "County snapshots a week" (Creative) left it on 2026-11-20: an image that names one county was shown in campaigns and posts that reach
 the roster's whole states, and no marketing names one county unless it is shown only in that county (owner decision). Its row stays for
 the same reason ([Creative Director](CREATIVE_DIRECTOR.md#county-snapshots-2026-11-13)).
+"Ask a verification service when a mail server won't answer" and "Most verification service checks a day" (Customer growth) left it on
+2026-11-28: the Hub no longer asks ZeroBounce or Bouncer about an address, only the business's own mail server (owner decision). Their
+rows stay for the same reason, and nothing reads them.
 
 **Growth email display name**, when empty: a founder-signed email to a prospect arrives from "Dr. Kevin Deyarmin, CareMetric", and
 every other growth email from "CareMetric". A name set there is used for all of them.
@@ -171,7 +175,6 @@ Secrets, which are never shown on screen or stored in the database:
 - `HUB_SES_ACCESS_KEY_ID`, `HUB_SES_SECRET_ACCESS_KEY` (Amazon SES sending key, [AMAZON_SES.md](AMAZON_SES.md))
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
 - `HUB_GROWTH_SIGNING_KEY`, `HUB_GROWTH_SEARCH_API_KEY`, `HUB_GROWTH_CAREBASE_EVENT_KEY`, `HUB_GROWTH_INTEL_EVENT_KEY`
-- `BOUNCER_API_KEY` or `ZEROBOUNCE_API_KEY` (only for Settings → Customer growth → Ask a verification service when a mail server won't answer; Bouncer is used when its key is set)
 - `HUNTER_API_KEY` (Settings → Customer growth → Find owners' addresses with Hunter, the roster's website search when Brave finds no confirmed site, and the people of each state launch)
 - `INSTANTLY_API_KEY` (an Instantly API key with all scopes, from Instantly's Settings → Integrations: state launches build and start their campaigns with it, [STATE_LAUNCHES.md](STATE_LAUNCHES.md)). Instantly's webhook key is made from `HUB_GROWTH_SIGNING_KEY`, so it needs no variable of its own.
 - `HUB_LEAD_SECRET_CAREBASE`, `HUB_LEAD_SECRET_INTEL`, `HUB_LEAD_SECRET_ADVISORS`

@@ -137,7 +137,8 @@ Feature `platform.agents.first-replies.v1` (`20261124150000_first_replies.sql`, 
   - Without one, the Concierge uses the one product the message names, or drafts from every product's guides and names the product
     its answer is about (prompt `concierge.4`).
 - **Owner decisions after the first part (November 24):** no ZeroBounce. The verification service is off, and Strict and the
-  spread are on. A Bouncer connection (#308) waits behind the same switch for Bouncer to verify the owner's account.
+  spread are on. A Bouncer connection (#308) waits behind the same switch for Bouncer to verify the owner's account. (November 28:
+  the owner uses neither, and both are removed from the Hub.)
 
 ### What changed (November 24 follow-up, part 2)
 

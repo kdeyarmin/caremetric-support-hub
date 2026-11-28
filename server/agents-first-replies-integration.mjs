@@ -1,5 +1,5 @@
 // The Nov 24 follow-up through the real roles (20261124150000_first_replies.sql): with "Check an address before the first email" on
-// Strict, a shared address (info@) is written to only once a mail server or the verification service confirmed it, one that can no
+// Strict, a shared address (info@) is written to only once a mail server confirmed it, one that can no
 // longer be confirmed (a catch-all domain, or no answer after three tries) goes to the owner's review with its business back on the
 // people finder's list, and a named person's address keeps its rule; Check is unchanged; and with "Spread the day's cold emails over
 // the send hours" on, a cold email waits until the day's last one is the hours divided by the day's number old, and its deferral waits

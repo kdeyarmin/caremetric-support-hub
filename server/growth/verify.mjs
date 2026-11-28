@@ -5,8 +5,7 @@
  *
  * 1. The database hands out a few permitted cold-email addresses never yet written to (an email waiting first, then the best fit).
  * 2. Each is asked of its business's own mail server with the people finder's checker (mailbox.mjs: a made-up mailbox first, then the
- *    address, from the null sender, no message ever sent), and of the verification service when the server gives no clear answer and
- *    the owner has switched it on (address-service.mjs). The answer is recorded. An address whose mailbox does not exist becomes
+ *    address, from the null sender, no message ever sent). The answer is recorded. An address whose mailbox does not exist becomes
  *    undeliverable, its waiting emails are cancelled and its business goes back to the people finder; one the server could not answer
  *    for is asked again later, at most three times.
  * 3. While the bounce guard is tripped (Settings → Customer growth → "Pause cold email at this bounce rate"), the owner is told once a
@@ -44,17 +43,6 @@ export function guardAlert(guard) {
   };
 }
 
-/** The owner's alert while the verification service refuses the Hub's checks: what it means and what to do. */
-export function serviceRefusedAlert({ name = 'ZeroBounce', keyVariable = 'ZEROBOUNCE_API_KEY' } = {}) {
-  return {
-    subject: 'The address verification service is refusing checks',
-    body: `${name} refused the Hub's address checks today. It does that when the account has no credits left or the API key is wrong. `
-      + 'Until it answers, addresses a business\'s mail server will not confirm stay unconfirmed, and with Settings → Customer growth → '
-      + '"Check an address before the first email" on Strict, cold email to a shared address (info@ and the like) waits. Add credits in '
-      + `${name}${keyVariable ? `, or check the ${keyVariable} variable in Railway` : ''}. The Hub asks again tomorrow.`,
-  };
-}
-
 export function verifyHandlers({ growth, features = null, notifier = null, clock = () => Date.now() }) {
   const declared = features instanceof Set ? features.has(growthAddressCheckFeature) : Array.isArray(features) && features.includes(growthAddressCheckFeature);
   if (!growth || !declared || typeof growth.store?.mailboxCandidates !== 'function') return {};
@@ -78,12 +66,8 @@ export function verifyHandlers({ growth, features = null, notifier = null, clock
     if (typeof mailbox?.check !== 'function' || mailbox.configured !== true) return { result: { ...guardResult, skipped: 'checker_not_configured' } };
     // Empty while checking is off (the database reads the owner's setting).
     const candidates = await growth.store.mailboxCandidates(verifyPerRun);
-    // byService: answers the verification service gave when the mail server would not (address-service.mjs).
-    const counts = { checked: 0, verified: 0, rejected: 0, catch_all: 0, unknown: 0, unreachable: 0, undeliverable: 0, cancelled: 0, byService: 0 };
+    const counts = { checked: 0, verified: 0, rejected: 0, catch_all: 0, unknown: 0, unreachable: 0, undeliverable: 0, cancelled: 0 };
     const why = {};
-    // What the verification service said when it was asked and did not settle the address (address-service.mjs): service_refused (no
-    // credits left, or a wrong key), refused_today (not asked again after a refusal), daily_limit, unknown, service_unavailable.
-    const service = {};
     let stopped = null;
     for (const candidate of candidates) {
       signal?.throwIfAborted();
@@ -99,23 +83,12 @@ export function verifyHandlers({ growth, features = null, notifier = null, clock
       try { saved = diagnosing ? await growth.store.mailboxRecord(candidate.id, result, reason) : await growth.store.mailboxRecord(candidate.id, result); }
       catch (error) { if (error?.code !== '22023') throw error; continue; }
       counts.checked++; counts[result]++;
-      if (answer?.via === 'service') counts.byService++;
       if (reason) why[reason] = (why[reason] ?? 0) + 1;
-      if (typeof answer?.service === 'string') service[answer.service] = (service[answer.service] ?? 0) + 1;
       if (saved?.eligibility === 'undeliverable') counts.undeliverable++;
       counts.cancelled += Number(saved?.cancelled ?? 0);
     }
-    // A refusing service is the owner's to fix (credits or the key), and until it answers Strict holds shared addresses: told once a day.
-    let serviceAlerted = false;
-    if (notifier && typeof mailbox.serviceRefusedOn === 'function' && mailbox.serviceRefusedOn() === growthDay(now())) {
-      const alert = serviceRefusedAlert(typeof mailbox.serviceLabel === 'function' ? mailbox.serviceLabel() : undefined);
-      await notifier.send({ severity: 'warning', subject: alert.subject, body: alert.body, dedupeKey: `growth:address-service-refused:${growthDay(now())}`,
-        agentKey: task.agentKey, taskId: task.id, attention: 'now' });
-      serviceAlerted = true;
-    }
     const kept = Object.fromEntries(Object.entries(counts).filter(([key, value]) => key === 'checked' || value > 0));
-    return { result: { ...guardResult, ...kept, ...(Object.keys(why).length ? { why } : {}), ...(Object.keys(service).length ? { service } : {}),
-      ...(serviceAlerted ? { serviceAlerted } : {}), ...(stopped ? { stopped } : {}) } };
+    return { result: { ...guardResult, ...kept, ...(Object.keys(why).length ? { why } : {}), ...(stopped ? { stopped } : {}) } };
   }
   return { 'growth.verify': verify };
 }
