@@ -80,17 +80,33 @@ describe('the unanswered conversations reminder', () => {
 
   it('after a restart, counts the list as told when today\'s reminder already went out', async () => {
     const store = { waiting: vi.fn(async () => answer) };
-    const notify = vi.fn(async () => {});
-    const sentToday = vi.fn(async () => true);
-    const restarted = communicationsWaiting({ store, notify, sentToday, features: new Set([unansweredFeature]), now: () => at('2026-11-28T18:00:00Z') });
+    const notify = vi.fn(async () => []);
+    const toldToday = vi.fn(async () => true);
+    const restarted = communicationsWaiting({ store, notify, toldToday, features: new Set([unansweredFeature]), now: () => at('2026-11-28T18:00:00Z') });
     expect(await restarted.tick()).toEqual({ waiting: 3, reminded: false });
-    expect(sentToday).toHaveBeenCalledWith('communications-waiting:2026-11-28:');
+    expect(toldToday).toHaveBeenCalledWith('communications-waiting:2026-11-28:2026-11-24T18:00:00.000Z', 'communications-waiting:2026-11-28:');
     expect(notify).not.toHaveBeenCalled();
-    // Nothing went out today yet (or the log can't be read): the reminder goes out.
-    for (const sent of [async () => false, async () => { throw new Error('down'); }]) {
-      const fresh = communicationsWaiting({ store, notify, sentToday: sent, features: new Set([unansweredFeature]), now: () => at('2026-11-28T18:00:00Z') });
+    // Not told today (its delivery failed, or nothing went out), or the log can't be read: the reminder goes out.
+    for (const told of [async () => false, async () => { throw new Error('down'); }]) {
+      const fresh = communicationsWaiting({ store, notify, toldToday: told, features: new Set([unansweredFeature]), now: () => at('2026-11-28T18:00:00Z') });
       expect(await fresh.tick()).toEqual({ waiting: 3, reminded: true });
     }
+  });
+
+  // Codex review of #332: the notifier answers a failed email with delivery: 'failed' rather than throwing, and the mark moved anyway,
+  // so the reminder was not tried again that day.
+  it('asks again next round when the notifier says a delivery failed', async () => {
+    const store = { waiting: vi.fn(async () => answer) };
+    const notify = vi.fn()
+      .mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }])
+      .mockResolvedValueOnce([{ channel: 'email', delivery: 'duplicate', original: 'failed' }])
+      .mockResolvedValue([{ channel: 'email', delivery: 'sent' }, { channel: 'sms', delivery: 'held' }]);
+    const watch = communicationsWaiting({ store, notify, features: new Set([unansweredFeature]), now: () => at('2026-11-28T15:00:00Z') });
+    expect(await watch.tick()).toEqual({ waiting: 3, reminded: false, failed: true });
+    expect(await watch.tick()).toEqual({ waiting: 3, reminded: false, failed: true });
+    expect(await watch.tick()).toEqual({ waiting: 3, reminded: true });
+    expect(await watch.tick()).toEqual({ waiting: 3, reminded: false });
+    expect(notify).toHaveBeenCalledTimes(3);
   });
 
   it('tries again next round when the reminder could not be sent', async () => {

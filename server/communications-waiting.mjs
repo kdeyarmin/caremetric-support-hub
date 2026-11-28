@@ -57,11 +57,18 @@ export function waitingReminder(answer, { now = Date.now(), waitHours = defaultW
  *
  * A reminder goes out once a day and again only when a newer conversation joins the list (Codex review of #331): the round keeps
  * the day's high-water mark, the newest conversation a reminder has named, so answering the newest one (which makes an older one the
- * newest) sends nothing. After a restart the mark is gone; `sentToday(prefix)` (the notifier's log) says whether today's reminder
- * already went out, and if it did, the list as it stands counts as told. A conversation that joined between that reminder and the
- * restart is then named the next morning.
+ * newest) sends nothing. The mark moves only once the notifier delivered: a channel that answered `failed` (it doesn't throw) leaves
+ * it, so the next round asks again and the notifier's own retries of that key go on (Codex review of #332).
+ *
+ * After a restart the mark is gone. `toldToday(key, prefix)` reads the notifier's log: the reminder for this exact list counts as told
+ * unless its delivery failed; a list never reminded counts as told when a reminder for an earlier list went out today (so answering
+ * conversations and a restart don't add a reminder). A conversation that joined between that reminder and the restart is then named
+ * the next morning.
  */
-export function communicationsWaiting({ store, features = null, notify = null, waitHours = () => defaultWaitHours, now = () => Date.now(), sentToday = null }) {
+const failedDelivery = result => Array.isArray(result)
+  && result.some(entry => entry?.delivery === 'failed' || (entry?.delivery === 'duplicate' && entry?.original === 'failed'));
+
+export function communicationsWaiting({ store, features = null, notify = null, waitHours = () => defaultWaitHours, now = () => Date.now(), toldToday = null }) {
   let told = { day: null, newest: null, seeded: false };
   return {
     async tick() {
@@ -80,11 +87,13 @@ export function communicationsWaiting({ store, features = null, notify = null, w
       const mark = Number.isFinite(newest) ? newest : waiting;
       if (!told.seeded) {
         told.seeded = true;
-        const already = typeof sentToday === 'function' ? await Promise.resolve(sentToday(`communications-waiting:${day}:`)).catch(() => false) : false;
-        if (already) told.newest = mark;
+        const already = typeof toldToday === 'function'
+          ? await Promise.resolve(toldToday(reminder.dedupeKey, `communications-waiting:${day}:`)).catch(() => false) : false;
+        if (already === true) told.newest = mark;
       }
       if (told.newest !== null && mark <= told.newest) return { waiting, reminded: false };
-      if (typeof notify === 'function') await notify(reminder);
+      const result = typeof notify === 'function' ? await notify(reminder) : null;
+      if (failedDelivery(result)) return { waiting, reminded: false, failed: true };
       told.newest = mark;
       return { waiting, reminded: true };
     },

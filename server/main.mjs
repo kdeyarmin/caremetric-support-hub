@@ -326,8 +326,13 @@ const optOutTimer=setInterval(()=>void blockOptOuts(),optOutEveryMs);optOutTimer
 // joins (Settings → Support → "Remind me about unanswered messages after"; server/communications-waiting.mjs).
 const waiting=communicationsWaiting({store:waitingStore(pool),features,waitHours:()=>settings.get('support.unanswered_hours'),
   notify:message=>team.notifier.send({agentKey:null,...message}),
-  // After a restart: whether today's reminder already went out (the key names the Eastern day; 36 hours covers it).
-  sentToday:async prefix=>Number(await team.store.notificationCount({prefix,since:new Date(Date.now()-36*3600_000).toISOString()}))>0});
+  // After a restart: this exact reminder counts as told unless its email failed; one never tried counts as told when an earlier
+  // list was reminded today (the key names the Eastern day; 36 hours covers it).
+  toldToday:async(key,prefix)=>{
+    const status=typeof team.store.notificationStatus==='function'?await team.store.notificationStatus(key):null;
+    if(status) return status!=='failed';
+    return Number(await team.store.notificationCount({prefix,since:new Date(Date.now()-36*3600_000).toISOString()}))>0;
+  }});
 const remindWaiting=()=>failures.guard('support.unanswered_reminders','The unanswered messages reminder',()=>waiting.tick());
 const waitingTimer=setInterval(()=>void remindWaiting(),waitingEveryMs);waitingTimer.unref();void remindWaiting();
 // Whether Intel answers: its readiness check and home page every five minutes (server/intel-watch.mjs). Intel can't say it is down.
