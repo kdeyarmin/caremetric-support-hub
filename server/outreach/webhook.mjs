@@ -7,11 +7,15 @@
  *   business's own domain and the facility go on the Hub's do-not-contact list, for good, across every campaign and the owner's own
  *   sequences.
  * - A bounce: the facility is marked bounced (Instantly stops the lead itself).
- * - "yes" to a state launch's email: Intel emails the free county report for the lead's county, once, and the owner is told.
- * - Any other reply, or a lead Instantly marks interested: the owner is told, to answer it in Instantly.
+ * - "yes" to a state launch's email: Intel emails the free county report for the lead's county, once, and the owner is told. A "yes"
+ *   to a campaign built by hand (Pennsylvania's) gets its report from that campaign's own Instantly workflow, and the owner is told.
+ * - Any other reply, in any campaign of the workspace: the owner is told at once, for each reply, to answer it in Instantly's Unibox,
+ *   and replies.mjs reminds him while it waits for an answer. The alert names the person and the campaign, never the reply's words
+ *   (agents/notify.mjs: an alert never quotes what someone wrote to us).
+ * - A lead Instantly marks interested: recorded; the reply that made it interested already told the owner.
  * Automatic replies (out of office, has left) and every other event are accepted and left alone.
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 export const webhookHeader = 'x-caremetric-webhook-key';
 export const countyReportUrl = 'https://www.caremetricintel.com/api/public/county-report';
@@ -60,8 +64,22 @@ export function readEvent(body) {
   if (!kind || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) || email.length > 320) return null;
   const campaign = /^[0-9a-f-]{36}$/.test(String(body.campaign_id ?? '')) ? body.campaign_id : null;
   const reply = String(body.reply_text ?? body.reply_text_snippet ?? '').slice(0, 20_000);
-  return { kind, email, campaign, campaignName: String(body.campaign_name ?? '').slice(0, 200), reply,
+  const at = typeof body.timestamp === 'string' && Number.isFinite(Date.parse(body.timestamp)) ? new Date(body.timestamp).toISOString() : null;
+  // Instantly's own link to the thread ("for reply events"), kept only when it is Instantly's app.
+  const unibox = typeof body.unibox_url === 'string' && /^https:\/\/app\.instantly\.ai\/[\w\-./?=&%#:]*$/.test(body.unibox_url) && body.unibox_url.length <= 500
+    ? body.unibox_url : null;
+  return { kind, email, campaign, campaignName: String(body.campaign_name ?? '').slice(0, 200), reply, at, unibox,
     answer: kind === 'reply' ? classifyReply(reply) : null };
+}
+
+/**
+ * One key per reply, so every reply alerts the owner once (a second question in the same thread is a new alert) and a webhook Instantly
+ * delivers twice is still one. Instantly's payload has no event id: the key is the address, the campaign, the event's time and the
+ * reply's own words.
+ */
+export function replyKey(item) {
+  return createHash('sha256').update([item?.email ?? '', item?.campaign ?? '', item?.at ?? '', ownWords(item?.reply ?? '').slice(0, 2000)].join('\n'))
+    .digest('hex').slice(0, 24);
 }
 
 /**

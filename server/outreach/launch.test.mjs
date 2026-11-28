@@ -216,14 +216,128 @@ describe('Instantly\'s webhook', () => {
     expect(await launches.event(JSON.stringify({ event_type: 'email_opened', lead_email: 'x@y.org' }), headers)).toEqual({ accepted: 0 });
   });
 
-  it('tells the owner about any other reply to a launch, and leaves hand-built campaigns\' replies to Instantly', async () => {
+  it('tells the owner about every other reply, once each, without quoting it', async () => {
     const { launches, notifier } = await built();
     await launches.event(reply('lee.vance@arcadiacare.com', 'What does it cost for 25 buildings?'), headers);
     expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Reply from Lee Vance (Edith Lane Of Cincinnati, Hamilton County)', attention: 'now' });
-    expect(notifier.sent.at(-1).body).toContain('What does it cost for 25 buildings?');
+    // An alert never quotes what someone wrote to us (agents/notify.mjs): the words stay in Instantly.
+    expect(notifier.sent.at(-1).body).not.toContain('25 buildings');
+    expect(notifier.sent.at(-1).body).toContain("Instantly's Unibox");
+    // The same delivery twice is one alert; a second question in the same thread is a new one.
+    const first = notifier.sent.at(-1).dedupeKey;
+    await launches.event(reply('lee.vance@arcadiacare.com', 'What does it cost for 25 buildings?'), headers);
+    expect(notifier.sent.at(-1).dedupeKey).toBe(first);
+    await launches.event(reply('lee.vance@arcadiacare.com', 'And is there a contract?'), headers);
+    expect(notifier.sent.at(-1).dedupeKey).not.toBe(first);
     const before = notifier.sent.length;
-    expect(await launches.event(reply('owner@pa-agency.org', 'Tell me more'), headers)).toEqual({ accepted: 1, recorded: 'reply' });
     expect(await launches.event(reply('mary.smith@valleyhospice.com', 'I am out of the office until Monday.'), headers)).toEqual({ accepted: 1, recorded: 'auto_reply' });
+    expect(await launches.event(JSON.stringify({ event_type: 'lead_interested', lead_email: 'lee.vance@arcadiacare.com', campaign_id: campaignIds[0] }), headers))
+      .toEqual({ accepted: 1, recorded: 'interested' });
     expect(notifier.sent.length).toBe(before);
+  });
+
+  it('tells the owner about a reply to a campaign built by hand, as Pennsylvania\'s were', async () => {
+    const { launches, notifier, calls } = await built();
+    const pa = (email, text, extra = {}) => JSON.stringify({ event_type: 'reply_received', lead_email: email, campaign_id: 'f00275f1-631f-4b7f-94e2-c121f78014a8',
+      campaign_name: 'PA home health & hospice – owners, wave 1 (draft)', reply_text: text, timestamp: '2026-12-01T15:04:00.000Z', ...extra });
+    expect(await launches.event(pa('owner@pa-agency.org', 'Tell me more', { unibox_url: 'https://app.instantly.ai/app/unibox?thread=abc' }), headers))
+      .toEqual({ accepted: 1, recorded: 'reply' });
+    expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Reply from owner@pa-agency.org', attention: 'now' });
+    expect(notifier.sent.at(-1).body).toContain('https://app.instantly.ai/app/unibox?thread=abc');
+    expect(notifier.sent.at(-1).body).not.toContain('Tell me more');
+    // A "yes": that campaign's own Instantly workflow sends the report; the Hub only tells the owner, and sends nothing itself.
+    expect(await launches.event(pa('owner2@pa-agency.org', 'Yes please'), headers)).toEqual({ accepted: 1, recorded: 'reply_yes' });
+    expect(notifier.sent.at(-1)).toMatchObject({ subject: 'owner2@pa-agency.org replied yes to the county report', attention: 'update' });
+    expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(0);
+    // A link that is not Instantly's own is never put in the owner's email.
+    await launches.event(pa('owner3@pa-agency.org', 'Who are you?', { unibox_url: 'https://evil.example.com/app.instantly.ai/' }), headers);
+    expect(notifier.sent.at(-1).body).not.toContain('evil.example.com');
+  });
+});
+
+describe('replies waiting for the owner in Instantly', () => {
+  const hour = 3_600_000;
+  const start = Date.parse('2026-12-02T15:00:00.000Z');
+  const email = (id, fields) => ({ id, thread_id: `th-${id}`, campaign_id: 'f00275f1-631f-4b7f-94e2-c121f78014a8', ue_type: 2, is_auto_reply: 0, ...fields });
+  function unibox(inbox, threads = {}) {
+    const asked = [];
+    return { asked, async emails(query) { asked.push(query);
+      if (query.email_type === 'received') return { items: inbox, next: null };
+      return { items: threads[String(query.search ?? '').replace('thread:', '')] ?? [], next: null }; } };
+  }
+  function watcher(instantly, clock) {
+    const notifier = notifierFake();
+    const launches = stateLaunches({ store: memoryStore(), instantly: { ...instantlyFake(), ...instantly }, features: new Set([stateLaunchesFeature]), senders: ['kevin@getcaremetricintel.com'],
+      signingKey, publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0, now: () => clock.now });
+    const handlers = launchHandlers({ launches, notifier });
+    return { notifier, run: () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } }) };
+  }
+
+  it('reminds the owner of every reply with no answer after four hours, and of nothing else', async () => {
+    const at = offset => new Date(start - offset).toISOString();
+    const inbox = [
+      email('q1', { lead: 'jane@valley.org', timestamp_email: at(6 * hour), body: { text: 'What does it cost?' } }),
+      email('q2', { lead: 'lee@arcadia.com', timestamp_email: at(5 * hour), body: { text: 'Can you send pricing for 3 buildings?' } }),
+      email('q3', { lead: 'ann@maple.org', timestamp_email: at(1 * hour), body: { text: 'Who are you?' } }),
+      email('no', { lead: 'bob@river.org', timestamp_email: at(9 * hour), body: { text: 'No thanks' } }),
+      email('yes', { lead: 'sue@lake.org', timestamp_email: at(9 * hour), body: { text: 'Yes please' } }),
+      email('ooo', { lead: 'tim@hill.org', timestamp_email: at(9 * hour), is_auto_reply: 1, body: { text: 'Back Monday' } }),
+      email('warm', { lead: null, campaign_id: null, timestamp_email: at(9 * hour), body: { text: 'A warm-up note' } }),
+    ];
+    // Lee's question was answered from the Unibox an hour later.
+    const threads = { 'th-q2': [{ ue_type: 3, timestamp_email: at(4 * hour) }, inbox[1]] };
+    const clock = { now: start };
+    const { notifier, run } = watcher(unibox(inbox, threads), clock);
+    const { result } = await run();
+    expect(result.replies).toEqual({ checked: 3, waiting: 2, reminded: true });
+    const reminder = notifier.sent.at(-1);
+    expect(reminder).toMatchObject({ subject: 'A reply in Instantly is waiting for your answer', attention: 'now', severity: 'warning' });
+    expect(reminder.body).toContain('jane@valley.org');
+    for (const left of ['lee@arcadia.com', 'ann@maple.org', 'bob@river.org', 'sue@lake.org', 'tim@hill.org', 'What does it cost']) expect(reminder.body).not.toContain(left);
+    // The next run inside the half hour reads nothing; the next one after it sends nothing new for the same list today.
+    const sent = notifier.sent.length;
+    expect((await run()).result.replies).toBeUndefined();
+    clock.now += 31 * 60_000;
+    await run();
+    expect(notifier.sent.at(-1).dedupeKey).toBe(reminder.dedupeKey);
+    expect(notifier.sent.length).toBe(sent + 1);
+  });
+
+  it('takes a question that an automatic reply came after, and a "no thanks" that came after a question', async () => {
+    const at = offset => new Date(start - offset).toISOString();
+    const thread = (id, lead, mails) => mails.map((m, i) => email(`${id}${i}`, { thread_id: `th-${id}`, lead, ...m }));
+    const inbox = [
+      ...thread('a', 'jane@valley.org', [{ timestamp_email: at(8 * hour), body: { text: 'Is it HIPAA compliant?' } }, { timestamp_email: at(7 * hour), is_auto_reply: 1, body: { text: 'Out of office' } }]),
+      ...thread('b', 'lee@arcadia.com', [{ timestamp_email: at(8 * hour), body: { text: 'What is this?' } }, { timestamp_email: at(7 * hour), body: { text: 'Never mind, not interested' } }]),
+    ];
+    const clock = { now: start };
+    const { notifier, run } = watcher(unibox(inbox), clock);
+    expect((await run()).result.replies).toMatchObject({ waiting: 1 });
+    expect(notifier.sent.at(-1).body).toContain('jane@valley.org');
+    expect(notifier.sent.at(-1).body).not.toContain('lee@arcadia.com');
+  });
+
+  it('carries on with the launch when the Unibox cannot be read', async () => {
+    const clock = { now: start };
+    const { run } = watcher({ async emails() { throw Object.assign(new Error('Instantly answered 429'), { code: 'instantly_limited' }); } }, clock);
+    expect((await run()).result).toEqual({ idle: true, replies: { error: 'instantly_limited' } });
+  });
+});
+
+describe('the reminder itself', () => {
+  it('waits for the day, and lists only what has waited four hours', async () => {
+    const { waitingReminder } = await import('./replies.mjs');
+    const waiting = [{ id: 'a', email: 'jane@valley.org', at: '2026-12-02T12:00:00.000Z' }, { id: 'b', email: 'lee@arcadia.com', at: '2026-12-02T21:00:00.000Z' }];
+    // 18:00 Eastern: Jane has waited eleven hours, Lee two.
+    const evening = waitingReminder(waiting, { now: Date.parse('2026-12-02T23:00:00.000Z') });
+    expect(evening.body).toContain('jane@valley.org');
+    expect(evening.body).not.toContain('lee@arcadia.com');
+    expect(evening.dedupeKey).toBe('instantly-waiting:2026-12-02:a');
+    // 23:30 Eastern: nothing until the morning.
+    expect(waitingReminder(waiting, { now: Date.parse('2026-12-03T04:30:00.000Z') })).toBeNull();
+    const morning = waitingReminder(waiting, { now: Date.parse('2026-12-03T12:05:00.000Z') });
+    expect(morning.subject).toBe('2 replies in Instantly are waiting for your answer');
+    expect(morning.dedupeKey).toBe('instantly-waiting:2026-12-03:b');
+    expect(waitingReminder([], { now: Date.parse('2026-12-03T12:05:00.000Z') })).toBeNull();
   });
 });

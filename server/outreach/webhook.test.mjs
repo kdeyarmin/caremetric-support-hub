@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyReply, keyMatches, ownWords, readEvent, sendCountyReport, webhookKeyFor } from './webhook.mjs';
+import { classifyReply, keyMatches, ownWords, readEvent, replyKey, sendCountyReport, webhookKeyFor } from './webhook.mjs';
 import { campaignBody, instantlyClient, leadFor } from './instantly.mjs';
 
 describe('what a reply says', () => {
@@ -29,6 +29,16 @@ describe('what a reply says', () => {
     expect(readEvent({ event_type: 'lead_out_of_office', lead_email: 'jane@valley.org' })).toBeNull();
     expect(readEvent({ event_type: 'reply_received', lead_email: 'not an address' })).toBeNull();
     expect(readEvent([])).toBeNull();
+  });
+
+  it('keeps the reply\'s time and Instantly\'s own thread link, and keys each reply apart', () => {
+    const base = { event_type: 'reply_received', lead_email: 'jane@valley.org', campaign_id: '01a22025-ddd5-70e2-97ec-decc9bca9484', reply_text: 'What does it cost?' };
+    const item = readEvent({ ...base, timestamp: '2026-12-01T15:04:00Z', unibox_url: 'https://app.instantly.ai/app/unibox?thread=1' });
+    expect(item).toMatchObject({ at: '2026-12-01T15:04:00.000Z', unibox: 'https://app.instantly.ai/app/unibox?thread=1' });
+    expect(readEvent({ ...base, unibox_url: 'https://app.instantly.ai.evil.example/x', timestamp: 'soon' })).toMatchObject({ at: null, unibox: null });
+    expect(replyKey(item)).toMatch(/^[a-f0-9]{24}$/);
+    expect(replyKey(readEvent({ ...base, timestamp: '2026-12-01T15:04:00Z' }))).toBe(replyKey(item));
+    expect(replyKey(readEvent({ ...base, timestamp: '2026-12-02T09:00:00Z', reply_text: 'And a contract?' }))).not.toBe(replyKey(item));
   });
 
   it('checks the key Instantly carries, made from the growth signing key', () => {
@@ -79,5 +89,16 @@ describe('Instantly', () => {
     const refused = instantlyClient({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 401, text: async () => '{"message":"Invalid API key"}' }) });
     await expect(refused.activate('01a22025-ddd5-70e2-97ec-decc9bca9484')).rejects.toMatchObject({ code: 'instantly_refused' });
     await expect(instantlyClient({ apiKey: '' }).webhooks()).rejects.toMatchObject({ code: 'instantly_not_configured' });
+  });
+
+  it('reads a page of the Unibox with Instantly\'s own filters', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ items: [{ id: 'e1' }], next_starting_after: 'e1' }) }));
+    const client = instantlyClient({ apiKey: 'inst-key', fetchImpl });
+    expect(await client.emails({ email_type: 'received', min_timestamp_created: '2026-11-18T00:00:00.000Z', limit: 100, starting_after: undefined }))
+      .toEqual({ items: [{ id: 'e1' }], next: 'e1' });
+    const url = new URL(fetchImpl.mock.calls[0][0]);
+    expect(url.pathname).toBe('/api/v2/emails');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ email_type: 'received', min_timestamp_created: '2026-11-18T00:00:00.000Z', limit: '100' });
+    expect(fetchImpl.mock.calls[0][1].method).toBe('GET');
   });
 });

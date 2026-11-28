@@ -126,11 +126,35 @@ subscribes the webhook itself once `INSTANTLY_API_KEY` is set (`server/outreach/
 | "no thanks", "not interested", "remove me", an unsubscribe, or a lead Instantly marks not interested | Puts the address, its business's own domain and the facility on the do-not-contact list for good. That list also covers your own sequences and the Marketing Manager's cold email. |
 | A bounce | Marks the facility bounced. Instantly stops the lead. |
 | "yes" to a state launch's email | Intel emails the free county report for the lead's county, once, and you are told. |
-| Any other reply to a state launch, or a lead marked interested | You are told, with the reply, to answer in Instantly's Unibox. |
+| "yes" to one of Pennsylvania's campaigns built by hand | That campaign's own Instantly workflow ("County report on "yes" reply") emails the county report, and you are told. |
+| Any other reply, in any campaign (Pennsylvania's included) | You are told at once, one email for each reply, with the link to its thread in Instantly's Unibox. Until you answer, the reminders below follow. |
+| A lead marked interested | Recorded. The reply that made it interested has already told you. |
 | An automatic reply (out of office, has left) | Nothing. Instantly keeps or stops the lead itself. |
 
-Pennsylvania's hand-built campaigns keep their own Instantly workflows for the county report. Their opt-outs still reach the
-do-not-contact list.
+The alert names the person, the facility and the campaign, never what they wrote: an alert never quotes a message someone sent us
+(`server/agents/notify.mjs`). Read the reply in the Unibox.
+
+Pennsylvania's hand-built campaigns keep their own Instantly workflows for the county report. Their opt-outs reach the do-not-contact
+list and their replies reach you, like any state's. (Until November 28, 2026 the Hub told you nothing about a reply to them.)
+
+## Replies waiting for your answer
+
+You answer cold email replies yourself, in Instantly's Unibox. So that none waits forgotten (your request on November 28, 2026: "make
+sure all emails and replies are answered"), the Marketing Manager reads the Unibox every half hour (`server/outreach/replies.mjs`).
+
+A reply waits for you when it is the newest email a lead sent in its thread in the last 14 days and it is not:
+
+- an automatic reply (Instantly's own flag, or an out-of-office or "no longer with the company");
+- a "no thanks" (Instantly stops the lead and it goes on the do-not-contact list, so an answer would be one more email they asked not to get);
+- a short "yes" to the county report, which the report answers.
+
+It is answered once its thread holds an email you sent, or scheduled, from the Unibox after it. A reply still waiting four hours after it
+arrived is listed in one email to you, "A reply in Instantly is waiting for your answer", between 7:00 and 21:00 Eastern. It comes again
+when a new reply joins the list, and each morning while any waits. Mail that reaches the mailboxes without a lead or a campaign (warm-up, notices) is never listed.
+
+The Hub reads ten threads a run, oldest first, to stay inside Instantly's limit of 20 reads a minute. Nothing is written to Instantly and
+nothing is sent to anyone but you. The task's result on the AI team page shows `replies`: threads checked, replies waiting, and whether
+you were reminded. Why it was added: the [November 28 review](AI_WORKFORCE_REVIEW_2026-11-28_INSTANTLY.md).
 
 ## Pennsylvania
 
@@ -139,13 +163,17 @@ do-not-contact list.
 - your weekly sequence batches stop (Settings → Customer growth → Build your next sequence batch), so an agency never gets both;
 - Hunter's owner lookups for those batches stop too, keeping the searches for state launches.
 
-Batch 1's emails (December 1, 4 and 9) still go out as approved.
+Your own sequences' three Pennsylvania batches (batch 1 on December 1, 4 and 9, batches 2 and 3 after it) were stopped on
+November 28, 2026, before any email went out, and Settings → Customer growth → Send your own email sequences is off. Eleven of their
+17 agencies are leads in the Instantly campaign "PA home health & hospice – owners, wave 1". Batch 1's six are not in any campaign that
+will send: three are in the HOLD campaign and three are not in Instantly at all. If they should still hear from you, add them to that
+campaign in Instantly.
 
 ## For developers
 
 | Part | Where |
 | --- | --- |
 | Migration and contract | `20261128100000_state_launches.sql` adds the settings, `private.state_launches`, `private.state_launch_targets`, the Hub server's functions and the owner's commands. `20261128100100_state_launches_contract.sql` declares `platform.agents.state-launches.v1`. |
-| Server | `server/outreach/`: `launch.mjs` runs each stage and handles the webhook. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs` and `store.mjs`. |
+| Server | `server/outreach/`: `launch.mjs` runs each stage, handles the webhook and runs the half-hourly reply check. The other modules are `cms.mjs`, `segment.mjs`, `people.mjs`, `instantly.mjs`, `copy.mjs`, `webhook.mjs`, `replies.mjs` and `store.mjs`. |
 | Owner commands | The growth service's `launches`, `launch`, `launchRequest`, `launchApprove`, `launchMore` and `launchCancel` operations. |
 | Page | `src/admin/StateLaunches.tsx`, the panel on Growth. |

@@ -17,7 +17,9 @@
  * 4. after the owner clicks Launch: each campaign is started in Instantly.
  * One state at a time (owner, 2026-11-28: "Finish PA before going to the next state"): the next state can be chosen only once the open
  * one is launched or cancelled. Pennsylvania, built by hand, is the first launch, ready with its five campaigns.
- * Instantly's replies and opt-outs come back through webhook.mjs, for every campaign of the workspace. Nothing is sent before Launch.
+ * Instantly's replies and opt-outs come back through webhook.mjs, for every campaign of the workspace: every reply a person must answer
+ * alerts the owner, and replies.mjs reminds him, every half hour, of each one still without an answer in Instantly's Unibox (owner,
+ * 2026-11-28: "make sure all emails and replies are answered"). Nothing is sent before Launch.
  */
 import { live } from '../live.mjs';
 import { nursingHomes } from './cms.mjs';
@@ -25,8 +27,9 @@ import { campaignName, launchSequences, segments, utmCampaigns } from './copy.mj
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
+import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './replies.mjs';
 import { defaultLocalCounties, launchTargets } from './segment.mjs';
-import { keyMatches, readEvent, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
+import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
 export const defaultHunterPerLaunch = 400;
@@ -44,13 +47,14 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
   localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
-  now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100 }) {
+  now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours }) {
   const declared = () => (features instanceof Set ? features.has(stateLaunchesFeature) : Array.isArray(features) && features.includes(stateLaunchesFeature))
     && typeof store?.next === 'function';
   const webhookKey = webhookKeyFor(signingKey);
   const hookUrl = () => (/^https:\/\//.test(publicOrigin ?? '') ? `${String(publicOrigin).replace(/\/+$/, '')}/api/growth/instantly` : null);
   let notifier = null;
   let subscribed = false;
+  let repliesReadAt = -Infinity;
 
   const tell = (message, task = null) => (notifier ? notifier.send({ agentKey: task?.agentKey ?? 'marketing_manager', taskId: task?.id ?? null, ...message })
     .catch(() => {}) : Promise.resolve());
@@ -70,6 +74,17 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       await instantly.createWebhook({ target_hook_url: hookUrl(), event_type: event, name: `CareMetric Hub: ${event}`, headers: { [webhookHeader]: webhookKey } }, { signal });
     }
     subscribed = true;
+  }
+
+  // Replies in Instantly's Unibox still waiting for the owner's answer, every half hour (replies.mjs), whether or not a launch is open:
+  // Pennsylvania's campaigns, built by hand, are read like the rest.
+  async function watchReplies(signal, task) {
+    if (!instantly?.configured || typeof instantly.emails !== 'function' || now() - repliesReadAt < watchEveryMs) return null;
+    repliesReadAt = now();
+    const found = await waitingReplies({ instantly, now, sleep, signal });
+    const reminder = waitingReminder(found.waiting, { now: now(), waitHours: number(waitHours, defaultWaitHours, 1, 72), more: found.more });
+    if (reminder) await tell(reminder, task);
+    return { checked: found.checked, waiting: found.waiting.length, reminded: Boolean(reminder) };
   }
 
   async function gather(launch, { signal, task }) {
@@ -252,12 +267,15 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     if (!declared()) return { result: { skipped: 'not_declared' } };
     if (task?.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
     try { await subscribe(signal); } catch (error) { if (signal?.aborted) throw error; }
+    let replies = null;
+    try { replies = await watchReplies(signal, task); } catch (error) { if (signal?.aborted) throw error; replies = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
+    const seen = replies ? { replies } : {};
     const launch = await store.next();
-    if (!launch) return { result: { idle: true } };
+    if (!launch) return { result: { idle: true, ...seen } };
     const step = launch.status === 'launching' ? activate : launch.stage === 'gather' ? gather : launch.stage === 'contacts' ? contacts : campaigns;
-    if (launch.status === 'launching' && !instantly?.configured) return { result: { waiting: 'instantly' } };
+    if (launch.status === 'launching' && !instantly?.configured) return { result: { waiting: 'instantly', ...seen } };
     try {
-      return { result: { state: launch.state, stage: launch.status === 'launching' ? 'launch' : launch.stage, ...await step(launch, { signal, task }) } };
+      return { result: { state: launch.state, stage: launch.status === 'launching' ? 'launch' : launch.stage, ...await step(launch, { signal, task }), ...seen } };
     } catch (error) {
       if (signal?.aborted) throw error;
       const code = String(error?.code ?? 'failed').slice(0, 60);
@@ -292,8 +310,23 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     if (item.kind === 'reply' && item.answer === 'auto') return { accepted: 1, recorded: 'auto_reply' };
     const answer = await store.event(item.campaign, item.email, 'replied');
     const target = answer?.target ?? null;
-    // A campaign built by hand (Pennsylvania's) has its own Instantly workflows for the report and is read in Instantly's Unibox.
-    if (!target) return { accepted: 1, recorded: 'reply' };
+    // A lead marked interested: recorded. The reply that made the lead interested has already told the owner (and the owner marking a
+    // lead himself needs no email about it).
+    if (item.kind === 'interested') return { accepted: 1, recorded: 'interested' };
+    const campaignWords = item.campaignName ? `the ${item.campaignName} campaign` : 'an Instantly campaign';
+    const where = item.unibox ? `Instantly's Unibox: ${item.unibox}` : "Instantly's Unibox (https://app.instantly.ai/app/unibox)";
+    const key = replyKey(item);
+    // A campaign built by hand (Pennsylvania's) or a lead added in Instantly by hand: the Hub has no facility for it, but every reply a
+    // person must answer still reaches the owner, and a "yes" gets its report from that campaign's own Instantly workflow.
+    if (!target) {
+      const yes = item.kind === 'reply' && item.answer === 'yes';
+      await tell({ severity: 'info', attention: yes ? 'update' : 'now',
+        subject: yes ? `${item.email} replied yes to the county report` : `Reply from ${item.email}`,
+        body: yes ? `${item.email} replied yes in ${campaignWords}. That campaign's own Instantly workflow ("County report on \"yes\" reply") asks Intel to email the free county report; check the workflow's run in Instantly if the report should be confirmed. A short thank-you in ${where} is welcome.`
+          : `${item.email} replied in ${campaignWords}. Answer in ${where}. The Hub reminds you every half hour while it waits for an answer.`,
+        dedupeKey: `instantly:reply:${key}` });
+      return { accepted: 1, recorded: yes ? 'reply_yes' : 'reply' };
+    }
     const who = `${target.personName ?? item.email} (${target.name}${target.county ? `, ${target.county} County` : ''})`;
     if (item.kind === 'reply' && item.answer === 'yes' && !target.reportSent) {
       if (!(await store.reportClaim(target.id))) return { accepted: 1, recorded: 'reply' };
@@ -301,14 +334,17 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal });
       await tell({ severity: report.sent ? 'info' : 'warning', attention: report.sent ? 'update' : 'now',
         subject: report.sent ? `${who} asked for the county report: sent` : `${who} asked for the county report`,
-        body: report.sent ? `${who} replied yes in the ${item.campaignName || 'state launch'} campaign. Intel emailed the free ${target.county ?? ''} County report. Follow up in Instantly's Unibox.`
-          : `${who} replied yes, but the report could not be sent (${report.why}). Send it from Intel and answer in Instantly's Unibox.`,
+        body: report.sent ? `${who} replied yes in ${campaignWords}. Intel emailed the free ${target.county ?? ''} County report. A short thank-you in ${where} is welcome.`
+          : `${who} replied yes, but the report could not be sent (${report.why}). Send it from Intel and answer in ${where}.`,
         dedupeKey: `state-launch:report:${target.id}` });
       return { accepted: 1, recorded: report.sent ? 'report_sent' : 'report_failed' };
     }
+    // A second "yes" after the report went is already answered; anything else waits for the owner. Each reply is its own alert, so a
+    // question asked after the owner's first answer is not lost. The reply's words stay in Instantly (agents/notify.mjs).
+    if (item.kind === 'reply' && item.answer === 'yes') return { accepted: 1, recorded: 'reply' };
     await tell({ severity: 'info', attention: 'now', subject: `Reply from ${who}`,
-      body: `${who} ${item.kind === 'interested' ? 'was marked interested' : 'replied'} in the ${item.campaignName || 'state launch'} campaign. Answer in Instantly's Unibox.${item.reply ? `\n\n"${item.reply.replace(/\s+/g, ' ').slice(0, 400)}"` : ''}`,
-      dedupeKey: `state-launch:reply:${target.id}` });
+      body: `${who} replied in ${campaignWords}. Answer in ${where}. The Hub reminds you every half hour while it waits for an answer.`,
+      dedupeKey: `state-launch:reply:${key}` });
     return { accepted: 1, recorded: 'reply' };
   }
 

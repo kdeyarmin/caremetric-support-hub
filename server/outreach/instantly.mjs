@@ -82,5 +82,15 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     async campaignStatus(campaignId, { signal } = {}) { const campaign = await call('GET', `/campaigns/${campaignId}`, undefined, { signal }); return Number(campaign?.status); },
     async webhooks({ signal } = {}) { const answer = await call('GET', '/webhooks?limit=100', undefined, { signal }); return Array.isArray(answer?.items) ? answer.items : []; },
     createWebhook: (body, { signal } = {}) => call('POST', '/webhooks', body, { signal }),
+    /**
+     * One page of the Unibox (GET /emails; Instantly allows 20 of these a minute): { items, next }. `query` takes Instantly's own
+     * filters (email_type received|sent|manual, min_timestamp_created, search "thread:<id>", lead, sort_order, limit, starting_after).
+     */
+    async emails(query = {}, { signal } = {}) {
+      const params = new URLSearchParams();
+      for (const [name, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== '') params.set(name, String(value));
+      const answer = await call('GET', `/emails?${params}`, undefined, { signal });
+      return { items: Array.isArray(answer?.items) ? answer.items : [], next: typeof answer?.next_starting_after === 'string' && answer.next_starting_after ? answer.next_starting_after : null };
+    },
   };
 }
