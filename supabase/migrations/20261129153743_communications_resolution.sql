@@ -115,6 +115,33 @@ end $;
 revoke all on function private.agent_communication_followup_snapshot(uuid,uuid) from public, anon, authenticated, service_role;
 grant execute on function private.agent_communication_followup_snapshot(uuid,uuid) to hub_app_server;
 
+-- Internal specialist review is an ID-only handoff, not permission to send mail, mutate billing, or run code.
+-- One review per inbound, even when the intake task is retried.
+create or replace function private.agent_communication_review_handoff(p_id uuid,p_message uuid,p_agent text,p_category text)
+returns boolean language plpgsql volatile security definer set search_path = '' as $
+declare c private.communications%rowtype;
+begin
+  perform private.require_hub_app_server();
+  if not coalesce(
+    (p_agent = 'account_manager' and p_category in ('billing','cancellation')) or
+    (p_agent = 'platform_engineer' and p_category = 'outage') or
+    (p_agent = 'chief_of_staff' and p_category = 'business_notice') or
+    (p_agent = 'support_concierge' and p_category = 'channel_review'), false)
+  then return false; end if;
+  select * into c from private.communications where id = p_id;
+  if not found or c.status = 'closed' then return false; end if;
+  if (select id from private.communication_messages where communication_id = p_id and direction = 'inbound'
+      order by created_at desc,id desc limit 1) is distinct from p_message then return false; end if;
+  if not exists (select 1 from private.agents where key = p_agent and status = 'active' and autonomy = 'act')
+    then return false; end if;
+  perform private.agent_task_enqueue(p_agent,'communication.review','communication-review:' || p_message::text,
+    jsonb_build_object('communicationId',p_id,'messageId',p_message,'category',p_category),3,null,'communication','CM-' || c.reference,false);
+  return exists (select 1 from private.agent_tasks where request_key = 'communication-review:' || p_message::text
+    and agent_key = p_agent and kind = 'communication.review' and status in ('queued','running','done'));
+end $;
+revoke all on function private.agent_communication_review_handoff(uuid,uuid,text,text) from public, anon, authenticated, service_role;
+grant execute on function private.agent_communication_review_handoff(uuid,uuid,text,text) to hub_app_server;
+
 -- The owner sees specific exceptions, not a generic instruction to answer everything. Retain failed,
 -- unknown and pending deliveries as unresolved. Only a confirmed substantive outbound reply or an
 -- explicit closed conversation resolves a request; a generic note or acknowledgment does not.
@@ -141,6 +168,12 @@ begin
             and (u.created_at,u.id) > (m.created_at,m.id) and u.delivery in ('unknown','pending')) then 'delivery_uncertain'
           when a.status = 'failed' then 'delivery_failed'
           when a.status = 'proposed' then 'approval_required'
+          when review.status in ('queued','running') and review.agent_active then 'workforce_processing'
+          when review.status in ('queued','running') then 'workforce_disabled'
+          when review.status = 'done' and review.result->>'resolution' = 'exception' then
+            case when review.result->>'reason' in ('billing_authority','billing_identity','incident_diagnostics','vendor_action','channel_review')
+                 then review.result->>'reason' else 'unresolved_exception' end
+          when review.status in ('failed','cancelled') then 'specialist_review_failed'
           when not team.active then 'workforce_disabled'
           when a.status in ('approved','auto_approved','executing') or t.status in ('queued','pending','running','retry') or s.status in ('queued','pending','running','retry') then 'workforce_processing'
           when exists (select 1 from eligible_recovery e where e.mid = m.id::text) then 'workforce_recovery'
@@ -169,6 +202,12 @@ begin
         select s.status,s.result from private.agent_tasks s where s.kind = 'sales.reply' and s.payload->>'messageId' = m.id::text
         order by s.created_at desc limit 1
       ) s on true
+      left join lateral (
+        select t.status,t.result,(g.status = 'active' and g.autonomy = 'act') as agent_active
+        from private.agent_tasks t join private.agents g on g.key = t.agent_key
+        where t.request_key = 'communication-review:' || m.id::text
+        limit 1
+      ) review on true
       left join lateral (
         select a.status,a.result->>'error' as error from private.agent_actions a where a.target_kind = 'communication'
           and a.input->>'communicationId' = c.id::text and a.created_at >= m.created_at
@@ -208,7 +247,7 @@ begin
      or not (contract->'features' @> '["platform.agents.concierge.v1","support.unanswered-reminders.v1"]'::jsonb) then
     raise exception 'The communications resolution feature requires the Concierge and overdue reminder contract.' using errcode = '55000';
   end if;
-  foreach fn in array array['private.agent_concierge_recovery_pending(integer,text[])','private.communications_resolution_waiting(integer,integer)','private.agent_concierge_ack_pending(integer,text[])','private.agent_communication_followup_snapshot(uuid,uuid)'] loop
+  foreach fn in array array['private.agent_concierge_recovery_pending(integer,text[])','private.communications_resolution_waiting(integer,integer)','private.agent_concierge_ack_pending(integer,text[])','private.agent_communication_followup_snapshot(uuid,uuid)','private.agent_communication_review_handoff(uuid,uuid,text,text)'] loop
     if not has_function_privilege('hub_app_server',fn,'execute')
        or has_function_privilege('anon',fn,'execute') or has_function_privilege('authenticated',fn,'execute')
        or has_function_privilege('service_role',fn,'execute')
