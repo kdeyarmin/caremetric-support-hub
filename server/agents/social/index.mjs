@@ -79,8 +79,8 @@ export function socialTeam({ social = null, features = null, fetchImpl = fetch, 
       settings,
       sources: () => [{ name: 'Meta', client: meta, on: meta.configured?.ads }, { name: 'LinkedIn', client: linkedin, on: linkedin.configured?.ads }].filter(source => source.on === true),
     },
-    handlers: ({ store, notifier, model, customerTextToAi, publicOrigin, marketed = null, log, creative = null, feed = null }) => socialHandlers({ store, notifier, model, meta, linkedin, settings, imageUrls, customerTextToAi, publicOrigin, marketed, log, creative, feed }),
+    handlers: ({ store, notifier, model, customerTextToAi, publicOrigin, marketed = null, log, creative = null, feed = null }) => socialHandlers({ store, notifier, model, meta, linkedin, settings, imageUrls, customerTextToAi, publicOrigin, marketed, log, creative, feed, fetchImpl }),
     // Founder posts approved automatically (the owner's hand-over) are carried out only when the database declares it.
-    executors: ({ notifier, log, creative = null, store = null, publicOrigin = null }) => socialExecutors({ meta, linkedin, settings, notifier, log, creative, store, publicOrigin, handover: handoverDeclared(features) }),
+    executors: ({ notifier, log, creative = null, store = null, publicOrigin = null }) => socialExecutors({ meta, linkedin, settings, notifier, log, creative, store, publicOrigin, handover: handoverDeclared(features), fetchImpl }),
   };
 }

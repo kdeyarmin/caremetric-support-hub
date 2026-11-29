@@ -22,8 +22,10 @@ const linkedinOf = (over = {}) => ({
   readAdset: vi.fn(async () => ({ id: '610001', dailyBudget: 2000, currency: 'USD', active: true })), setDailyBudget: vi.fn(async () => ({ success: true })),
   ...over,
 });
-const run = (kind, input, { meta = metaOf(), linkedin = linkedinOf(), settings = {}, autoApproved = false, notifier = null, targetId = '', store = null } = {}) => {
-  const executors = socialExecutors({ meta, linkedin, settings, notifier, now, log: () => {}, store });
+const readyArticleResponse = url => new Response('<html><head><title>County market basics</title><link rel="canonical" href="' + url + '"><script type="application/ld+json">{"@type":"BlogPosting"}</script></head><body><h1>County market basics</h1><p>' + 'Verified market research supports useful planning. '.repeat(20) + '</p></body></html>', { headers: { 'content-type': 'text/html' } });
+
+const run = (kind, input, { meta = metaOf(), linkedin = linkedinOf(), settings = {}, autoApproved = false, notifier = null, targetId = '', store = null, fetchImpl = async url => readyArticleResponse(url) } = {}) => {
+  const executors = socialExecutors({ meta, linkedin, settings, notifier, now, log: () => {}, store, fetchImpl });
   return { meta, linkedin, promise: executors[kind]({ id: 'a1', kind, input, autoApproved, targetId, agentKey: 'social_manager', taskId: 't1', execution: 3 }) };
 };
 
@@ -292,6 +294,12 @@ describe('stories and article links', () => {
     const { meta, promise } = run('social.post', input);
     expect(await promise).toEqual({ published: true, id: '1111_99' });
     expect(meta.publishPost).toHaveBeenCalledWith(expect.objectContaining({ link: article }));
+    const unavailable = run('social.post', input, { fetchImpl: async () => new Response('Not found', { status: 404 }) });
+    await expect(unavailable.promise).rejects.toMatchObject({ code: 'post_article_not_ready' });
+    expect(unavailable.meta.publishPost).not.toHaveBeenCalled();
+    const caption = run('social.post', { ...input, link: null, message: `Read this county market guide: ${article}` }, { fetchImpl: async () => new Response('Not found', { status: 404 }) });
+    await expect(caption.promise).rejects.toMatchObject({ code: 'post_article_not_ready' });
+    expect(caption.meta.publishPost).not.toHaveBeenCalled();
     await expect(run('social.post', { ...input, link: 'https://www.caremetricintel.com/elsewhere/county-market-basics' }).promise).rejects.toMatchObject({ code: 'post_check_link' });
     await expect(run('social.post', { ...input, product: 'carebase' }).promise).rejects.toMatchObject({ code: 'post_check_link' });
   });

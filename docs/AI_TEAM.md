@@ -1863,3 +1863,7 @@ Engineer resumed, press **Run now** on "Lead form check" and read its run: each 
 
 `supabase/schema.sql` is a reference snapshot that stopped being appended in October; these
 migrations are not mirrored into it.
+
+### Insights article distribution safety
+
+Hub article approval and Intel deployment are separate events. The social planner now checks up to twelve recent dynamic Intel article URLs (four concurrent probes), without redirects, and offers only URLs returning a crawler-readable article with matching canonical metadata, a visible heading and article structured data, and no noindex directive. The social executor checks the same dynamic article destinations again before sending an approved company or founder post. A failed check refuses the post with `post_article_not_ready`; it does not invent a substitute destination, change approvals, or send anything. Existing reviewed product-page links retain their existing validation. No credentials or customer data are sent to the article endpoint. A successful check verifies availability, not the factual accuracy of the article. The standalone Insights site, article synchronization PR and social credentials still require deployment/activation.

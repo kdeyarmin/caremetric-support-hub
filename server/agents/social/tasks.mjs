@@ -36,6 +36,7 @@ import { validTagValue, sameAdDestination } from '../links.mjs';
 import { live } from '../../live.mjs';
 import { failingPlatforms } from '../ads/index.mjs';
 import { termsHold } from '../creative/compliance.mjs';
+import { readyRecentArticles } from './article-ready.mjs';
 
 /**
  * A post's own utm_content (team review 2026-11-17, stage 6), so a lead can be traced to the post that brought it: the approved creative's
@@ -137,7 +138,7 @@ const noteElsewhere = (counts, url) => {
   mine.elsewhere[host] = (mine.elsewhere[host] ?? 0) + 1;
 };
 
-export function socialHandlers({ store, notifier, model = null, meta, linkedin = null, settings = {}, imageUrls: imageUrlsOption = [], customerTextToAi = false, publicOrigin = null, marketed = null, log = line => console.warn(line), creative = null, feed = null }) {
+export function socialHandlers({ store, notifier, model = null, meta, linkedin = null, settings = {}, imageUrls: imageUrlsOption = [], customerTextToAi = false, publicOrigin = null, marketed = null, log = line => console.warn(line), creative = null, feed = null, fetchImpl = fetch }) {
   // The approved brand images (Settings → Social media) may be a function, read each time they are used.
   const images = () => live(imageUrlsOption) ?? [];
   // Only the products the team markets (marketing.mjs, read when each task starts) get posts, reply links, new ads and budget increases.
@@ -195,16 +196,21 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
   }
 
   // Articles the team published lately, linkable from that product's posts by id "article-<slug>".
-  async function recentArticles(offered) {
+  async function recentArticles(offered, signal) {
     const byProduct = {};
     if (typeof store.socialRecentArticles !== 'function') return byProduct;
     try {
+      const candidates = [];
       for (const item of (await store.socialRecentArticles(45)) ?? []) {
         if (!offered.includes(item.product) || !/^[a-z0-9-]{1,120}$/.test(item.slug ?? '')) continue;
-        (byProduct[item.product] ??= []).push({ id: `article-${item.slug}`, label: String(item.title ?? '').slice(0, 200), url: articleHomeUrl(item.product, item.slug) });
+        candidates.push({ product: item.product, id: `article-${item.slug}`, label: String(item.title ?? '').slice(0, 200), url: articleHomeUrl(item.product, item.slug) });
+      }
+      for (const { product, ...article } of await readyRecentArticles(candidates, { fetchImpl, signal })) {
+        (byProduct[product] ??= []).push(article);
       }
     } catch (error) {
-      if (error?.transient) throw error;
+      if (signal?.aborted || error?.transient) throw error;
+      log(JSON.stringify({ event: 'hub_social_article_destinations_unread' }));
     }
     return byProduct;
   }
@@ -283,7 +289,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
           .map(post => ({ platform: post.platform, pillar: post.pillar ?? null, leads: Number(post.leads), text: String(post.firstLine ?? '').slice(0, 160) }));
       } catch (error) { if (error?.transient) throw error; }
     }
-    const articles = await recentArticles(offered);
+    const articles = await recentArticles(offered, signal);
     const linkable = product => [...socialLinks(product), ...(articles[product] ?? [])];
     const articleUrls = product => (articles[product] ?? []).map(item => item.url);
     const links = Object.fromEntries(offered.map(product => [product, linkable(product).map(({ id, label }) => ({ id, label }))]));
