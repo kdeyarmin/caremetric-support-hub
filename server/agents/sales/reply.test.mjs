@@ -19,7 +19,7 @@ const answer = (over = {}) => ({ outcome: 'completed', output: { intent: 'pricin
   reply: 'CareBase Core is $199 per facility per month, with unlimited residents and staff.\n\nYou can start a 30-day free trial here:\nhttps://cmcarebase.com/signup', ...over } });
 
 const fixture = ({ snapshot = snapshotOf(`How much is CareBase? ${canary}`), model = null, bookingUrl = null, answers = false, guides = null, status = 'proposed', marketed = null,
-  context = null, contextOn = () => false } = {}) => {
+  context = null, contextOn = () => false, resolutionFirst = false } = {}) => {
   const sent = [];
   const store = {
     communicationSnapshot: vi.fn(async () => snapshot),
@@ -30,7 +30,7 @@ const fixture = ({ snapshot = snapshotOf(`How much is CareBase? ${canary}`), mod
     growthReplyDisposition: vi.fn(async () => 1),
   };
   const notifier = { send: vi.fn(async input => { sent.push(input); return [{ channel: 'email', delivery: 'sent' }]; }) };
-  const handler = salesReplyHandler({ store, notifier, drafting: model ? { model, guides } : null, bookingUrl, answers, marketed, context, contextOn, log: () => {} });
+  const handler = salesReplyHandler({ store, notifier, drafting: model ? { model, guides } : null, bookingUrl, answers, marketed, context, contextOn, resolutionFirst, log: () => {} });
   return { store, notifier, sent, run: (task = taskOf()) => handler(task, { now }) };
 };
 const modelOf = (result = answer()) => ({ configured: true, run: vi.fn(async () => (typeof result === 'function' ? result() : result)) });
@@ -203,12 +203,12 @@ describe('answering on its own once handed over', () => {
     expect(harness.sent[0].subject).toBe('Reply drafted for CM-2048, a CareMetric CareBase prospect');
   });
 
-  it('tells the owner it answered on its own when "Sales answers" is handed over', async () => {
+  it('reports approval rather than delivery when "Sales answers" is handed over', async () => {
     const harness = fixture({ model: modelOf(withGuide), answers: true, guides, status: 'auto_approved' });
     const outcome = await harness.run();
     expect(outcome).toMatchObject({ status: 'awaiting_approval', result: { outcome: 'proposed', reply: 'drafted' } });
-    expect(harness.sent[0]).toMatchObject({ subject: 'Answered CM-2048, a CareMetric CareBase prospect' });
-    expect(harness.sent[0].body).toContain('on its own');
+    expect(harness.sent[0]).toMatchObject({ subject: 'Answer approved to send for CM-2048, a CareMetric CareBase prospect' });
+    expect(harness.sent[0].body).toContain('Delivery is still pending.');
     expect(harness.store.finishRun.mock.calls[0][3]).toContain('answer approved to send');
   });
 
@@ -277,4 +277,65 @@ describe('the Sales Executive with a growth prospect\'s account context (review 
       context: vi.fn(async () => raw), contextOn: () => true });
     expect((await standing.run(taskOf({ product: 'caremetric-intel' }))).result.draft).toBe('rejected');
   });
+});
+
+describe('confirmed sales acknowledgment follow-up', () => {
+  const followTask = taskOf({ ackFollowup: true }, { agent: { autonomy: 'act', config: {} } });
+  it('does not draft or send if the receipt no longer qualifies', async () => {
+    const model = modelOf();
+    const h = fixture({ model, resolutionFirst: true });
+    h.store.communicationFollowupSnapshot = vi.fn(async () => null);
+    expect(await h.run(followTask)).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
+    expect(model.run).not.toHaveBeenCalled();
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+  });
+  it('does not repeat a sales acknowledgment when the model is unavailable', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.store.communicationFollowupSnapshot = vi.fn(async () => snapshotOf('How much is it?', {
+      answered: true, outboundCount: 1, ackFollowup: { agentKey: 'sales_executive', product: 'carebase' },
+    }));
+    const outcome = await h.run(followTask);
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(outcome.result).toMatchObject({ reply: 'owner_only' });
+  });
+});
+
+
+describe('resolution-first Sales exception alerts', () => {
+  it('notifies the owner when supervised Sales cannot draft a substantive answer', async () => {
+    const h = fixture({ resolutionFirst: true });
+    expect(await h.run()).toMatchObject({ status: 'awaiting_approval', result: { alert: 'email:sent' } });
+    expect(h.sent[0]).toMatchObject({ dedupeKey: 'concierge:warn:sales:' + ids.message, attention: 'decision' });
+  });
+  it('retries a definitely failed exception under the same key after proposal replay', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+    await expect(h.run()).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+    h.store.proposeAction.mockResolvedValueOnce({ id: 'action-1', created: false, status: 'proposed' });
+    expect(await h.run(taskOf({}, { attempts: 2 }))).toMatchObject({ result: { alert: 'email:sent' } });
+    expect(h.notifier.send.mock.calls[0][0].dedupeKey).toBe(h.notifier.send.mock.calls[1][0].dedupeKey);
+  });
+  it('shares the Concierge warning quota and rollup instead of flooding the owner', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.store.notificationCount.mockImplementation(async ({ prefix }) => prefix === 'concierge:warn:' ? 20 : 0);
+    await h.run();
+    expect(h.sent[0]).toMatchObject({ dedupeKey: 'concierge:rollup:warning:2026-11-08' });
+  });
+});
+
+it('resumes a stored Sales follow-up approval alert without a new model call or proposal', async () => {
+  const model = modelOf();
+  const h = fixture({ resolutionFirst: true, model });
+  const task = taskOf({ ackFollowup: true }, { agent: { autonomy: 'act', config: {} } });
+  h.store.communicationFollowupSnapshot = vi.fn(async () => snapshotOf('How much is it?', {
+    answered: true, outboundCount: 1, ackFollowup: { agentKey: 'sales_executive', product: 'carebase', approvalAlertTaskId: task.id },
+  }));
+  h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+  await expect(h.run(task)).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+  await expect(h.run({ ...task, attempts: 2 })).resolves.toMatchObject({ status: 'awaiting_approval', result: { alert: 'email:sent' } });
+  expect(h.notifier.send.mock.calls.map(([x]) => x.dedupeKey)).toEqual(Array(2).fill('concierge:warn:sales:followup:' + ids.message));
+  expect(model.run).not.toHaveBeenCalled();
+  expect(h.store.proposeAction).not.toHaveBeenCalled();
+  expect(await h.run({ ...task, id: 'wrong' })).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
+  expect(h.notifier.send).toHaveBeenCalledTimes(2);
 });

@@ -33,6 +33,7 @@ export function salesHandlers({ store, notifier, model = null, growth = null, fe
   const answers = features instanceof Set ? features.has(answersFeature) : Array.isArray(features) && features.includes(answersFeature);
   return {
     'sales.reply': salesReplyHandler({ store, notifier, drafting, answers, marketed, log,
+      resolutionFirst: features instanceof Set ? features.has('platform.agents.communications-resolution.v1') : Array.isArray(features) && features.includes('platform.agents.communications-resolution.v1'),
       context: growthContext ?? (typeof store?.salesGrowthContext === 'function' ? store.salesGrowthContext : null),
       contextOn: () => hasGrowthPriority(features) && live(salesContext) === true }),
     ...(growth?.store?.snapshot ? { 'sales.review': salesReviewHandler({ store, growth, notifier, publicOrigin, log }) } : {}),
