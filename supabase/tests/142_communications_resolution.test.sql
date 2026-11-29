@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(22);
 -- The test admin cannot set session authorization; replace only inside this rollback fixture.
 create or replace function private.require_hub_app_server() returns void
 language plpgsql stable set search_path = '' as $$ begin return; end; $$;
@@ -62,5 +62,13 @@ insert into private.communication_messages(communication_id,direction,body,deliv
 values ('a1420000-0000-4000-8000-000000000006','note','Staff intervened','recorded',now()-interval '1 hour');
 select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'staff intervention stops automatic follow-up');
 select ok(not has_function_privilege('authenticated','private.agent_communication_followup_snapshot(uuid,uuid)','execute'),'follow-up snapshot is server only');
+-- Specialist tasks are server-only, bound to the latest inbound and the acting specialist.
+update private.agents set status='active',autonomy='act' where key='account_manager';
+select ok(private.agent_communication_review_handoff('a1420000-0000-4000-8000-000000000001','a1421000-0000-4000-8000-000000000001','account_manager','billing'),'billing specialist receives work');
+select ok(private.agent_communication_review_handoff('a1420000-0000-4000-8000-000000000001','a1421000-0000-4000-8000-000000000001','account_manager','billing'),'repeat handoff is idempotent');
+select is((select count(*) from private.agent_tasks where request_key='communication-review:a1421000-0000-4000-8000-000000000001'),1::bigint,'one specialist task per inbound');
+select ok(not private.agent_communication_review_handoff('a1420000-0000-4000-8000-000000000001','a1421000-0000-4000-8000-000000000001','account_manager','outage'),'wrong specialist rejected');
+select ok(not private.agent_communication_review_handoff('a1420000-0000-4000-8000-000000000001','a1421000-0000-4000-8000-000000000002','account_manager','billing'),'cross-thread inbound rejected');
+select ok(not has_function_privilege('authenticated','private.agent_communication_review_handoff(uuid,uuid,text,text)','execute'),'specialist handoff not browser accessible');
 select * from finish();
 rollback;
