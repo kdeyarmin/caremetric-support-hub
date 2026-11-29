@@ -16,4 +16,26 @@ jobs:
         with:
           node-version: 24
       - run: node --check server/billing-acceptance-entry.mjs
+      - run: node --check server/billing-acceptance-db.mjs
       - run: node --test server/billing-acceptance-config.test.mjs
+  isolated-database:
+    runs-on: ubicloud-standard-2
+    timeout-minutes: 30
+    steps:
+      - name: Reserve the disposable Supabase ports
+        run: |
+          reserved="$(sysctl -n net.ipv4.ip_local_reserved_ports)"
+          sudo sysctl -w "net.ipv4.ip_local_reserved_ports=${reserved:+${reserved},}54320-54329"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx supabase init
+      - run: npm run supabase:start
+      - name: Verify the full migrated database and restricted synthetic credential
+        run: node server/billing-acceptance-db.ci.mjs
+      - name: Stop disposable Supabase stack
+        if: always()
+        run: npm run supabase:stop
