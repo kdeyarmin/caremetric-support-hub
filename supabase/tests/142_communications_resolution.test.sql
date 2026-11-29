@@ -60,7 +60,7 @@ values ('a1422000-0000-4000-8000-000000000006','support_concierge','concierge.co
 '{"communicationId":"a1420000-0000-4000-8000-000000000006","messageId":"a1421000-0000-4000-8000-000000000006","ackFollowup":true}');
 insert into private.agent_actions(id,task_id,agent_key,kind,target_kind,target_id,preview,input,status)
 values ('a1425000-0000-4000-8000-000000000006','a1422000-0000-4000-8000-000000000006','support_concierge','communication.answer','communication','CM-142','Synthetic draft',
-'{"communicationId":"a1420000-0000-4000-8000-000000000006","basedOnMessageId":"a1424000-0000-4000-8000-000000000006","template":"drafted"}','proposed');
+'{"communicationId":"a1420000-0000-4000-8000-000000000006","basedOnMessageId":"a1424000-0000-4000-8000-000000000006","template":"drafted","reference":142,"channel":"email","route":"email","body":"Synthetic draft","classification":{"category":"general","drafted":true,"phi":false},"sources":["Synthetic guide"]}','proposed');
 select is(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006')#>>'{ackFollowup,approvalAlertTaskId}',
 'a1422000-0000-4000-8000-000000000006','own pending draft permits notification-only continuation');
 update private.agent_actions set status='rejected' where id='a1425000-0000-4000-8000-000000000006';
