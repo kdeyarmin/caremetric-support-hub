@@ -1,4 +1,4 @@
-import { founder, INTEL_FOUNDING_PREFIX, products } from '../agents/content/facts.mjs';
+import { founder, INTEL_FOUNDING_PREFIX, products, intelIntroOfferSummary } from '../agents/content/facts.mjs';
 import { untaggedUrl } from '../agents/links.mjs';
 
 const intelHome = 'https://www.caremetricintel.com/';
@@ -104,7 +104,7 @@ export function agencyReportSubject(value) {
   return shortName ? `Your ${shortName} market report` : 'Your agency market report';
 }
 
-const offerDetail = 'Subscribe while it is offered and the price you start with stays the same for as long as you stay subscribed.';
+const offerDetail = () => intelIntroOfferSummary();
 const trialDetail = 'Try it with your team in one county.';
 
 function content(touch, { setting, trialUrl, reportUrl, ownReport, angle = null }) {
@@ -127,7 +127,7 @@ function content(touch, { setting, trialUrl, reportUrl, ownReport, angle = null 
   if (touch === 2) return {
     heading: 'A week of outreach',
     points: [['Start of week', words.market], ['After each visit', words.field], ['Weekly review', words.results]],
-    offerTitle: founding ? 'Founding member pricing: your price never goes up' : undefined, trial, report, note,
+    offerTitle: founding && offerDetail() ? 'Founders Sale: introductory pricing' : undefined, trial, report, note,
   };
   return { points: [], trial, report, note };
 }
@@ -151,7 +151,7 @@ export function agencyCampaignText(touch, links) {
     `"${agencyFounderQuote}"`, ...(noTrial ? [] : [trialLine]),
   ].join('\n\n');
   if (touch === 2) return [
-    heading, ...points.map(([label, detail]) => `${label}\n${detail}`), offerTitle ? `${offerTitle}\n${offerDetail}` : null, trialLine, reportLine,
+    heading, ...points.map(([label, detail]) => `${label}\n${detail}`), offerTitle ? `${offerTitle}\n${offerDetail()}` : null, trialLine, reportLine,
   ].filter(Boolean).join('\n\n');
   return [reportLine, trialLine].join('\n\n');
 }
@@ -170,7 +170,7 @@ export function agencyCampaignBlocks(campaign, links) {
   ];
   if (touch === 2) return [
     message, { type: 'points', title: heading, items: points },
-    ...(offerTitle ? [{ type: 'offer', title: offerTitle, text: offerDetail }] : []),
+    ...(offerTitle ? [{ type: 'offer', title: offerTitle, text: offerDetail() }] : []),
     { type: 'action', ...trial, note: trialDetail },
     { type: 'points', items: [], link: { ...report, lead: note } },
   ];
