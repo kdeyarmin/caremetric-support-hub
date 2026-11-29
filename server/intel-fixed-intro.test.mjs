@@ -65,6 +65,28 @@ describe('Intel fixed introductory billing',()=>{
     f.account.metadata.hub_tenant_id='different';
     expect(await fixedHistoryEligible(f.live,f.sub.customer,{tenant,ownSubscription:f.sub.id})).toBe(false);
   });
+  it('allows verified administrator private and Enterprise contracts without discounting or bypassing public rates',async()=>{
+    const f=fixture(), offer=createIntelFixedIntro({enabled:()=>true});
+    await offer.configure(f.live,catalog,products,prices);
+    const original=f.live.get.getMockImplementation();
+    const enterprise={id:'prod_enterprise',active:true,metadata:{app,kind:'plan',entitlement:'enterprise'}};
+    const privatePrice={...prices[2],id:'price_private',product:products[1],metadata:{hub_tenant_id:tenant}};
+    const enterprisePrice={...prices[3],id:'price_enterprise',product:enterprise};
+    const stalePublic={...prices[2],id:'price_stale_public'};
+    f.live.get.mockImplementation(async(path,...args)=>{
+      const p=[privatePrice,enterprisePrice,stalePublic].find(p=>path==='/v1/prices/'+p.id);
+      return p ?? original(path,...args);
+    });
+    const select=(price,options={})=>offer.select(f.live,{app,tenant,customer:null,lines:[{price,quantity:1}],allowCustomContract:true,...options});
+    expect(await select(privatePrice.id)).toBeNull();
+    expect(await select(enterprisePrice.id)).toBeNull();
+    await expect(select(privatePrice.id,{tenant:'c1b3bfe9-b62e-4986-bda5-89e6db2d5e31'})).rejects.toThrow();
+    await expect(select(privatePrice.id,{allowCustomContract:false})).rejects.toThrow();
+    await expect(select(stalePublic.id)).rejects.toThrow();
+    expect(await select(f.rate.price)).toEqual(f.rate);
+    await expect(offer.select(f.live,{app,tenant,customer:null,allowCustomContract:true,lines:[{price:f.rate.price,quantity:1},{price:privatePrice.id,quantity:1}]})).rejects.toThrow();
+    expect(f.live.post).not.toHaveBeenCalled();
+  });
   it('starts the first paid month at conversion, attaches the exact discount, and replays without a second mutation',async()=>{
     const f=fixture();
     expect(fixedSubscriptionOffer(f.sub).start).toBe(trialEnd);
