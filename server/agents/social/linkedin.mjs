@@ -35,6 +35,11 @@ const imageUrn = value => (typeof value === 'string' && /^urn:li:image:[A-Za-z0-
 export const linkedinVideo = value => (typeof value === 'string' && /^urn:li:video:[A-Za-z0-9_-]{1,100}$/.test(value) ? value : null);
 const linkedinHost = host => host === 'linkedin.com' || host.endsWith('.linkedin.com');
 const numeric = value => (typeof value === 'string' && /^\d{1,30}$/.test(value) ? value : null);
+// The separately selected Intel paid identity is one atomic setting, never a mixed pair of Page and ad-account ids.
+export const linkedinPaidIdentity = value => {
+  const match = typeof value === 'string' && /^([1-9]\d{0,29}):([1-9]\d{0,29})$/.exec(value);
+  return match ? { account: match[1], organization: match[2] } : null;
+};
 const postUrn = /^urn:li:(?:share|ugcPost):\d{1,30}$/;
 const commentUrn = /^urn:li:comment:\(urn:li:(?:activity|share|ugcPost):\d{1,30},\d{1,30}\)$/;
 export const linkedinPost = value => (typeof value === 'string' && postUrn.test(value) ? value : null);
@@ -90,12 +95,15 @@ const money = amount => Math.round(Number(amount ?? 0) * 100);
 export function linkedinClient({
   token = '', refreshToken = '', clientId = '', clientSecret = '',
   adsToken = '', adsRefreshToken = '', adsClientId = '', adsClientSecret = '', memberToken = '',
-  organizationId = '', adAccountId = '', version = '202609', tier = 'standard', fetchImpl = fetch, timeoutMs = 15_000,
+  organizationId = '', adAccountId = '', paidIdentity = null, version = '202609', tier = 'standard', fetchImpl = fetch, timeoutMs = 15_000,
 } = {}) {
   const development = tier === 'development';
   const organization = numeric(String(organizationId ?? '').replace(/^urn:li:organization:/, ''));
-  const account = numeric(String(adAccountId ?? '').replace(/^urn:li:sponsoredAccount:/, ''));
+  const dedicated = linkedinPaidIdentity(paidIdentity);
+  const paidOrganization = dedicated?.organization ?? organization;
+  const account = dedicated?.account ?? numeric(String(adAccountId ?? '').replace(/^urn:li:sponsoredAccount:/, ''));
   const org = organization ? `urn:li:organization:${organization}` : null;
+  const paidOrg = paidOrganization ? `urn:li:organization:${paidOrganization}` : null;
   const accountUrn = account ? `urn:li:sponsoredAccount:${account}` : null;
   const apiVersion = /^20\d{4}$/.test(version) ? version : '202609';
   // One credential per LinkedIn app: the Page's, and the ad account's when it has an app of its own.
@@ -232,16 +240,16 @@ export function linkedinClient({
   const bareId = (value, prefix) => numeric(String(value ?? '').replace(prefix, ''));
 
   /** Uploads an approved brand image for the organization and returns its URN, or null when it cannot (the post then goes without). */
-  async function uploadImage(imageUrl, auth, signal) {
+  async function uploadImage(imageUrl, auth, signal, owner = org) {
     let source;
     try { source = new URL(imageUrl); } catch { return null; }
-    if (source.protocol !== 'https:' || source.username || source.password || !org) return null;
+    if (source.protocol !== 'https:' || source.username || source.password || !owner) return null;
     try {
       const image = await fetchImpl(source.toString(), { redirect: 'error', signal: timeout(signal) });
       const type = String(image.headers?.get?.('content-type') ?? '').split(';')[0].trim().toLowerCase();
       if (!image.ok || !['image/jpeg', 'image/png', 'image/gif'].includes(type)) { await image.body?.cancel?.().catch(() => {}); return null; }
       const bytes = await readBytes(image, imageLimit);
-      const started = await call('POST', 'images', { query: 'action=initializeUpload', auth, signal, body: { initializeUploadRequest: { owner: org } } });
+      const started = await call('POST', 'images', { query: 'action=initializeUpload', auth, signal, body: { initializeUploadRequest: { owner } } });
       const { uploadUrl, image: urn } = started.data?.value ?? {};
       const target = new URL(String(uploadUrl ?? ''));
       if (target.protocol !== 'https:' || !linkedinHost(target.hostname) || !imageUrn(urn)) return null;
@@ -366,7 +374,7 @@ export function linkedinClient({
   const client = {
     configured,
     tier: development ? 'development' : 'standard',
-    ids: { organization, account },
+    ids: { organization, account, ...(dedicated ? { paidOrganization } : {}) },
     prepareVideo, readVideo, publishVideo,
 
     /** Read-only setup check; publishing and ad changes retain their normal approval path. */
@@ -399,8 +407,10 @@ export function linkedinClient({
       const status = ['ACTIVE', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'].includes(data?.status) ? data.status : null;
       const currency = typeof data?.currency === 'string' && /^[A-Z]{3}$/.test(data.currency) ? data.currency : null;
       const accountMatches = String(data?.id ?? '') === account;
+      const organizationMatches = data?.reference === paidOrg;
       return { status, holds, currency, test: data?.test === true, accountMatches,
-        ready: accountMatches && status === 'ACTIVE' && currency === 'USD' && data?.test === false && holds.length === 1 && holds[0] === 'RUNNABLE' };
+        ...(dedicated ? { accountId: account, organizationId: paidOrganization, organizationMatches } : {}),
+        ready: accountMatches && (!dedicated || organizationMatches) && status === 'ACTIVE' && currency === 'USD' && data?.test === false && holds.length === 1 && holds[0] === 'RUNNABLE' };
     },
 
     /** Read every relevant provider page before the one-time December flight. An unread or truncated inventory is not clearance. */
@@ -443,7 +453,7 @@ export function linkedinClient({
 
     /** A bounded, read-only readiness receipt, usable in background jobs as well as Settings. */
     async advertisingReadiness({ signal } = {}) {
-      if (!configured.ads || !org) return { ready: false, code: 'linkedin_not_configured' };
+      if (!configured.ads || !paidOrg) return { ready: false, code: 'linkedin_not_configured' };
       const checked = await Promise.allSettled([client.adAccountStatus({ signal }), client.adAccountRole({ signal }), client.adTokenStatus({ signal })]);
       if (signal?.aborted) signal.throwIfAborted();
       const summary = checked.map(item => item.status === 'fulfilled' ? item.value : { code: /^linkedin_[a-z_]{1,40}$/.test(item.reason?.code ?? '') ? item.reason.code : 'linkedin_unavailable' });
@@ -668,10 +678,12 @@ export function linkedinClient({
      * targeting (a state, a matched company list) in Campaign Manager and starts it there. `endAt` (a launch the owner handed over) ends
      * both then, so they can never spend past their month.
      */
-    async createCampaign({ name, dailyBudgetCents, totalBudgetCents = null, currency = 'USD', startAt, endAt = null, states = [] }, { signal } = {}) {
+    async createCampaign({ name, dailyBudgetCents, totalBudgetCents = null, currency = 'USD', startAt, endAt = null, states = [], expectedPaidIdentity = null }, { signal } = {}) {
       needAds();
-      // Sponsored Content requires its beneficiary organization even when ads use a separate token.
-      if (!org) throw failure('linkedin_not_configured');
+      // Verify the dedicated account's beneficiary before any campaign write, without changing organic Page publishing.
+      if (!paidOrg) throw failure('linkedin_not_configured');
+      if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
+      if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       if (!Number.isInteger(dailyBudgetCents) || dailyBudgetCents < 1000 || !/^[A-Z]{3}$/.test(currency)) throw failure('linkedin_invalid_request');
       const start = Number.isFinite(Date.parse(startAt ?? '')) ? Date.parse(startAt) : Date.now() + 86_400_000;
       const end = endAt === null ? null : Date.parse(endAt);
@@ -690,7 +702,7 @@ export function linkedinClient({
       if (!groupId) throw failure('linkedin_unconfirmed');
       const amount = (dailyBudgetCents / 100).toFixed(2);
       const campaign = await call('POST', `adAccounts/${account}/adCampaigns`, { signal, auth: adsAuth, body: {
-        account: accountUrn, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`, associatedEntity: org,
+        account: accountUrn, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`, associatedEntity: paidOrg,
         name: name.slice(0, 100), status: 'DRAFT', type: 'SPONSORED_UPDATES',
         objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', dailyBudget: { amount, currencyCode: currency },
         locale: { country: 'US', language: 'en' }, offsiteDeliveryEnabled: false, runSchedule,
@@ -710,6 +722,7 @@ export function linkedinClient({
     async startCampaign({ campaignGroupId, campaignId: id }, { signal } = {}) {
       needAds();
       if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? ''))) throw failure('linkedin_invalid_request');
+      if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       const active = { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'PARTIAL_UPDATE' }, body: { patch: { $set: { status: 'ACTIVE' } } } };
       await call('POST', `adAccounts/${account}/adCampaignGroups/${campaignGroupId}`, active);
       await call('POST', `adAccounts/${account}/adCampaigns/${id}`, active);
@@ -728,12 +741,14 @@ export function linkedinClient({
 
     async createAd({ adsetId, message, headline, description, link, imageHash = null, imageUrl = null }, { signal } = {}) {
       needAds();
-      if (!org) throw failure('linkedin_not_configured');
+      if (!paidOrg) throw failure('linkedin_not_configured');
+      if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       const campaign = campaignId(adsetId);
-      const thumbnail = imageUrn(imageHash) ?? (imageUrl ? await uploadImage(imageUrl, adsAuth, signal) : null);
+      const thumbnail = imageUrn(imageHash) ?? (imageUrl ? await uploadImage(imageUrl, adsAuth, signal, paidOrg) : null);
+      if (dedicated && imageUrl && !thumbnail) throw failure('linkedin_image_unavailable');
       // The sponsored-only post is the ad account's work, so it goes with the ad account's credential.
       const post = await call('POST', 'posts', { signal, auth: adsAuth, body: {
-        author: org, commentary: littleText(message), visibility: 'PUBLIC',
+        author: paidOrg, commentary: littleText(message), visibility: 'PUBLIC',
         distribution: { feedDistribution: 'NONE', targetEntities: [], thirdPartyDistributionChannels: [] },
         content: { article: { source: link, title: headline, description, ...(thumbnail ? { thumbnail } : {}) } },
         adContext: { dscAdAccount: accountUrn, dscStatus: 'ACTIVE' }, lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: true,
