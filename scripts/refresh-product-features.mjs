@@ -80,7 +80,7 @@ function sanitize(value) {
   return value;
 }
 
-/** Intel's primary audience, in the fact sheet's order (server/agents/creative/copy.mjs `segments`; owner decision 2026-11-16). */
+/** The existing creative targeting segments, in their configured order. They are not product eligibility. */
 const intelPrimarySettings = ['Home health agencies', 'Hospice agencies', 'Hospitals', 'Nursing homes', 'Personal care homes'];
 
 export function extractIntel(home, features) {
@@ -101,21 +101,28 @@ export function extractIntel(home, features) {
     .filter(card => /cm-feature-number/.test(card) && /cm-feature-tag/.test(card))
     .map(card => ({ title: clean(first(/<h3>([\s\S]*?)<\/h3>/, card)), why: clean(first(/<\/h3>\s*<p>([\s\S]*?)<\/p>/, card)), area: clean(first(/<span class="cm-feature-tag">([\s\S]*?)<\/span>/, card)) }));
   const cardsOf = html => [...html.matchAll(/<h3>([\s\S]*?)<\/h3>\s*<p>([\s\S]*?)<\/p>/g)].map(([, name, text]) => ({ name: clean(name), text: clean(text) }));
-  // Each care setting the home page names: the cards of its care-settings grid, which ends with the grid's last card. The note under the
-  // grid (every plan welcomes other specialties; coverage varies by setting) is one of the site's caveats.
-  const grid = home.slice(home.indexOf('cm-care-settings-grid'));
-  const settingCards = cardsOf(grid.slice(0, grid.indexOf('</article></div>')));
-  const settingsNote = clean(first(/<p class="cm-plan-note">([\s\S]*?)<\/p>/, sectionOf(home, 'care-settings')));
-  // Intel's primary audience (owner decision 2026-11-16, docs/GTM_FACTS.md "For" and "Secondary markets"), by name and in the fact
-  // sheet's order wherever the site lists them; every other setting is a secondary market. The tests hold the five to the fact sheet.
+  // Scope to the care-settings section, including the compact additional-settings list introduced by the mobile redesign.
+  const settingsSection = sectionOf(home, 'care-settings');
+  const settingCards = [...settingsSection.matchAll(/<article class="cm-capability-card">([\s\S]*?)<\/article>/g)]
+    .flatMap(([, card]) => cardsOf(card));
+  const compact = first(/<div class="cm-also-settings">[\s\S]*?<ul>([\s\S]*?)<\/ul>/, settingsSection) ?? '';
+  settingCards.push(...[...compact.matchAll(/<li><strong>([\s\S]*?)<\/strong><span>([\s\S]*?)<\/span><\/li>/g)]
+    .map(([, name, text]) => ({ name: clean(name), text: clean(text) })));
+  const settingsNote = clean(first(/<p class="cm-plan-note">([\s\S]*?)<\/p>/, settingsSection));
+  // Existing targeting segments retain their order, while all other healthcare settings remain first-class product users.
   const settings = intelPrimarySettings.map(name => settingCards.find(card => card.name.toLowerCase() === name.toLowerCase())).filter(Boolean);
   const otherSettings = settingCards.filter(card => !settings.includes(card));
   // The manager view: its own section's numbered outcomes ("Focus the work before the week starts", ...).
   const managers = cardsOf(first(/<ul class="cm-outcome-list">([\s\S]*?)<\/ul>/, sectionOf(home, 'for-managers')) ?? '');
   // The site's own figures about its data ("The data behind every decision", section#by-the-numbers): each a figure, what it counts and a
   // line on it. The owner approved them on 2026-11-16 as the only figures about its data the team may state.
-  const scale = [...plain(sectionOf(home, 'by-the-numbers')).matchAll(/<dt><strong>([\s\S]*?)<\/strong><span>([\s\S]*?)<\/span><\/dt><dd>([\s\S]*?)<\/dd>/g)]
-    .map(([, figure, label, text]) => ({ figure: clean(figure), label: clean(label), text: clean(text) }));
+  const scaleSection = sectionOf(home, 'by-the-numbers');
+  const dynamicScale = /\bcm-data-scale-grid\b/.test(scaleSection);
+  const displayedScale = [...plain(scaleSection).matchAll(/<dt>(?:<span><\/span>)?<strong>([\s\S]*?)<\/strong><span>([\s\S]*?)<\/span><\/dt><dd>([\s\S]*?)<\/dd>/g)]
+    .map(([, figure, label, text]) => ({ figure: clean(figure), label: clean(label), text: clean(text.replace(/<span>/g, ' <span>')) }));
+  // Live inventory values are volatile, and estimated stored records are not unique people or loaded datasets.
+  // Carry metric definitions rather than turning a momentary count into a static approved marketing claim.
+  const liveScale = dynamicScale ? displayedScale.map(({ label, text }) => ({ label, text })) : undefined;
   const tabs = Object.fromEntries([...home.matchAll(/id="(_R_[^"]+-tab-\d+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*<span>([\s\S]*?)<\/span>/g)].map(([, tab, label]) => [tab, clean(label)]));
   const data = [...home.matchAll(/role="tabpanel" aria-labelledby="([^"]+)"[^>]*class="cm-data-panel"[^>]*>([\s\S]*?<p class="cm-data-limit">[\s\S]*?<\/p>)/g)].map(([, tab, panel]) => ({
     family: tabs[tab] ?? null,
@@ -134,7 +141,31 @@ export function extractIntel(home, features) {
       if (node?.['@type'] === 'FAQPage') for (const item of node.mainEntity ?? []) faq.push({ question: item.name, answer: item.acceptedAnswer?.text ?? '' });
     }
   }
+  // Preserve only the existing owner-approved stable scale claims when the live page supports them.
+  // Do not infer additional claims from dynamic source-file, provider-location or utilization record totals.
+  const scale = dynamicScale ? (() => {
+    const byLabel = label => displayedScale.find(item => item.label === label);
+    const exactCount = item => /^\d[\d,]*$/.test(item?.figure ?? '') ? Number(item.figure.replaceAll(',', '')) : null;
+    const dataAnswer = faq.find(item => item.question === 'What data does CareMetric Intel include?')?.answer ?? '';
+    const currentAnswer = faq.find(item => item.question === 'How current is the market information?')?.answer ?? '';
+    const npi = data.find(item => item.family === 'Providers')?.includes?.find(item => /Every individual and organization in the national NPI registry/i.test(item));
+    const files = byLabel('Source files & feeds across 150+ datasets');
+    const counties = byLabel('Counties & equivalents'), zips = byLabel('ZIP areas');
+    if (!files || !npi || !/More than 150 healthcare datasets/i.test(dataAnswer) ||
+        !(exactCount(counties) >= 3200) || !(exactCount(zips) >= 33000) ||
+        !/checks the CMS catalogs every day for new releases/i.test(currentAnswer)) {
+      throw new Error('Live data-scale evidence is unavailable or no longer supports the previously approved rounded claims; review before refreshing.');
+    }
+    return [
+      { figure: '150+', label: 'healthcare datasets', text: files.text },
+      { figure: 'Every NPI', label: 'in the national provider registry', text: npi },
+      { figure: '33,000+', label: 'ZIP areas and 3,200+ counties', text: zips.text + ' ' + counties.text },
+      { figure: 'Daily', label: 'checks for new CMS releases', text: currentAnswer },
+    ];
+  })() : displayedScale;
   const caveats = [];
+  const scaleNote = clean(first(/<p class="cm-data-scale-note">([\s\S]*?)<\/p>/, scaleSection));
+  if (scaleNote) caveats.push(scaleNote);
   for (const html of [home, features]) {
     for (const [, fragment] of html.matchAll(/<p[^>]*>((?:Feature availability|Coverage depends|Available research and analysis)[\s\S]*?)<\/p>/g)) {
       const text = clean(fragment);
@@ -147,7 +178,7 @@ export function extractIntel(home, features) {
     overview: clean(first(/<p class="cm-hero-description">([\s\S]*?)<\/p>/, home)),
     legend: clean(first(/<p class="cm-features-legend">([\s\S]*?)<\/p>/, features)),
     publishedCount: count ? Number(count[1]) : null,
-    pillars, areas, data, scale,
+    pillars, areas, data, scale, ...(liveScale ? { liveScale } : {}),
     settings, otherSettings, managers,
     // Purchasing and the end of the trial are the fact sheet's (prices come from Intel's catalog); the rest are product answers.
     faq: faq.filter(item => !/^(How do we purchase|What happens when the trial ends)/.test(item.question)),
@@ -253,8 +284,12 @@ export const products = {
     extract: ({ home, features }) => extractIntel(home, features),
     check: body => {
       const total = body.areas.reduce((sum, area) => sum + area.features.length, 0);
-      // All five primary settings, the manager outcomes, and no pillar read as a care setting or a manager outcome.
+      // All configured targeting segments, all compact additional settings, and no stray pillar.
       const strays = [...body.settings, ...body.otherSettings, ...body.managers].filter(card => body.pillars.some(pillar => pillar.title === card.name)).length;
+      const expectedSettings = ['Physician practices & clinics', 'Behavioral health', 'Rehabilitation & therapy', 'Diagnostics, dialysis & DME', 'Other healthcare organizations'];
+      if (body.liveScale && (body.liveScale.length !== 6 || !expectedSettings.every(name => body.otherSettings.some(item => item.name === name)))) {
+        throw new Error('Intel live metric definitions or additional healthcare settings are incomplete; update the extractor.');
+      }
       if (body.areas.length < 5 || total < 50 || body.data.length < 5 || body.pillars.length < 5 || body.settings.length !== 5 || body.managers.length < 3 || !body.scale.length || strays) {
         throw new Error(`Intel's pages changed shape (areas ${body.areas.length}, features ${total}, data ${body.data.length}, pillars ${body.pillars.length}, settings ${body.settings.length}, managers ${body.managers.length}, figures ${body.scale.length}${strays ? `, ${strays} pillars read as settings or managers` : ''}); update the extractor.`);
       }
@@ -297,7 +332,9 @@ async function main() {
     const catalog = {
       product,
       sources: Object.fromEntries(Object.entries(spec.pages).map(([name, [path]]) => [name, `${spec.site}${path}`])),
-      contentSha256: createHash('sha256').update(Object.values(pages).map(pageText).join('\n')).digest('hex').slice(0, 16),
+      // For Intel's live-statistics layout, fingerprint the actual extracted, sanitized catalog rather than the
+      // rendered counters, update timestamps and loading state. The dynamic values are not static claims.
+      contentSha256: createHash('sha256').update(body.liveScale ? JSON.stringify(body) : Object.values(pages).map(pageText).join('\n')).digest('hex').slice(0, 16),
       edits: [...edits].sort(),
       ...body,
     };

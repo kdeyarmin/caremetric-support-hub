@@ -33,6 +33,8 @@ describe('CareMetric Intel\'s published feature catalog', () => {
     expect(intel.otherSettings.map(setting => setting.name)).toEqual(expect.arrayContaining(['Physician practices & clinics', 'Behavioral health', 'Rehabilitation & therapy', 'Diagnostics, dialysis & DME']));
     expect(featuresText('caremetric-intel')).toMatch(/Additional healthcare settings \(full product audience; targeted campaign eligibility remains separate\):\n- Physician practices & clinics:/);
     expect(careSettingText('caremetric-intel', 'hospitals')).toContain('post-discharge Medicare spending');
+    expect(careSettingText('caremetric-intel', 'behavioral health')).toContain('primary care');
+    expect(careSettingText('caremetric-intel', 'physician practices & clinics')).toContain('clinicians');
     expect(careSettingText('caremetric-intel', 'dental offices')).toBeNull();
     expect(careSettingText('carebase', 'hospitals')).toBeNull();
   });
