@@ -7,8 +7,9 @@
   "phase": "partial_paid_invoice_verification",
   "verified": false,
   "limitations": [
-    "One of 45 required paid service-period receipts has been independently verified. Five clock trial conversions and all six anniversary renewals remain incomplete.",
-    "Local monthly first payment followed manual Sandbox reconciliation of the draft and the owner's normal dashboard clock advance. It is not evidence of application webhook execution.",
+    "Six of 45 required paid service-period receipts independently verified; all six first paid invoices passed. Remaining 33 introductory monthly payments and six anniversary renewals are unverified.",
+    "Manual Sandbox reconciliation of draft invoices and owner clock advancement are not evidence of application webhook execution.",
+    "Five subscription coupons start 23 or 60 seconds after the trial end; verify explicit removal of any lingering coupon on the first anniversary draft before settlement.",
     "Application signup, authenticated checkout, payment attachment, invoice-created reconciliation, renewal notice and entitlements must still be verified."
   ],
   "results": [
@@ -36,7 +37,15 @@
           "amount": 9900,
           "status": "paid"
         }
-      ]
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhD2Y66OwFQY1wCerDEv6Ko",
+        "provider_discount_start": 1798556617,
+        "provider_discount_end": 1830092617,
+        "provider_amount_paid": 9900,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      }
     },
     {
       "plan": "starter",
@@ -54,7 +63,23 @@
       "missing_payment_method": "cancel",
       "introductory_preview": 99000,
       "regular_preview": 129000,
-      "receipts": []
+      "receipts": [
+        {
+          "invoice": "in_1UhEKJ66OwFQY1wCgaFkbPrf",
+          "start": 1798556617,
+          "end": 1830092617,
+          "amount": 99000,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhELE66OwFQY1wCf83XOBxX",
+        "provider_discount_start": 1798556677,
+        "provider_discount_end": 1830092677,
+        "provider_amount_paid": 99000,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      }
     },
     {
       "plan": "growth",
@@ -72,7 +97,23 @@
       "missing_payment_method": "cancel",
       "introductory_preview": 19900,
       "regular_preview": 24900,
-      "receipts": []
+      "receipts": [
+        {
+          "invoice": "in_1UhEK066OwFQY1wCfmdEVjNj",
+          "start": 1798556617,
+          "end": 1801235017,
+          "amount": 19900,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhELJ66OwFQY1wC4Xc3hkmt",
+        "provider_discount_start": 1798556677,
+        "provider_discount_end": 1830092677,
+        "provider_amount_paid": 19900,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      }
     },
     {
       "plan": "growth",
@@ -90,7 +131,23 @@
       "missing_payment_method": "cancel",
       "introductory_preview": 199000,
       "regular_preview": 249000,
-      "receipts": []
+      "receipts": [
+        {
+          "invoice": "in_1UhEJf66OwFQY1wC4ZWYzlXZ",
+          "start": 1798556617,
+          "end": 1830092617,
+          "amount": 199000,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhELk66OwFQY1wCZFKdrVVi",
+        "provider_discount_start": 1798556640,
+        "provider_discount_end": 1830092640,
+        "provider_amount_paid": 199000,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      }
     },
     {
       "plan": "pro",
@@ -108,7 +165,23 @@
       "missing_payment_method": "cancel",
       "introductory_preview": 49900,
       "regular_preview": 59900,
-      "receipts": []
+      "receipts": [
+        {
+          "invoice": "in_1UhEJK66OwFQY1wCQHb6IuQu",
+          "start": 1798556617,
+          "end": 1801235017,
+          "amount": 49900,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhELp66OwFQY1wCQuNuuRk5",
+        "provider_discount_start": 1798556640,
+        "provider_discount_end": 1830092640,
+        "provider_amount_paid": 49900,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      }
     },
     {
       "plan": "pro",
@@ -126,18 +199,29 @@
       "missing_payment_method": "cancel",
       "introductory_preview": 499000,
       "regular_preview": 599000,
-      "receipts": []
+      "receipts": [
+        {
+          "invoice": "in_1UhEIy66OwFQY1wCKuqO7dS3",
+          "start": 1798556617,
+          "end": 1830092617,
+          "amount": 499000,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhEMC66OwFQY1wCDNPOBKxS",
+        "provider_discount_start": 1798556640,
+        "provider_discount_end": 1830092640,
+        "provider_amount_paid": 499000,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      }
     }
   ],
   "partial_verification": {
-    "local_monthly_first_paid": {
-      "invoice": "in_1UhC3i66OwFQY1wCCq21Qrei",
-      "provider_total": 9900,
-      "provider_amount_paid": 9900,
-      "provider_discount": 3000,
-      "provider_discount_id": "di_1UhD2Y66OwFQY1wCerDEv6Ko",
-      "livemode": false,
-      "verification": "Existing Sandbox API readback after owner advanced clock; no live payment."
-    }
+    "first_paid_invoices_verified": 6,
+    "required_paid_invoices": 45,
+    "livemode": false,
+    "verification": "Existing Sandbox API readback; all six first paid subscription-cycle invoices settled at the approved introductory rates."
   }
 }
