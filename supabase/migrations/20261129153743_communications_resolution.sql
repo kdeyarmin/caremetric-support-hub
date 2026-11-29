@@ -1,0 +1,152 @@
+-- Communications ownership recovery. Owner instruction 2026-11-29, issue #346.
+-- Recovery is bounded and never replays a previous reply, rejection, proposal or uncertain delivery.
+set local lock_timeout = '10s';
+
+create or replace function private.agent_concierge_recovery_pending(p_limit integer, p_channels text[] default null)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.require_hub_app_server();
+  if p_limit is null or p_limit not between 1 and 50 then
+    raise exception 'Choose between 1 and 50 conversations.' using errcode = '22023';
+  end if;
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'reference', q.reference, 'channel', q.channel,
+      'messageId', q.message_id, 'receivedAt', q.received_at, 'previouslyTriaged', q.previously_triaged)
+      order by q.received_at, q.message_id), '[]'::jsonb)
+    from (
+      select c.id, c.reference, c.channel, m.id as message_id, m.created_at as received_at, t.id is not null as previously_triaged
+      from private.communications c
+      cross join lateral (
+        select i.id, i.created_at from private.communication_messages i
+        where i.communication_id = c.id and i.direction = 'inbound'
+        order by i.created_at desc, i.id desc limit 1
+      ) m
+      left join private.agent_tasks t on t.request_key = 'concierge:' || m.id::text
+      where c.status <> 'closed'
+        and (p_channels is null or c.channel = any(p_channels))
+        and m.created_at between now() - interval '30 days' and now() - interval '8 hours'
+        and ((t.id is null and c.source_system in ('hub.email','hub.sms','hub.chat','breathe.phone','carebase.web','intel.web','advisors.web'))
+          or (t.status in ('done','failed') and t.updated_at <= now() - interval '30 minutes' and t.result->>'resolution' is null))
+        and not exists (select 1 from private.agent_tasks r where r.request_key = 'concierge-recovery:' || m.id::text)
+        and not exists (select 1 from private.agent_tasks s where s.kind = 'sales.reply' and s.payload->>'messageId' = m.id::text)
+        and not exists (
+          select 1 from private.communication_messages a where a.communication_id = c.id
+          and a.direction in ('outbound','note') and (a.created_at,a.id) > (m.created_at,m.id))
+        and not exists (
+          select 1 from private.agent_actions a where a.task_id = t.id
+          or (a.target_kind = 'communication' and a.input->>'communicationId' = c.id::text and a.created_at >= m.created_at))
+      order by m.created_at, m.id limit p_limit
+    ) q
+  );
+end $$;
+
+revoke all on function private.agent_concierge_recovery_pending(integer,text[]) from public, anon, authenticated, service_role;
+grant execute on function private.agent_concierge_recovery_pending(integer,text[]) to hub_app_server;
+
+-- The owner sees specific exceptions, not a generic instruction to answer everything. Retain failed,
+-- unknown and pending deliveries as unresolved. Only a confirmed substantive outbound reply or an
+-- explicit closed conversation resolves a request; a generic note or acknowledgment does not.
+create or replace function private.communications_resolution_waiting(p_hours integer, p_limit integer)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.require_hub_app_server();
+  if p_hours is null or p_hours not between 1 and 168 or p_limit is null or p_limit not between 1 and 20 then
+    raise exception 'Invalid communications waiting range.' using errcode = '22023';
+  end if;
+  return (
+    with team as (
+      select exists(select 1 from private.agents where key = 'support_concierge' and status = 'active' and autonomy = 'act')
+        and exists(select 1 from private.hub_settings where key = 'agents.enabled' and value = 'true'::jsonb) as active
+    ), eligible_recovery as (
+      select item->>'messageId' as mid from jsonb_array_elements(private.agent_concierge_recovery_pending(50,null)) item
+    ), pending as (
+      select c.reference, c.channel, m.created_at as received_at,
+        case
+          when a.status = 'rejected' then 'previously_rejected'
+          when a.status = 'expired' then 'approval_expired'
+          when a.status = 'failed' and a.error in ('delivery_unknown','delivery_unconfirmed','delivery_unsettled') then 'delivery_uncertain'
+          when exists (select 1 from private.communication_messages u where u.communication_id = c.id and u.direction = 'outbound'
+            and (u.created_at,u.id) > (m.created_at,m.id) and u.delivery in ('unknown','pending')) then 'delivery_uncertain'
+          when a.status = 'failed' then 'delivery_failed'
+          when a.status = 'proposed' then 'approval_required'
+          when not team.active then 'workforce_disabled'
+          when a.status in ('approved','auto_approved','executing') or t.status in ('queued','pending','running','retry') or s.status in ('queued','pending','running','retry') then 'workforce_processing'
+          when exists (select 1 from eligible_recovery e where e.mid = m.id::text) then 'workforce_recovery'
+          when m.sender_verified is distinct from true and c.channel = 'email' then 'sender_unverified'
+          when coalesce(s.result->>'draft',t.result->>'draft') in ('no_guides','no_answer','unavailable','budget','refused','rejected') then 'knowledge_or_draft_blocker'
+          when t.result->>'reply' in ('machine_sender','answers_our_email','internal_sender') then 'business_notice_review'
+          when c.channel in ('sms','phone') then 'channel_review'
+          when t.id is null then 'untriaged'
+          when t.result->>'reason' in ('auto_reply','own_sender') then 'automatic_notice_review'
+          else 'unresolved_exception'
+        end as reason
+      from private.communications c
+      cross join team
+      cross join lateral (
+        select i.id, i.created_at, i.sender_verified from private.communication_messages i where i.communication_id = c.id and i.direction = 'inbound'
+        order by i.created_at desc,i.id desc limit 1
+      ) m
+      left join lateral (
+        select t.id,t.status,t.result from private.agent_tasks t
+        where t.request_key in ('concierge:' || m.id::text,'concierge-recovery:' || m.id::text)
+        order by (t.request_key = 'concierge-recovery:' || m.id::text) desc limit 1
+      ) t on true
+      left join lateral (
+        select s.status,s.result from private.agent_tasks s where s.kind = 'sales.reply' and s.payload->>'messageId' = m.id::text
+        order by s.created_at desc limit 1
+      ) s on true
+      left join lateral (
+        select a.status,a.result->>'error' as error from private.agent_actions a where a.target_kind = 'communication'
+          and a.input->>'communicationId' = c.id::text and a.created_at >= m.created_at
+        order by a.created_at desc,a.id desc limit 1
+      ) a on true
+      where c.status <> 'closed'
+        and m.created_at between now() - interval '30 days' and now() - make_interval(hours => p_hours)
+        and not (m.sender_verified is true and coalesce(t.result->>'resolution','') = 'no_action')
+        and not exists (
+          select 1 from private.communication_messages a where a.communication_id = c.id and a.direction = 'outbound'
+            and a.delivery = 'sent' and not private.agent_growth_acknowledgment(a.request_key)
+            and (a.created_at,a.id) > (m.created_at,m.id))
+    ), classified as (
+      select *, reason not in ('workforce_processing','workforce_recovery') as needs_owner from pending
+    )
+    select jsonb_build_object(
+      'count',(select count(*) from classified),
+      'ownerCount',(select count(*) from classified where needs_owner),
+      'workforceCount',(select count(*) from classified where not needs_owner),
+      'newest',(select max(received_at) from classified),
+      'oldest',coalesce((select jsonb_agg(jsonb_build_object('reference',q.reference,'channel',q.channel,'receivedAt',q.received_at,'reason',q.reason)
+        order by q.needs_owner desc,q.received_at,q.reference)
+        from (select * from classified order by needs_owner desc,received_at,reference limit p_limit) q),'[]'::jsonb))
+  );
+end $$;
+revoke all on function private.communications_resolution_waiting(integer,integer) from public, anon, authenticated, service_role;
+grant execute on function private.communications_resolution_waiting(integer,integer) to hub_app_server;
+
+-- The server keeps its previous behavior until both new operations are installed and declared.
+do $$
+declare
+  contract jsonb := hub.get_backend_contract();
+  feature constant text := 'platform.agents.communications-resolution.v1';
+  fn text;
+begin
+  if (contract @> '{"api_version":4}'::jsonb) is not true
+     or not (contract->'features' @> '["platform.agents.concierge.v1","support.unanswered-reminders.v1"]'::jsonb) then
+    raise exception 'The communications resolution feature requires the Concierge and overdue reminder contract.' using errcode = '55000';
+  end if;
+  foreach fn in array array['private.agent_concierge_recovery_pending(integer,text[])','private.communications_resolution_waiting(integer,integer)'] loop
+    if not has_function_privilege('hub_app_server',fn,'execute')
+       or has_function_privilege('anon',fn,'execute') or has_function_privilege('authenticated',fn,'execute')
+       or has_function_privilege('service_role',fn,'execute')
+       or not coalesce((select p.prosecdef and p.proconfig @> array['search_path=""'] from pg_proc p where p.oid = fn::regprocedure),false) then
+      raise exception 'Communications resolution reads must remain server-only' using errcode = '55000';
+    end if;
+  end loop;
+  if not (contract->'features' @> to_jsonb(array[feature])) then
+    contract := jsonb_set(contract,'{features}',(contract->'features') || to_jsonb(array[feature]));
+  end if;
+  execute format('create or replace function hub.get_backend_contract() returns jsonb language sql stable security invoker set search_path='''' as %L',
+    'select ' || quote_literal(contract::text) || '::jsonb');
+end $$;
+revoke all on function hub.get_backend_contract() from public;
+grant execute on function hub.get_backend_contract() to anon, authenticated;
