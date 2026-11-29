@@ -16,7 +16,7 @@ const asset = platform => ({ id: metaAsset, token, product: 'caremetric-intel', 
   cta: 'Get your report', landingUrl: `https://www.caremetricintel.com/county-report?utm_source=meta&utm_medium=paid&utm_campaign=creative-1&utm_content=${metaAsset}`, overlay: {} });
 const trusted = { autonomy: 'act', config: { auto_approve_kinds: ['social.campaign_create', 'social.google_campaign'] } };
 
-function setup({ values = {}, linkedinConnected = true, metaConnected = true, googleConfigured = false, proposed = () => false, history = [], handover = false, status = 'proposed', refusals = undefined } = {}) {
+function setup({ values = {}, linkedinConnected = true, metaConnected = true, googleConfigured = false, proposed = () => false, history = [], handover = false, status = 'proposed', refusals = undefined, clock = monday, reach = false } = {}) {
   const store = {
     socialCampaignProposed: vi.fn(async (kind, target) => proposed(target)), adsMonthCampaigns: vi.fn(async () => history), proposeAction: vi.fn(async input => ({ id: `a-${input.targetId}`, created: true, status })),
     actionTrusted: vi.fn(async () => true), adsLaunchReserve: vi.fn(async (id, execution, daily, least, days) => ({ reserved: true, dailyBudgetCents: daily, days })),
@@ -30,9 +30,9 @@ function setup({ values = {}, linkedinConnected = true, metaConnected = true, go
   const linkedin = { configured: { ads: linkedinConnected, page: true }, createCampaign: vi.fn(async () => ({ campaignGroupId: '701', campaignId: '702' })), startCampaign: vi.fn(async () => ({ started: true })) };
   const googleClient = { configured: googleConfigured, createSearchCampaign: vi.fn(async () => ({ campaign: 'customers/1/campaigns/5' })) };
   const creative = { approved: vi.fn(async ({ platform }) => (platform === 'meta' ? [asset('meta')] : [])), live: vi.fn(async () => true) };
-  const team = adsTeam({ ads: () => adsConfig({}, settingsOf(values)), features: new Set(handover ? [adsFeature, handoverFeature] : [adsFeature]), googleClient });
+  const team = adsTeam({ ads: () => adsConfig({}, settingsOf(values)), features: new Set([adsFeature, ...(handover ? [handoverFeature] : []), ...(reach ? [reachFeature] : [])]), googleClient });
   const handlers = team.handlers({ store, notifier, model, meta, linkedin, social: { maxDailyBudgetCents: 0 }, marketed: ['caremetric-intel'], creative, publicOrigin: 'https://help.caremetric.ai', log: () => {} });
-  const executors = team.executors({ meta, linkedin, social: { maxDailyBudgetCents: 0 }, notifier, store, creative, publicOrigin: 'https://help.caremetric.ai', log: () => {}, now: monday });
+  const executors = team.executors({ meta, linkedin, social: { maxDailyBudgetCents: 0 }, notifier, store, creative, publicOrigin: 'https://help.caremetric.ai', log: () => {}, now: clock });
   return { store, notifier, model, meta, linkedin, googleClient, creative, handlers, executors };
 }
 
@@ -143,6 +143,44 @@ describe('the monthly plan with flights on', () => {
     expect(rest).toEqual([]);
     expect(only).toMatchObject({ targetId: 'meta:caremetric-intel:2026-11', input: { dailyBudgetCents: 500, flightDays: 10, firstAd: { creativeAssetId: metaAsset } } });
     expect(only.preview).toContain('runs until 2026-11-25');
+  });
+});
+
+describe('December-only LinkedIn test', () => {
+  const clock = () => new Date('2026-12-01T14:20:00Z');
+  const options = { values: { 'ads.monthly_budget_cents': 10000, 'growth.roster_states': ['PA'] }, clock, reach: true, handover: true, status: 'auto_approved', googleConfigured: true };
+  const make = (extra = {}) => {
+    const h = setup({ ...options, ...extra });
+    h.linkedin.advertisingReadiness = vi.fn(async () => ({ ready: true, inventory: { clear: true } }));
+    h.creative.approved.mockImplementation(async ({ platform }) => [asset(platform)]);
+    return h;
+  };
+  it('plans only the approved Pennsylvania LinkedIn flight even on December 1', async () => {
+    const h = make();
+    await h.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
+    expect(h.store.proposeAction.mock.calls.map(([item]) => [item.targetId, item.input.dailyBudgetCents, item.input.flightDays])).toEqual([['linkedin:caremetric-intel:2026-12', 1000, 10]]);
+  });
+  it('never falls back when readiness, inventory, approval, creative or history blocks the flight', async () => {
+    for (const extra of [{}, { history: [{ status: 'failed', flight: true }] }, { handover: false }]) {
+      const h = make(extra);
+      if (!extra.history && extra.handover !== false) h.linkedin.advertisingReadiness.mockResolvedValue({ ready: true, inventory: { clear: false } });
+      await h.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
+      expect(h.store.proposeAction).not.toHaveBeenCalled();
+    }
+    const missing = make();
+    missing.creative.approved.mockResolvedValue([]);
+    await missing.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
+    expect(missing.store.proposeAction).not.toHaveBeenCalled();
+  });
+  it('refuses stale Meta and Google actions and manual LinkedIn drafts at execution', async () => {
+    const h = make();
+    const input = { product: 'caremetric-intel', name: 'Test', dailyBudgetCents: 1000, flightDays: 10 };
+    await expect(h.executors['social.campaign_create']({ id: 'm', autoApproved: true, targetId: 'meta:caremetric-intel:2026-12', input: { ...input, platform: 'meta' } })).rejects.toMatchObject({ code: 'december_linkedin_preflight' });
+    await expect(h.executors['social.google_campaign']({ id: 'g', autoApproved: true, input })).rejects.toMatchObject({ code: 'budget_changed' });
+    await expect(h.executors['social.campaign_create']({ id: 'l', input: { ...input, platform: 'linkedin' } })).rejects.toMatchObject({ code: 'december_linkedin_preflight' });
+    expect(h.meta.createCampaign).not.toHaveBeenCalled();
+    expect(h.googleClient.createSearchCampaign).not.toHaveBeenCalled();
+    expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
   });
 });
 

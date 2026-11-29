@@ -59,6 +59,8 @@ describe('creative copy', () => {
     for (const segment of segments['caremetric-intel']) expect(facts.intel.forWhom.toLowerCase()).toContain(segment);
     for (const segment of ['hospitals', 'nursing homes', 'personal care homes', 'home health agencies', 'hospice agencies']) expect(conceptSystem).toContain(segment);
     expect(conceptSystem).toContain('not only home health and hospice');
+    expect(conceptSystem).toContain('existing targeted creative segments, not the product\'s eligibility');
+    expect(conceptSystem).toContain('physician practices, behavioral health, rehabilitation, therapy');
     expect(audienceFor('caremetric-intel')).toMatch(/home health agencies, hospice agencies, hospitals, nursing homes and personal care homes$/);
     expect(audienceFor('caremetric-intel', 'nursing homes')).toMatch(/ at nursing homes$/);
     expect(audienceFor('caremetric-intel', 'not a segment')).toBe(audienceFor('caremetric-intel'));

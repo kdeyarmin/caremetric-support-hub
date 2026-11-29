@@ -88,9 +88,10 @@ function intelText(catalog) {
   lines.push('', 'The data behind it:');
   // Owner approval 2026-11-16: the site's own figures about its data are the only ones the team may state (facts.mjs, Intel boundaries).
   if (catalog.scale?.length) {
-    lines.push('By the numbers (the site\'s own figures about its data, the only ones to state, worded as the site words them):',
+    lines.push('By the numbers (previously approved stable claims supported by the published site; never quote volatile live totals):',
       ...catalog.scale.map(item => `- ${item.figure} ${item.label}: ${item.text}`));
   }
+  if (catalog.liveScale?.length) lines.push('Live inventory measures (definitions only; never quote changing totals as fixed marketing claims or count records as unique people):', ...catalog.liveScale.map(item => `- ${item.label}: ${item.text}`));
   for (const family of catalog.data) {
     lines.push(`- ${family.family}: ${family.headline} Includes: ${family.includes.join('; ')}. Source: ${family.source}. The decision it helps make: ${family.question} ${family.decision} Limit: ${family.limit}`);
   }
@@ -189,4 +190,7 @@ export function focusFor(product, text = '', turn = 0, used = new Set()) {
 }
 
 /** The site's own paragraph for a care setting (`hospitals`, `nursing homes`, ...), or null. */
-export const careSettingText = (product, setting) => productFeatures[slugOf(product)]?.settings?.find(item => item.name.toLowerCase() === String(setting ?? '').toLowerCase())?.text ?? null;
+export const careSettingText = (product, setting) => {
+  const catalog = productFeatures[slugOf(product)];
+  return [...(catalog?.settings ?? []), ...(catalog?.otherSettings ?? [])].find(item => item.name.toLowerCase() === String(setting ?? '').toLowerCase())?.text ?? null;
+};
