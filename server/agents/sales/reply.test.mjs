@@ -19,7 +19,7 @@ const answer = (over = {}) => ({ outcome: 'completed', output: { intent: 'pricin
   reply: 'CareBase Core is $199 per facility per month, with unlimited residents and staff.\n\nYou can start a 30-day free trial here:\nhttps://cmcarebase.com/signup', ...over } });
 
 const fixture = ({ snapshot = snapshotOf(`How much is CareBase? ${canary}`), model = null, bookingUrl = null, answers = false, guides = null, status = 'proposed', marketed = null,
-  context = null, contextOn = () => false } = {}) => {
+  context = null, contextOn = () => false, resolutionFirst = false } = {}) => {
   const sent = [];
   const store = {
     communicationSnapshot: vi.fn(async () => snapshot),
@@ -30,7 +30,7 @@ const fixture = ({ snapshot = snapshotOf(`How much is CareBase? ${canary}`), mod
     growthReplyDisposition: vi.fn(async () => 1),
   };
   const notifier = { send: vi.fn(async input => { sent.push(input); return [{ channel: 'email', delivery: 'sent' }]; }) };
-  const handler = salesReplyHandler({ store, notifier, drafting: model ? { model, guides } : null, bookingUrl, answers, marketed, context, contextOn, log: () => {} });
+  const handler = salesReplyHandler({ store, notifier, drafting: model ? { model, guides } : null, bookingUrl, answers, marketed, context, contextOn, resolutionFirst, log: () => {} });
   return { store, notifier, sent, run: (task = taskOf()) => handler(task, { now }) };
 };
 const modelOf = (result = answer()) => ({ configured: true, run: vi.fn(async () => (typeof result === 'function' ? result() : result)) });
@@ -276,5 +276,26 @@ describe('the Sales Executive with a growth prospect\'s account context (review 
     const standing = fixture({ model: modelOf(intelAnswer('Your agency is rated 4 stars, and Intel shows why:\nhttps://www.caremetricintel.com/')), snapshot: intelSnapshot(),
       context: vi.fn(async () => raw), contextOn: () => true });
     expect((await standing.run(taskOf({ product: 'caremetric-intel' }))).result.draft).toBe('rejected');
+  });
+});
+
+describe('confirmed sales acknowledgment follow-up', () => {
+  const followTask = taskOf({ ackFollowup: true }, { agent: { autonomy: 'act', config: {} } });
+  it('does not draft or send if the receipt no longer qualifies', async () => {
+    const model = modelOf();
+    const h = fixture({ model, resolutionFirst: true });
+    h.store.communicationFollowupSnapshot = vi.fn(async () => null);
+    expect(await h.run(followTask)).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
+    expect(model.run).not.toHaveBeenCalled();
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+  });
+  it('does not repeat a sales acknowledgment when the model is unavailable', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.store.communicationFollowupSnapshot = vi.fn(async () => snapshotOf('How much is it?', {
+      answered: true, outboundCount: 1, ackFollowup: { agentKey: 'sales_executive', product: 'carebase' },
+    }));
+    const outcome = await h.run(followTask);
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(outcome.result).toMatchObject({ reply: 'owner_only' });
   });
 });
