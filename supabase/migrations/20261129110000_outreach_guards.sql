@@ -103,17 +103,16 @@ grant execute on function private.state_launch_event(text, text, text), private.
 
 -- 5. The Marketing Manager's own cold email stops for an organization whose facility (CCN) is on the do-not-contact list, as for its
 -- domain: an Instantly "no thanks" from a free-mail address names the facility only (20261128230000), and the growth send claim never
--- read it. Rewritten by text, as 20261127150000_owner_sequences.sql added the domain.
+-- read it. Rewritten by text, after the tail 20261127210000_owner_sequence_guard.sql gave it (its owner-sequence check), as
+-- 20261127150000_owner_sequences.sql added the domain.
 do $$
 declare
   d text := pg_get_functiondef('private.growth_outreach_stopped(uuid)'::regprocedure);
-  anchor constant text := $q$or exists (select 1 from private.growth_organizations g join private.outreach_do_not_contact n on n.kind = 'domain' and n.value = lower(g.domain)
-    where g.id = p_org);$q$;
+  anchor constant text := $q$and (r.domain = lower(g.domain) or r.ccn in (select t.ccn from private.growth_roster_targets t where t.organization_id = p_org)));$q$;
 begin
   if position($q$n.kind = 'ccn'$q$ in d) > 0 then return; end if;
   if position(anchor in d) = 0 then raise exception 'growth_outreach_stopped changed; update this migration' using errcode = '55000'; end if;
-  execute replace(d, anchor, $q$or exists (select 1 from private.growth_organizations g join private.outreach_do_not_contact n on n.kind = 'domain' and n.value = lower(g.domain)
-    where g.id = p_org)
-  or exists (select 1 from private.growth_roster_targets r join private.outreach_do_not_contact n on n.kind = 'ccn' and n.value = r.ccn
-    where r.organization_id = p_org);$q$);
+  execute replace(d, anchor, $q$and (r.domain = lower(g.domain) or r.ccn in (select t.ccn from private.growth_roster_targets t where t.organization_id = p_org)))
+  or exists (select 1 from private.growth_roster_targets rt join private.outreach_do_not_contact n on n.kind = 'ccn' and n.value = rt.ccn
+    where rt.organization_id = p_org);$q$);
 end $$;
