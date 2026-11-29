@@ -168,10 +168,6 @@ export function customerCheckoutService({ stripe, service, mirrorCustomer, mirro
     if (quote.execution.customer !== customer) quote = await bind(quote.id, customer);
     const account = await live.get(`/v1/customers/${customer}`);
     if (account.deleted || account.metadata?.hub_tenant_id !== quote.tenant_id) throw new HttpError(409, 'The payment account changed. Open a billing support request.');
-    if (workspace.app === 'caremetric-intel' && fixedIntro?.enabled()) {
-      const verified = await fixedIntro.select(live,{app:workspace.app,tenant:quote.tenant_id,customer,lines:execution.lines,ownQuote:quote.id});
-      if (JSON.stringify(verified ?? null)!==JSON.stringify(execution.fixed_intro ?? null)) throw new HttpError(409,'Intel introductory eligibility or pricing changed. Review a new quote before paying.');
-    } else if (execution.fixed_intro) throw new HttpError(503,'Intel introductory purchasing is not enabled. No payment was made.');
     const age = now() - Date.parse(quote.confirmed_at);
     let checkout;
     if (age >= 30 * 60 * 1000 || !allowCreate) {
@@ -181,6 +177,12 @@ export function customerCheckoutService({ stripe, service, mirrorCustomer, mirro
       if (matches.length !== 1) throw new HttpError(409, 'This checkout needs payment reconciliation before it can be retried. Open a billing support request.');
       checkout = matches[0];
     } else {
+      if (workspace.app === 'caremetric-intel' && fixedIntro?.enabled()) {
+        const verified = await fixedIntro.select(live,{app:workspace.app,tenant:quote.tenant_id,customer,lines:execution.lines,ownQuote:quote.id});
+        const recorded = execution.fixed_intro;
+        const fields = ['plan','interval','regular_cents','introductory_cents','product','price','version','coupon'];
+        if (Boolean(verified) !== Boolean(recorded) || (verified && fields.some(key=>verified[key]!==recorded[key]))) throw new HttpError(409,'Intel introductory eligibility or pricing changed. Review a new quote before paying.');
+      } else if (execution.fixed_intro) throw new HttpError(503,'Intel introductory purchasing is not enabled. No payment was made.');
       let back;
       try { back = execution.return_url ? new URL(execution.return_url) : new URL('/subscriptions', new URL(publicOrigin).origin); }
       catch { throw new HttpError(503, 'The customer center address is not configured.'); }
