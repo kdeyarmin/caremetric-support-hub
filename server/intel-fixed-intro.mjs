@@ -115,10 +115,29 @@ export function createIntelFixedIntro({ enabled = () => false } = {}) {
       for (const rate of bound) await verifyFixedCoupon(live,rate,{create:true});
       rates = bound;
     },
-    async select(live, {app,tenant,customer,lines,ownQuote,ownRequest,ownSubscription}) {
+    async select(live, {app,tenant,customer,lines,ownQuote,ownRequest,ownSubscription,allowCustomContract=false}) {
       if (app !== APP || !enabled()) return null;
+      const matched = (rates ?? []).filter(r=>lines.some(l=>ref(l.price)===r.price));
+      // Only the administrator subscription workflow may bypass the public
+      // offer for a verified private/Enterprise agreement. A stale public price
+      // or an arbitrary unmatched line must still fail closed.
+      if (!matched.length && allowCustomContract) {
+        const items = [];
+        for (const line of lines) {
+          const p = await live.get('/v1/prices/' + ref(line.price), {expand:['product']});
+          if (!p) throw unavailable();
+          const product = typeof p.product === 'object' ? p.product : await live.get('/v1/products/'+ref(p.product));
+          const view = normalizers.product(product), price = normalizers.price(p);
+          if (!price.active || !view.active || view.app !== APP || price.type !== 'recurring' ||
+            (price.tenant_id && price.tenant_id !== tenant) || !Number.isSafeInteger(line.quantity) || line.quantity < 1 ||
+            !['plan','addon'].includes(view.kind)) throw unavailable();
+          items.push({view,price,quantity:line.quantity});
+        }
+        const plans = items.filter(i=>i.view.kind==='plan');
+        if (plans.length===1 && plans[0].quantity===1 &&
+          (plans[0].price.tenant_id===tenant && !!tenant || plans[0].view.entitlement_key==='enterprise')) return null;
+      }
       if (!rates) throw unavailable();
-      const matched = rates.filter(r=>lines.some(l=>ref(l.price)===r.price));
       // Exactly one public base plan. Validate every remaining line as an Intel
       // add-on to prevent another plan, private price or cadence being discounted.
       if (matched.length !== 1 || lines.filter(l=>ref(l.price)===matched[0].price).length !== 1 ||
