@@ -4,6 +4,7 @@ import { HttpError, withSession } from './sms-auth.mjs';
 export const rpcArguments = Object.freeze({
   get_support_actor_context: [], list_published_content: [], get_backend_contract: [],
   get_support_readiness: [],
+  review_article_correction: ['p_key','p_publish','p_expected_revision','p_expected_body_sha256'],
   get_ai_usage_summary: ['p_days'],
   get_agent_team: [],
   list_agent_activity: ['p_kind','p_agent_key','p_offset','p_limit'],
