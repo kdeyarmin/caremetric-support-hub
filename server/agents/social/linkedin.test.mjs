@@ -17,6 +17,32 @@ const route = handlers => vi.fn(async (url, init = {}) => {
 const client = (fetchImpl, over = {}) => linkedinClient({ token, organizationId: '5550001', adAccountId: '5080001', fetchImpl, ...over });
 const bodyOf = call => JSON.parse(call[1].body);
 
+describe('dedicated Intel paid identity', () => {
+  it('requires provider-confirmed account and Page association, without changing the organic Page', async () => {
+    let reference = 'urn:li:organization:5550001';
+    const fetchImpl = route([
+      [/^GET \/rest\/adAccounts\/561614589$/, () => json({ id: 561614589, reference, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] })],
+      [/^POST \/rest\/posts$/, json({}, 201, { 'x-restli-id': post })],
+      [/^POST \/rest\/adAccounts\/561614589\/adCampaignGroups$/, json({}, 201, { 'x-restli-id': '701' })],
+      [/^POST \/rest\/adAccounts\/561614589\/adCampaigns$/, json({}, 201, { 'x-restli-id': '702' })],
+    ]);
+    const li = client(fetchImpl, { paidIdentity: '561614589:147049306' });
+    expect(li.ids).toEqual({ organization: '5550001', account: '561614589', paidOrganization: '147049306' });
+    expect(await li.adAccountStatus()).toMatchObject({ ready: false, organizationMatches: false });
+    await expect(li.createCampaign({ name: 'Intel', dailyBudgetCents: 1000 })).rejects.toMatchObject({ code: 'linkedin_account_not_ready' });
+    expect(fetchImpl.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    reference = 'urn:li:organization:147049306';
+    expect(await li.adAccountStatus()).toMatchObject({ ready: true, organizationMatches: true });
+    await expect(li.createCampaign({ name: 'Intel', dailyBudgetCents: 1000, expectedPaidIdentity: '5080001:5550001' })).rejects.toMatchObject({ code: 'linkedin_identity_changed' });
+    await li.createCampaign({ name: 'Intel', dailyBudgetCents: 1000, expectedPaidIdentity: '561614589:147049306' });
+    const campaign = fetchImpl.mock.calls.find(([url, init]) => String(url).endsWith('/adCampaigns') && init?.method === 'POST');
+    expect(bodyOf(campaign).associatedEntity).toBe(reference);
+    await li.publishPost({ message: 'Organic post' });
+    const organic = fetchImpl.mock.calls.find(([url, init]) => String(url).endsWith('/posts') && init?.method === 'POST');
+    expect(bodyOf(organic).author).toBe(org);
+  });
+});
+
 describe('confirmed LinkedIn social writes', () => {
   it.each([
     ['Page post', li => li.publishPost({ message: 'Approved post.' })],
