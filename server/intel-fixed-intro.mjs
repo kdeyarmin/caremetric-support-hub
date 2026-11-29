@@ -245,10 +245,23 @@ export async function reconcileFixedIntroInvoice(live, invoiceId) {
           return hold(live,invoice,'This organization has previously paid for Intel.');
         await verifyFixedCoupon(live,rate);
       } catch (error) { return hold(live,invoice,error.message); }
-      if (!active) await live.post('/v1/subscriptions/'+sub.id,{discounts:[{coupon:rate.coupon}],proration_behavior:'none',
-        metadata:fixedOfferMetadata(rate,'trial',rate.start)},{idempotencyKey:'hub-intel-intro-sub-'+sub.id});
-      if (!applied) await live.post('/v1/invoices/'+invoice.id,{discounts:[{coupon:rate.coupon}]},{idempotencyKey:'hub-intel-intro-invoice-'+invoice.id});
-      invoice = await live.get('/v1/invoices/'+invoice.id,{expand:['discounts']});
+      try {
+        if (!active) await live.post('/v1/subscriptions/'+sub.id,{discounts:[{coupon:rate.coupon}],proration_behavior:'none',
+          metadata:fixedOfferMetadata(rate,'trial',rate.start)},{idempotencyKey:'hub-intel-intro-sub-'+sub.id});
+        if (!applied) {
+          // Stripe rejects a repeating coupon applied directly to a one-time
+          // invoice. Reuse the subscription's existing Discount object instead
+          // (verified in the connected Sandbox on November 29, 2026).
+          sub = await withAllSubscriptionItems(live,await live.get('/v1/subscriptions/'+subscription,{expand:['discounts']}));
+          const attached = discounts(sub).filter(d=>couponOf(d)===rate.coupon);
+          if (attached.length!==1 || discounts(sub).length!==1 || !/^di_[A-Za-z0-9_]+$/.test(ref(attached[0])??''))
+            throw fail('Introductory subscription discount could not be verified.');
+          await live.post('/v1/invoices/'+invoice.id,{discounts:[{discount:ref(attached[0])}]},{idempotencyKey:'hub-intel-intro-invoice-discount-'+invoice.id});
+        }
+        invoice = await live.get('/v1/invoices/'+invoice.id,{expand:['discounts']});
+      } catch (error) {
+        return hold(live,invoice,'Introductory discount could not be reconciled before payment.');
+      }
     }
     if (!invoiceCoupon(invoice,rate) || savingsOf(invoice)!==rate.regular_cents-rate.introductory_cents)
       return hold(live,invoice,'Introductory invoice discount does not match the agreement.');
