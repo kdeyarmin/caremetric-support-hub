@@ -52,7 +52,7 @@ export function communicationReviewHandlers({ store, notifier, features = null, 
     const payload = task.payload ?? {};
     if (!uuid.test(payload.communicationId ?? '') || !uuid.test(payload.messageId ?? '')) throw permanent('invalid_payload');
     const snapshot = await store.communicationSnapshot({ id: payload.communicationId, messages: 1, chars: 4000 });
-    if (!snapshot || snapshot.status === 'closed' || snapshot.latestInboundId !== payload.messageId) return null;
+    if (!snapshot || snapshot.status === 'closed' || snapshot.answered || snapshot.latestInboundId !== payload.messageId) return null;
     const inbound = snapshot.messages?.find(item => item.id === payload.messageId);
     if (!inbound) return null;
     return { snapshot, inbound, payload };
@@ -129,6 +129,7 @@ export function communicationReviewHandlers({ store, notifier, features = null, 
       return exception(task, snapshot, 'knowledge_or_draft_blocker', 'The approved billing guide or safe navigation criteria no longer match. No billing response was sent.');
     interrupted(signal);
     const route = replyRoute(snapshot);
+    if (!['email','chat'].includes(route)) return exception(task, snapshot, 'channel_review', 'No authorized email or chat route remains for this reply.');
     const body = wrapReply(guideText, route);
     const proposal = await store.proposeAction({ taskId: task.id, kind: 'communication.answer', targetKind: 'communication', targetId: `CM-${snapshot.reference}`, preview: body,
       input: { communicationId: snapshot.id, reference: snapshot.reference, channel: snapshot.channel, route, basedOnMessageId: snapshot.headMessageId,
