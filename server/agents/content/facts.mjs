@@ -78,7 +78,7 @@ const foundersSaleTerms = 'Founders Sale: 75% off eligible subscription charges 
  * terms (`founding_offer`); this is the sheet's fallback and the words drafts may use.
  */
 export const INTEL_FOUNDING_PREFIX = 'Founders Sale (Intel): ';
-const intelFoundingTerms = 'See the published Intel pricing page for the current offer; existing agreements retain their terms.';
+const intelFoundingTerms = "Eligible new Local, Team or Multi-state subscriptions receive the displayed introductory plan rate for the first 12 months of paid service after the 30-day free trial. The regular renewal rate is shown on each plan and will apply after that period, subject to applicable notice requirements. Monthly plans are billed monthly; annual plans are paid upfront. Additional marketer rates and other add-ons are separately priced and are not discounted by this offer. Cancellation and restart do not reset the introductory period; existing founding and other pricing agreements retain their original terms. One introductory period per organization.";
 
 const usd = cents => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const listNames = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '');
@@ -129,7 +129,7 @@ export function intelFactsFromCatalog(catalog) {
   const offers = [
     `A ${catalog.trial_days}-day free trial${catalog.trial_includes ? `, covering ${catalog.trial_includes}` : ''}. ${trialCardTerms}`,
     ...(offer ? [`${INTEL_FOUNDING_PREFIX}${offer}`] : []),
-    `Intel plans: ${listNames(plans.map(item => item.name))}. ${catalog.free_onboarding ? ' Onboarding is free on every plan.' : ''}`,
+    `Intel plans: ${listNames(plans.map(item => item.name))}.${catalog.free_onboarding ? ' Onboarding is free on every plan.' : ''}`,
   ];
   return { trialDays: catalog.trial_days, pricing, offers, fixedOfferDuration: fixedOffer?.duration_months ?? null };
 }
@@ -141,10 +141,11 @@ export function intelFactsFromCatalog(catalog) {
  */
 export const intelReviewedFacts = deepFreeze({
   trialDays: 30,
+  fixedOfferDuration: 12,
   pricing: [
-    "Local: $99 per month, or $82.50 per month billed annually ($990 per year). One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Each additional marketer $29 per month ($290 per year on annual billing). Free onboarding.",
-    "Team: $199 per month, or $165.83 per month billed annually ($1,990 per year). For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Each additional marketer $39 per month ($390 per year on annual billing). Free onboarding.",
-    "Multi-state: $499 per month, or $415.83 per month billed annually ($4,990 per year). For several territories, with forecasting, territory tools and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Each additional marketer $35 per month ($350 per year on annual billing). Free onboarding.",
+    "Local: $99 per month for the first 12 paid months, then $129 per month; annual billing $990 first year, then $1,290 per year. One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Each additional marketer $29 per month ($290 per year on annual billing). Free onboarding.",
+    "Team: $199 per month for the first 12 paid months, then $249 per month; annual billing $1,990 first year, then $2,490 per year. For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Each additional marketer $39 per month ($390 per year on annual billing). Free onboarding.",
+    "Multi-state: $499 per month for the first 12 paid months, then $599 per month; annual billing $4,990 first year, then $5,990 per year. For several territories, with forecasting, territory tools and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Each additional marketer $35 per month ($350 per year on annual billing). Free onboarding.",
     "Enterprise: a custom annual agreement starting at about $1,500 per month.",
     "Extra locations are $49 per month each ($490 per year on annual billing) and extra states $99 per month each ($990 per year on annual billing). Annual billing saves about 17%.",
     "AI packs, on a plan with the AI Assistant: AI Plus $29 per month ($290 per year on annual billing) and AI Max $79 per month ($790 per year on annual billing).",
@@ -153,14 +154,14 @@ export const intelReviewedFacts = deepFreeze({
   offers: [
     `A 30-day free trial, covering 3 marketers included, 1 location, up to 2 healthcare service lines of your choice, 1 county. ${trialCardTerms}`,
     `${INTEL_FOUNDING_PREFIX}${intelFoundingTerms}`,
-    "Intel plans: Local, Team and Multi-state. The Founders Sale does not apply to new Intel subscriptions. Onboarding is free on every plan.",
+    "Intel plans: Local, Team and Multi-state. Onboarding is free on every plan.",
   ],
 });
 
 // Intel's facts as last read from its catalog; null until the first read.
 let intelLive = null;
 let intelLiveVersion = null;
-const intelFacts = () => intelLive ?? { trialDays: intelReviewedFacts.trialDays, pricing: ['Consult the current Intel pricing page; do not quote a price before the authoritative catalog has been verified.'], offers: [intelReviewedFacts.offers[0]] };
+const intelFacts = () => intelLive ?? { trialDays: intelReviewedFacts.trialDays, pricing: ['Consult the current Intel pricing page; do not quote a price before the authoritative catalog has been verified.', 'Local, Team and Multi-state plans include marketers; extra marketers, locations, states and AI packs are priced separately.'], offers: [intelReviewedFacts.offers[0]] };
 
 /** The three things CareMetric sells. `slug` is the Hub's product slug, which is where an article about the product is published. */
 export const products = deepFreeze({
@@ -612,6 +613,19 @@ export function intelFoundingOffered() {
 /** Back to the reviewed copy (tests). */
 export function intelIntroOfferSummary() {
   return intelFoundingOffered() ? `Eligible new organizations keep the introductory plan rate for the first ${intelLive.fixedOfferDuration} paid months after the free trial; regular renewal rates then apply. See Intel's pricing page for both rates.` : null;
+}
+
+/** Reject superseded and unverified commercial terms, including previously approved copy.
+ * A named fixed introductory offer is permitted only after the catalog and provider rates are verified.
+ * The historical percentage sale and indefinite price lock are never a new Intel offer.
+ */
+export function intelOfferMismatch(value) {
+  const text = String(value ?? '');
+  if (/\b\d{1,3}(?:\.\d+)?\s?%\s*off\b|\bfounding[\s-]+member\s+pric|\bprice[\s-]+lock|\bnever\s+goes?\s+up\b|\b(?:lifetime|forever)\s+(?:pric|rate)|\b(?:pric(?:e|es|ing)|rate)\b[^.!?\n]{0,100}\b(?:as long as|while)\s+(?:you|they|the subscription)\s+(?:stay|remain|is)/i.test(text)) return true;
+  const offer = /\bfounders(?:'|’)?\s+sale\b|\bintroductory\s+(?:plan\s+)?(?:pric(?:e|es|ing)|rate|year)|\bfirst\s+\d+\s+(?:paid\s+)?months\b/i.test(text);
+  if (!offer) return false;
+  if (!intelFoundingOffered()) return true;
+  return [...text.matchAll(/\bfirst\s+(\d+)\s+(?:paid\s+)?months\b/gi)].some(match => Number(match[1]) !== intelLive.fixedOfferDuration);
 }
 
 export function resetAppCatalogFacts() {
