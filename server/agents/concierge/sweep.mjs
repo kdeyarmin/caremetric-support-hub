@@ -9,7 +9,7 @@ import { conciergeSettings } from './settings.mjs';
 
 const batch = 10;
 
-export function sweepHandler({ store, alertTexts = false }) {
+export function sweepHandler({ store, alertTexts = false, recovery = false }) {
   return async function sweep(task, { signal } = {}) {
     const settings = conciergeSettings(task.agent?.config);
     const pending = await store.conciergePending({
@@ -25,6 +25,20 @@ export function sweepHandler({ store, alertTexts = false }) {
       });
       if (id) enqueued += 1;
     }
-    return { result: { pending: pending.length, enqueued } };
+    // Keep the normal new-message batch first. The second, bounded batch recovers old inbox messages
+    // only when the database has proved there is no earlier send/proposal/handoff to replay.
+    if (!recovery || task.agent?.autonomy !== 'act') return { result: { pending: pending.length, enqueued } };
+    if (typeof store.conciergeRecoveryPending !== 'function') throw new Error('Communications recovery is declared but unavailable.');
+    const older = await store.conciergeRecoveryPending({ limit: batch, channels: alertTexts && !settings.channels.includes('sms') ? [...settings.channels, 'sms'] : settings.channels });
+    let recovered = 0;
+    for (const item of older) {
+      if (signal?.aborted) throw Object.assign(new Error('The sweep was stopped.'), { code: 'task_timeout', transient: true });
+      const key = item.previouslyTriaged ? `concierge-recovery:${item.messageId}` : `concierge:${item.messageId}`;
+      const id = await store.enqueue(task.agentKey, 'concierge.communication', key, {
+        payload: { communicationId: item.id, messageId: item.messageId }, priority: 4, sourceKind: 'communication', sourceRef: `CM-${item.reference}`,
+      });
+      if (id) recovered += 1;
+    }
+    return { result: { pending: pending.length, enqueued, recoveryPending: older.length, recovered } };
   };
 }
