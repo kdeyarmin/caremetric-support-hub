@@ -42,6 +42,7 @@ export const testPhoneRegistry = Object.freeze({
   'agents-runtime-integration': { owner: '+12025550613' },
   'agents-scorecard-integration': { owner: '+12025550628' },
   'ai-automation-integration': { owner: '+12025550631', customer: '+12025550632' },
+  'article-correction-integration': { owner: '+12025550986', customer: '+12025550987' },
   'authoring-integration': { owner: '+12025550630' },
   'billing-integration': { owner: '+12025550931', member: '+12025550932' },
   'bulk-email-integration': { owner: '+12025550895', customer: '+12025550896' },
