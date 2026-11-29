@@ -719,9 +719,10 @@ export function linkedinClient({
     },
 
     /** Starts a draft campaign group and campaign once the campaign's first ad is in it: the group, then the campaign. Used only for a launch the owner handed over. */
-    async startCampaign({ campaignGroupId, campaignId: id }, { signal } = {}) {
+    async startCampaign({ campaignGroupId, campaignId: id, expectedPaidIdentity = null }, { signal } = {}) {
       needAds();
       if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? ''))) throw failure('linkedin_invalid_request');
+      if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
       if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       const active = { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'PARTIAL_UPDATE' }, body: { patch: { $set: { status: 'ACTIVE' } } } };
       await call('POST', `adAccounts/${account}/adCampaignGroups/${campaignGroupId}`, active);
@@ -739,9 +740,10 @@ export function linkedinClient({
       return { received: 1 };
     },
 
-    async createAd({ adsetId, message, headline, description, link, imageHash = null, imageUrl = null }, { signal } = {}) {
+    async createAd({ adsetId, message, headline, description, link, imageHash = null, imageUrl = null, expectedPaidIdentity = null }, { signal } = {}) {
       needAds();
       if (!paidOrg) throw failure('linkedin_not_configured');
+      if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
       if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       const campaign = campaignId(adsetId);
       const thumbnail = imageUrn(imageHash) ?? (imageUrl ? await uploadImage(imageUrl, adsAuth, signal, paidOrg) : null);
