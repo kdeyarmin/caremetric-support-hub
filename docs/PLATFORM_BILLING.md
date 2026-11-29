@@ -103,13 +103,16 @@ reads that catalog and keeps Stripe in step (`syncAppCatalog` in
   marketer (Local)" and so on. A plan product whose name doesn't say the
   catalog's plan name is logged for an administrator, who renames it in the
   Billing page.
-- A change that would cut a price by more than half or more than double it
+- A change that would cut a price at all, or more than double it
   (unless `REVIEWED_PRICE_MOVES` lists that exact amount: the owner reviewed
   it, as for Intel's 2026-11-28 repricing),
   a product with several active published prices for one interval, two active
   Stripe products for one plan or add-on, or a plan with no Stripe product is
   **held**: nothing changes, the log names it and `billing.catalog.held` is
-  audited for an administrator. Plans are never created automatically, because
+  audited for an administrator. A cut reaches every subscriber and putting the price back up never reaches them, so a
+  mistake in the catalog would stay with every customer: since the review of 2026-11-29 every cut waits for that entry, and
+  while one waits the owner is told (the catalog sync's background alert, `price_cut_waiting_for_review`). A rise within
+  the range is applied on its own; no current subscriber pays it. Plans are never created automatically, because
   an administrator decides their entitlements and offers.
 - Customers' contract prices are never touched. Intel's onboarding is free;
   should the catalog list a one-time fee again, it is skipped and added to a
@@ -423,7 +426,10 @@ under the account's billing lock:
 - leaves alone a subscription with a scheduled change, a pending payment, a pause or a cancellation (409).
 
 It answers `{ outcome: "updated" | "unchanged", addon, quantity, previous }`. The subscription is mirrored at once,
-so the next entitlements answer counts the new quantity. Every request, applied, unchanged or refused, is recorded as
+so the next entitlements answer counts the new quantity. Once Stripe has accepted the change, a failure to mirror or
+record it is never a refusal: the Hub answers 502 `{ error: { code: "outcome_unknown", message } }`, because the change
+may stand and the card may have been charged. Sending the same quantity again reads Stripe live and answers
+`unchanged`, never a second charge. Every request, applied, unchanged, refused or unknown, is recorded as
 `billing.addon.app` with the application, account, administrator id, add-on, quantities and outcome. Key and account
 scope, and refusing browser requests, work as for `/api/apps/billing`.
 

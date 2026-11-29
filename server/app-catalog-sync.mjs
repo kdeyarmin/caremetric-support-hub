@@ -34,7 +34,7 @@ export const appCatalogSources = Object.freeze({
 export const AUTOMATIC_CHANGE_RANGE = Object.freeze({ min: 0.5, max: 2 });
 
 /**
- * Price moves outside AUTOMATIC_CHANGE_RANGE that the owner reviewed: a held change is applied when the catalog's new
+ * Price moves the owner reviewed (any cut, and any move outside AUTOMATIC_CHANGE_RANGE): a held change is applied when the catalog's new
  * amount is listed here for that entitlement key, plan and interval. The pull request that adds an entry is the review.
  * Intel, 2026-11-28 (owner decision): plans repriced to a base plus each additional marketer (Starter, now Local, $349
  * to $99; Growth, now Team, $899 to $199; Pro, now Multi-state, $1,999 to $499), Local's additional marketer $59 to $29,
@@ -177,7 +177,7 @@ const sameDescription = (stripe, catalog) => stripe.replace(/\s+/g, ' ').trim() 
  *   no other name is ever changed;
  * - `names`: a plan product whose name doesn't say the catalog's plan name (after any rename), for an administrator to
  *   rename on the Billing page; nothing is changed;
- * - `held`: a change outside AUTOMATIC_CHANGE_RANGE that REVIEWED_PRICE_MOVES doesn't list, or a product with several
+ * - `held`: a cut, or a change outside AUTOMATIC_CHANGE_RANGE, that REVIEWED_PRICE_MOVES doesn't list, or a product with several
  *   published prices for one interval, waits for an administrator;
  * - `missing`: a plan the catalog sells that has no Stripe product (plans are
  *   created by an administrator, because they decide entitlements and offers);
@@ -203,11 +203,18 @@ export function planCatalogSync(catalog, stripeProducts, stripePrices, reviewed 
       const from = current[0].unit_amount;
       const ratio = target.unit_amount / from;
       const outside = ratio < AUTOMATIC_CHANGE_RANGE.min || ratio > AUTOMATIC_CHANGE_RANGE.max;
-      if (outside && !reviewedMove(catalog.app, entry, reviewed)) {
-        plan.held.push({ ...entry, price: current[0].id, from, reason: `a change from ${from} to ${target.unit_amount} cents is outside the automatic range` });
+      // A lower price moves every subscriber onto it at their next invoice, and putting it back up is a rise, which never reaches them:
+      // a typo in the catalog (19900 written 14900) was applied within 15 minutes and left everyone on the lower price for good
+      // (review of November 29, 2026, cross-app contracts 3). So every cut waits for review, like a move outside the range; a rise,
+      // which no current subscriber pays, is still applied on its own.
+      const cut = target.unit_amount < from;
+      if ((outside || cut) && !reviewedMove(catalog.app, entry, reviewed)) {
+        plan.held.push({ ...entry, price: current[0].id, from, ...(cut ? { cut: true } : {}),
+          reason: cut ? `a cut from ${from} to ${target.unit_amount} cents would move every subscriber, so it waits for review`
+            : `a change from ${from} to ${target.unit_amount} cents is outside the automatic range` });
         continue;
       }
-      plan.changes.push({ ...entry, price: current[0].id, from, migrate: migrationFor(from, target.unit_amount), ...(outside ? { reviewed: true } : {}) });
+      plan.changes.push({ ...entry, price: current[0].id, from, migrate: migrationFor(from, target.unit_amount), ...(outside || cut ? { reviewed: true } : {}) });
     }
   };
   for (const item of catalog.products) {

@@ -29,7 +29,14 @@ export async function transaction(pool, operation) {
   } finally { connection.release(); }
 }
 
-export function smsAuth({ pool, provider, log = console }) {
+/**
+ * The least time a refused code takes to answer. A registered number's verify waits for its send and asks the provider; an
+ * unregistered one has nothing to ask and answered at once, so the timing said which numbers are registered, which `start` is
+ * careful never to (review of November 29, 2026, sign-in 3). Every refusal now takes at least this long.
+ */
+export const refusedVerifyFloorMs = 1500;
+
+export function smsAuth({ pool, provider, log = console, refusedFloorMs = refusedVerifyFloorMs, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   // Codes in flight, by challenge: a verify for one waits for its send to be recorded (in this process).
   const deliveries = new Map();
   // The text is sent after the challenge is committed and outside the global lock, so a registered and an unregistered number
@@ -82,6 +89,7 @@ export function smsAuth({ pool, provider, log = console }) {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id || '') || !browserToken || !/^[0-9]{6}$/.test(code || '')) {
         throw new HttpError(400, 'The code could not be verified. Request a new code.');
       }
+      const started = Date.now();
       await deliveries.get(id);
       const result = await transaction(pool, async db => {
         const { rows: [challenge] } = await db.query(`select c.*,i.phone_e164 from private.sms_challenges c
@@ -106,7 +114,11 @@ export function smsAuth({ pool, provider, log = console }) {
         if (previousSession) await db.query('update private.sms_sessions set revoked_at=now() where token_hash=$1', [digest(previousSession)]);
         return sessionToken;
       });
-      if (!result) throw new HttpError(401, 'The code is incorrect, expired, or already used.');
+      if (!result) {
+        const left = refusedFloorMs - (Date.now() - started);
+        if (left > 0) await wait(left);
+        throw new HttpError(401, 'The code is incorrect, expired, or already used.');
+      }
       return result;
     },
     async logout(sessionToken) {

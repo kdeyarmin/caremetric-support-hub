@@ -17,7 +17,11 @@ describe('an article that passes', () => {
   it('accepts the authorized temporary sale while still rejecting an unlisted discount', () => {
     const offer = 'Founders Sale applies automatically to eligible subscriptions: 75% off for the first 12 months of paid service, then standard pricing resumes. Other promotions cannot be combined.';
     expect(reasons(withSentence(offer))).toEqual([]);
-    expect(reasons(withSentence(offer, referral), referral)).toEqual([]);
+    // CareMetric Intel has no Founders Sale since 2026-11-28 (founding member pricing replaced it): an Intel article that offers it is
+    // refused, though its 75% and 12 months are on the fact sheet as CareBase's (review of November 29, 2026, AI agents 1).
+    expect(reasons(withSentence(offer, referral), referral)).toEqual(['retired_offer']);
+    expect(textProblems('On CareMetric Intel the Founders Sale gives 75% off your first 12 months.', { product: null })).toContain('retired_offer');
+    expect(textProblems('The Founders Sale gives 75% off your first 12 months of CareBase.', { product: 'carebase' })).not.toContain('retired_offer');
     expect(reasons(withSentence(offer.replace('75%', '60%')))).toContain('unlisted_number');
   });
 

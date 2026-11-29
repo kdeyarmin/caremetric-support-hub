@@ -52,7 +52,7 @@ describe('setting an application customer\'s add-on quantity', () => {
   ].map(({ app: _app, ...price }) => price);
   const FOR_PLAN = { prod_seat_local: 'starter', prod_seat_team: 'growth', prod_aiplus: '' };
 
-  function harness({ items = [], status = 'active', schedule = null, decline = false } = {}) {
+  function harness({ items = [], status = 'active', schedule = null, decline = false, failAfter = null } = {}) {
     const posts = [], deletes = [], audits = [], syncs = [], reads = [];
     const stripe = { subscription: { id: 'sub_1', object: 'subscription', customer: 'cus_1', status, schedule, metadata: { app: 'caremetric-intel' }, livemode: false,
       items: { object: 'list', has_more: false, data: [{ id: 'si_plan', quantity: 1, price: { id: 'price_team_month', product: 'prod_team', unit_amount: 19900, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } }, ...items] } } };
@@ -60,7 +60,11 @@ describe('setting an application customer\'s add-on quantity', () => {
       const { pathname } = new URL(url);
       const json = value => ({ ok: true, status: 200, json: async () => structuredClone(value) });
       if (pathname === '/v1/account') return json({ id: STRIPE_ACCOUNT_ID });
-      if (init.method === 'GET' && pathname === '/v1/subscriptions/sub_1') { reads.push([...new URL(url).searchParams.values()]); return json(stripe.subscription); }
+      if (init.method === 'GET' && pathname === '/v1/subscriptions/sub_1') {
+        // The read back after the change is refused: Stripe's rate limit, twice over (the client retries once).
+        if (failAfter === 'stripe' && posts.length) return { ok: false, status: 429, json: async () => ({ error: { type: 'rate_limit_error', message: 'Too many requests.' } }) };
+        reads.push([...new URL(url).searchParams.values()]); return json(stripe.subscription);
+      }
       if (init.method === 'GET' && pathname.startsWith('/v1/products/')) {
         const id = pathname.split('/').pop();
         return json({ id, object: 'product', active: true, metadata: { app: 'caremetric-intel', kind: 'addon', ...(FOR_PLAN[id] ? { hub_for_plan: FOR_PLAN[id] } : {}) } });
@@ -95,7 +99,10 @@ describe('setting an application customer\'s add-on quantity', () => {
           subscription: { id: 'sub_1', version: 3, status, current_period_end: null, interval: 'month', currency: 'usd',
             items: stripe.subscription.items.data.map(item => ({ id: item.id, price: item.price.id, quantity: item.quantity })) } } }] };
       }
-      if (sql.includes('billing_sync')) { syncs.push({ kind: params[0], id: JSON.parse(params[1]).id }); return { rows: [{ outcome: 'applied' }] }; }
+      if (sql.includes('billing_sync')) {
+        if (failAfter === 'database' && posts.length) throw Object.assign(new Error('Billing changed while it was mirrored.'), { code: '40001' });
+        syncs.push({ kind: params[0], id: JSON.parse(params[1]).id }); return { rows: [{ outcome: 'applied' }] };
+      }
       if (sql.includes('billing_audit')) { audits.push({ action: params[1], tenant: params[2], metadata: JSON.parse(params[4]) }); return { rows: [] }; }
       throw new Error(`Unexpected query ${sql}`);
     });
@@ -117,6 +124,20 @@ describe('setting an application customer\'s add-on quantity', () => {
     const declined = harness({ decline: true });
     await expect(declined.set('extra_seat', 1)).rejects.toMatchObject({ status: 402, message: expect.stringContaining('declined, so nothing was added') });
     expect(declined.audits.at(-1).metadata).toMatchObject({ outcome: 'refused', status: 402 });
+  });
+
+  it('answers outcome_unknown, never a refusal, when Stripe took the change and the Hub could not record it', async () => {
+    // A 400 or 409 here read as "nothing was added" in Intel while the card had been charged (contracts review of November 29, 2026).
+    for (const failAfter of ['stripe', 'database']) {
+      const t = harness({ failAfter });
+      await expect(t.set('extra_seat', 1)).rejects.toMatchObject({ status: 502, code: 'outcome_unknown', publicMessage: expect.stringContaining('cannot charge twice') });
+      expect(t.posts).toHaveLength(1);
+      expect(t.audits.at(-1).metadata).toMatchObject({ outcome: 'unknown', status: 502, addon: 'extra_seat', quantity: 1 });
+    }
+    // Before Stripe is asked to change anything, a refusal is still a refusal.
+    const scheduled = harness({ schedule: 'sub_sched_1' });
+    await expect(scheduled.set('extra_seat', 1)).rejects.toMatchObject({ status: 409 });
+    expect(scheduled.audits.at(-1).metadata).toMatchObject({ outcome: 'refused', status: 409 });
   });
 
   it('raises a seat already on the subscription at its own price, and lowers or removes it without a credit', async () => {

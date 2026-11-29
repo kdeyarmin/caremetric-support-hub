@@ -102,6 +102,8 @@ export async function sendCountyReport({ state, countyFips, email, utmCampaign, 
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000) });
   } catch (error) {
     if (signal?.aborted) throw error;
+    // Gave up waiting: the report may have gone (as server/growth/intel-feed.mjs countyReport).
+    if (error?.name === 'TimeoutError') return { sent: false, why: 'unconfirmed', uncertain: true };
     return { sent: false, why: 'unreachable' };
   }
   await response.body?.cancel?.().catch(() => {});

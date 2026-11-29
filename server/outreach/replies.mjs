@@ -238,6 +238,8 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
         if (!(await store.claimReport(lead, context.state))) { report = 'already_sent'; return null; }
         const utmCampaign = utmCampaigns(context.state)[context.segment] ?? `${context.state.toLowerCase()}-starter`;
         const sent = await sendCountyReport({ state: context.state, countyFips: fips, email: lead, utmCampaign, fetchImpl, signal, feed });
+        // Intel may have sent it (it didn't answer in time): the claim stays, so a second "yes" doesn't send a second report.
+        if (!sent.sent && sent.uncertain) { report = 'unconfirmed'; return 'unconfirmed'; }
         if (!sent.sent) { await store.releaseReport(lead, context.state).catch(() => false); return sent.why || 'failed'; }
         report = 'sent';
         return null;
@@ -249,6 +251,9 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       // while that setting was off, its default (Phase 1 review, November 28, 2026). The answer itself still follows the rules below.
       if (classifyReply(raw) === 'yes' && !context.reportSent && county) {
         const failed = await sendReport(county);
+        if (failed === 'unconfirmed') {
+          return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
+        }
         if (failed && failed !== 'no_county') {
           return ownerNeeded('report_failed', `they asked for the county report, but Intel could not send it (${failed}), so neither the report nor an answer was sent. Send it from Intel and answer them.`);
         }
@@ -301,6 +306,7 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       if (report === null && reading.wantsReport === true && !context.reportSent) {
         const failed = await sendReport(String(reading.reportCounty ?? '').trim() || county);
         if (failed === 'no_county') return ownerNeeded('no_county', 'they asked for the county report, but their county could not be matched, so neither the report nor an answer was sent.');
+        if (failed === 'unconfirmed') return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
         if (failed) return ownerNeeded('report_failed', `they asked for the county report, but Intel could not send it (${failed}), so neither the report nor an answer was sent. Send it from Intel and answer them.`);
       }
       const leftToOwner = async (reason, why) => { const outcome = await ownerNeeded(reason, why); return { result: { ...outcome.result, report } }; };

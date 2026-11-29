@@ -81,6 +81,9 @@ export function billingAuditProblem(action, metadata) {
 /** A name as the billing audit can carry it: "Additional marketer (Local)" is "Additional-marketer-Local". */
 export const auditName = name => String(name ?? '').replace(/[^A-Za-z0-9_.:-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 255);
 
+/** What an application is told when Stripe took an add-on change and the Hub could not finish recording it (appAddons). */
+const unknownAddonOutcome = 'Stripe accepted the add-on change, but the Hub could not finish recording it. Check the subscription before changing it again; sending the same quantity again cannot charge twice.';
+
 function asHttpError(error) {
   if (error instanceof HttpError) return error;
   if (error instanceof StripeError) {
@@ -918,7 +921,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
     const parsed = appAddonRequestSchema.safeParse(input);
     if (!parsed.success) throw new HttpError(400, 'Send the application account, the administrator, the add-on, its quantity and a request key.');
     const body = parsed.data;
-    let app = null, tenant = null;
+    let app = null, tenant = null, changed = false;
     const record = { account: body.account, actor: body.actor.id, addon: body.addon, quantity: body.quantity };
     try {
       const live = await stripe();
@@ -996,6 +999,8 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
           }
           throw error;
         }
+        // Stripe has changed the subscription (and charged the card for an increase): from here on a failure is not a refusal.
+        changed = true;
         await refresh(db, live, 'subscription', current.id);
         Object.assign(record, { outcome: increase ? 'added' : 'lowered' });
         await audit(db, null, 'billing.addon.app', tenant, app.product_id, record);
@@ -1007,9 +1012,16 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       }
       return result;
     } catch (error) {
-      const failure = asHttpError(error);
+      // After Stripe accepted the change, a failure to mirror or audit it (a Stripe 429 on the read back, a database error, the
+      // commit) used to answer 400 or 409, which the application reads as "nothing was added" while the card was charged (contracts
+      // review of November 29, 2026). It answers 502 outcome_unknown instead: the change may stand, and sending the same quantity
+      // again reads Stripe live and answers unchanged, never a second charge.
+      const failure = changed
+        ? Object.assign(new HttpError(502, unknownAddonOutcome, 'outcome_unknown'), { publicMessage: unknownAddonOutcome })
+        : asHttpError(error);
+      if (changed) log.warn(`An application add-on change reached Stripe but was not recorded: ${error?.message ?? error}`);
       if (app) {
-        await transaction(pool, db => audit(db, null, 'billing.addon.app', tenant, app.product_id, { ...record, outcome: 'refused', status: failure.status ?? 500 }))
+        await transaction(pool, db => audit(db, null, 'billing.addon.app', tenant, app.product_id, { ...record, outcome: changed ? 'unknown' : 'refused', status: failure.status ?? 500 }))
           .catch(() => log.warn('An application add-on request could not be recorded in the audit trail.'));
       }
       throw failure;

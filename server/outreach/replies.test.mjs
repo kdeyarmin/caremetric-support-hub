@@ -11,7 +11,7 @@ const inbound = (text, extra = {}) => ({ id: inboundId, ue_type: 2, timestamp_em
   subject: 'Re: one nursing home administrator to another', is_auto_reply: 0,
   body: { text: `${text}\n\nOn Thu, Dec 12, 2026 at 9:00 AM Kevin Deyarmin <kevin@trycaremetricintel.com> wrote:\n> Want a free Blair County report?` }, ...extra });
 
-function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading = {}, reportOk = true, textOn = true, status = 'auto_approved', context = {}, stopped = null, guard = true } = {}) {
+function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading = {}, reportOk = true, reportTimeout = false, textOn = true, status = 'auto_approved', context = {}, stopped = null, guard = true } = {}) {
   const claims = new Set();
   const store = {
     replyContext: vi.fn(async () => ({ launchId: 'l1', state: 'PA', segment: 'local', reportSent: false, target: null, ...context })),
@@ -29,7 +29,11 @@ function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading 
   };
   const feed = { configured: true, counties: vi.fn(async () => ({ counties: [{ county_fips: '42013', county_name: 'Blair', state: 'PA' }, { county_fips: '42021', county_name: 'Cambria', state: 'PA' }] })) };
   const calls = [];
-  const fetchImpl = vi.fn(async (url, init) => { calls.push([String(url), init]); return { ok: reportOk, status: reportOk ? 200 : 503, body: null }; });
+  const fetchImpl = vi.fn(async (url, init) => {
+    calls.push([String(url), init]);
+    if (reportTimeout && String(url).includes('county-report')) throw new DOMException('The operation timed out.', 'TimeoutError');
+    return { ok: reportOk, status: reportOk ? 200 : 503, body: null };
+  });
   const model = { configured: true, run: vi.fn(async () => ({ outcome: 'ok', output: { intent: 'interested', objection: 'none', possiblePhi: false, needsOwner: false, nextStep: 'answer_only',
     reply: 'The county report is on its way from CareMetric Intel. Let me know if any question comes up when you read it.', wantsReport: true, reportCounty: '', ...reading } })) };
   const agents = { proposeAction: vi.fn(async () => ({ id: 'a1', status, created: true })) };
@@ -165,6 +169,14 @@ describe('a plain "yes" while the AI may not read the reply', () => {
     expect(store.claimReport).toHaveBeenCalledWith(lead, 'PA');
     expect(model.run).not.toHaveBeenCalled();
     expect(notifier.sent.at(-1).body).toContain('Intel did email them the free county report they asked for.');
+  });
+
+  // Cross-app contracts review of November 29, 2026, 5: Intel keeps working after the Hub stops waiting.
+  it('keeps the claim on a report Intel did not answer for in time, and tells the owner it may be on its way', async () => {
+    const { answer, store, notifier } = setup({ textOn: false, reportTimeout: true, context: { target: { county: 'Blair' } } });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'report_unconfirmed' });
+    expect(store.releaseReport).not.toHaveBeenCalled();
+    expect(notifier.sent.at(-1).body).toContain('may already be on its way');
   });
 
   it('leaves the report to the owner when Intel could not send it, and gives the claim back', async () => {

@@ -163,6 +163,17 @@ describe('county report', () => {
       .toEqual({ sent: false, why: 'status_404' });
   });
 
+  // Cross-app contracts review of November 29, 2026, 5: an uncertain send read as "not sent", so the claim was given back and a
+  // later "yes" sent a second report, and a suppressed address read as a limit.
+  it('keeps a report that may be on its way, and names a suppressed address', async () => {
+    expect(await reader(answer({ ok: true, pending: true, sent: false, message: 'Your report may already be on its way.' }, 202)).countyReport(ask))
+      .toEqual({ sent: true, pending: true });
+    expect(await reader(vi.fn(async () => { throw new DOMException('The operation timed out.', 'TimeoutError'); })).countyReport(ask))
+      .toEqual({ sent: false, why: 'unconfirmed', uncertain: true });
+    expect(await reader(answer({ code: 'suppressed', message: "We can't email that address.", sent: false }, 409)).countyReport(ask))
+      .toEqual({ sent: false, why: 'suppressed' });
+  });
+
   it('says the route is missing for an Intel release without it, or a feed not set up, so the caller uses the public form', async () => {
     const html = vi.fn(async () => new Response('<!doctype html><title>Not found</title>', { status: 404, headers: { 'Content-Type': 'text/html' } }));
     expect(await reader(html).countyReport(ask)).toEqual({ missing: true });

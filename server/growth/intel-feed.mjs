@@ -209,11 +209,17 @@ export function intelFeedReader({ features = null, enabled = false, key = '', fe
             'X-CareMetric-Signature': leadSignature(key, timestamp, raw) }, body: raw });
       } catch (error) {
         if (signal?.aborted) throw error;
+        // Intel kept working after this side gave up, so a report asked for may well have gone: the claim is kept and the owner
+        // told it may be on its way, never asked to send it again (cross-app contracts review of November 29, 2026, 5).
+        if (error?.name === 'TimeoutError') return { sent: false, why: 'unconfirmed', uncertain: true };
         return { sent: false, why: 'unreachable' };
       }
       const body = await readJson(response).catch(() => null);
       if (response.status === 404 && !(body && typeof body.message === 'string')) return { missing: true };
-      return response.ok ? { sent: true } : { sent: false, why: `status_${response.status}` };
+      // A 202 is a report that may already be on its way (Intel's mail service didn't confirm it): sent, as far as asking again goes.
+      if (response.ok) return { sent: true, ...(response.status === 202 ? { pending: true } : {}) };
+      // A suppressed address (409 suppressed) is said as such, apart from a limit (429).
+      return { sent: false, why: typeof body?.code === 'string' && /^[a-z_]{1,40}$/.test(body.code) ? body.code : `status_${response.status}` };
     },
     async stateReadiness({ signal } = {}) {
       const answer = await call({}, readinessSchema, { signal, target: readinessUrl, timeout: Math.max(timeoutMs, 90_000) });

@@ -38,11 +38,24 @@ describe('SMS sign-in code requests', () => {
     await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
   });
 
+  // Review of November 29, 2026 (sign-in 3): a registered number's refusal waited for the provider, an unregistered one's answered at
+  // once, so the timing said which numbers are registered.
+  it('takes as long to refuse an unregistered number\'s code as a registered one\'s', async () => {
+    const waits = [];
+    const auth = smsAuth({ pool: fakePool(), provider: { send: vi.fn(async () => 'provider-id'), verify: vi.fn(async () => false) }, log: { warn() {} },
+      wait: async ms => { waits.push(ms); } });
+    const { id, browserToken } = await auth.start(stranger, '203.0.113.9');
+    await expect(auth.verify(id, browserToken, '123456', null)).rejects.toMatchObject({ status: 401 });
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThan(1400);
+    expect(waits[0]).toBeLessThanOrEqual(1500);
+  });
+
   it('checks a code only once its text has been recorded', async () => {
     const pool = fakePool();
     let release;
     const provider = { send: vi.fn(() => new Promise(resolve => { release = resolve; })), verify: vi.fn(async () => false) };
-    const auth = smsAuth({ pool, provider, log: { warn() {} } });
+    const auth = smsAuth({ pool, provider, log: { warn() {} }, refusedFloorMs: 0 });
     const { id, browserToken } = await auth.start(owner, '203.0.113.9');
     let checked = false;
     const verifying = auth.verify(id, browserToken, '123456', null).catch(() => { checked = true; });

@@ -82,21 +82,22 @@ function instantlyFake() {
     async createWebhook(body) { this.hooks.push({ ...body, status: 1 }); return {}; },
   };
 }
-const fetchFor = (calls = [], { reportOk = true } = {}) => vi.fn(async (url, init) => {
+const fetchFor = (calls = [], { reportOk = true, reportTimeout = false } = {}) => vi.fn(async (url, init) => {
   calls.push([String(url), init]);
   if (String(url).startsWith('https://data.cms.gov/')) return { ok: true, status: 200, text: async () => JSON.stringify({ count: cmsRows.length, results: cmsRows }) };
+  if (reportTimeout && String(url).includes('county-report')) throw new DOMException('The operation timed out.', 'TimeoutError');
   if (!reportOk && String(url).includes('county-report')) return { ok: false, status: 503, body: null };
   return { ok: true, status: 200, body: null };
 });
 const notifierFake = () => ({ sent: [], send: vi.fn(async function (message) { this.sent.push(message); return { delivery: 'sent' }; }) });
 
-function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true } = {}) {
+function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false } = {}) {
   const store = memoryStore({ blocked });
   const instantly = instantlyFake();
   const calls = [];
   const features = new Set([stateLaunchesFeature, ...(guards ? ['platform.agents.outreach-guards.v1'] : [])]);
   const launches = stateLaunches({ store, feed, hunter: hunter(), instantly, features, senders, signingKey,
-    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk }), sleep: async () => {}, paceMs: 0, hunterPerLaunch });
+    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk, reportTimeout }), sleep: async () => {}, paceMs: 0, hunterPerLaunch });
   const notifier = notifierFake();
   const handlers = launchHandlers({ launches, notifier });
   const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
@@ -217,6 +218,16 @@ describe('Instantly\'s webhook', () => {
     expect(notifier.sent.at(-1).subject).toBe('Mary Smith (Valley Hospice, Summit County) asked for the county report');
     expect(await launches.event(reply('mary.smith@valleyhospice.com', 'yes'), headers)).toEqual({ accepted: 1, recorded: 'report_failed' });
     expect(calls.filter(([url]) => url.includes('county-report')).length).toBeGreaterThanOrEqual(2);
+  });
+
+  // Cross-app contracts review of November 29, 2026, 5: Intel keeps working after the Hub stops waiting, so the report may have
+  // gone. Giving the claim back sent a second one on the next "yes".
+  it('keeps the claim on a report Intel didn\'t answer for in time, and tells the owner it may be on its way', async () => {
+    const { launches, calls, notifier } = await built({ guards: true, reportTimeout: true });
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'Yes please!'), headers)).toEqual({ accepted: 1, recorded: 'report_unconfirmed' });
+    expect(notifier.sent.at(-1).body).toContain('may already be on its way. Check in Intel before sending it again');
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'yes'), headers)).toEqual({ accepted: 1, recorded: 'reply' });
+    expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(1);
   });
 
   it('puts a "no thanks" and an unsubscribe on the do-not-contact list, from any campaign', async () => {

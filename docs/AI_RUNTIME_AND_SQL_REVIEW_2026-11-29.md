@@ -55,8 +55,10 @@ redefinitions.
   That changes the RPC every agent calls, so it needs a contract gate the server checks first.
 - **S5. Six owner writes sit behind the read gate:** `create_email_campaign`, `save_email_campaign`, `add_email_audience_page`,
   `cancel_email_campaign`, `import_communications` and `save_phone_number` call `authorize_app_admin()` rather than
-  `authorize_app_command()`. Moving them would ask an owner signed in more than eight hours ago to sign in again for each. That is a policy
-  choice.
+  `authorize_app_command()`. Corrected in batch 5 (`SIGNIN_AGENTS_CONTRACTS_REVIEW_2026-11-29.md`, G2): this record said moving them would
+  make an owner signed in more than eight hours ago sign in again. It wouldn't. Every session lasts eight hours, so the two gates admit
+  the same sessions today, and moving the writes changes nothing until the command gate has a real step-up. Which of the two to do is
+  the owner's choice.
 - **S3, the rest.** A tenant colleague, a participant or a facility admin who can see a case can still give its "Did this fix it?"
   answer. The page shows the prompt to anyone on the customer side.
 

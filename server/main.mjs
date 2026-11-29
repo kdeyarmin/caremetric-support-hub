@@ -260,9 +260,11 @@ const syncCatalogs=async()=>{
     return result;
   }finally{catalogSyncRunning=false;}
 };
-// A sync that couldn't read the catalog, or left some products or prices behind, answers ok: false rather than throwing.
+// A sync that couldn't read the catalog, or left some products or prices behind, answers ok: false rather than throwing. A price cut in
+// Intel's catalog waits for review (server/app-catalog-sync.mjs) and is told the same way, so it never waits unseen.
 const syncCatalogsGuarded=()=>failures.guard('billing.catalog_sync','The Intel price catalog sync',syncCatalogs,
-  {failedWhen:result=>result&&result.ok===false?(result.reason??'catalog_incomplete'):null});
+  {failedWhen:result=>result&&result.ok===false?(result.reason??'catalog_incomplete'):result?.held?.some?.(held=>held.cut)?'price_cut_waiting_for_review':null,
+   hint:'if the last error is price_cut_waiting_for_review, Intel\'s catalog lowers a price: it reaches every subscriber, so it is applied only once the new amount is added to REVIEWED_PRICE_MOVES in server/app-catalog-sync.mjs. Otherwise check the Hub\'s logs on Railway.'});
 void billing.reconcileOnce().catch(()=>{}).then(()=>syncCatalogsGuarded());
 const catalogTimer=setInterval(()=>void syncCatalogsGuarded(),15*60*1000);catalogTimer.unref();
 let billingSweepRunning=false;
@@ -307,6 +309,8 @@ const cleanup=async()=>{
   cleanupRunning=true;
   try {
     await failures.guard('media.cleanup','Private media cleanup',()=>publicationService.cleanupExpired());
+    // Spent sign-in codes and used delegations, a day on (20261129134000_signin_cleanup.sql).
+    await failures.guard('signin.cleanup','Sign-in records cleanup',()=>pool.query('select private.signin_cleanup()'));
     // At most once every six hours, and only while support.leads.v1 is declared; it never throws.
     await leadRetentionJob.tick();
   } finally { cleanupRunning=false; }

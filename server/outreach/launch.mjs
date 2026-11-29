@@ -437,14 +437,16 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       if (!(await store.reportClaim(target.id))) return { accepted: 1, recorded: 'reply' };
       const segmentUtm = utmCampaigns(target.state)[target.segment] ?? `${target.state.toLowerCase()}-starter`;
       const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal, feed });
-      // A report that was not sent gives its claim back, so a later "yes" asks Intel again (it was dropped without a word).
-      if (!report.sent && has(outreachGuardsFeature) && typeof store.reportRelease === 'function') await store.reportRelease(target.id).catch(() => {});
+      // A report that was not sent gives its claim back, so a later "yes" asks Intel again (it was dropped without a word). One Intel
+      // may have sent (it didn't answer in time) keeps it: a later "yes" would send a second report.
+      if (!report.sent && !report.uncertain && has(outreachGuardsFeature) && typeof store.reportRelease === 'function') await store.reportRelease(target.id).catch(() => {});
       await tell({ severity: report.sent ? 'info' : 'warning', attention: report.sent ? 'update' : 'now',
         subject: report.sent ? `${who} asked for the county report: sent` : `${who} asked for the county report`,
         body: report.sent ? `${who} replied yes in ${campaignWords}. Intel emailed the free ${target.county ?? ''} County report. A short thank-you in ${where} is welcome.`
-          : `${who} replied yes, but the report could not be sent (${report.why}). Send it from Intel and answer in ${where}.`,
+          : report.uncertain ? `${who} replied yes. Intel didn't answer in time, so the ${target.county ?? ''} County report may already be on its way. Check in Intel before sending it again, and answer in ${where}.`
+            : `${who} replied yes, but the report could not be sent (${report.why}). Send it from Intel and answer in ${where}.`,
         dedupeKey: `state-launch:report:${target.id}` });
-      return { accepted: 1, recorded: report.sent ? 'report_sent' : 'report_failed' };
+      return { accepted: 1, recorded: report.sent ? 'report_sent' : report.uncertain ? 'report_unconfirmed' : 'report_failed' };
     }
     // A second "yes" after the report went is already answered; anything else waits for the owner. Each reply is its own alert, so a
     // question asked after the owner's first answer is not lost. The reply's words stay in Instantly (agents/notify.mjs).

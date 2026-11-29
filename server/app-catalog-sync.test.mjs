@@ -190,7 +190,23 @@ describe('planning the Stripe changes', () => {
   it('moves the people on a price to a lower one, and keeps a higher one off them (the price lock)', () => {
     expect(migrationFor(34900, 29900)).toBe('no_proration');
     expect(migrationFor(34900, 39900)).toBe('grandfather');
-    expect(plan({ 'starter.month': 29900 }).changes).toMatchObject([{ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 29900, migrate: 'no_proration' }]);
+    // A cut reaches every subscriber, so it is applied once the owner reviewed that amount (review of November 29, 2026: a typo that
+    // lowered a price moved everyone onto it within 15 minutes, and putting it back up never moved them back).
+    const reviewed = { 'caremetric-intel': [{ entitlement_key: 'starter', interval: 'month', unit_amount: 29900 }] };
+    const { products, prices } = stripeObjects({ addons: true, described: true });
+    const catalog = parseAppCatalog(intelCatalog({ 'starter.month': 29900 }), 'caremetric-intel');
+    expect(planCatalogSync(catalog, products, prices, reviewed).changes)
+      .toMatchObject([{ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 29900, migrate: 'no_proration', reviewed: true }]);
+  });
+
+  it('holds a cut nobody reviewed, and applies a rise within the range on its own', () => {
+    const cut = plan({ 'starter.month': 29900 });
+    expect(cut.changes).toEqual([]);
+    expect(cut.held).toMatchObject([{ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 29900, cut: true }]);
+    expect(cut.held[0].reason).toMatch(/would move every subscriber/);
+    const rise = plan({ 'starter.month': 39900 });
+    expect(rise.held).toEqual([]);
+    expect(rise.changes).toMatchObject([{ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 39900, migrate: 'grandfather' }]);
   });
 
   it('applies a move outside the automatic range only when the owner reviewed that exact amount', () => {
