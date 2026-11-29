@@ -33,6 +33,11 @@ export function describeAdminReadError(error: unknown): AdminReadError {
     message: "This connection requires an authorized platform administrator and a verified SMS session.",
     retryable: false,
   };
+  if (code === "settings_response_invalid") return {
+    title: "Settings response could not be verified",
+    message: "The Hub responded, but this version of the page could not read its settings. Refresh the page before making any changes.",
+    retryable: true,
+  };
   if (code === "unconfigured") return {
     title: "Application connection unavailable",
     message: "This administration connection is not ready. Its records and totals are unavailable.",
