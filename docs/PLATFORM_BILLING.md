@@ -387,7 +387,12 @@ workspace (without the Hub's tenant, connection and Stripe customer identities),
 `{ state, url?, effective_at? }` for confirmation and Checkout. The application's facilities set
 per-facility quantities and its `plan_size` facts decide size-limited plans, exactly as the native
 purchasing authority does for the customer center. Additions and upgrades are invoiced now with
-proration; removals, downgrades and cancellation are scheduled for renewal. An organization with no
+proration; removals, downgrades and cancellation are scheduled for renewal. For an application that counts its own
+per-unit add-ons (`countedAddonApps` in `server/customer-billing.mjs`: Intel's additional marketers and AI packs), the
+organization's workspace lists them with the plan, and a change carries them with their quantities: the additional
+marketers move to the new plan's own seat price, and an add-on the request leaves out (Intel leaves out AI packs on a plan
+without the AI Assistant) ends with the change. Before November 29, 2026 any such add-on stopped the organization from
+changing its plan itself. An organization with no
 subscription pays in Stripe Checkout and returns to `return_url` with `?checkout=returned` or
 `?checkout=cancelled`; returning never grants access.
 
@@ -420,8 +425,11 @@ under the account's billing lock:
 - charges a larger quantity now for the rest of the period (`proration_behavior: always_invoice`) and refuses it with
   nothing changed when that payment fails (`payment_behavior: error_if_incomplete`, answered 402); during a trial it
   costs nothing until the trial ends;
-- applies a smaller quantity without a credit (`none`), and removes the item at 0. Intel lowers a quantity only just
-  before renewal, so nothing paid for is taken away early;
+- applies a smaller quantity without a credit (`none`). At 0 it removes an AI pack's item but keeps a seat's at quantity 0,
+  so the seat price the subscription started with (a founding member's) holds when a seat is bought again. Intel lowers a
+  quantity only just before renewal, so nothing paid for is taken away early;
+- with `dry_run: true`, changes nothing and answers `{ outcome: "quote", unit_amount, currency, interval, ... }`: the price
+  it would charge, the item's own when one is on the subscription. Intel quotes a seat from it;
 - changes an item already on the subscription at its own price, so a founding member's locked seat price stays;
 - leaves alone a subscription with a scheduled change, a pending payment, a pause or a cancellation (409).
 

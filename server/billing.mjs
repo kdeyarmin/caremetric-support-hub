@@ -986,11 +986,22 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
           price = prices[0].id;
           record.price = price;
         }
+        // A dry run says what the change would charge, and changes nothing: the price of the item already on the subscription (a
+        // founding member's locked seat price included), else the add-on's price for this plan and cycle (cross-app contracts
+        // review of November 29, 2026, 2: Intel quoted its catalog's price while the Hub charged the item's).
+        if (body.dry_run) {
+          const unit = item ? item.price?.unit_amount : workspace.catalog.find(entry => entry.id === price)?.amount;
+          return { outcome: 'quote', addon: body.addon, quantity: body.quantity, previous, unit_amount: Number.isInteger(unit) ? unit : null,
+            currency: plan.currency, interval };
+        }
         const increase = body.quantity > previous;
         const idempotencyKey = `hub-app-addon-${deterministicKey(app.slug, body.account, body.addon, body.request_key, String(body.quantity))}`;
         const charge = { proration_behavior: 'always_invoice', payment_behavior: 'error_if_incomplete' };
         try {
           if (!item) await live.post('/v1/subscription_items', { subscription: current.id, price, quantity: body.quantity, ...charge }, { idempotencyKey });
+          // A seat item is kept at 0, not removed: it holds the seat price the subscription started with, which a founding member keeps
+          // for good (cross-app contracts review of November 29, 2026, 2). Removed, the next seat took the price of the day.
+          else if (body.quantity === 0 && body.addon === 'extra_seat') await live.post(`/v1/subscription_items/${item.id}`, { quantity: 0, proration_behavior: 'none' }, { idempotencyKey });
           else if (body.quantity === 0) await live.del(`/v1/subscription_items/${item.id}`, { proration_behavior: 'none' });
           else await live.post(`/v1/subscription_items/${item.id}`, { quantity: body.quantity, ...(increase ? charge : { proration_behavior: 'none' }) }, { idempotencyKey });
         } catch (error) {

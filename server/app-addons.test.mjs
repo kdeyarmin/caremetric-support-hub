@@ -109,7 +109,7 @@ describe('setting an application customer\'s add-on quantity', () => {
     const pool = { connect: async () => ({ query, release: () => {} }) };
     const log = { warn: vi.fn(), info: vi.fn() };
     const billing = platformBilling({ pool, secretKey: 'sk_test_synthetic', publicOrigin: 'https://hub.test', fetchImpl, log });
-    const set = (addon, quantity, request_key = REQUEST) => billing.appAddons(`Bearer ${KEY}`, { account: 'acct-1', actor: { id: 'admin-1' }, addon, quantity, request_key });
+    const set = (addon, quantity, request_key = REQUEST, dry_run = false) => billing.appAddons(`Bearer ${KEY}`, { account: 'acct-1', actor: { id: 'admin-1' }, addon, quantity, request_key, ...(dry_run ? { dry_run } : {}) });
     return { set, posts, deletes, audits, stripe, syncs, reads };
   }
 
@@ -150,9 +150,31 @@ describe('setting an application customer\'s add-on quantity', () => {
     await t.set('extra_seat', 1, '95000000-0000-4000-8000-000000000002');
     expect(t.posts.at(-1)).toMatchObject({ path: '/v1/subscription_items/si_seat', form: { quantity: '1', proration_behavior: 'none' } });
     expect(t.posts.at(-1).form.payment_behavior).toBeUndefined();
+    // At 0 the seat item stays, holding the price the subscription started with (cross-app contracts review of November 29, 2026, 2).
     expect(await t.set('extra_seat', 0, '95000000-0000-4000-8000-000000000003')).toMatchObject({ outcome: 'updated', quantity: 0, previous: 1 });
-    expect(t.deletes).toEqual([{ id: 'si_seat', query: { proration_behavior: 'none' } }]);
+    expect(t.deletes).toEqual([]);
+    expect(t.posts.at(-1)).toMatchObject({ path: '/v1/subscription_items/si_seat', form: { quantity: '0', proration_behavior: 'none' } });
     expect(t.audits.map(entry => entry.metadata.outcome)).toEqual(['added', 'lowered', 'lowered']);
+    // Bought again later, the seat is charged at that same item's price, not the price of the day.
+    await t.set('extra_seat', 1, '95000000-0000-4000-8000-000000000004');
+    expect(t.posts.at(-1)).toMatchObject({ path: '/v1/subscription_items/si_seat', form: { quantity: '1' } });
+    expect(t.posts.at(-1).form.price).toBeUndefined();
+  });
+
+  it('removes an AI pack at 0, and prices a change without making it', async () => {
+    const pack = { id: 'si_pack', quantity: 1, price: { id: 'price_aiplus_month', product: 'prod_aiplus', unit_amount: 2900, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } };
+    const seat = { id: 'si_seat', quantity: 2, price: { id: 'price_seat_old', product: 'prod_seat_team', unit_amount: 2500, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } };
+    const t = harness({ items: [pack, seat] });
+    // A dry run: the seat price the Hub would charge, which is the item's own (a founding member's $25), and nothing changes.
+    expect(await t.set('extra_seat', 3, '95000000-0000-4000-8000-000000000005', true)).toEqual({ outcome: 'quote', addon: 'extra_seat', quantity: 3, previous: 2, unit_amount: 2500, currency: 'usd', interval: 'month' });
+    expect(t.posts).toEqual([]);
+    expect(t.audits).toEqual([]);
+    // With no seat item yet, the plan's seat price.
+    const fresh = harness();
+    expect(await fresh.set('extra_seat', 1, '95000000-0000-4000-8000-000000000006', true)).toMatchObject({ outcome: 'quote', unit_amount: 3900 });
+    expect(fresh.posts).toEqual([]);
+    await t.set('ai_plus', 0, '95000000-0000-4000-8000-000000000007');
+    expect(t.deletes).toEqual([{ id: 'si_pack', query: { proration_behavior: 'none' } }]);
   });
 
   it('adds an AI pack sold to every plan, and says nothing changed when the quantity already holds', async () => {

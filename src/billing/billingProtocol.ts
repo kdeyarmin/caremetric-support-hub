@@ -134,6 +134,8 @@ export const appAddonRequestSchema = z.object({
   addon: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
   quantity: z.number().int().min(0).max(1000),
   request_key: z.guid(),
+  /** Price the change without making it (the seat price the Hub would charge; billing.mjs appAddons). */
+  dry_run: z.boolean().optional(),
 }).strict();
 export type AppAddonRequest = z.infer<typeof appAddonRequestSchema>;
 export const trialRequestSchema = z.object({

@@ -8,12 +8,22 @@ import { selfServiceApps } from '../src/self-service/protocol.ts';
 import { normalizers, StripeError, withAllSubscriptionItems } from './stripe.mjs';
 import { customerCheckoutService } from './customer-checkout.mjs';
 import { FOUNDERS_COUPON, foundersAmounts, foundersEligibility, foundersPrice, foundersWindow } from './founders-sale.mjs';
+import { FOR_PLAN_KEY } from './app-catalog-sync.mjs';
+
+/**
+ * The applications whose per-unit add-ons are counted by the application itself and set through the Hub's add-on route (billing.mjs
+ * appAddonApps): Intel's additional marketers and AI packs. A plan change carries them with their quantities.
+ */
+export const countedAddonApps = Object.freeze(['caremetric-intel']);
 
 // A subscription can hold a price the customer catalog does not sell (a tiered or quarterly price set by an administrator).
-// That is the customer's "refresh billing" answer, not a service failure.
-function aggregateFacilityLines(rows, catalog) {
-  try { return aggregateLines(rows, catalog); }
+// That is the customer's "refresh billing" answer, not a service failure. `quantities` gives a counted per-unit add-on its own
+// quantity, which an allocation (one row per facility) can't express.
+function aggregateFacilityLines(rows, catalog, quantities = null) {
+  let lines;
+  try { lines = aggregateLines(rows, catalog); }
   catch (error) { throw new HttpError(409, error.message); }
+  return quantities ? lines.map(line => (quantities.has(line.price) ? { ...line, quantity: quantities.get(line.price) } : line)) : lines;
 }
 
 const rows = subscription => (subscription.items?.data ?? []).map(item => ({ price: item.price.id ?? item.price, quantity: item.quantity ?? 1 })).sort((a, b) => a.price.localeCompare(b.price));
@@ -124,13 +134,33 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
       const catalog = new Map(workspace.catalog.map(price => [price.id, price]));
       const items = workspace.subscription.items;
       const plans = items.filter(item => catalog.get(item.price)?.kind === 'plan');
-      if (plans.length === 1 && items.every(item => item.quantity === 1 && catalog.get(item.price)?.model === 'flat')) {
+      // An application's own per-unit add-ons (Intel's marketer seats and AI packs) ride along with their quantities, so a plan
+      // change keeps them: once one was bought, the organization could no longer change its plan itself (cross-app contracts
+      // review of November 29, 2026, 1).
+      const counted = item => countedAddonApps.includes(workspace.app) && catalog.get(item.price)?.kind === 'addon' && catalog.get(item.price)?.model === 'per_unit';
+      if (plans.length === 1 && items.every(item => counted(item) || (item.quantity === 1 && catalog.get(item.price)?.model === 'flat'))) {
         workspace.allocations = [{ facility_id: 'organization', facility_name: 'Organization subscription', plan: plans[0].price,
           addons: items.filter(item => catalog.get(item.price)?.kind === 'addon').map(item => item.price), version: 0 }];
       }
     }
     return workspace;
   };
+  /**
+   * The seat price of `plan` for a counted seat now on `seat`'s price: a product made for the plan (`hub_for_plan`), on the same
+   * cycle and currency. Null when the add-on isn't priced by plan (an AI pack) or the plan has no seat price of its own.
+   */
+  async function seatPriceFor(live, workspace, seat, plan) {
+    if (!seat || !plan || seat.key !== 'extra_seat') return null;
+    const candidates = workspace.catalog.filter(entry => entry.kind === 'addon' && entry.key === seat.key && entry.active && entry.model === 'per_unit'
+      && entry.interval === seat.interval && entry.interval_count === 1 && entry.currency === seat.currency);
+    const forPlan = [];
+    for (const productId of [...new Set(candidates.map(entry => entry.product))]) {
+      const product = await live.get(`/v1/products/${productId}`);
+      if ((product.metadata?.[FOR_PLAN_KEY] ?? '') === plan.key) forPlan.push(productId);
+    }
+    const prices = forPlan.length === 1 ? candidates.filter(entry => entry.product === forPlan[0]) : [];
+    return prices.length === 1 ? prices[0].id : null;
+  }
   async function verifyScope(requester, workspace, facility) {
     if (workspace.mode === 'legacy' && (facility !== null || workspace.role !== 'organization_admin')) throw new HttpError(403, 'Only the organization administrator can change the shared plan.');
     if (workspace.mode === 'facility' && !workspace.facilities.some(site => site.id === facility && (workspace.role === 'organization_admin' || site.permissions.includes('billing.manage')))) throw new HttpError(403, 'Facility purchasing is not authorized.');
@@ -166,12 +196,28 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     if (!workspace.subscription) return checkout.preview(requester, input, workspace, authority);
     const live = await stripe(), sub = await providerSubscription(live, workspace);
     const catalog = new Map(workspace.catalog.map(price => [price.id, price]));
+    // The application's counted per-unit add-ons on the subscription, with their quantities; their price ids are the allocation's.
+    const counted = new Map(countedAddonApps.includes(workspace.app) && workspace.mode === 'legacy'
+      ? rows(sub).filter(line => catalog.get(line.price)?.kind === 'addon' && catalog.get(line.price)?.model === 'per_unit').map(line => [line.price, line.quantity])
+      : []);
     if ([input.plan, ...input.addons].filter(Boolean).some(id => {
       const price = catalog.get(id);
-      return price?.model === 'per_unit' && (!workspace.facilities.length || !/^facilit(?:y|ies)$/i.test(price.unit_label));
+      return price?.model === 'per_unit' && !counted.has(id) && (!workspace.facilities.length || !/^facilit(?:y|ies)$/i.test(price.unit_label));
     })) {
       throw new HttpError(409, 'This product uses quantity-based billing. Its native usage must be verified before changing the subscription.');
     }
+    // A seat priced by plan moves to the new plan's own seat price, with its quantity (cross-app contracts review, 2): the old
+    // plan's seat price stayed on, so the next seat was quoted at one price and charged at another.
+    const quantities = new Map(counted);
+    const replaced = new Map();
+    const addons = [];
+    for (const id of input.addons) {
+      const moved = counted.has(id) ? await seatPriceFor(live, workspace, catalog.get(id), catalog.get(input.plan)) : null;
+      if (moved && moved !== id) { quantities.set(moved, counted.get(id)); replaced.set(id, moved); addons.push(moved); } else addons.push(id);
+    }
+    input = { ...input, addons };
+    // An upgrade keeps the add-ons the new plan doesn't include; a seat price replaced above is not one of them.
+    const withoutReplaced = row => ({ ...row, addons: row.addons.filter(id => !replaced.has(id) || !row.addons.includes(replaced.get(id))) });
     let immediate = workspace.allocations, next = workspace.allocations;
     const targets = workspace.mode === 'legacy' ? workspace.allocations : workspace.allocations.filter(row => row.facility_id === input.facility_id);
     if (!targets.length) throw new HttpError(409, 'Complete facility setup before selecting a subscription.');
@@ -180,15 +226,15 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
       try { assertPlanFits(catalog.get(input.plan), authority, workspace.mode === 'legacy' ? null : input.facility_id); }
       catch (error) { throw new HttpError(400, error.message); }
     }
-    if (!sameBillingLines(aggregateFacilityLines(workspace.allocations, catalog), rows(sub))) throw new HttpError(409, 'Current quantities need reconciliation before changing this account. Existing prices and access are retained.');
+    if (!sameBillingLines(aggregateFacilityLines(workspace.allocations, catalog, quantities), rows(sub))) throw new HttpError(409, 'Current quantities need reconciliation before changing this account. Existing prices and access are retained.');
     for (const prior of targets) {
       let change;
       try { change = planFacilityChange(immediate, { ...prior, plan: input.plan, addons: input.addons }, workspace.catalog, workspace.subscription); }
       catch (error) { throw new HttpError(400, error.message); }
-      immediate = change.immediate;
+      immediate = change.immediate.map(withoutReplaced);
       next = next.map(row => row.facility_id === prior.facility_id ? { ...row, plan: input.plan, addons: input.addons } : row.pending_at ? { ...row, plan: row.pending_plan ?? null, addons: row.pending_addons ?? [] } : row);
     }
-    const immediateLines = aggregateFacilityLines(immediate, catalog), nextLines = aggregateFacilityLines(next, catalog);
+    const immediateLines = aggregateFacilityLines(immediate, catalog, quantities), nextLines = aggregateFacilityLines(next, catalog, quantities);
     const hasImmediate = !sameBillingLines(rows(sub), immediateLines), hasScheduled = !sameBillingLines(immediateLines, nextLines);
     const cancelSchedule = Boolean(sub.schedule) && !hasImmediate && !hasScheduled;
     if (!hasImmediate && !hasScheduled && !cancelSchedule) throw new HttpError(400, 'The selected services already match your subscription.');
@@ -202,7 +248,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     const invoice = hasImmediate ? await live.post('/v1/invoices/create_preview', { subscription: sub.id,
       subscription_details: { items: subscriptionItemPatch(sub, immediateLines), proration_behavior: 'always_invoice', proration_date: prorationDate } }) : null;
     const id = randomUUID(), renewal = new Date(renewalOf(sub) * 1000).toISOString();
-    const visibleLines = workspace.role === 'organization_admin' ? nextLines : aggregateFacilityLines(next.filter(row => row.facility_id === input.facility_id), catalog);
+    const visibleLines = workspace.role === 'organization_admin' ? nextLines : aggregateFacilityLines(next.filter(row => row.facility_id === input.facility_id), catalog, quantities);
     const quote = { id, facility_name: input.facility_id ? targets[0].facility_name : workspace.facilities.length ? 'All facilities in this organization' : 'Organization subscription', due_now: invoice?.amount_due ?? 0,
       currency: workspace.subscription.currency, recurring_subtotal: visibleLines.reduce((sum, line) => sum + catalog.get(line.price).amount * line.quantity, 0),
       effective_at: hasScheduled ? renewal : null, expires_at: new Date(now() + 300000).toISOString(), has_immediate_change: hasImmediate, has_scheduled_change: hasScheduled, cancels_scheduled_change: cancelSchedule,
