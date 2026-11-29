@@ -5,9 +5,12 @@
  * - One fixed HTTPS address (Intel's production site), no redirects, a bounded response, checked with zod. Unknown fields Intel adds
  *   later are dropped, so a newer Intel never breaks this reader.
  * - Signed exactly as the feed checks: `X-CareMetric-Signature: v1=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` with the
- *   shared secret (HUB_INTEL_FEED_SECRET here, HUB_MARKETING_FEED_SECRET on Intel), which is the lead-form scheme (`leadSignature`).
+ *   shared secret (HUB_INTEL_FEED_SECRET here, HUB_MARKETING_FEED_SECRET on Intel), which is the lead-form scheme (`leadSignature`),
+ *   and `X-CareMetric-Route-Signature: v2=` over `<timestamp>.<route path>.<raw body>` (`routeSignature`), so a request signed for one
+ *   of Intel's routes is refused by another (owner decision, November 29, 2026). Both are sent while Intel still takes the first alone.
  * - Failures carry a code only: never the secret, the request body or Intel's error text.
  */
+import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { leadSignature } from '../leads.mjs';
 import { live } from '../live.mjs';
@@ -25,6 +28,13 @@ export const intelCountyReportUrl = 'https://www.caremetricintel.com/api/hub/cou
 export const intelFeedPaceMs = 1100;
 const maxBytes = 2_000_000;
 const validKey = key => typeof key === 'string' && key.length >= 32;
+/** `v2=` and the hex HMAC-SHA256 of `<timestamp>.<route path>.<raw body>`: the signature bound to the Intel route it is sent to. */
+export function routeSignature(secret, timestamp, route, body) {
+  return 'v2=' + createHmac('sha256', secret).update(`${timestamp}.${route}.`).update(body).digest('hex');
+}
+/** Both signatures for one request to `target` (its path is the route Intel checks). */
+const signed = (key, timestamp, target, raw) => ({ 'X-CareMetric-Timestamp': timestamp,
+  'X-CareMetric-Signature': leadSignature(key, timestamp, raw), 'X-CareMetric-Route-Signature': routeSignature(key, timestamp, new URL(target).pathname, raw) });
 const failure = (code, transient = false) => Object.assign(new Error('Intel\'s marketing feed could not be read.'), { code, transient });
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
@@ -146,8 +156,7 @@ export function intelFeedReader({ features = null, enabled = false, key = '', fe
     let response;
     try {
       response = await fetchImpl(target, { method: 'POST', redirect: 'error', cache: 'no-store', signal: bounded,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CareMetric-Timestamp': timestamp,
-          'X-CareMetric-Signature': leadSignature(key, timestamp, raw) }, body: raw });
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...signed(key, timestamp, target, raw) }, body: raw });
     } catch (error) {
       if (signal?.aborted) throw error;
       throw failure('feed_unavailable', true);
@@ -205,8 +214,7 @@ export function intelFeedReader({ features = null, enabled = false, key = '', fe
       try {
         response = await fetchImpl(countyReportUrl, { method: 'POST', redirect: 'error', cache: 'no-store',
           signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CareMetric-Timestamp': timestamp,
-            'X-CareMetric-Signature': leadSignature(key, timestamp, raw) }, body: raw });
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...signed(key, timestamp, countyReportUrl, raw) }, body: raw });
       } catch (error) {
         if (signal?.aborted) throw error;
         // Intel kept working after this side gave up, so a report asked for may well have gone: the claim is kept and the owner

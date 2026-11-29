@@ -56,22 +56,59 @@ Intel's side of C1 and C5 is in its batch 5 record:
 - C1: a renewal takes every AI pack off a plan without the AI Assistant.
 - C5: the 202 and 409 answers.
 
+## Decided by the owner and done (November 29, 2026)
+
+The owner took the recommended fix for the seven items below; the SMS step-up is "a text code once per session". Each is in the same
+pull request as this record, with its tests, and the migrations run in file order.
+
+- **G1. The lockout rules** (`20261129134000_signin_cleanup.sql`, `server/sms-auth.mjs`, `server/password-auth.mjs`).
+  - A new code no longer voids the codes already sent, so nobody can keep the owner's codes void.
+  - Each caller has its own limits, in 15 minutes: ten password tries at a username and forty in all, five text codes for a number and
+    one a minute. A caller is an address, an IPv6 address by its /64 and an IPv4-mapped address as the IPv4 address.
+  - The shared limits are what a stranger could fill: fifty password tries at a username from anywhere, three hundred at the accounts
+    that exist, ten codes for a number and a hundred texts in all. Tries at usernames that don't exist no longer count.
+  - A browser that has signed in to the account before carries a device cookie (`__Host-caremetric_device`, kept hashed in
+    `private.signin_devices` and dropped after 180 days unused). It is held only to its own limits, so the shared ones can't lock the
+    owner out of it.
+- **G2. A real step-up for owner commands** (`20261129135000_command_step_up.sql`, `src/auth/StepUpDialog.tsx`, `src/lib/stepUp.ts`).
+  - `authorize_app_command()` now admits a session that signed in by text code, or one that confirmed a text code since
+    (`stepped_up_at`).
+  - The six writes in batch 4's S5 now take either gate: create, save, page and cancel an email campaign, import communications, save a
+    phone number.
+  - A password session's first command answers 403 `step_up_required`. The page asks for a text code once
+    (`/api/auth/step-up/start` and `/verify`) and sends the command again. The confirmation lasts until sign-out.
+  - `docs/CENTRAL_ADMIN_COMMANDS.md` and `docs/PLATFORM_OPERATIONAL_READS.md` describe it.
+- **A2. The agents read Intel's live prices** (`server/agents/content/facts.mjs`).
+  - Every prompt that carries the fact sheet is rebuilt when the catalog sync changes it (`onFactsChange`), so a model never quotes a
+    price the checks would refuse.
+  - When Intel stops offering founding member pricing, a draft that promises it is refused (`retired_offer`), and the account emails
+    leave the offer out.
+- **A3. No automatic answer to an address nobody verified** (`20261129136000_sender_verification.sql`).
+  - Each inbound email records whether SPF or DKIM verified its sender (`sender_verified`).
+  - An automatic answer by email goes only to a sender whose latest email was verified; otherwise the code is `sender_unverified`, and
+    the agents propose a reply for the owner instead.
+  - A website form's address still gets the fixed acknowledgment, as before. The owner's own approval sends either.
+- **C1, the Hub's side. Plan changes keep Intel's seats and AI packs** (`server/customer-billing.mjs`).
+  - The plan-change workspace counts Intel's per-unit add-ons with their quantities.
+  - A seat moves to the new plan's seat price (each plan has its own seat product, `hub_for_plan`).
+  - To verify after the first real plan change: Intel's plans carry no Stripe features, so the Hub may schedule every Intel change for
+    the renewal rather than make it at once. The tests cover both.
+- **C2. The seat price Intel quotes is the price the Hub charges** (`server/billing.mjs` `appAddons`; Intel `quoteHubAddon`).
+  - Intel asks the Hub for the price with `dry_run: true` before it offers a seat. The Hub prices it from the item already on the
+    subscription and answers a quote without changing anything.
+  - A seat count that falls to 0 keeps the item at quantity 0, so a founding member's price for additional marketers is kept when seats
+    are added again.
+- **C6. Each request to Intel is signed for its own route** (`server/growth/intel-feed.mjs`; Intel `server/lib/hubMarketingFeed.ts`).
+  - The Hub sends `X-CareMetric-Route-Signature` (`v2=`, HMAC-SHA256 of `<timestamp>.<route path>.<raw body>`) beside the old signature.
+  - Intel checks it against the route it arrived on, so a request signed for one route is refused by the other three.
+  - Intel takes the old signature alone until January 4, 2027, so the two apps can deploy in either order. It logs such a request once
+    an hour a route, and refuses it from that day.
+  - The vector is `routeSignature` in `contracts/cross-app-vectors.json`, pinned in both repositories.
+  - **The Hub must deploy before January 4, 2027.** If it hasn't, move `ROUTE_SIGNATURE_REQUIRED_FROM` in Intel, or Intel will refuse
+    the Hub's feed, report-view, state-readiness and county-report requests.
+
 ## Left for the owner or later
 
-- **G1. An unauthenticated attacker can lock the owner out.**
-  - How: the per-number SMS cap (5 in 15 minutes) and the rule that a new code voids every open one ignore who asks. The password cap
-    (300 attempts in 15 minutes) counts every attempt, unknown usernames included. Someone who knows the owner's number can keep their
-    codes void and their requests at 429. About eight addresses can fill the password cap. When the session ends, the owner has no way
-    in until an operator acts. G3 closes the easiest way to learn the number.
-  - The fix: void only the same browser's codes, let the cap stop texts rather than verifying, count only existing usernames, and bucket
-    IPv6 by /64. That changes the lockout policy, so it is the owner's call.
-- **G2, and a correction to the batch 4 record.**
-  - Every session is created for eight hours, so `authorize_app_command()` admits exactly the sessions `authorize_app_admin()` does.
-    It doesn't check how the session signed in either, so a password-only session has full command authority. `docs/CENTRAL_ADMIN_COMMANDS.md`
-    and `docs/PLATFORM_OPERATIONAL_READS.md` describe a step-up that isn't there.
-  - S5 in `AI_RUNTIME_AND_SQL_REVIEW_2026-11-29.md` said moving six writes to the command gate would make owners sign in again; it
-    wouldn't (corrected there).
-  - The choice: either a real step-up (an SMS session, or a recent re-check), or correct the two documents and move the six writes.
 - **G5 (to verify in Advisors).** Advisors redeems reads and changes at one audience. Every other app has its own `*.command` audience.
   Whether a read can ever authorize a change depends on Advisors comparing the redeemed operation exactly, which its documentation says it
   does.
@@ -81,27 +118,7 @@ Intel's side of C1 and C5 is in its batch 5 record:
   functions.
 - **A1, the rest.** Articles, help drafts and Google ads skip the per-product price check that sales and social replies run
   (`productAmounts`).
-- **A2. The models never see Intel's live prices.**
-  - Every prompt captures the fact sheet when the server starts, before the first catalog sync, while the checks follow the live catalog.
-  - After Intel's next price change, a draft that quotes the old price is refused and falls back to the fixed answer or the owner.
-  - If Intel stops offering founding member pricing, the models keep promising it.
-  - The fix builds the fact sheet per call (a cached block). It touches every prompt, so it is its own change.
-- **A3. Addresses nobody verified get automatic answers.**
-  - An email whose sender fails SPF and DKIM starts a new conversation, and a website form carries whatever address was typed. Nothing
-    marks either as unverified, so the acknowledgment and drafted answers go there once handed over.
-  - Someone can forge a prospect's address and have CareMetric send that person an AI answer under the forger's subject.
-  - The fix stores `sender_verified` at ingest and allows answers only for verified senders. That is a schema and contract change.
 - **A5. A social reply whose product is unknown skips the product checks.** The model isn't told which post or ad a comment is on. When
   it answers `unknown`, both products' links and every fact-sheet number are allowed. The fix passes the parent post's product.
 - **A6. The Concierge drafts follow-ups and sales inquiries** that `docs/AI_TEAM.md` reserves for the owner. With support answers
   handed over, they are sent without review. The fix proposes only an owner-sent reply for those.
-- **C1, the Hub's side.** Once a seat or AI pack is on the subscription, the plan-change workspace has no allocation, so every plan
-  change is CareMetric's by hand. The fix builds the allocation with per-unit add-ons and their quantities, so a change keeps the seats
-  and drops packs the new plan can't use. That changes the plan-change contract, so it is its own change.
-- **C2. The seat price Intel quotes isn't always what the Hub charges.**
-  - The Hub charges at the price of the seat item already on the subscription, while Intel quotes the current catalog price.
-  - A seat count that falls to 0 deletes the item, so the founding member price lock for additional marketers isn't kept.
-  - The fix has the Hub price the quote and keeps the item at 0. That is a contract change.
-- **C6. One signature covers four Hub-to-Intel routes and doesn't name the route.** A captured state-readiness request is also valid at
-  the report-views route for five minutes. The fix signs `<ts>.<route>.<body>` on both sides, with a new vector. Both apps must ship it
-  together.

@@ -309,6 +309,11 @@ shared secret (`HUB_INTEL_FEED_SECRET`), under a label of its own. Intel verifie
 `server/routes/agencyReport.ts`; protocol in Intel's `docs/HUB_MARKETING_FEED.md`, "Agency report links"). A link lives 150 days. It
 names the agency, never a person, and carries the opportunity's id as its reference.
 
+Every request the Hub sends to Intel's signed routes (the marketing feed, report views, state readiness and the county report;
+`server/growth/intel-feed.mjs`) carries two signatures under that secret: `X-CareMetric-Signature` (`v1=`, over the timestamp and
+the body) and `X-CareMetric-Route-Signature` (`v2=`, over the timestamp, the route's path and the body), so a request signed for one
+route is refused by another (owner decision, November 29, 2026). Intel takes the first alone only until January 4, 2027.
+
 A draft carries the link only once Intel has answered it with the PDF (`checkedLinkFor`: one GET with a 20-second timeout; the
 answer is kept per agency for 12 hours when the report opens and an hour when it doesn't). An agency certified after CMS's newest
 post-acute file gets its county's report built around it, saying CMS hasn't published its own patients yet. One Medicare's
