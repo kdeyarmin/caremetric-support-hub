@@ -390,6 +390,30 @@ export function linkedinClient({
       return { role, canCreateCampaigns: campaignRoles.includes(role) };
     },
 
+    /** Account status and serving holds are independent of OAuth scope and the account user's role. */
+    async adAccountStatus({ signal } = {}) {
+      needAds();
+      const data = await get(`adAccounts/${account}`, '', { signal, auth: adsAuth });
+      const allowed = ['RUNNABLE', 'STOPPED', 'BILLING_HOLD', 'ACCOUNT_TOTAL_BUDGET_HOLD', 'ACCOUNT_END_DATE_HOLD', 'RESTRICTED_HOLD', 'INTERNAL_HOLD'];
+      const holds = Array.isArray(data?.servingStatuses) ? data.servingStatuses.map(value => allowed.includes(value) ? value : 'UNKNOWN').slice(0, 10) : [];
+      const status = ['ACTIVE', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'].includes(data?.status) ? data.status : null;
+      const currency = typeof data?.currency === 'string' && /^[A-Z]{3}$/.test(data.currency) ? data.currency : null;
+      const accountMatches = String(data?.id ?? '') === account;
+      return { status, holds, currency, test: data?.test === true, accountMatches,
+        ready: accountMatches && status === 'ACTIVE' && currency === 'USD' && data?.test === false && holds.length === 1 && holds[0] === 'RUNNABLE' };
+    },
+
+    /** A bounded, read-only readiness receipt, usable in background jobs as well as Settings. */
+    async advertisingReadiness({ signal } = {}) {
+      if (!configured.ads || !org) return { ready: false, code: 'linkedin_not_configured' };
+      const checked = await Promise.allSettled([client.adAccountStatus({ signal }), client.adAccountRole({ signal }), client.adTokenStatus({ signal })]);
+      if (signal?.aborted) signal.throwIfAborted();
+      const summary = checked.map(item => item.status === 'fulfilled' ? item.value : { code: /^linkedin_[a-z_]{1,40}$/.test(item.reason?.code ?? '') ? item.reason.code : 'linkedin_unavailable' });
+      const [accountStatus, role, scopes] = summary;
+      const code = accountStatus.code || role.code || scopes.code || (!accountStatus.ready ? 'linkedin_account_not_ready' : !role.canCreateCampaigns ? 'linkedin_account_role' : !scopes.verified ? 'linkedin_scopes_unverified' : !scopes.active ? 'linkedin_token_invalid' : !scopes.canWrite || !scopes.canReport ? 'linkedin_missing_scopes' : null);
+      return { ready: code === null, code, account: accountStatus, role, scopes };
+    },
+
     /** OAuth token introspection is read-only; never return a token, secret, or raw provider response. */
     async adTokenStatus({ signal, retried = false } = {}) {
       needAds();
