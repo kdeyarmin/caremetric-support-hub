@@ -168,7 +168,11 @@ begin
             and (u.created_at,u.id) > (m.created_at,m.id) and u.delivery in ('unknown','pending')) then 'delivery_uncertain'
           when a.status = 'failed' then 'delivery_failed'
           when a.status = 'proposed' then 'approval_required'
-          when review.status in ('queued','running') and review.agent_active then 'workforce_processing'
+          when billing.status in ('queued','running') and team.active and billing.agent_active then 'workforce_processing'
+          when billing.status in ('queued','running') then 'workforce_disabled'
+          when billing.status = 'done' and billing.result->>'resolution' = 'exception' then 'knowledge_or_draft_blocker'
+          when billing.status in ('failed','cancelled') then 'specialist_review_failed'
+          when review.status in ('queued','running') and team.active and review.agent_active then 'workforce_processing'
           when review.status in ('queued','running') then 'workforce_disabled'
           when review.status = 'done' and review.result->>'resolution' = 'exception' then
             case when review.result->>'reason' in ('billing_authority','billing_identity','incident_diagnostics','vendor_action','channel_review')
@@ -208,6 +212,12 @@ begin
         where t.request_key = 'communication-review:' || m.id::text
         limit 1
       ) review on true
+      left join lateral (
+        select t.status,t.result,(g.status = 'active' and g.autonomy = 'act') as agent_active
+        from private.agent_tasks t join private.agents g on g.key = t.agent_key
+        where t.request_key = 'communication-billing-guide:' || m.id::text
+        limit 1
+      ) billing on true
       left join lateral (
         select a.status,a.result->>'error' as error from private.agent_actions a where a.target_kind = 'communication'
           and a.input->>'communicationId' = c.id::text and a.created_at >= m.created_at
