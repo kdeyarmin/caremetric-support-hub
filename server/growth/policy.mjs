@@ -6,7 +6,7 @@ export const playbooks = Object.freeze({
   carebase: { name: 'CareBase', audience: 'assisted living and personal care operators, operations and training leaders',
     milestone: 'Complete organization setup, assign appropriate staff training, and review the first completion report.',
     query: 'assisted living personal care operator staff training organization' },
-  'caremetric-intel': { name: 'CareMetric Intel', audience: 'home health, hospice and post-acute business development leaders',
+  'caremetric-intel': { name: 'CareMetric Intel', audience: 'healthcare executives, marketing and business development leaders across specialties and care settings',
     milestone: 'Define a territory, build a relevant provider list, and record the outcome of a verified-contact outreach.',
     query: 'home health hospice agency business development organization' },
 });
