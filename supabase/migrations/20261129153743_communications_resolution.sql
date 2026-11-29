@@ -242,11 +242,11 @@ begin
     ), eligible_recovery as (
       select item->>'messageId' as mid from jsonb_array_elements(private.agent_concierge_recovery_pending(50,null)) item
     ), pending as (
-      select c.reference, c.channel, m.created_at as received_at,
+      select c.reference, c.channel, m.id as message_id, m.created_at as received_at,
         case
           when reconcile.status in ('queued','running') and team.active then 'workforce_processing'
           when reconcile.status in ('failed','cancelled') then 'specialist_review_failed'
-          when reconcile.status = 'done' and reconcile.result->>'reason' in ('previously_rejected','approval_expired','approval_required','delivery_uncertain','delivery_failed','staff_note_review','ack_sender_unverified','aged_backlog','prior_action_review') then reconcile.result->>'reason'
+          when reconcile.status = 'done' and reconcile.result->>'reason' = private.agent_communication_reconcile_context(c.id,m.id) then reconcile.result->>'reason'
           when team.active and reconcile.id is null and private.agent_communication_reconcile_context(c.id,m.id) is not null then 'workforce_recovery'
           when a.status = 'rejected' then 'previously_rejected'
           when a.status = 'expired' then 'approval_expired'
@@ -329,6 +329,7 @@ begin
       'ownerCount',(select count(*) from classified where needs_owner),
       'workforceCount',(select count(*) from classified where not needs_owner),
       'newest',(select max(received_at) from classified),
+      'ownerKeys',coalesce((select jsonb_agg(md5(message_id::text || ':' || reason) order by message_id,reason) from classified where needs_owner),'[]'::jsonb),
       'oldest',coalesce((select jsonb_agg(jsonb_build_object('reference',q.reference,'channel',q.channel,'receivedAt',q.received_at,'reason',q.reason)
         order by q.needs_owner desc,q.received_at,q.reference)
         from (select * from classified order by needs_owner desc,received_at,reference limit p_limit) q),'[]'::jsonb))
