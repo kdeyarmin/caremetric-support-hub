@@ -29,6 +29,23 @@ describe('a failed social post', () => {
     expect(JSON.stringify(notifier.send.mock.calls[0][0])).not.toContain('Graph said no');
   });
 
+  it.each([
+    ['meta_invalid_request', 'update', 'No connection change or manual publication is requested.'],
+    ['meta_image_processing_timeout', 'update', 'No connection change or manual publication is requested.'],
+    ['meta_token_invalid', 'now', 'reconnect only if the access check fails'],
+    ['social_unconfirmed', 'now', 'Do not repost until the account has been reconciled.'],
+  ])('records Instagram diagnostic details and escalates only actionable failures: %s', async (code, attention, instruction) => {
+    const notifier = { send: vi.fn(async () => []) };
+    const started = execution({ kind: 'social.post', input: { platform: 'instagram' } });
+    const { executor, store, logs } = fixture({ started, notifier, executors: {
+      'social.post': async () => { throw Object.assign(new Error('never expose this message'), { code, metaStage: 'image_publish', metaCode: 100, metaSubcode: 2207027, metaContainerId: '900' }); },
+    } });
+    await executor.executeOne('a1');
+    expect(store.completeExecution).toHaveBeenCalledWith('a1', false, { error: code, metaStage: 'image_publish', metaCode: 100, metaSubcode: 2207027, metaContainerId: '900' }, null);
+    expect(notifier.send).toHaveBeenCalledWith(expect.objectContaining({ attention, body: expect.stringContaining(instruction) }));
+    expect(JSON.stringify(logs)).not.toContain('never expose this message');
+  });
+
   it('says nothing more for a LinkedIn token refusal whose post went to the owner to paste, or for any other kind of action', async () => {
     const notifier = { send: vi.fn(async () => []) };
     const pasted = vi.fn(async () => { throw Object.assign(new Error('LinkedIn said no'), { code: 'linkedin_token_invalid', ownerTold: true }); });
