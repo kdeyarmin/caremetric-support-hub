@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { legalDisclaimer, noCardToStart, officialSources, trialCardTerms } from './facts.mjs';
 import { catalogNumbers, featuresText } from './features.mjs';
 import { fireDrillDraft, referralDraft } from './fixtures.mjs';
+import { loadFixedIntelFacts, resetAppCatalogFacts } from '../../fixtures/intel-fixed-facts.mjs';
 import { topics } from './topics.mjs';
 import { allowedNumbers, allowedUrl, checkArticle, checkDraft, limits, markupProblems, normalizeTerms, numbersIn, previewOf, textProblems, unclearCopy } from './validate.mjs';
 
@@ -164,7 +165,13 @@ describe('each check that rejects a draft', () => {
     expect(reasons(withSentence('Hold a sleeping-hours drill every 6.5 months.'))).toEqual(['unlisted_number']);
     expect(reasons(withSentence('Hold a sleeping-hours drill every 6.0 months.'))).toEqual([]);
     expect(reasons(withSentence('Annual billing saves about 17.5% on Intel.', referral), referral)).toEqual(['unlisted_number']);
-    expect(reasons(withSentence('Annual billing saves about 17.0% on Intel.', referral), referral)).toEqual([]);
+    expect(reasons(withSentence('Annual billing saves about 17.0% on Intel.', referral), referral)).toContain('unlisted_number');
+    try {
+      loadFixedIntelFacts();
+      expect(reasons(withSentence('Annual billing saves about 17.0% on Intel.', referral), referral)).toEqual([]);
+      expect(reasons(withSentence('Annual billing saves about 17.5% on Intel.', referral), referral)).toEqual(['unlisted_number']);
+      expect(reasons(withSentence('Intel Local is $99 per month for the first 12 paid months, then $129 per month.', referral), referral)).toEqual([]);
+    } finally { resetAppCatalogFacts(); }
     // Section numbers, chapters and the topic's own numbers are not counts.
     expect(reasons(withSentence('Chapter 2600 homes and § 2800.132 residences follow the same 6 months rule, and a CareBase trial lasts 30 days.'))).toEqual([]);
     const allowed = allowedNumbers(['once every 6 months']);

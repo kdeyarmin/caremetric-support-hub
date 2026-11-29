@@ -12,7 +12,7 @@ const key=process.env.STRIPE_INTEL_TEST_KEY;
 if(keyMode(key)!=='test')throw Error('A dedicated Stripe TEST-mode key is required. No requests were made.');
 const stripe=stripeClient({secretKey:key});
 const account=await stripe.get('/v1/account');
-assert.equal(account.id,process.env.STRIPE_INTEL_TEST_ACCOUNT||'acct_1SinLKB06O2UFlNz','Wrong test account');
+assert.equal(account.id,process.env.STRIPE_INTEL_TEST_ACCOUNT||'acct_1UVIE766OwFQY1wC','Wrong test account');
 const catalog=JSON.parse(readFileSync(new URL('../server/fixtures/intel-fixed-catalog.json',import.meta.url),'utf8'));
 const run=randomUUID();
 const tag={app:'caremetric-intel',intel_clock_test:run};

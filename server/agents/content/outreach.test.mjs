@@ -9,13 +9,20 @@ const pitch = (over = {}) => ({ ...outreachDraft.pitches[0], ...over });
 describe('the monthly outreach drafts', () => {
   it('leaves out a draft for a product the team is not marketing, and asks only for marketed products', () => {
     const intelOnly = ['caremetric-intel'];
-    const result = checkOutreach({ listings: [listing({ product: 'carebase' }), listing({ product: 'intel' })], pitches: [pitch({ product: 'advisors' })] }, { marketed: intelOnly });
+    const result = checkOutreach({ listings: [listing({ product: 'carebase' }), outreachDraft.listings[1]], pitches: [pitch({ product: 'advisors' })] }, { marketed: intelOnly });
     expect(result.listings.map(item => item.product)).toEqual(['intel']);
     expect(result.pitches).toEqual([]);
     expect(result.reasons).toContain('not_marketed');
     expect(outreachProducts(intelOnly)).toEqual({ listings: ['intel'], pitches: ['intel'] });
     expect(outreachUserMessage('November 2026', intelOnly)).toMatch(/only for CareMetric Intel; the other products are not marketed yet/);
     expect(outreachUserMessage('November 2026')).toContain('covering both software products');
+  });
+
+  it('does not publish an Intel price borrowed from a different product while its offer is unverified', () => {
+    const intel = outreachDraft.listings[1];
+    const result = checkOutreach({listings:[{...intel, description: intel.description + ' Intel plans start at $99 per month.'}], pitches:[]});
+    expect(result.listings).toEqual([]);
+    expect(result.reasons).toContain('unlisted_price');
   });
 
   it('keeps drafts that pass, exactly as written', () => {
