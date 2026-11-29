@@ -1,6 +1,7 @@
 import { formTargets, probeTargets } from '../targets.mjs';
 import { live } from '../../live.mjs';
 import { conciergeHandlers } from '../concierge/index.mjs';
+import { communicationReviewHandlers } from '../concierge/review.mjs';
 import { accountsHandlers } from './accounts.mjs';
 import { autonomyHandlers } from './autonomy.mjs';
 import { briefHandlers } from './brief.mjs';
@@ -48,6 +49,7 @@ export function builtInHandlers({ store, notifier, model = null }, {
     ...growthHandlers({ store, notifier, publicOrigin, features, leadSecrets, fetchImpl, log, inboundFollowup }),
     ...importHandlers({ communications }),
     ...conciergeHandlers({ store, notifier, features, log, model, guides, customerTextToAi, autoAcknowledge }),
+    ...communicationReviewHandlers({ store, notifier, features, targets, fetchImpl, guides, log }),
     ...contentHandlers({ store, notifier, model, features, marketed, log, feed, rosterStates, countyTopics: contentCountyTopics, searchConsoleSites, fetchImpl }),
     ...autonomyHandlers({ store, notifier, publicOrigin, features, log }),
   };

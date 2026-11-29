@@ -194,6 +194,13 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
     /** Conversations whose newest inbound message has settled and nobody has answered or triaged. Ids and counts only. */
     conciergePending: ({ limit = 10, settleSeconds = 90, windowHours = 72, channels = null } = {}) =>
       call('private.agent_concierge_pending', [limit, settleSeconds, windowHours, channels]),
+    conciergeRecoveryPending: ({ limit = 10, channels = null } = {}) =>
+      call('private.agent_concierge_recovery_pending', [limit, channels]),
+    conciergeAckPending: ({ limit = 10, channels = null } = {}) => call('private.agent_concierge_ack_pending', [limit, channels]),
+    communicationFollowupSnapshot: ({ id, messageId }) => call('private.agent_communication_followup_snapshot', [id, messageId]),
+    communicationReconcilePending: ({ limit = 10 } = {}) => call('private.agent_communication_reconcile_pending', [limit]),
+    communicationReconcileSnapshot: ({ id, messageId }) => call('private.agent_communication_reconcile_snapshot', [id, messageId]),
+    communicationReviewHandoff: ({ id, messageId, agentKey, category }) => call('private.agent_communication_review_handoff', [id, messageId, agentKey, category]),
     /**
      * Hands one prospect message to the Sales Executive when it is working and the message is a CareBase or Intel prospect's
      * (platform.agents.sales-executive.v1): `{ handoff: true, product }`, or `{ handoff: false, reason }`. Ids only, never text.

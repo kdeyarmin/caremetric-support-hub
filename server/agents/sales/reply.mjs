@@ -20,6 +20,7 @@
  * It keeps no message text: the task result, the run summary and the owner's email carry kinds, the product and the reference only.
  */
 import { replyRoute } from '../concierge/policy.mjs';
+import { boundedExceptionAlert } from '../concierge/alerts.mjs';
 import { catalogBlocks } from '../content/features.mjs';
 import { redact } from '../concierge/redact.mjs';
 import { screenIdentifiers } from '../concierge/screen.mjs';
@@ -46,7 +47,7 @@ function skipReason(snapshot, payload) {
   if (!snapshot) return 'not_found';
   if (snapshot.status === 'closed') return 'closed';
   if (snapshot.latestInboundId !== payload.messageId) return 'superseded';
-  if (snapshot.answered) return 'answered';
+  if (snapshot.answered && !(payload.ackFollowup === true && snapshot.ackFollowup?.agentKey === 'sales_executive')) return 'answered';
   return null;
 }
 
@@ -59,7 +60,7 @@ function skipReason(snapshot, payload) {
  * `context` is `(communicationId, messageId) => raw | null` (context.mjs) and `contextOn` the owner's switch with the database's feature,
  * read for each message; either missing keeps the reply to the conversation alone.
  */
-export function salesReplyHandler({ store, notifier = null, drafting: draftingOption = null, answers = false, marketed = null, context = null, contextOn = () => false, log = line => console.warn(line) }) {
+export function salesReplyHandler({ store, notifier = null, drafting: draftingOption = null, answers = false, marketed = null, context = null, contextOn = () => false, log = line => console.warn(line) , resolutionFirst = false }) {
   /** The prospect's account context, or null: off, not a growth prospect, or the database could not answer (the reply goes on without). */
   async function accountFor(payload) {
     if (typeof context !== 'function' || contextOn() !== true) return null;
@@ -123,7 +124,7 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
             ...base, classification: { category: template === 'standard' ? 'general' : 'sales', phi: template === 'phi', ...(template === 'drafted' ? { drafted: true } : {}) }, template,
             ...(template === 'drafted' ? { sources: sources.length ? sources : ['CareMetric fact sheet', 'Sales playbook'], intent } : {}), product: payload.product,
           } });
-      if (proposal.created === false) return 'already_proposed';
+      if (proposal.created === false) return { outcome: 'already_proposed', existingStatus: proposal.status };
       return answer ? (proposal.status === 'auto_approved' ? 'answer_approved' : 'answer_proposed') : 'proposed';
     } catch (error) {
       if (error?.code === '42501') return 'observe_only';
@@ -140,11 +141,11 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
       if (await store.notificationCount({ prefix: 'sales:draft:', channel: 'email', since }) >= dailyDraftAlerts) return 'capped';
       const results = await notifier.send({
         severity: 'info',
-        subject: sent ? `Answered CM-${snapshot.reference}, a ${products[payload.product]} prospect` : `Reply drafted for CM-${snapshot.reference}, a ${products[payload.product]} prospect`,
+        subject: sent ? `Answer approved to send for CM-${snapshot.reference}, a ${products[payload.product]} prospect` : `Reply drafted for CM-${snapshot.reference}, a ${products[payload.product]} prospect`,
         body: sent
-          ? `The Sales Executive answered CM-${snapshot.reference} on its own, from the fact sheet, the sales playbook and your published guides.\n\nOpen the conversation in Communications to read it. Anything that needs you personally is still left for you.`
+          ? `The Sales Executive approved an answer to CM-${snapshot.reference} from the fact sheet, the sales playbook and your published guides. Delivery is still pending.\n\nOpen the conversation in Communications to read it. Anything that needs you personally is still left for you.`
           : `The Sales Executive drafted an answer to CM-${snapshot.reference} from the fact sheet, the sales playbook and your published guides.\n\nOpen the AI team to read it and approve it. Nothing has been sent to the prospect.`,
-        dedupeKey: `sales:draft:${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference,
+        dedupeKey: `${payload.ackFollowup === true ? 'sales:followup:draft:' : 'sales:draft:'}${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference,
         // A drafted answer waits with the other approvals for the end-of-day summary; one answered on its own is news.
         attention: sent ? 'update' : 'decision',
       });
@@ -175,9 +176,26 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
     const drafting = live(draftingOption);
     const payload = task.payload ?? {};
     if (!uuid.test(payload.communicationId ?? '') || !uuid.test(payload.messageId ?? '') || !products[payload.product]) throw permanent('invalid_payload');
-    const snapshot = await store.communicationSnapshot({ id: payload.communicationId, messages: 3, chars: readChars });
+    const followup = payload.ackFollowup === true;
+    if (followup && (!resolutionFirst || task.agent?.autonomy !== 'act')) return { result: { outcome: 'skipped', reason: 'followup_not_authorized' } };
+    const snapshot = followup ? await store.communicationFollowupSnapshot({ id: payload.communicationId, messageId: payload.messageId })
+      : await store.communicationSnapshot({ id: payload.communicationId, messages: 3, chars: readChars });
+    if (followup && (snapshot?.ackFollowup?.agentKey !== 'sales_executive' || snapshot.ackFollowup.product !== payload.product))
+      return { result: { outcome: 'skipped', reason: 'followup_no_longer_eligible' } };
     const skip = skipReason(snapshot, payload);
     if (skip) return { result: { outcome: 'skipped', reason: skip, reference: snapshot?.reference ?? null } };
+    // The exact stored follow-up draft can resume its owner alert, not customer drafting.
+    if (followup && snapshot.ackFollowup.approvalAlertTaskId) {
+      if (snapshot.ackFollowup.approvalAlertTaskId !== task.id)
+        return { result: { outcome: 'skipped', reason: 'followup_no_longer_eligible' } };
+      if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
+      if (!notifier) throw Object.assign(new Error('The owner notifier is unavailable.'), { code: 'alert_not_delivered', transient: true });
+      const results = await boundedExceptionAlert({ store, notifier, task, snapshot, now,
+        key: `sales:followup:${payload.messageId}`, subject: `CM-${snapshot.reference}: sales response needs a decision`,
+        body: 'The Sales Executive prepared a follow-up reply awaiting the existing approval policy. Review the stored proposal; no delivery is claimed.' });
+      return { status: 'awaiting_approval', result: { outcome: 'proposed', reference: snapshot.reference, product: payload.product,
+        reply: 'drafted', alert: results.map(item => `${item.channel}:${item.delivery}`).join(',') } };
+    }
     const inbound = (snapshot.messages ?? []).find(message => message.id === snapshot.latestInboundId);
     if (!inbound) return { result: { outcome: 'skipped', reason: 'no_message', reference: snapshot.reference } };
     const route = replyRoute(snapshot);
@@ -196,20 +214,36 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
       try { await store.growthReplyDisposition(payload.messageId, asked.intent, asked.objection ?? null); } catch { /* the keyword reading stands */ }
     }
 
-    const first = (snapshot.outboundCount ?? 0) === 0;
+    const first = !followup && (snapshot.outboundCount ?? 0) === 0;
     let outcome = 'owner_only';
     let template = null;
     let body = null;
     if (asked.state === 'drafted') { template = 'drafted'; body = asked.draft.body; }
-    else if (asked.state === 'phi') { template = 'phi'; body = replyBody('phi', route); }
+    else if (!followup && asked.state === 'phi') { template = 'phi'; body = replyBody('phi', route); }
     else if (first && asked.state === 'support') { template = 'standard'; body = replyBody('standard', route); }
     else if (first && !['owner_only', 'refused'].includes(asked.state)) { template = 'sales'; body = replyBody('sales', route); }
 
     let alert = null;
-    if (asked.state === 'not_marketed') alert = await tellOwnerNotMarketed({ task, snapshot, payload });
+    let existingStatus = null;
+    if (!resolutionFirst && asked.state === 'not_marketed') alert = await tellOwnerNotMarketed({ task, snapshot, payload });
     if (template) {
-      outcome = await propose({ task, snapshot, route, body, template, intent: asked.intent ?? null, payload, sources: asked.sources ?? [] });
-      if (template === 'drafted' && ['proposed', 'answer_proposed', 'answer_approved'].includes(outcome)) alert = await tellOwner({ task, snapshot, payload, now, sent: outcome === 'answer_approved' });
+      const proposal = await propose({ task, snapshot, route, body, template, intent: asked.intent ?? null, payload, sources: asked.sources ?? [] });
+      outcome = typeof proposal === 'string' ? proposal : proposal.outcome;
+      existingStatus = typeof proposal === 'object' ? proposal.existingStatus : null;
+      if (!resolutionFirst && template === 'drafted' && ['proposed', 'answer_proposed', 'answer_approved'].includes(outcome)) alert = await tellOwner({ task, snapshot, payload, now, sent: outcome === 'answer_approved' });
+    }
+    const existingApprovedAnswer = outcome === 'already_proposed' && template === 'drafted'
+      && ['auto_approved', 'approved', 'executing', 'executed'].includes(existingStatus);
+    if (resolutionFirst && ['act', 'propose'].includes(task.agent?.autonomy) && outcome !== 'answer_approved' && !existingApprovedAnswer && notifier) {
+      // Both acting and supervised Sales may receive a handoff after Concierge defers its
+      // alert. A duplicate proposal is not evidence of notification delivery.
+      const results = await boundedExceptionAlert({ store, notifier, task, snapshot, now,
+        key: `sales:${followup ? 'followup:' : ''}${payload.messageId}`,
+        subject: `CM-${snapshot.reference}: sales response needs a decision`,
+        body: asked.state === 'not_marketed'
+          ? `A prospect asked about ${products[payload.product]}, which the AI team is not marketing right now. Review whether this organization should join the pilot. No delivery is claimed.`
+          : `The Sales Executive reviewed this prospect's message. The answer could not be sent automatically (${asked.state}; ${outcome}). Review the specific exception in the AI team or Communications. No delivery is claimed.` });
+      alert = results.map(item => `${item.channel}:${item.delivery}`).join(',');
     }
     // An answer waits like a reply: for the owner, or for the drain that sends it once approved on its own.
     const proposed = ['proposed', 'already_proposed', 'answer_proposed', 'answer_approved'].includes(outcome);

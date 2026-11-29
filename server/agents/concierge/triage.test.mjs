@@ -16,7 +16,7 @@ const taskOf = (overrides = {}) => ({
 });
 const now = () => new Date('2026-11-02T12:00:00Z');
 
-const fixture = ({ snapshot = snapshotOf('How do I export the staff roster by month?'), counts = {}, bookingUrl = null } = {}) => {
+const fixture = ({ snapshot = snapshotOf('How do I export the staff roster by month?'), counts = {}, bookingUrl = null, resolutionFirst = false, extra = {} } = {}) => {
   const sent = [];
   const logs = [];
   const store = {
@@ -29,7 +29,7 @@ const fixture = ({ snapshot = snapshotOf('How do I export the staff roster by mo
   const notifier = {
     send: vi.fn(async input => { sent.push(input); return (input.severity === 'urgent' ? ['sms', 'email'] : ['email']).map(channel => ({ channel, delivery: 'sent' })); }),
   };
-  const handler = triageHandler({ store, notifier, bookingUrl, log: line => logs.push(line) });
+  const handler = triageHandler({ store, notifier, bookingUrl, resolutionFirst, ...extra, log: line => logs.push(line) });
   return { store, notifier, sent, logs, run: (task = taskOf()) => handler(task, { now }) };
 };
 const everywhere = ({ sent, store, logs }, outcome) => JSON.stringify([sent, store.finishRun.mock.calls, store.startRun.mock.calls, store.proposeAction.mock.calls, logs, outcome]);
@@ -1042,4 +1042,108 @@ describe('a message that names no product (the Nov 24 follow-up, platform.agents
     expect(harness.model.run).not.toHaveBeenCalled();
     expect(harness.outcome.result).toMatchObject({ reply: 'owner_only', inferredProduct: 'advisors', productFrom: 'sender' });
   });
+});
+
+describe('resolution-first acting workforce', () => {
+  const acting = taskOf({ agent: { autonomy: 'act', config: {} } });
+  it('hands a safe prospect to Sales without sending the owner an intake decision', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('How much is the subscription?', { inquiryType: 'sales' }),
+      extra: { sales: true } });
+    h.store.salesHandoff = vi.fn(async () => ({ handoff: true, product: 'carebase' }));
+    expect(await h.run(acting)).toMatchObject({ result: { reply: 'sales_handoff', delivery: [] } });
+    expect(h.sent).toHaveLength(0);
+  });
+  it('records a verified routine automatic reply as a no-action disposition, not a customer response', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('I am currently out of the office.',
+      { subject: 'Automatic reply: Hello', sender: { machine: true }, senderVerified: true }) });
+    expect(await h.run(acting)).toMatchObject({ result: { reason: 'auto_reply', resolution: 'no_action' } });
+    expect(h.sent).toHaveLength(0);
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+  });
+  it('does not dismiss or answer an unverified historical machine reply', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('I am currently out of the office.',
+      { subject: 'Automatic reply: Hello', sender: { machine: true }, senderVerified: null }) });
+    const outcome = await h.run(acting);
+    expect(outcome.result.resolution).toBe('exception');
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(h.sent).toHaveLength(1);
+  });
+  it('retains urgent alerts even when automatic resolution is enabled', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('Everything is down for every user.') });
+    await h.run(acting);
+    expect(h.sent[0]).toMatchObject({ severity: 'urgent', attention: 'now' });
+  });
+});
+
+describe('confirmed acknowledgment follow-up', () => {
+  const followTask = taskOf({ agent: { autonomy: 'act', config: {} }, payload: { communicationId: ids.communication, messageId: ids.message, ackFollowup: true } });
+  it('does not send a second acknowledgment when guidance is unavailable', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.store.communicationFollowupSnapshot = vi.fn(async () => snapshotOf('How do I get started?', {
+      answered: true, outboundCount: 1, status: 'waiting', ackFollowup: { agentKey: 'support_concierge' },
+    }));
+    const outcome = await h.run(followTask);
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(outcome.result).toMatchObject({ reply: 'follow_up', resolution: 'exception' });
+    expect(h.sent).toHaveLength(1);
+  });
+  it('stops if the acknowledged thread changed before the retry', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.store.communicationFollowupSnapshot = vi.fn(async () => null);
+    expect(await h.run(followTask)).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(h.sent).toHaveLength(0);
+  });
+});
+
+describe('resolution-first specialist routing', () => {
+  const acting = taskOf({ agent: { autonomy: 'act', config: {} } });
+  it('delegates a nonurgent billing question without creating an owner alert', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('Where can I view my invoice?') });
+    h.store.communicationReviewHandoff = vi.fn(async () => true);
+    expect(await h.run(acting)).toMatchObject({ result: { resolution: 'queued', agent: 'account_manager', reviewCategory: 'billing' } });
+    expect(h.store.communicationReviewHandoff).toHaveBeenCalledWith({ id: ids.communication, messageId: ids.message, agentKey: 'account_manager', category: 'billing' });
+    expect(h.sent).toHaveLength(0);
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+  });
+  it('keeps the urgent outage alert while delegating the actual investigation', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('Everything is down for every user.') });
+    h.store.communicationReviewHandoff = vi.fn(async () => true);
+    expect(await h.run(acting)).toMatchObject({ result: { resolution: 'queued', agent: 'platform_engineer' } });
+    expect(h.sent[0]).toMatchObject({ severity: 'urgent', attention: 'now' });
+  });
+  it('does not suppress an exception when a specialist is unavailable', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('Where can I view my invoice?') });
+    h.store.communicationReviewHandoff = vi.fn(async () => false);
+    expect(await h.run(acting)).toMatchObject({ result: { resolution: 'exception' } });
+    expect(h.sent).toHaveLength(1);
+  });
+});
+
+
+it('retries a failed deferred Concierge alert even when the proposal already exists', async () => {
+  const h = fixture({ resolutionFirst: true });
+  const task = taskOf({ agent: { autonomy: 'act', config: {} } });
+  h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+  await expect(h.run(task)).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+  h.store.proposeAction.mockResolvedValueOnce({ id: 'action-1', created: false, status: 'proposed' });
+  await expect(h.run({ ...task, attempts: 2 })).resolves.toMatchObject({ result: { reply: 'already_proposed', delivery: ['email:sent'] } });
+  expect(h.notifier.send.mock.calls[0][0].dedupeKey).toBe(h.notifier.send.mock.calls[1][0].dedupeKey);
+});
+
+it('resumes a persisted acknowledgment follow-up approval alert without drafting or proposing again', async () => {
+  const model = { configured: true, run: vi.fn() };
+  const h = fixture({ resolutionFirst: true, extra: { drafting: { model } } });
+  const task = taskOf({ agent: { autonomy: 'act', config: {} }, payload: { communicationId: ids.communication, messageId: ids.message, ackFollowup: true } });
+  h.store.communicationFollowupSnapshot = vi.fn(async () => snapshotOf('How do I get started?', {
+    answered: true, outboundCount: 1, ackFollowup: { agentKey: 'support_concierge', approvalAlertTaskId: task.id },
+  }));
+  h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+  await expect(h.run(task)).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+  await expect(h.run({ ...task, attempts: 2 })).resolves.toMatchObject({ status: 'awaiting_approval', result: { reply: 'already_proposed', delivery: ['email:sent'] } });
+  expect(h.notifier.send.mock.calls.map(([x]) => x.dedupeKey)).toEqual(Array(2).fill('concierge:warn:concierge-followup:' + ids.message));
+  expect(model.run).not.toHaveBeenCalled();
+  expect(h.store.proposeAction).not.toHaveBeenCalled();
+  expect(await h.run({ ...task, id: 'wrong' })).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
+  expect(h.notifier.send).toHaveBeenCalledTimes(2);
 });
