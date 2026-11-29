@@ -34,8 +34,7 @@ describe('reading Intel\'s published features', () => {
     ] }]);
     expect(catalog.pillars).toEqual([{ title: 'Understand the market', why: 'Analyze your market first.', area: 'Marketing & territory analysis' }]);
     expect(catalog.data).toEqual([{ family: 'Providers', headline: 'Know who is practicing.', includes: ['NPI identifiers'], source: 'NPPES', question: 'Who should we research?', decision: 'Build a target list.', limit: 'A research signal, not a promise.' }]);
-    // Intel's primary audience (owner decision 2026-11-16) by name and in the fact sheet's order, wherever the site lists them; every
-    // other setting is a secondary market. The live site lists a secondary setting first.
+    // Existing creative targeting segments keep their order, independent of the complete product audience.
     expect(catalog.settings.map(setting => setting.name)).toEqual(['Home health agencies', 'Hospice agencies', 'Hospitals', 'Nursing homes', 'Personal care homes']);
     expect(catalog.settings[2]).toEqual({ name: 'Hospitals', text: 'Support your marketing plan.' });
     expect(catalog.otherSettings).toEqual([{ name: 'Behavioral health', text: 'Research primary care practices.' }]);
@@ -47,6 +46,30 @@ describe('reading Intel\'s published features', () => {
     expect(catalog.faq).toEqual([{ question: 'Is CareMetric Intel a CRM?', answer: 'Yes.' }]);
     expect(catalog.caveats).toEqual(['Feature availability, territory and usage limits vary by plan.', 'Every plan welcomes healthcare organizations across specialties.']);
     expect(JSON.stringify(catalog)).not.toMatch(/WellSky|MatrixCare|HCHB|Axxess/);
+  });
+
+  it('reads compact additional healthcare settings and keeps volatile inventory counts out of approved claims', () => {
+    const metrics = [
+      ['257', 'Source files & feeds across 150+ datasets', 'Source files and feeds counted once.'],
+      ['≈9.5M', 'Provider records', 'Stored records.'],
+      ['≈19M', 'Provider location records', 'Addresses.'],
+      ['≈9.7M', 'Medicare billing-code records', 'Stored utilization records.'],
+      ['3,235', 'Counties & equivalents', 'Loaded county geography.'],
+      ['41,195', 'ZIP areas', 'Loaded Census ZIP areas.'],
+    ];
+    const rawScale = '<section id="by-the-numbers" class="cm-proof-band cm-data-scale"><dl class="cm-proof-grid cm-data-scale-grid">' +
+      metrics.map(([figure, label, text]) => `<div><dt><span class="cm-data-scale-icon"><svg></svg></span><strong>${figure}</strong><span>${label}</span></dt><dd>${text}</dd></div>`).join('') + '</dl></section>';
+    const page = homePage.replace(/<section id="by-the-numbers"[\s\S]*?<\/section>/, rawScale)
+      .replace('<p class="cm-plan-note">', '<div class="cm-also-settings"><h3>More healthcare settings</h3><ul><li><strong>Physician practices &amp; clinics</strong><span>Research clinicians.</span></li></ul></div><p class="cm-plan-note">')
+      .replace('<li>NPI identifiers</li>', '<li>Every individual and organization in the national NPI registry</li>')
+      .replace('{"name":"How do we purchase a subscription?"', '{"name":"What data does CareMetric Intel include?","acceptedAnswer":{"text":"More than 150 healthcare datasets."}},{"name":"How current is the market information?","acceptedAnswer":{"text":"CareMetric Intel checks the CMS catalogs every day for new releases."}},{"name":"How do we purchase a subscription?"');
+    const catalog = extractIntel(page, featuresPage());
+    expect(catalog.otherSettings).toContainEqual({ name: 'Physician practices & clinics', text: 'Research clinicians.' });
+    expect(catalog.liveScale).toHaveLength(6);
+    expect(catalog.scale.map(item => item.figure)).toEqual(['150+', 'Every NPI', '33,000+', 'Daily']);
+    expect(JSON.stringify(catalog.liveScale)).not.toMatch(/257|9\.5M|41,195/);
+    expect(extractIntel(page.replace('257', '258'), featuresPage())).toEqual(catalog);
+    expect(() => extractIntel(page.replace('41,195', '30,000'), featuresPage())).toThrow(/no longer supports/);
   });
 
   it('fails loudly when a pillar is read as a care setting or a manager outcome', () => {
