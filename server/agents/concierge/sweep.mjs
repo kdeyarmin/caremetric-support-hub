@@ -35,7 +35,7 @@ export function sweepHandler({ store, alertTexts = false, recovery = false }) {
       if (signal?.aborted) throw Object.assign(new Error('The sweep was stopped.'), { code: 'task_timeout', transient: true });
       const key = item.previouslyTriaged ? `concierge-recovery:${item.messageId}` : `concierge:${item.messageId}`;
       const id = await store.enqueue(task.agentKey, 'concierge.communication', key, {
-        payload: { communicationId: item.id, messageId: item.messageId }, priority: 4, sourceKind: 'communication', sourceRef: `CM-${item.reference}`,
+        payload: { communicationId: item.id, messageId: item.messageId }, priority: 6, sourceKind: 'communication', sourceRef: `CM-${item.reference}`,
       });
       if (id) recovered += 1;
     }
