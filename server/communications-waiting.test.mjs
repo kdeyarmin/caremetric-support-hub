@@ -125,3 +125,20 @@ describe('the unanswered conversations reminder', () => {
     expect(store.waiting).not.toHaveBeenCalled();
   });
 });
+
+
+describe('resolution-first reporting', () => {
+  it('uses an update instead of demanding owner action on work the agents own', () => {
+    const report = waitingReminder({ ...answer, ownerCount: 0, workforceCount: 3,
+      oldest: [{ ...answer.oldest[0], reason: 'workforce_recovery' }] }, { now: at('2026-11-28T15:00:00Z') });
+    expect(report).toMatchObject({ attention: 'update', severity: 'info' });
+    expect(report.body).not.toContain('Answer each');
+  });
+  it('identifies why an exception needs review without implying an acknowledgment answered the customer', () => {
+    const report = waitingReminder({ ...answer, ownerCount: 1, workforceCount: 2,
+      oldest: [{ ...answer.oldest[0], reason: 'delivery_uncertain' }] }, { now: at('2026-11-28T15:00:00Z') });
+    expect(report).toMatchObject({ attention: 'decision', severity: 'warning' });
+    expect(report.body).toContain('delivery uncertain; reconcile before sending');
+    expect(report.body).toContain('An acknowledgment or generic note is not a completed answer');
+  });
+});
