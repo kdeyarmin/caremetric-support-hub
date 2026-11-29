@@ -305,6 +305,8 @@ export const settingsCatalog = Object.freeze([
     label: 'Meta retargeting audience', help: 'The id of a Custom Audience of your website visitors (Ads Manager → Audiences). New Meta campaigns show ads only to it.' },
   { key: 'ads.meta_pixel_id', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{5,30}$/),
     label: 'Meta Pixel (dataset) id', help: 'Where leads from Meta ads are reported, when reporting leads is on.' },
+  { key: 'ads.linkedin_intel_identity', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[1-9]\d{0,29}:[1-9]\d{0,29}$/),
+    label: 'Intel LinkedIn ad account and Company Page', help: 'Enter the Intel ad account id, a colon, and the Intel Company Page id. This selects Intel only for LinkedIn paid campaigns, leaving organic publishing unchanged. The provider must confirm the account belongs to the Page. The old conversion rule is not used while this is set; clear this setting to restore the old paid connection.' },
   { key: 'ads.linkedin_conversion_id', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{3,30}$/),
     label: 'LinkedIn conversion rule id', help: 'The conversion in Campaign Manager that leads from LinkedIn ads are reported to (its token needs the rw_conversions permission).' },
   { key: 'ads.google_conversion_action', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{1,20}$/),

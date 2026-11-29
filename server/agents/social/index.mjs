@@ -44,6 +44,7 @@ export function socialConfig(env = {}, setting = null) {
       adsToken: env.HUB_LINKEDIN_ADS_ACCESS_TOKEN ?? '', adsRefreshToken: env.HUB_LINKEDIN_ADS_REFRESH_TOKEN ?? '', adsClientId: text('social.linkedin_ads_client_id', 'HUB_LINKEDIN_ADS_CLIENT_ID'), adsClientSecret: env.HUB_LINKEDIN_ADS_CLIENT_SECRET ?? '',
       memberToken: env.HUB_LINKEDIN_MEMBER_ACCESS_TOKEN ?? '',
       organizationId: text('social.linkedin_organization_id', 'HUB_LINKEDIN_ORGANIZATION_ID'), adAccountId: text('social.linkedin_ad_account_id', 'HUB_LINKEDIN_AD_ACCOUNT_ID'),
+      paidIdentity: text('ads.linkedin_intel_identity'),
       version: text('social.linkedin_api_version', 'HUB_LINKEDIN_API_VERSION') || '202609',
       // Settings → Social media → LinkedIn API tier. Anything but Standard (no setting, or none saved) keeps to the Development tier's limits.
       tier: setting && setting('social.linkedin_api_tier') === 'standard' ? 'standard' : 'development',

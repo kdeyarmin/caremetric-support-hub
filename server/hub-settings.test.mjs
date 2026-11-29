@@ -17,6 +17,13 @@ const entry = key => settingsCatalog.find(item => item.key === key);
 const declared = new Set([settingsFeature]);
 
 describe('the settings catalog', () => {
+  it('keeps the dedicated Intel paid identity separate from organic LinkedIn settings', () => {
+    const values = { 'social.linkedin_organization_id': '5550001', 'social.linkedin_ad_account_id': '5080001', 'ads.linkedin_intel_identity': '561614589:147049306' };
+    const config = socialConfig({}, key => values[key]);
+    expect(config.linkedin).toMatchObject({ organizationId: '5550001', adAccountId: '5080001', paidIdentity: '561614589:147049306' });
+    expect(entry('ads.linkedin_intel_identity').valid('561614589:147049306')).toBe(true);
+    expect(entry('ads.linkedin_intel_identity').valid('561614589')).toBe(false);
+  });
   it('holds exactly the keys and kinds the migration creates', () => {
     const rows = [...migration.matchAll(/\('([a-z_]+\.[a-z_]+)', '(flag|text|number|list)'\)/g)].map(match => [match[1], match[2]]);
     // A retired setting keeps its row (the release gates still check for it) and leaves the catalog, so no page shows it.

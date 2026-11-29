@@ -35,6 +35,30 @@ const imageUrn = value => (typeof value === 'string' && /^urn:li:image:[A-Za-z0-
 export const linkedinVideo = value => (typeof value === 'string' && /^urn:li:video:[A-Za-z0-9_-]{1,100}$/.test(value) ? value : null);
 const linkedinHost = host => host === 'linkedin.com' || host.endsWith('.linkedin.com');
 const numeric = value => (typeof value === 'string' && /^\d{1,30}$/.test(value) ? value : null);
+// The separately selected Intel paid identity is one atomic setting, never a mixed pair of Page and ad-account ids.
+export const linkedinPaidIdentity = value => {
+  const match = typeof value === 'string' && /^([1-9]\d{0,29}):([1-9]\d{0,29})$/.exec(value);
+  return match ? { account: match[1], organization: match[2] } : null;
+};
+export const intelExecutiveMarketingAudience = 'pa-healthcare-executive-marketing-v1';
+const facetUrn = name => `urn:li:adTargetingFacet:${name}`;
+// Compare the exact AND/OR structure, independent of provider ordering. Reject extra clauses/facets or exclusions.
+function canonicalTargeting(criteria) {
+  if (!criteria || Object.keys(criteria).some(k => !['include', 'exclude'].includes(k)) || Object.keys(criteria.include ?? {}).length !== 1 || !Array.isArray(criteria.include?.and)) return null;
+  const exclude = criteria.exclude;
+  if (exclude != null && (Object.keys(exclude).some(k => k !== 'or') || Object.keys(exclude.or ?? {}).length)) return null;
+  const clauses = [];
+  for (const clause of criteria.include.and) {
+    if (!clause || Object.keys(clause).length !== 1 || !clause.or || !Object.keys(clause.or).length) return null;
+    const facets = [];
+    for (const [key, values] of Object.entries(clause.or)) {
+      if (!/^urn:li:adTargetingFacet:[A-Za-z]+$/.test(key) || !Array.isArray(values) || !values.length || values.some(value => typeof value !== 'string' || !value.startsWith('urn:li:'))) return null;
+      facets.push([key, [...values].sort()]);
+    }
+    clauses.push(JSON.stringify(facets.sort(([a], [b]) => a.localeCompare(b))));
+  }
+  return JSON.stringify(clauses.sort());
+}
 const postUrn = /^urn:li:(?:share|ugcPost):\d{1,30}$/;
 const commentUrn = /^urn:li:comment:\(urn:li:(?:activity|share|ugcPost):\d{1,30},\d{1,30}\)$/;
 export const linkedinPost = value => (typeof value === 'string' && postUrn.test(value) ? value : null);
@@ -90,12 +114,15 @@ const money = amount => Math.round(Number(amount ?? 0) * 100);
 export function linkedinClient({
   token = '', refreshToken = '', clientId = '', clientSecret = '',
   adsToken = '', adsRefreshToken = '', adsClientId = '', adsClientSecret = '', memberToken = '',
-  organizationId = '', adAccountId = '', version = '202609', tier = 'standard', fetchImpl = fetch, timeoutMs = 15_000,
+  organizationId = '', adAccountId = '', paidIdentity = null, version = '202609', tier = 'standard', fetchImpl = fetch, timeoutMs = 15_000,
 } = {}) {
   const development = tier === 'development';
   const organization = numeric(String(organizationId ?? '').replace(/^urn:li:organization:/, ''));
-  const account = numeric(String(adAccountId ?? '').replace(/^urn:li:sponsoredAccount:/, ''));
+  const dedicated = linkedinPaidIdentity(paidIdentity);
+  const paidOrganization = dedicated?.organization ?? organization;
+  const account = dedicated?.account ?? numeric(String(adAccountId ?? '').replace(/^urn:li:sponsoredAccount:/, ''));
   const org = organization ? `urn:li:organization:${organization}` : null;
+  const paidOrg = paidOrganization ? `urn:li:organization:${paidOrganization}` : null;
   const accountUrn = account ? `urn:li:sponsoredAccount:${account}` : null;
   const apiVersion = /^20\d{4}$/.test(version) ? version : '202609';
   // One credential per LinkedIn app: the Page's, and the ad account's when it has an app of its own.
@@ -232,16 +259,16 @@ export function linkedinClient({
   const bareId = (value, prefix) => numeric(String(value ?? '').replace(prefix, ''));
 
   /** Uploads an approved brand image for the organization and returns its URN, or null when it cannot (the post then goes without). */
-  async function uploadImage(imageUrl, auth, signal) {
+  async function uploadImage(imageUrl, auth, signal, owner = org) {
     let source;
     try { source = new URL(imageUrl); } catch { return null; }
-    if (source.protocol !== 'https:' || source.username || source.password || !org) return null;
+    if (source.protocol !== 'https:' || source.username || source.password || !owner) return null;
     try {
       const image = await fetchImpl(source.toString(), { redirect: 'error', signal: timeout(signal) });
       const type = String(image.headers?.get?.('content-type') ?? '').split(';')[0].trim().toLowerCase();
       if (!image.ok || !['image/jpeg', 'image/png', 'image/gif'].includes(type)) { await image.body?.cancel?.().catch(() => {}); return null; }
       const bytes = await readBytes(image, imageLimit);
-      const started = await call('POST', 'images', { query: 'action=initializeUpload', auth, signal, body: { initializeUploadRequest: { owner: org } } });
+      const started = await call('POST', 'images', { query: 'action=initializeUpload', auth, signal, body: { initializeUploadRequest: { owner } } });
       const { uploadUrl, image: urn } = started.data?.value ?? {};
       const target = new URL(String(uploadUrl ?? ''));
       if (target.protocol !== 'https:' || !linkedinHost(target.hostname) || !imageUrn(urn)) return null;
@@ -363,10 +390,49 @@ export function linkedinClient({
     })).filter(item => item.urn);
   }
 
+  // Resolve both professional facets from LinkedIn's own standardized entities, not guessed IDs.
+  const audienceFacetCache = new Map();
+  async function namedFacet(name, labels, urnType, signal) {
+    const facet = facetUrn(name);
+    if (!audienceFacetCache.has(name)) {
+      const data = await get('adTargetingEntities', `q=adTargetingFacet&queryVersion=QUERY_USES_URNS&facet=${enc(facet)}&locale=(language:en,country:US)`, { signal, auth: adsAuth });
+      if (!Array.isArray(data?.elements)) throw failure('linkedin_audience_unresolved');
+      const resolved = labels.map(aliases => {
+        const matches = data.elements.filter(item => item?.facetUrn === facet && aliases.includes(String(item.name ?? '').trim().toLowerCase()) && new RegExp('^urn:li:' + urnType + ':[0-9]{1,20}$').test(item.urn ?? ''));
+        if (matches.length !== 1) throw failure('linkedin_audience_unresolved');
+        return matches[0].urn;
+      });
+      if (new Set(resolved).size !== labels.length) throw failure('linkedin_audience_unresolved');
+      audienceFacetCache.set(name, resolved);
+    }
+    return audienceFacetCache.get(name);
+  }
+  async function intelAudienceCriteria(states, signal) {
+    if (!dedicated || states?.length !== 1 || states[0]?.code !== 'PA' || states[0]?.name !== 'Pennsylvania') throw failure('linkedin_audience_unresolved');
+    const [locations, seniorities, functions] = await Promise.all([
+      geoUrns(states, signal),
+      namedFacet('seniorities', [['director'], ['vp', 'vice president'], ['cxo', 'c-suite'], ['partner'], ['owner']], 'seniority', signal),
+      namedFacet('jobFunctions', [['marketing'], ['business development']], 'function', signal),
+    ]);
+    return { include: { and: [
+      { or: { [facetUrn('locations')]: locations } },
+      { or: { [facetUrn('interfaceLocales')]: ['urn:li:locale:en_US'] } },
+      { or: { [facetUrn('industries')]: ['urn:li:industry:14'] } },
+      { or: { [facetUrn('seniorities')]: seniorities, [facetUrn('jobFunctions')]: functions } },
+    ] } };
+  }
+  async function countIntelAudience(criteria, signal) {
+    // Rest.li targetingCriteriaV2 retains OR across different facets in a single clause.
+    const and = criteria.include.and.map(clause => `(or:(${Object.entries(clause.or).map(([key, values]) => `${enc(key)}:List(${values.map(enc).join(',')})`).join(',')}))`).join(',');
+    const data = await get('audienceCounts', `q=targetingCriteriaV2&targetingCriteria=(include:(and:List(${and})))`, { signal, auth: adsAuth });
+    const total = data?.elements?.length === 1 ? data.elements[0]?.total : null;
+    if (!Number.isSafeInteger(total) || total < 300) throw failure('linkedin_audience_too_small_or_unverified');
+    return total;
+  }
   const client = {
     configured,
     tier: development ? 'development' : 'standard',
-    ids: { organization, account },
+    ids: { organization, account, ...(dedicated ? { paidOrganization } : {}) },
     prepareVideo, readVideo, publishVideo,
 
     /** Read-only setup check; publishing and ad changes retain their normal approval path. */
@@ -390,6 +456,12 @@ export function linkedinClient({
       return { role, canCreateCampaigns: campaignRoles.includes(role) };
     },
 
+    async verifyIntelAudience({ states }, { signal } = {}) {
+      needAds();
+      const criteria = await intelAudienceCriteria(states, signal);
+      return { audience: intelExecutiveMarketingAudience, total: await countIntelAudience(criteria, signal) };
+    },
+
     /** Account status and serving holds are independent of OAuth scope and the account user's role. */
     async adAccountStatus({ signal } = {}) {
       needAds();
@@ -399,8 +471,10 @@ export function linkedinClient({
       const status = ['ACTIVE', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'].includes(data?.status) ? data.status : null;
       const currency = typeof data?.currency === 'string' && /^[A-Z]{3}$/.test(data.currency) ? data.currency : null;
       const accountMatches = String(data?.id ?? '') === account;
+      const organizationMatches = data?.reference === paidOrg;
       return { status, holds, currency, test: data?.test === true, accountMatches,
-        ready: accountMatches && status === 'ACTIVE' && currency === 'USD' && data?.test === false && holds.length === 1 && holds[0] === 'RUNNABLE' };
+        ...(dedicated ? { accountId: account, organizationId: paidOrganization, organizationMatches } : {}),
+        ready: accountMatches && (!dedicated || organizationMatches) && status === 'ACTIVE' && currency === 'USD' && data?.test === false && holds.length === 1 && holds[0] === 'RUNNABLE' };
     },
 
     /** Read every relevant provider page before the one-time December flight. An unread or truncated inventory is not clearance. */
@@ -443,7 +517,7 @@ export function linkedinClient({
 
     /** A bounded, read-only readiness receipt, usable in background jobs as well as Settings. */
     async advertisingReadiness({ signal } = {}) {
-      if (!configured.ads || !org) return { ready: false, code: 'linkedin_not_configured' };
+      if (!configured.ads || !paidOrg) return { ready: false, code: 'linkedin_not_configured' };
       const checked = await Promise.allSettled([client.adAccountStatus({ signal }), client.adAccountRole({ signal }), client.adTokenStatus({ signal })]);
       if (signal?.aborted) signal.throwIfAborted();
       const summary = checked.map(item => item.status === 'fulfilled' ? item.value : { code: /^linkedin_[a-z_]{1,40}$/.test(item.reason?.code ?? '') ? item.reason.code : 'linkedin_unavailable' });
@@ -668,10 +742,12 @@ export function linkedinClient({
      * targeting (a state, a matched company list) in Campaign Manager and starts it there. `endAt` (a launch the owner handed over) ends
      * both then, so they can never spend past their month.
      */
-    async createCampaign({ name, dailyBudgetCents, totalBudgetCents = null, currency = 'USD', startAt, endAt = null, states = [] }, { signal } = {}) {
+    async createCampaign({ name, dailyBudgetCents, totalBudgetCents = null, currency = 'USD', startAt, endAt = null, states = [], expectedPaidIdentity = null, audience = null }, { signal } = {}) {
       needAds();
-      // Sponsored Content requires its beneficiary organization even when ads use a separate token.
-      if (!org) throw failure('linkedin_not_configured');
+      // Verify the dedicated account's beneficiary before any campaign write, without changing organic Page publishing.
+      if (!paidOrg) throw failure('linkedin_not_configured');
+      if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
+      if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       if (!Number.isInteger(dailyBudgetCents) || dailyBudgetCents < 1000 || !/^[A-Z]{3}$/.test(currency)) throw failure('linkedin_invalid_request');
       const start = Number.isFinite(Date.parse(startAt ?? '')) ? Date.parse(startAt) : Date.now() + 86_400_000;
       const end = endAt === null ? null : Date.parse(endAt);
@@ -681,7 +757,16 @@ export function linkedinClient({
       if (currency === 'USD' && totalBudgetCents !== null && totalBudgetCents < 10000) throw failure('linkedin_budget_minimum');
       // Limited to the roster's states (team review 2026-11-17, stage 6), each found through LinkedIn's own location lookup before anything
       // is created: a state it cannot name stops the campaign rather than letting it run nationwide.
-      const locations = states.length ? await geoUrns(states, signal) : ['urn:li:geo:103644278'];
+      if (audience !== null && audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
+      const narrow = audience === intelExecutiveMarketingAudience;
+      const locations = narrow ? null : (states.length ? await geoUrns(states, signal) : ['urn:li:geo:103644278']);
+      const targetingCriteria = narrow ? await intelAudienceCriteria(states, signal) : { include: { and: [
+        { or: { [facetUrn('locations')]: locations } },
+        { or: { [facetUrn('interfaceLocales')]: ['urn:li:locale:en_US'] } },
+        { or: { [facetUrn('industries')]: ['urn:li:industry:14'] } },
+        { or: { [facetUrn('seniorities')]: ['urn:li:seniority:5', 'urn:li:seniority:6', 'urn:li:seniority:7', 'urn:li:seniority:8', 'urn:li:seniority:9', 'urn:li:seniority:10'] } },
+      ] } };
+      if (narrow) await countIntelAudience(targetingCriteria, signal);
       const runSchedule = end === null ? { start } : { start, end };
       const group = await call('POST', `adAccounts/${account}/adCampaignGroups`, { signal, auth: adsAuth, body: {
         account: accountUrn, name: name.slice(0, 100), status: 'DRAFT', runSchedule,
@@ -690,16 +775,11 @@ export function linkedinClient({
       if (!groupId) throw failure('linkedin_unconfirmed');
       const amount = (dailyBudgetCents / 100).toFixed(2);
       const campaign = await call('POST', `adAccounts/${account}/adCampaigns`, { signal, auth: adsAuth, body: {
-        account: accountUrn, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`, associatedEntity: org,
+        account: accountUrn, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`, associatedEntity: paidOrg,
         name: name.slice(0, 100), status: 'DRAFT', type: 'SPONSORED_UPDATES',
         objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', dailyBudget: { amount, currencyCode: currency },
         locale: { country: 'US', language: 'en' }, offsiteDeliveryEnabled: false, runSchedule,
-        targetingCriteria: { include: { and: [
-          { or: { 'urn:li:adTargetingFacet:locations': locations } },
-          { or: { 'urn:li:adTargetingFacet:interfaceLocales': ['urn:li:locale:en_US'] } },
-          { or: { 'urn:li:adTargetingFacet:industries': ['urn:li:industry:14'] } },
-          { or: { 'urn:li:adTargetingFacet:seniorities': ['urn:li:seniority:5', 'urn:li:seniority:6', 'urn:li:seniority:7', 'urn:li:seniority:8', 'urn:li:seniority:9', 'urn:li:seniority:10'] } },
-        ] } },
+        ...(narrow ? { audienceExpansionEnabled: false } : {}), targetingCriteria,
       } });
       const id = bareId(campaign.id, /^urn:li:sponsoredCampaign:/);
       if (!id) throw failure('linkedin_unconfirmed');
@@ -707,9 +787,17 @@ export function linkedinClient({
     },
 
     /** Starts a draft campaign group and campaign once the campaign's first ad is in it: the group, then the campaign. Used only for a launch the owner handed over. */
-    async startCampaign({ campaignGroupId, campaignId: id }, { signal } = {}) {
+    async startCampaign({ campaignGroupId, campaignId: id, expectedPaidIdentity = null, audience = null, states = [] }, { signal } = {}) {
       needAds();
       if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? ''))) throw failure('linkedin_invalid_request');
+      if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
+      if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
+      if (audience !== null) {
+        if (audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
+        const expected = canonicalTargeting(await intelAudienceCriteria(states, signal));
+        const saved = await get(`adAccounts/${account}/adCampaigns/${id}`, '', { signal, auth: adsAuth });
+        if (!expected || String(saved?.id ?? '') !== String(id) || saved.account !== accountUrn || saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg || saved.status !== 'DRAFT' || saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false || canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_audience_changed');
+      }
       const active = { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'PARTIAL_UPDATE' }, body: { patch: { $set: { status: 'ACTIVE' } } } };
       await call('POST', `adAccounts/${account}/adCampaignGroups/${campaignGroupId}`, active);
       await call('POST', `adAccounts/${account}/adCampaigns/${id}`, active);
@@ -726,14 +814,17 @@ export function linkedinClient({
       return { received: 1 };
     },
 
-    async createAd({ adsetId, message, headline, description, link, imageHash = null, imageUrl = null }, { signal } = {}) {
+    async createAd({ adsetId, message, headline, description, link, imageHash = null, imageUrl = null, expectedPaidIdentity = null }, { signal } = {}) {
       needAds();
-      if (!org) throw failure('linkedin_not_configured');
+      if (!paidOrg) throw failure('linkedin_not_configured');
+      if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
+      if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       const campaign = campaignId(adsetId);
-      const thumbnail = imageUrn(imageHash) ?? (imageUrl ? await uploadImage(imageUrl, adsAuth, signal) : null);
+      const thumbnail = imageUrn(imageHash) ?? (imageUrl ? await uploadImage(imageUrl, adsAuth, signal, paidOrg) : null);
+      if (dedicated && imageUrl && !thumbnail) throw failure('linkedin_image_unavailable');
       // The sponsored-only post is the ad account's work, so it goes with the ad account's credential.
       const post = await call('POST', 'posts', { signal, auth: adsAuth, body: {
-        author: org, commentary: littleText(message), visibility: 'PUBLIC',
+        author: paidOrg, commentary: littleText(message), visibility: 'PUBLIC',
         distribution: { feedDistribution: 'NONE', targetEntities: [], thirdPartyDistributionChannels: [] },
         content: { article: { source: link, title: headline, description, ...(thumbnail ? { thumbnail } : {}) } },
         adContext: { dscAdAccount: accountUrn, dscStatus: 'ACTIVE' }, lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: true,

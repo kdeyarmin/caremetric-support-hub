@@ -241,6 +241,10 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
     'social.ad_create': async execution => {
       const input = execution.input ?? {};
       if (onLinkedIn(input)) readyLinkedIn('ads'); else ready('ads');
+      const ids = onLinkedIn(input) ? li.ids : null;
+      const dedicatedIdentity = ids?.paidOrganization ? `${ids.account}:${ids.paidOrganization}` : null;
+      if ((input.linkedinPaidIdentity && input.linkedinPaidIdentity !== dedicatedIdentity) ||
+        (dedicatedIdentity && (input.product !== 'caremetric-intel' || !input.creativeAssetId))) throw failure('linkedin_identity_changed');
       const validSet = onLinkedIn(input) ? /^\d{1,30}$/.test(input.adsetId ?? '') : Boolean(metaId(input.adsetId));
       if (!validSet || !ctas.has(input.callToAction) || !/^https:\/\//.test(input.link ?? '')) throw failure('invalid_ad');
       // The same lengths the ad was proposed under: LinkedIn's for a LinkedIn ad, Meta's otherwise (content.mjs `limits`).
@@ -267,7 +271,8 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       await stillHandedOver(execution);
       const created = await careful(execution, () => (onLinkedIn(input) ? li : meta).createAd({ adsetId: input.adsetId, name: String(input.name ?? 'CareMetric ad'), message: input.message, headline: input.headline,
         description: input.description, link: input.link, imageHash: typeof input.imageHash === 'string' ? input.imageHash : null,
-        imageUrl: /^https:\/\//.test(input.imageUrl ?? '') ? input.imageUrl : null, callToAction: input.callToAction }));
+        imageUrl: /^https:\/\//.test(input.imageUrl ?? '') ? input.imageUrl : null, callToAction: input.callToAction,
+        ...(dedicatedIdentity ? { expectedPaidIdentity: dedicatedIdentity } : {}) }));
       await markLive(input, created.id);
       return { created: true, id: created.id };
     },
