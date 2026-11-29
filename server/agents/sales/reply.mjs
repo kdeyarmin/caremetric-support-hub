@@ -59,7 +59,7 @@ function skipReason(snapshot, payload) {
  * `context` is `(communicationId, messageId) => raw | null` (context.mjs) and `contextOn` the owner's switch with the database's feature,
  * read for each message; either missing keeps the reply to the conversation alone.
  */
-export function salesReplyHandler({ store, notifier = null, drafting: draftingOption = null, answers = false, marketed = null, context = null, contextOn = () => false, log = line => console.warn(line) }) {
+export function salesReplyHandler({ store, notifier = null, drafting: draftingOption = null, answers = false, marketed = null, context = null, contextOn = () => false, log = line => console.warn(line) , resolutionFirst = false }) {
   /** The prospect's account context, or null: off, not a growth prospect, or the database could not answer (the reply goes on without). */
   async function accountFor(payload) {
     if (typeof context !== 'function' || contextOn() !== true) return null;
@@ -140,9 +140,9 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
       if (await store.notificationCount({ prefix: 'sales:draft:', channel: 'email', since }) >= dailyDraftAlerts) return 'capped';
       const results = await notifier.send({
         severity: 'info',
-        subject: sent ? `Answered CM-${snapshot.reference}, a ${products[payload.product]} prospect` : `Reply drafted for CM-${snapshot.reference}, a ${products[payload.product]} prospect`,
+        subject: sent ? `Answer approved to send for CM-${snapshot.reference}, a ${products[payload.product]} prospect` : `Reply drafted for CM-${snapshot.reference}, a ${products[payload.product]} prospect`,
         body: sent
-          ? `The Sales Executive answered CM-${snapshot.reference} on its own, from the fact sheet, the sales playbook and your published guides.\n\nOpen the conversation in Communications to read it. Anything that needs you personally is still left for you.`
+          ? `The Sales Executive approved an answer to CM-${snapshot.reference} from the fact sheet, the sales playbook and your published guides. Delivery is still pending.\n\nOpen the conversation in Communications to read it. Anything that needs you personally is still left for you.`
           : `The Sales Executive drafted an answer to CM-${snapshot.reference} from the fact sheet, the sales playbook and your published guides.\n\nOpen the AI team to read it and approve it. Nothing has been sent to the prospect.`,
         dedupeKey: `sales:draft:${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference,
         // A drafted answer waits with the other approvals for the end-of-day summary; one answered on its own is news.
@@ -210,6 +210,17 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
     if (template) {
       outcome = await propose({ task, snapshot, route, body, template, intent: asked.intent ?? null, payload, sources: asked.sources ?? [] });
       if (template === 'drafted' && ['proposed', 'answer_proposed', 'answer_approved'].includes(outcome)) alert = await tellOwner({ task, snapshot, payload, now, sent: outcome === 'answer_approved' });
+    }
+    if (resolutionFirst && task.agent?.autonomy === 'act' && !alert && !['answer_approved', 'already_proposed'].includes(outcome) && notifier) {
+      // Concierge deferred its routine intake alert. The Sales Executive must report a genuine blocker,
+      // including a fixed acknowledgment or a missing guide, instead of silently returning owner_only.
+      try {
+        const results = await notifier.send({ severity: 'warning', attention: 'decision',
+          subject: `CM-${snapshot.reference}: sales response needs a decision`,
+          body: `The Sales Executive reviewed this prospect's message. The answer could not be sent automatically (${asked.state}; ${outcome}). Review the specific exception in the AI team or Communications. No delivery is claimed.`,
+          dedupeKey: `sales:exception:${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference });
+        alert = results.map(item => `${item.channel}:${item.delivery}`).join(',');
+      } catch { log(JSON.stringify({ event: 'hub_agent_sales_alert_unsent', task_id: task.id })); }
     }
     // An answer waits like a reply: for the owner, or for the drain that sends it once approved on its own.
     const proposed = ['proposed', 'already_proposed', 'answer_proposed', 'answer_approved'].includes(outcome);
