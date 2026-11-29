@@ -5,7 +5,7 @@ import { billingCommandSchema, localBillingActions, entitlementRequestSchema, us
 import { customerBillingWorkspace } from '../src/billing/customerBillingProtocol.ts';
 import { stripeClient, StripeError, STRIPE_ACCOUNT_ID, verifyStripeSignature, eventTarget, retrievePaths, normalizers, withAllSubscriptionItems } from './stripe.mjs';
 import { customerBillingService } from './customer-billing.mjs';
-import { createIntelFixedIntro, fixedOfferMetadata, reconcileFixedIntroInvoice } from './intel-fixed-intro.mjs';
+import { createIntelFixedIntro, fixedOfferMetadata, fixedActive, reconcileFixedIntroInvoice } from './intel-fixed-intro.mjs';
 import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowLoaded, foundersFollowProducts, foundersMetadata } from './founders-sale.mjs';
 import { FOR_PLAN_KEY, appCatalogSources, deterministicKey, parseAppCatalog, planCatalogSync } from './app-catalog-sync.mjs';
 import { useAppCatalogFacts } from './agents/content/facts.mjs';
@@ -670,7 +670,10 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       // Stripe lists a subscription with its first ten items only; the old price may be further down.
       let subscription;
       try { subscription = await withAllSubscriptionItems(live, listed); } catch { failed++; continue; }
+      let protectedOffer;
+      try { protectedOffer = fixedActive(subscription, Math.floor(now()/1000)); } catch { failed++; continue; }
       for (const item of subscription.items.data.filter(entry => (entry.price?.id ?? entry.price) === from)) {
+        if (protectedOffer?.price === from) continue; // preserve the contracted rate and renewal identity
         try {
           await live.post(`/v1/subscription_items/${item.id}`, { price: to, quantity: item.quantity,
             proration_behavior: prorate ? 'create_prorations' : 'none' }, { idempotencyKey: keyFor(item) });
