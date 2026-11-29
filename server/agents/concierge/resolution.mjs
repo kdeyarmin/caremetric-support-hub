@@ -22,3 +22,13 @@ export function ownerException({ reply, draft, category, channel, senderVerified
   if (reply === 'answer_proposed' || reply === 'proposed') return 'The response requires approval under the current authorization rules.';
   return 'The team could not establish a safe, authorized automatic resolution.';
 }
+
+/** No user-provided destination or instruction ever determines the specialist. */
+export function specialistFor({ category, sender, channel, channelEnabled, route }) {
+  if (category === 'outage') return { agentKey: 'platform_engineer', category: 'outage' };
+  if (['urgent','legal','security'].includes(category)) return null;
+  if (sender || category === 'auto_reply') return { agentKey: 'chief_of_staff', category: 'business_notice' };
+  if (['billing','cancellation'].includes(category)) return { agentKey: 'account_manager', category };
+  if (!channelEnabled || !route || ['sms','phone'].includes(channel)) return { agentKey: 'support_concierge', category: 'channel_review' };
+  return null;
+}
