@@ -495,6 +495,24 @@ describe('LinkedIn paid authorization diagnostics', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('distinguishes provider billing holds, test accounts and verified production readiness', async () => {
+    let account = { id: 5080001, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['BILLING_HOLD'] };
+    const fetchImpl = vi.fn(async url => {
+      const pathname = new URL(url).pathname;
+      if (pathname === '/rest/adAccounts/5080001') return json(account);
+      if (pathname === '/rest/adAccountUsers') return json({ elements: [{ account: 'urn:li:sponsoredAccount:5080001', role: 'CAMPAIGN_MANAGER' }] });
+      if (pathname === '/oauth/v2/introspectToken') return json({ active: true, client_id: 'ads-app', scope: 'rw_ads,r_ads_reporting' });
+      return json({}, 404);
+    });
+    const li = client(fetchImpl, { adsToken: 'separate-ad-test-token', adsClientId: 'ads-app', adsClientSecret: 'ads-secret' });
+    expect(await li.advertisingReadiness()).toMatchObject({ ready: false, code: 'linkedin_account_not_ready', account: { holds: ['BILLING_HOLD'] } });
+    account = { ...account, servingStatuses: ['RUNNABLE'], test: true };
+    expect(await li.advertisingReadiness()).toMatchObject({ ready: false });
+    account = { ...account, test: false };
+    expect(await li.advertisingReadiness()).toMatchObject({ ready: true, code: null, role: { canCreateCampaigns: true }, scopes: { canWrite: true, canReport: true } });
+    expect(fetchImpl.mock.calls.every(([url, init]) => init.method === 'GET' || url === 'https://www.linkedin.com/oauth/v2/introspectToken')).toBe(true);
+  });
+
   it('renews an expired advertising token once across concurrent role and scope checks, then verifies the replacement', async () => {
     const adsToken = 'separate-ad-test-token';
     const replacement = 'renewed-advertising-token-test';
