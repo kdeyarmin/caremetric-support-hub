@@ -410,6 +410,12 @@ describe('retired Intel agency market report (issue #334)', () => {
       expect(textProblems(text, { product: 'intel' }), text).not.toContain('retired_report_offer');
     }
   });
+  it('allows personalized outreach about a report already prepared, including signed report links', () => {
+    const prepared = 'I put together a free market report for your agency from Medicare data. It opens as a PDF, with nothing to sign up for:\\nhttps://www.caremetricintel.com/report/synthetic.case';
+    expect(textProblems(prepared, { product: 'intel' })).not.toContain('retired_report_offer');
+    expect(textProblems('A market report for your agency', { product: 'intel' })).not.toContain('retired_report_offer');
+    expect(textProblems('Request a free market review for your agency.', { product: 'intel' })).toContain('retired_report_offer');
+  });
   it('refuses the retired offer when drafting and again before publishing an Intel article', () => {
     const before = 'Medicare data can show where to look.';
     expect(referralDraft.body).toContain(before);
