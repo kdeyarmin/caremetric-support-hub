@@ -64,7 +64,7 @@ describe('CareMetric Intel\'s published feature catalog', () => {
     const report = features.find(feature => feature.name === 'Free county report');
     // The current feature page summarizes the report flow; the county-report form separately requests the email address.
     expect(report.does).toMatch(/anyone can choose a state and a county(?:, enter an email address)? and get a PDF by email/);
-    expect(report.does).toContain('the nursing homes, home health agencies, hospices and personal care and assisted living homes located in the county');
+    expect(report.does).toMatch(/the nursing homes, home health agencies, hospices and personal care and assisted living homes located (?:in the county|there)\./);
     expect(features.some(feature => /market review/i.test(feature.name))).toBe(false);
     expect(featuresText('caremetric-intel')).not.toMatch(/type a home health or hospice CCN|market review/i);
   });

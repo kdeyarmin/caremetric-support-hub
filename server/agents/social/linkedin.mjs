@@ -403,6 +403,44 @@ export function linkedinClient({
         ready: accountMatches && status === 'ACTIVE' && currency === 'USD' && data?.test === false && holds.length === 1 && holds[0] === 'RUNNABLE' };
     },
 
+    /** Read every relevant provider page before the one-time December flight. An unread or truncated inventory is not clearance. */
+    async decemberFlightInventory({ signal } = {}) {
+      needAds();
+      const from = Date.parse('2026-12-01T05:00:00Z');
+      const until = Date.parse('2027-01-01T05:00:00Z');
+      const inspect = async (resource, groups) => {
+        let token = null, blockers = 0, checked = 0;
+        const seen = new Set();
+        for (let page = 0; page < 10; page++) {
+          const data = await get(`adAccounts/${account}/${resource}`, `q=search&search=(status:(values:List(ACTIVE,DRAFT,PAUSED,ARCHIVED,CANCELED)))&pageSize=100${token ? `&pageToken=${enc(token)}` : ''}`, { signal, auth: adsAuth });
+          if (!Array.isArray(data?.elements)) throw failure('linkedin_inventory_unread');
+          for (const item of data.elements) {
+            if (item?.test === true) continue;
+            checked++;
+            const start = item?.runSchedule?.start;
+            const end = item?.runSchedule?.end;
+            const name = typeof item?.name === 'string' ? item.name : '';
+            const active = ['ACTIVE', 'PAUSED'].includes(item?.status);
+            // LinkedIn provides a default group; an active group is not a campaign. A draft group may be a partial prior create.
+            if (!['ACTIVE','DRAFT','PAUSED','ARCHIVED','CANCELED'].includes(item?.status) || item.status === 'DRAFT' || /2026-12/.test(name) ||
+                (!groups && active && (!Number.isFinite(start) || (start < until && (!Number.isFinite(end) || end >= from))))) blockers++;
+          }
+          token = data?.metadata?.nextPageToken;
+          if (!token) return { checked, blockers };
+          if (typeof token !== 'string' || token.length > 4096 || seen.has(token)) throw failure('linkedin_inventory_unread');
+          seen.add(token);
+        }
+        throw failure('linkedin_inventory_unread');
+      };
+      try {
+        const [groups, campaigns] = await Promise.all([inspect('adCampaignGroups', true), inspect('adCampaigns', false)]);
+        return { clear: groups.blockers === 0 && campaigns.blockers === 0, groups, campaigns };
+      } catch (error) {
+        if (signal?.aborted) signal.throwIfAborted();
+        return { clear: false, code: /^linkedin_[a-z_]{1,40}$/.test(error?.code ?? '') ? error.code : 'linkedin_inventory_unread' };
+      }
+    },
+
     /** A bounded, read-only readiness receipt, usable in background jobs as well as Settings. */
     async advertisingReadiness({ signal } = {}) {
       if (!configured.ads || !org) return { ready: false, code: 'linkedin_not_configured' };
@@ -411,7 +449,8 @@ export function linkedinClient({
       const summary = checked.map(item => item.status === 'fulfilled' ? item.value : { code: /^linkedin_[a-z_]{1,40}$/.test(item.reason?.code ?? '') ? item.reason.code : 'linkedin_unavailable' });
       const [accountStatus, role, scopes] = summary;
       const code = accountStatus.code || role.code || scopes.code || (!accountStatus.ready ? 'linkedin_account_not_ready' : !role.canCreateCampaigns ? 'linkedin_account_role' : !scopes.verified ? 'linkedin_scopes_unverified' : !scopes.active ? 'linkedin_token_invalid' : !scopes.canWrite || !scopes.canReport ? 'linkedin_missing_scopes' : null);
-      return { ready: code === null, code, account: accountStatus, role, scopes };
+      const inventory = code === null ? await client.decemberFlightInventory({ signal }) : null;
+      return { ready: code === null, code, account: accountStatus, role, scopes, inventory };
     },
 
     /** OAuth token introspection is read-only; never return a token, secret, or raw provider response. */
