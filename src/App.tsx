@@ -61,6 +61,7 @@ import { Communications } from "./support/Communications";
 import { channels, conversationStatuses, type Channel, type CommunicationsClient, type ConversationStatus } from "./support/communicationsClient";
 import { ChatPanel } from "./support/ChatPanel";
 import { KnowledgeCoverage } from "./support/KnowledgeCoverage";
+import { ReviewedArticleCorrection, reviewedArticleKey } from "./support/ReviewedArticleCorrection";
 import { demoCommunicationsClient } from "./support/demoCommunications";
 import { PhoneRegistry } from "./support/PhoneRegistry";
 import { HelpArticlePage } from "./support/HelpArticle";
@@ -954,6 +955,7 @@ function KnowledgePage({ data }: { data: HubData }) {
     <>
       <PageHeading eyebrow="Canonical knowledge" title="One answer, wherever customers need it." description="Publish shared core guidance once, then add small product or industry overlays only when the workflow truly differs." />
       {isSupportStaff(data.actor.role) && <KnowledgeCoverage products={data.products} content={data.content} selectedProductId={productId} onSelect={setProductId} />}
+      {data.actor.role === "platform_admin" && !config.demoMode && selected?.contentKey === reviewedArticleKey && <ReviewedArticleCorrection key={selected.contentKey} />}
       <section className="library-toolbar panel">
         <label className="search-box large"><Search size={18} /><input aria-label="Search knowledge articles" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search articles, workflows, and questions" /></label>
         <select aria-label="Filter knowledge by product" value={productId} onChange={(event) => setProductId(event.target.value)}><option value="all">All products</option>{data.products.filter(product => isHubAdminApp(product.slug) || product.id === productId).map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select>
