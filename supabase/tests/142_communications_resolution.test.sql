@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(16);
 -- The test admin cannot set session authorization; replace only inside this rollback fixture.
 create or replace function private.require_hub_app_server() returns void
 language plpgsql stable set search_path = '' as $$ begin return; end; $$;
@@ -32,5 +32,35 @@ select ok(not (items @> '[{"messageId":"a1421000-0000-4000-8000-000000000004"}]'
 select ok(not (items @> '[{"messageId":"a1421000-0000-4000-8000-000000000005"}]'),'uncertain delivery never replayed') from recovery_142;
 select ok(jsonb_array_length(private.agent_concierge_recovery_pending(1,array['email'])) <= 1,'bounded recovery');
 select ok(private.communications_resolution_waiting(8,20) ? 'ownerCount','owner exceptions separated from workforce work');
+-- Confirmed acknowledgment: the existing thread head becomes the draft's basis, never the older inbound.
+update private.agents set status='active',autonomy='act' where key='support_concierge';
+insert into private.communications(id,channel,source_system,source_key,subject,status,contact_email)
+values ('a1420000-0000-4000-8000-000000000006','email','hub.email','u142-6','Synthetic acknowledgment','waiting','ack@example.test');
+insert into private.communication_messages(id,communication_id,direction,body,delivery,created_at,sender_verified)
+values ('a1421000-0000-4000-8000-000000000006','a1420000-0000-4000-8000-000000000006','inbound','How do I get started?','received',now()-interval '3 hours',true);
+insert into private.agent_actions(agent_key,kind,target_kind,target_id,preview,input,status,request_key)
+values ('support_concierge','communication.acknowledge','communication','CM-142','Hello',
+jsonb_build_object('communicationId','a1420000-0000-4000-8000-000000000006','reference',142,'channel','email','route','email',
+'basedOnMessageId','a1421000-0000-4000-8000-000000000006','template','standard','classification','{"category":"general","phi":false}'::jsonb,
+'body',E'Hello,\\n\\nThank you for contacting CareMetric Support. We have your message and a member of our team will review it and reply here.'),
+'executed','a1423000-0000-4000-8000-000000000006');
+insert into private.communication_messages(id,communication_id,direction,body,delivery,delivery_channel,request_key,created_at)
+values ('a1424000-0000-4000-8000-000000000006','a1420000-0000-4000-8000-000000000006','outbound','Acknowledged','sent','email','a1423000-0000-4000-8000-000000000006',now()-interval '2 hours');
+select ok(private.agent_concierge_ack_pending(50,array['email']) @> '[{"messageId":"a1421000-0000-4000-8000-000000000006","agentKey":"support_concierge"}]', 'confirmed acknowledgment creates follow-up work');
+select is(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006')->>'headMessageId',
+'a1424000-0000-4000-8000-000000000006','second attempt binds to actual acknowledged head');
+update private.communication_messages set sender_verified=null where id='a1421000-0000-4000-8000-000000000006';
+select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'unverified historical sender cannot follow up');
+update private.communication_messages set sender_verified=true where id='a1421000-0000-4000-8000-000000000006';
+update private.communication_messages set delivery='unknown' where id='a1424000-0000-4000-8000-000000000006';
+select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'unknown acknowledgment delivery cannot follow up');
+update private.communication_messages set delivery='sent' where id='a1424000-0000-4000-8000-000000000006';
+insert into private.agent_tasks(agent_key,kind,request_key,status)
+values ('support_concierge','concierge.communication','communication-followup:a1421000-0000-4000-8000-000000000006','queued');
+select ok(not (private.agent_concierge_ack_pending(50,array['email']) @> '[{"messageId":"a1421000-0000-4000-8000-000000000006"}]'),'follow-up task queued at most once');
+insert into private.communication_messages(communication_id,direction,body,delivery,created_at)
+values ('a1420000-0000-4000-8000-000000000006','note','Staff intervened','recorded',now()-interval '1 hour');
+select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'staff intervention stops automatic follow-up');
+select ok(not has_function_privilege('authenticated','private.agent_communication_followup_snapshot(uuid,uuid)','execute'),'follow-up snapshot is server only');
 select * from finish();
 rollback;
