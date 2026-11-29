@@ -484,6 +484,32 @@ describe('the founder\'s own profile', () => {
   });
 });
 
+describe('LinkedIn paid authorization diagnostics', () => {
+  it('does not borrow a Page token or secret for a separate advertising app', async () => {
+    const fetchImpl = vi.fn();
+    const disconnected = linkedinClient({ token, clientId: 'page-app', clientSecret: 'page-secret', adsClientId: 'ads-app', adAccountId: '5080001', organizationId: org, fetchImpl });
+    expect(disconnected.configured).toMatchObject({ page: true, ads: false });
+    await expect(disconnected.adTokenStatus()).rejects.toMatchObject({ code: 'linkedin_not_configured' });
+    const connected = linkedinClient({ token, clientId: 'page-app', clientSecret: 'page-secret', adsClientId: 'ads-app', adsToken: 'separate-ad-test-token', adAccountId: '5080001', fetchImpl });
+    expect(await connected.adTokenStatus()).toEqual({ verified: false, reason: 'app_credentials_missing' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('only introspects the advertising token with its own app and returns boolean scope evidence', async () => {
+    const fetchImpl = vi.fn(async () => json({ active: true, client_id: 'ads-app', scope: 'r_ads,r_ads_reporting', token: 'not-for-output' }));
+    const li = linkedinClient({ token, clientId: 'page-app', clientSecret: 'page-secret', adsClientId: 'ads-app', adsClientSecret: 'ads-secret', adsToken: 'separate-ad-test-token', adAccountId: '5080001', fetchImpl });
+    expect(await li.adTokenStatus()).toEqual({ verified: true, active: true, canWrite: false, canReport: true });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://www.linkedin.com/oauth/v2/introspectToken');
+    expect(init.method).toBe('POST');
+    expect(Object.fromEntries(new URLSearchParams(init.body))).toEqual({ token: 'separate-ad-test-token', client_id: 'ads-app', client_secret: 'ads-secret' });
+    fetchImpl.mockImplementation(async () => json({ active: true, client_id: 'ads-app', scope: 'rw_ads,r_ads_reporting' }));
+    expect(await li.adTokenStatus()).toEqual({ verified: true, active: true, canWrite: true, canReport: true });
+    fetchImpl.mockImplementation(async () => json({ active: false }));
+    expect(await li.adTokenStatus()).toEqual({ verified: true, active: false, canWrite: false, canReport: false });
+  });
+});
+
 describe('new campaigns and lead reports on LinkedIn', () => {
   it('requires the sponsored organization before making a campaign and rejects missing campaign receipts', async () => {
     const fetchImpl = route([[/\/adCampaignGroups$/, json({}, 201, { 'x-restli-id': '701' })], [/\/adCampaigns$/, json({}, 201)]]);
@@ -496,12 +522,13 @@ describe('new campaigns and lead reports on LinkedIn', () => {
   it('caps an automatic flight with a campaign-group total budget as well as its daily pacing', async () => {
     const fetchImpl = route([[/\/adCampaignGroups$/, json({}, 201, { 'x-restli-id': '701' })], [/\/adCampaigns$/, json({}, 201, { 'x-restli-id': '702' })]]);
     const li = client(fetchImpl);
-    const input = { name: 'Flight', dailyBudgetCents: 1000, totalBudgetCents: 5000, startAt: '2099-11-18T14:00:00Z', endAt: '2099-11-23T14:00:00Z' };
+    const input = { name: 'Flight', dailyBudgetCents: 1000, totalBudgetCents: 10000, startAt: '2099-11-18T14:00:00Z', endAt: '2099-11-28T14:00:00Z' };
     await li.createCampaign(input);
-    expect(bodyOf(fetchImpl.mock.calls[0])).toMatchObject({ totalBudget: { amount: '50.00', currencyCode: 'USD' } });
+    expect(bodyOf(fetchImpl.mock.calls[0])).toMatchObject({ totalBudget: { amount: '100.00', currencyCode: 'USD' } });
     expect(bodyOf(fetchImpl.mock.calls[1])).toMatchObject({ dailyBudget: { amount: '10.00', currencyCode: 'USD' } });
     await expect(li.createCampaign({ ...input, endAt: null })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
     await expect(li.createCampaign({ ...input, totalBudgetCents: 999 })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
+    await expect(li.createCampaign({ ...input, totalBudgetCents: 5000 })).rejects.toMatchObject({ code: 'linkedin_budget_minimum' });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
