@@ -32,7 +32,7 @@
  * may now be said, and saying a card is required to start is refused instead (validate.mjs `trial_terms`).
  */
 
-export const factsVersion = '2026-11-23.1';
+export const factsVersion = '2026-11-29.1';
 
 /**
  * Where public help articles live. An article's help-center address is `${helpCenterOrigin}/help/articles/<slug>`; that is its
@@ -215,9 +215,8 @@ export const products = deepFreeze({
   intel: {
     slug: 'caremetric-intel', name: 'CareMetric Intel', site: 'https://www.caremetricintel.com',
     source: 'kdeyarmin/intel@f50b3eb src/lib/planCatalog.ts, read live from https://www.caremetricintel.com/api/billing/catalog (reviewed copy: intelReviewedFacts)',
-    // Owner decision 2026-11-16 (docs/GTM_FACTS.md, "For" and "Secondary markets"): these five are the primary audience; the
-    // secondary settings get no marketing of their own until the primary audience has been thoroughly marketed to.
-    forWhom: 'Home health agencies, hospice agencies, hospitals, nursing homes and personal care homes that want more targeted marketing. These five are the primary audience. Physician practices, behavioral health, rehabilitation and therapy, diagnostics, dialysis and DME suppliers can use it too, but they are secondary markets: no outreach, content or ads aimed at them until the primary audience has been thoroughly marketed to.',
+    // Owner direction 2026-11-29: product scope is broader than existing approved targeted campaigns.
+    forWhom: 'CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living and personal care homes, home health agencies, hospice agencies, diagnostics, dialysis, DME and other healthcare organizations. No single industry defines the product.',
     does: 'Targeted marketing, marketing analysis and territory analysis from Medicare, Census and other healthcare data, plus a marketing CRM that keeps outreach, follow-up and the referrals the organization records in one place.',
     // Owner direction 2026-11-12 (docs/GTM_FACTS.md, "CareMetric Intel: the bigger picture"): every agent sees the whole product, and
     // email is never the point of it. Written from Intel's own published /features page and home page (intel-features.json), in words
@@ -247,14 +246,13 @@ export const products = deepFreeze({
     // joined the competitor rankings and alerts on 2026-11-17 (kdeyarmin/intel@0236062 and its live features page). Keep the
     // matching table and conditions in docs/GTM_FACTS.md together.
     industryGuidance: [
-      'These industries are ordered by fit with the current product. The feature priorities describe likely uses, not measured customer usage or proven demand.',
-      'Home health and hospice have the strongest combination of daily CRM use and market intelligence. Standard plans offer CRM workflows for every healthcare service line, within each plan\'s allowance of service lines the organization chooses; Enterprise covers every line.',
+      'These industries are examples of product fit, not a ranking of who the product is for. The feature priorities describe likely uses, not measured customer usage or proven demand.',
+      'Standard plans offer CRM workflows for every healthcare service line, within each plan\'s allowance of service lines the organization chooses; Enterprise covers every line.',
       'Every care setting can use market and territory research within the subscribed territory. Datasets and specialized analyses cover particular settings and geographies, so research depth varies by industry: specialized Medicare share rankings and competitor alerts cover home health agencies, hospices and nursing homes.',
       'Research coverage varies by dataset, geography and reporting period. State-licensed residential coverage depends on which state files are loaded. Feature access also depends on the plan, role and configured services.',
       'Provider and market data from CMS and the Census Bureau supports research and planning; it does not establish confirmed referral relationships. Referral and admission results come from what the organization records or imports.',
       'For each audience, lead with its relevant features and main purpose below, within these conditions. This guidance does not change prospecting eligibility, campaign audiences or outreach permissions.',
-      // Owner decision 2026-11-16 (docs/GTM_FACTS.md, "Secondary markets"). No digits here: the test keeps numbers out of this list.
-      'Secondary markets, by owner decision: physician practices, behavioral health, rehabilitation and therapy (inpatient rehabilitation included), diagnostics, dialysis and DME suppliers. Use their rows only to answer a reader from one of those settings, and never aim outreach, content or ads at them until home health agencies, hospice agencies, hospitals, nursing homes and personal care homes have been thoroughly marketed to.',
+      'Existing targeted outreach and advertising priorities remain unchanged unless separately approved. General product descriptions and educational content must represent healthcare organizations across specialties, including physician practices, behavioral health, rehabilitation and therapy, diagnostics, dialysis and DME suppliers. Do not treat a campaign audience as a product eligibility rule.',
     ],
     industryUseCases: [
       {
@@ -308,7 +306,7 @@ export const products = deepFreeze({
         purpose: 'Evaluate practice locations, surrounding specialties and potential professional partners.',
       },
     ],
-    present: 'Owner direction: show the bigger picture. Intel runs the whole marketing program, and sending emails to referral sources is not the point of it. Email campaigns are one feature, on the Team and Multi-state plans. Never describe Intel as an email tool, never lead with emailing referral sources, and never make email the whole subject of a message, post, ad, article or answer: when email comes up, show it as one part of the workspace, beside the research, relationships, visits, spend and recorded results it serves. Intel is a marketing workspace, not a compliance product: its expense tools keep marketing spend in view of policy and the Stark limit, and they are a small part of the program. Never describe Intel as a compliance tool, and never lead with compliance, the Stark limit or expense tracking: when spend comes up, show it as part of the field work and relationships it serves. Across your work, cover the whole range above rather than one feature again and again, and pick the part that answers the reader. What a feature needs (a plan in brackets) still applies.',
+    present: 'In platform-level descriptions, always communicate the full healthcare audience; home health and hospice are examples, not the product\'s scope. Tailor sector-specific material to the reader without implying exclusivity. This product positioning does not expand approved prospecting eligibility, targeted campaign audiences, spending or outreach permissions. Owner direction: show the bigger picture. Intel runs the whole marketing program, and sending emails to referral sources is not the point of it. Email campaigns are one feature, on the Team and Multi-state plans. Never describe Intel as an email tool, never lead with emailing referral sources, and never make email the whole subject of a message, post, ad, article or answer: when email comes up, show it as one part of the workspace, beside the research, relationships, visits, spend and recorded results it serves. Intel is a marketing workspace, not a compliance product: its expense tools keep marketing spend in view of policy and the Stark limit, and they are a small part of the program. Never describe Intel as a compliance tool, and never lead with compliance, the Stark limit or expense tracking: when spend comes up, show it as part of the field work and relationships it serves. Across your work, cover the whole range above rather than one feature again and again, and pick the part that answers the reader. What a feature needs (a plan in brackets) still applies.',
     // From the competitor and market research the owner asked to add on 2026-11-14 (docs/INTEL_MARKETING_PLAYBOOK.md). Words only, for
     // the same reason as above, and no company names: an EHR vendor is on validate.mjs's competitor list, so the sheet names none.
     leadWith: [

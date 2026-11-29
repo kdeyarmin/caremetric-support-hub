@@ -153,6 +153,10 @@ describe('the fact sheet', () => {
   it('delivers all priority industries and their access conditions to agents and keeps the human sheet aligned', () => {
     const text = factSheetText();
     const { industryUseCases, industryGuidance } = products.intel;
+    expect(products.intel.forWhom).toContain('across specialties and care settings');
+    expect(products.intel.forWhom).toContain('No single industry defines the product');
+    expect(products.intel.present).toContain('without implying exclusivity');
+    for (const sector of ['hospitals', 'physician practices', 'behavioral health', 'rehabilitation', 'nursing homes', 'assisted living', 'home health', 'hospice', 'diagnostics', 'dialysis', 'DME']) expect(products.intel.forWhom.toLowerCase()).toContain(sector.toLowerCase());
     expect(industryUseCases.map(item => item.industry)).toEqual([
       'Home health agencies', 'Hospice agencies', 'Skilled nursing facilities and nursing homes',
       'Assisted Living Facilities and memory care communities', 'Personal care and residential care homes',

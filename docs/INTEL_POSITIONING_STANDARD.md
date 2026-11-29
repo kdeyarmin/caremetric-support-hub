@@ -1,0 +1,9 @@
+# Intel product positioning standard — owner direction, November 29, 2026
+
+CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living and personal care homes, home health agencies, hospice agencies, diagnostics, dialysis, DME and other healthcare organizations. No single industry defines the product.
+
+In platform-level descriptions, always communicate the full healthcare audience; home health and hospice are examples, not the product's scope. Tailor sector-specific material to the reader without implying exclusivity. This product positioning does not expand approved prospecting eligibility, targeted campaign audiences, spending or outreach permissions.
+
+All AI-generated general marketing, sales, support, SEO, creative, directory listings, social media, advertisements and editorial copy must use the shared fact sheet and catalog guidance. Specific content may focus on a healthcare sector, as a relevant example of the platform rather than its definition. Preserve plan limits, source/geography coverage, report eligibility, and the difference between market signals and confirmed recorded referrals. Existing approved campaigns and prospecting workflows must not expand or send anything merely because positioning changed. Published articles and previously approved ads are not silently rewritten; any corrections must use their own reviewed publication workflow.
+
+Before release, run normal CI, fact-sheet alignment and content validation tests. Reconcile the imported website feature snapshot with the subsequently deployed reviewed Intel website, and separately review existing approved creative and external listings.

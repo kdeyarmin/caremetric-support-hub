@@ -95,9 +95,9 @@ function intelText(catalog) {
     lines.push(`- ${family.family}: ${family.headline} Includes: ${family.includes.join('; ')}. Source: ${family.source}. The decision it helps make: ${family.question} ${family.decision} Limit: ${family.limit}`);
   }
   lines.push('', 'By care setting:', ...catalog.settings.map(setting => `- ${setting.name}: ${setting.text}`));
-  // Owner decision 2026-11-16: secondary markets are described so a reader from one gets an accurate answer, never as a target.
+  // Product audience spans all catalog settings; campaign targeting remains a separate policy.
   if (catalog.otherSettings?.length) {
-    lines.push('', 'Also served (secondary markets: answer a reader from one of these, but aim no outreach, content or ads at them until the primary settings above have been thoroughly marketed to):',
+    lines.push('', 'Additional healthcare settings (full product audience; targeted campaign eligibility remains separate):',
       ...catalog.otherSettings.map(setting => `- ${setting.name}: ${setting.text}`));
   }
   lines.push('', 'For managers:', ...catalog.managers.map(item => `- ${item.name}: ${item.text}`));
@@ -135,7 +135,7 @@ const intelWords = [
  * How to use a product catalog, for any prompt that carries one (`catalogBlocks`). The catalog follows the prompt as its own cached
  * block, one per product the request is about.
  */
-export const catalogGuidance = `What each product does: when a product's own published catalog follows these instructions ("CareMetric Intel features and data" or "CareMetric CareBase capabilities"), use it to be specific. Name the feature or capability that answers the reader, and say why it matters in the catalog's own terms: the decision it helps make, the work it saves, the record it keeps. Stay inside what it says: a feature with a plan or role label is not on every plan, and a module may not be in every subscription. Never present public data as confirmed referrals, a tool as making anyone compliant or survey-ready, or a readiness score as a prediction of survey results; never promise savings. Quote none of its percentages, and repeat none of its questions as claims. Never let one feature stand for the whole product: across your work, show the range of what it does. For Intel, email campaigns are one feature on two plans, never the point of the product (the fact sheet's "How to present it"): do not lead with emailing referral sources or make email the whole subject; show it as one part of the workspace.`;
+export const catalogGuidance = `What each product does: when a product's own published catalog follows these instructions ("CareMetric Intel features and data" or "CareMetric CareBase capabilities"), use it to be specific. Name the feature or capability that answers the reader, and say why it matters in the catalog's own terms: the decision it helps make, the work it saves, the record it keeps. Stay inside what it says: a feature with a plan or role label is not on every plan, and a module may not be in every subscription. Never present public data as confirmed referrals, a tool as making anyone compliant or survey-ready, or a readiness score as a prediction of survey results; never promise savings. Quote none of its percentages, and repeat none of its questions as claims. For Intel, never define the product by a single care setting: general descriptions must address healthcare organizations across specialties, while sector-specific examples remain relevant to their audience. Never let one feature stand for the whole product: across your work, show the range of what it does. For Intel, email campaigns are one feature on two plans, never the point of the product (the fact sheet's "How to present it"): do not lead with emailing referral sources or make email the whole subject; show it as one part of the workspace.`;
 
 /** The system-prompt blocks for these products' catalogs (cached; products without one are left out, each product once). */
 export function catalogBlocks(products = []) {
