@@ -100,12 +100,15 @@ export function linkedinClient({
   const apiVersion = /^20\d{4}$/.test(version) ? version : '202609';
   // One credential per LinkedIn app: the Page's, and the ad account's when it has an app of its own.
   const credential = (value, refresh, id, secret) => ({
+    id, secret,
     current: typeof value === 'string' && value.length >= 20 ? value : '',
     refresh: typeof refresh === 'string' && refresh.length >= 20 && id && secret ? { refresh, id, secret } : null,
   });
   const pageAuth = credential(token, refreshToken, clientId, clientSecret);
-  const ownAds = credential(adsToken, adsRefreshToken, adsClientId || clientId, adsClientSecret || clientSecret);
-  const adsAuth = ownAds.current || ownAds.refresh ? ownAds : pageAuth;
+  const separateApp = Boolean(adsClientId && adsClientId !== clientId);
+  const ownAds = credential(adsToken, adsRefreshToken, adsClientId || clientId, adsClientSecret || (separateApp ? '' : clientSecret));
+  // A separately configured advertising app must never silently use the Page app's token or secret.
+  const adsAuth = separateApp || adsToken || adsRefreshToken || adsClientSecret ? ownAds : pageAuth;
   const usable = auth => Boolean(auth.current || auth.refresh);
   let memberUrn = null;
   // The founder's own profile: a "Share on LinkedIn" token (scopes openid, profile, w_member_social), with no renewal.
@@ -377,6 +380,28 @@ export function linkedinClient({
       return { role, canCreateCampaigns: campaignRoles.includes(role) };
     },
 
+    /** OAuth token introspection is read-only; never return a token, secret, or raw provider response. */
+    async adTokenStatus({ signal } = {}) {
+      needAds();
+      if (!adsAuth.id || !adsAuth.secret) return { verified: false, reason: 'app_credentials_missing' };
+      if (!adsAuth.current && !(await renew(adsAuth, signal))) throw failure('linkedin_token_invalid');
+      let response;
+      try {
+        response = await fetchImpl('https://www.linkedin.com/oauth/v2/introspectToken', {
+          method: 'POST', redirect: 'error',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body: new URLSearchParams({ token: adsAuth.current, client_id: adsAuth.id, client_secret: adsAuth.secret }).toString(),
+          signal: timeout(signal),
+        });
+      } catch { return { verified: false, reason: 'introspection_unavailable' }; }
+      let data;
+      try { data = JSON.parse(await bounded(response)); } catch { return { verified: false, reason: 'introspection_unavailable' }; }
+      if (!response.ok || typeof data?.active !== 'boolean') return { verified: false, reason: 'introspection_unavailable' };
+      if (!data.active || (data.client_id && data.client_id !== adsAuth.id)) return { verified: true, active: false, canWrite: false, canReport: false };
+      const scopes = typeof data.scope === 'string' ? data.scope.split(/[,\s]+/) : [];
+      return { verified: true, active: true, canWrite: scopes.includes('rw_ads'), canReport: scopes.includes('r_ads_reporting') };
+    },
+
     async recentPosts({ signal } = {}) {
       if (!configured.page) return [];
       const all = await pagePosts(signal);
@@ -552,14 +577,16 @@ export function linkedinClient({
       needAds();
       // Sponsored Content requires its beneficiary organization even when ads use a separate token.
       if (!org) throw failure('linkedin_not_configured');
-      // Limited to the roster's states (team review 2026-11-17, stage 6), each found through LinkedIn's own location lookup before anything
-      // is created: a state it cannot name stops the campaign rather than letting it run nationwide.
-      const locations = states.length ? await geoUrns(states, signal) : ['urn:li:geo:103644278'];
       if (!Number.isInteger(dailyBudgetCents) || dailyBudgetCents < 1000 || !/^[A-Z]{3}$/.test(currency)) throw failure('linkedin_invalid_request');
       const start = Number.isFinite(Date.parse(startAt ?? '')) ? Date.parse(startAt) : Date.now() + 86_400_000;
       const end = endAt === null ? null : Date.parse(endAt);
       if (end !== null && !(Number.isFinite(end) && end > start)) throw failure('linkedin_invalid_request');
       if (totalBudgetCents !== null && (!Number.isInteger(totalBudgetCents) || totalBudgetCents < dailyBudgetCents || !Number.isFinite(end))) throw failure('linkedin_invalid_request');
+      // LinkedIn's minimum initial total campaign-group budget is $100 USD, not just its $10 daily minimum.
+      if (currency === 'USD' && totalBudgetCents !== null && totalBudgetCents < 10000) throw failure('linkedin_budget_minimum');
+      // Limited to the roster's states (team review 2026-11-17, stage 6), each found through LinkedIn's own location lookup before anything
+      // is created: a state it cannot name stops the campaign rather than letting it run nationwide.
+      const locations = states.length ? await geoUrns(states, signal) : ['urn:li:geo:103644278'];
       const runSchedule = end === null ? { start } : { start, end };
       const group = await call('POST', `adAccounts/${account}/adCampaignGroups`, { signal, auth: adsAuth, body: {
         account: accountUrn, name: name.slice(0, 100), status: 'DRAFT', runSchedule,
