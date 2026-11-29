@@ -74,7 +74,8 @@ export function gateway(pool) {
       if (!session) return { authenticated:false };
       // The actor RPC rechecks Auth-user usability and current relational permissions.
       const actor = (await db.query('select hub.get_support_actor_context() as actor')).rows[0].actor;
-      return { authenticated:true, userId:actor.id, method:session.auth_method ?? 'sms' };
-    },false),
+      // Whether this session may run owner commands now: one signed in by SMS code, or one that confirmed a text code.
+      return { authenticated:true, userId:actor.id, method:session.auth_method ?? 'sms', confirmed:session.confirmed === true };
+    },false,{ confirmed:true }),
   };
 }

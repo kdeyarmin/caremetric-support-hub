@@ -1,5 +1,6 @@
 import { appRequest } from "../lib/appSession";
 import { MEDIA_IMPORT_FAILURES, mediaImportListSchema, mediaImportResultSchema, type MediaImportResult, type MediaImportRow } from "./mediaImportProtocol";
+import { hubFetch } from "../lib/stepUp";
 
 const fallback: Record<string, string> = {
   unauthenticated: "Sign in with an SMS code to continue.",
@@ -13,7 +14,7 @@ const fallback: Record<string, string> = {
 };
 
 async function post(body: unknown, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch("/api/admin/learning-media-import", {
+  const response = await hubFetch("/api/admin/learning-media-import", {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
   });

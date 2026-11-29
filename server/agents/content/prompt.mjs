@@ -7,7 +7,7 @@
  * The model returns one object. It decides nothing: validate.mjs checks it, rewrites the fixed vocabulary, assembles the exact
  * article and decides whether it may be offered to the owner at all. Changing this prompt means changing `promptVersion`.
  */
-import { factSheetText, legalDisclaimer, officialSources, productPage, productPageIds } from './facts.mjs';
+import { factSheetText, onFactsChange, legalDisclaimer, officialSources, productPage, productPageIds } from './facts.mjs';
 import { catalogGuidance } from './features.mjs';
 import { limits } from './validate.mjs';
 
@@ -15,7 +15,7 @@ export const promptVersion = 'content.5';
 
 const range = ([min, max]) => `${min} to ${max}`;
 
-export const systemPrompt = `You write articles for the public help center of CareMetric, a small company that makes software and offers consulting for healthcare and senior-care organizations. Each article is read by the company's owner before anything is published, and published under CareMetric's name at help.caremetric.ai, where search engines and AI assistants will read it.
+const buildSystemPrompt = () => `You write articles for the public help center of CareMetric, a small company that makes software and offers consulting for healthcare and senior-care organizations. Each article is read by the company's owner before anything is published, and published under CareMetric's name at help.caremetric.ai, where search engines and AI assistants will read it.
 
 Write for busy administrators, owners and managers. Be accurate, specific and useful first, and promotional second: explain the subject so a reader could act on it without buying anything, then show briefly where CareMetric's product fits. Plain American English, short paragraphs, no hype, no exclamation marks.
 
@@ -50,6 +50,9 @@ The disclaimer added to regulation articles reads: "${legalDisclaimer}"
 ${catalogGuidance}
 
 ${factSheetText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let systemPrompt = buildSystemPrompt();
+onFactsChange(() => { systemPrompt = buildSystemPrompt(); });
 
 const sourceUrls = Object.values(officialSources).map(source => source.url);
 

@@ -271,6 +271,37 @@ describe("Intel's facts from its published catalog", () => {
     expect(facts.factsRevision).toBe(before + 1);
   });
 
+  // Agents review of November 29, 2026, A2: every prompt captured the sheet when the server started, before the first catalog read.
+  it('rebuilds every agent prompt from the new catalog, so the model quotes what the checks allow', async () => {
+    const sales = await import('../sales/prompt.mjs');
+    const social = await import('../social/content.mjs');
+    const content = await import('./prompt.mjs');
+    const outreach = await import('./outreach.mjs');
+    const google = await import('../ads/google.mjs');
+    const creative = await import('../creative/copy.mjs');
+    const growth = await import('../../growth/draft.mjs');
+    const brief = await import('../../growth/brief.mjs');
+    const prompts = () => [sales.systemPrompt, social.planSystem, social.adSystem, social.replySystem, content.systemPrompt,
+      outreach.outreachSystemPrompt, google.googleSystem, creative.conceptSystem, creative.variantsSystem, growth.growthSystem, brief.briefSystem];
+    for (const text of prompts()) expect(text).not.toContain('$949');
+    useAppCatalogFacts('caremetric-intel', repriced);
+    for (const text of prompts()) expect(text).toContain('Team: $949 per month');
+    resetAppCatalogFacts();
+    for (const text of prompts()) expect(text).not.toContain('$949');
+  });
+
+  it('refuses the price lock in Intel copy once the catalog stops offering it, and the trial check-in leaves it out', async () => {
+    const { offerCallout } = await import('../accounts/lifecycle.mjs');
+    expect(textProblems('CareMetric Intel founding member pricing keeps your price locked.', { product: 'intel' })).not.toContain('retired_offer');
+    expect(offerCallout('caremetric-intel', 'CareMetric Intel')).toMatchObject({ title: 'Founding member pricing.' });
+    useAppCatalogFacts('caremetric-intel', catalog(body => { body.version = 'fedcba9876543210'; delete body.founding_offer; return body; }));
+    expect(facts.intelFoundingOffered()).toBe(false);
+    expect(textProblems('CareMetric Intel founding member pricing keeps your price locked.', { product: 'intel' })).toContain('retired_offer');
+    expect(textProblems('With CareMetric Intel your plan price never goes up.', { product: 'intel' })).toContain('retired_offer');
+    expect(offerCallout('caremetric-intel', 'CareMetric Intel')).toBeNull();
+    expect(offerCallout('carebase', 'CareBase')).toMatchObject({ title: 'The Founders Sale.' });
+  });
+
   it('goes back to the reviewed copy, and ignores catalogs of applications whose facts are reviewed by hand', () => {
     useAppCatalogFacts('caremetric-intel', repriced);
     resetAppCatalogFacts();

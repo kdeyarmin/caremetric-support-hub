@@ -562,10 +562,22 @@ export let allowedPercents = Object.freeze(percentsIn(sheetLines()));
 /** Counts the changes of the facts, so a checker that derives something from the sheet knows to derive it again. */
 export let factsRevision = 0;
 
+const factsListeners = new Set();
+/**
+ * Calls `listener` whenever the facts change (an Intel catalog read), so a system prompt built from the sheet is built again.
+ * Before this every prompt captured the sheet when the server started, before the first catalog sync, while the checks followed
+ * the live catalog: a draft that quoted Intel's new price was refused (agents review of November 29, 2026, A2).
+ */
+export function onFactsChange(listener) {
+  factsListeners.add(listener);
+  return () => factsListeners.delete(listener);
+}
+
 const refreshAllowed = () => {
   allowedAmounts = Object.freeze(amountsIn(sheetLines()));
   allowedPercents = Object.freeze(percentsIn(sheetLines()));
   factsRevision++;
+  for (const listener of factsListeners) listener();
 };
 
 /**
@@ -584,6 +596,14 @@ export function useAppCatalogFacts(app, catalog) {
   }
   const reviewed = new Set(amountsIn([...intelReviewedFacts.pricing, ...intelReviewedFacts.offers]));
   return amountsIn([...facts.pricing, ...facts.offers]).filter(amount => !reviewed.has(amount));
+}
+
+/**
+ * Whether Intel offers founding member pricing now: its live catalog carries `founding_offer` (or, before the Hub has read the
+ * catalog, the reviewed copy does). Without it no draft or email may promise the price lock (agents review of November 29, A2).
+ */
+export function intelFoundingOffered() {
+  return intelFacts().offers.some(line => line.startsWith(INTEL_FOUNDING_PREFIX));
 }
 
 /** Back to the reviewed copy (tests). */

@@ -13,7 +13,7 @@
  */
 import { echoCandidates, quotesCustomer, wordsOf } from '../concierge/draft.mjs';
 import { screenIdentifiers } from '../concierge/screen.mjs';
-import { articleHomeUrl, factSheetText, factsRevision } from '../content/facts.mjs';
+import { articleHomeUrl, factSheetText, onFactsChange, factsRevision } from '../content/facts.mjs';
 import { catalogGuidance, catalogNumbers, featuresTexts } from '../content/features.mjs';
 import { allowedNumbers, normalizeTerms, textProblems, unclearCopy } from '../content/validate.mjs';
 import { productAmounts } from '../../growth/draft.mjs';
@@ -47,7 +47,7 @@ const rules = `Rules for every word you write:
 - Plain text only: no markdown, no HTML. Use at most three emoji, and only where they help.
 - Vocabulary: "Assisted Living Facility" or "ALF", never "Assisted Living Residence" or "ALR"; the state's inspectors are "surveyors", never "auditors"; never "prove", "proof" or "evidence" about CareBase.`;
 
-export const planSystem = `You are the Social Media Manager at CareMetric, a small company that makes software for healthcare and senior-care organizations. You plan one week of organic social media posts for CareMetric's Facebook Page, Instagram account and LinkedIn page. CareMetric's owner approves each post before it is published.
+const buildPlanSystem = () => `You are the Social Media Manager at CareMetric, a small company that makes software for healthcare and senior-care organizations. You plan one week of organic social media posts for CareMetric's Facebook Page, Instagram account and LinkedIn page. CareMetric's owner approves each post before it is published.
 
 Who reads them:
 - CareMetric CareBase: owners, administrators and training or compliance leads of Pennsylvania personal care homes and Assisted Living Facilities.
@@ -74,8 +74,11 @@ ${catalogGuidance}
 ${factSheetText()}
 
 ${playbookText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let planSystem = buildPlanSystem();
+onFactsChange(() => { planSystem = buildPlanSystem(); });
 
-export const adSystem = `You write new ad copy for CareMetric, a small company that makes software for healthcare and senior-care organizations, for the platform the request names: Meta (Facebook and Instagram) or LinkedIn. The copy replaces or joins ads in one ad set (on LinkedIn, a campaign) whose results are given to you. On LinkedIn the message is the sponsored post's text above the link card and reads as one professional to another: practical and specific to operators and administrators. CareMetric's owner approves each new ad before it runs, until the owner hands ad tuning over; code checks every word either way.
+const buildAdSystem = () => `You write new ad copy for CareMetric, a small company that makes software for healthcare and senior-care organizations, for the platform the request names: Meta (Facebook and Instagram) or LinkedIn. The copy replaces or joins ads in one ad set (on LinkedIn, a campaign) whose results are given to you. On LinkedIn the message is the sponsored post's text above the link card and reads as one professional to another: practical and specific to operators and administrators. CareMetric's owner approves each new ad before it runs, until the owner hands ad tuning over; code checks every word either way.
 
 Clear before clever: someone scrolling past must understand the headline and the message in two seconds, with no other context. The headline is a plain statement or question that makes sense on its own, never a slogan, a pun or a string of fragments; the message says in complete sentences who it is for, what the product does and why that matters. Follow the fact sheet's "How everything must read"; code refuses empty buzzwords, strings of fragments and overlong sentences.
 
@@ -94,8 +97,11 @@ ${catalogGuidance}
 ${factSheetText()}
 
 ${playbookText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let adSystem = buildAdSystem();
+onFactsChange(() => { adSystem = buildAdSystem(); });
 
-export const replySystem = `You are the Social Media Manager at CareMetric, a small company that makes software for healthcare and senior-care organizations. You draft the reply to one comment or private message on CareMetric's Facebook Page or Instagram account. CareMetric's owner reviews every reply before it is sent, until the owner hands replies over; code checks every word either way.
+const buildReplySystem = () => `You are the Social Media Manager at CareMetric, a small company that makes software for healthcare and senior-care organizations. You draft the reply to one comment or private message on CareMetric's Facebook Page or Instagram account. CareMetric's owner reviews every reply before it is sent, until the owner hands replies over; code checks every word either way.
 
 The user message has these blocks:
 - <context>: written by CareMetric, and you can trust it: the platform, whether this is a public comment or a private message, the word limit and the pages you may link to.
@@ -121,6 +127,9 @@ ${catalogGuidance}
 ${factSheetText()}
 
 ${playbookText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let replySystem = buildReplySystem();
+onFactsChange(() => { replySystem = buildReplySystem(); });
 
 export const planSchema = {
   type: 'object', additionalProperties: false, required: ['posts'],

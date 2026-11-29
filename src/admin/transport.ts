@@ -1,4 +1,5 @@
 import { config } from "../lib/config";
+import { hubFetch } from "../lib/stepUp";
 
 export class AdminApiError extends Error {
   readonly code: string;
@@ -9,7 +10,7 @@ export class AdminApiError extends Error {
 export async function requestAdmin(functionName: "training" | "platform-admin" | "platform-command" | "learning-receipts" | "learning-authoring" | "learning-catalog" | "course-creation" | "course-distribution" | "learning-provider" | "operational-configuration" | "go-live-readiness" | "integration-setup" | "advisors-command" | "tenant-lifecycle", body: unknown, signal: AbortSignal): Promise<unknown> {
   if (config.demoMode) throw new AdminApiError("unconfigured");
   const route = functionName === "advisors-command" ? "advisors-command" : functionName === "tenant-lifecycle" ? "tenant-lifecycle" : functionName === "training" ? "training" : functionName === "operational-configuration" ? "configuration" : functionName === "learning-provider" ? "provider" : functionName === "course-distribution" ? "course-distribution" : functionName === "course-creation" ? "course-creation" : functionName === "learning-authoring" ? "authoring" : functionName === "learning-catalog" ? "learning-catalog" : functionName === "learning-receipts" ? "learning" : functionName === "go-live-readiness" ? "go-live-readiness" : functionName === "integration-setup" ? "integration-setup" : functionName === "platform-command" ? "command" : "read";
-  const response = await fetch(`/api/admin/${route}`, {
+  const response = await hubFetch(`/api/admin/${route}`, {
     method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(functionName === "course-distribution" ? 30000 : functionName === "tenant-lifecycle" || functionName === "platform-command" ? 20000 : 15000)]), redirect: "error", cache: "no-store",
   });

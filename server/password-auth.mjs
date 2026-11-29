@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { digest, token, transaction, HttpError } from './sms-auth.mjs';
+import { clientBucket, digest, knownDevice, token, transaction, HttpError } from './sms-auth.mjs';
 
 const derive = promisify(scrypt);
 // OWASP's N=2^15, r=8, p=3 scrypt profile: 32 MiB per derivation.
@@ -60,15 +60,27 @@ export function passwordAuth({ pool }) {
     if (!session) throw new HttpError(401, 'Sign in to manage your password.');
     return session;
   }
-  async function limit(username, clientAddress) {
+  /**
+   * The persisted attempt limits (review of November 29, 2026, sign-in 1). Each requester (an address, IPv6 by its /64) has its own:
+   * ten tries at a username and forty in all, in 15 minutes. The shared ones, fifty tries at a username from anywhere and three
+   * hundred at the accounts that exist, are what a stranger could fill to keep the owner out, so a browser that has signed in to
+   * that account before is held only to its own. Tries at usernames that don't exist no longer count toward the three hundred.
+   */
+  async function limit(username, clientAddress, deviceToken = null) {
     await transaction(pool, async db => {
       await db.query("select pg_advisory_xact_lock(hashtextextended('hub_password_attempts',0))");
-      const hashes = [digest(username), digest(clientAddress || 'unknown')];
-      const { rows: [counts] } = await db.query(`select count(*) as total,
+      const hashes = [digest(username), digest(clientBucket(clientAddress))];
+      const { rows: accounts } = await db.query('select user_id, username from private.password_credentials');
+      const owner = accounts.find(row => row.username === username);
+      const known = await knownDevice(db, deviceToken, owner?.user_id);
+      const { rows: [counts] } = await db.query(`select
+        count(*) filter(where username_hash=any($3::text[])) as total,
         count(*) filter(where username_hash=$1) as username_count,
+        count(*) filter(where username_hash=$1 and client_hash=$2) as requester_count,
         count(*) filter(where client_hash=$2) as client_count
-        from private.password_attempts where created_at>now()-interval '15 minutes'`, hashes);
-      if (Number(counts.total) >= 300 || Number(counts.username_count) >= 10 || Number(counts.client_count) >= 40) {
+        from private.password_attempts where created_at>now()-interval '15 minutes'`, [...hashes, accounts.map(row => digest(row.username))]);
+      if (Number(counts.requester_count) >= 10 || Number(counts.client_count) >= 40
+        || (!known && (Number(counts.total) >= 300 || Number(counts.username_count) >= 50))) {
         throw new HttpError(429, 'Too many sign-in attempts. Wait 15 minutes or use SMS recovery.');
       }
       await db.query("delete from private.password_attempts where created_at<now()-interval '1 day'");
@@ -86,9 +98,9 @@ export function passwordAuth({ pool }) {
     return value;
   }
   return {
-    async login(input, clientAddress, previousSession) {
+    async login(input, clientAddress, previousSession, deviceToken = null) {
       const { username, password } = credentials(input);
-      await limit(username, clientAddress);
+      await limit(username, clientAddress, deviceToken);
       const query = `select c.* from private.password_credentials c where c.username=$1
         and private.password_owner_is_usable(c.user_id,c.identity_version)`;
       const { rows: [identity] } = await pool.query(query, [username]);

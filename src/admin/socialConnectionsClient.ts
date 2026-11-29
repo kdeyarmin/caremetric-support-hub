@@ -2,6 +2,7 @@ import { z } from "zod";
 import { config } from "../lib/config";
 import { sessionEvent, responseErrorMessage } from "../lib/appSession";
 import { SettingsApiError } from "./settingsClient";
+import { hubFetch } from "../lib/stepUp";
 
 export type SocialProvider = "meta" | "linkedin";
 export const guidedSocialSettings = new Set([
@@ -24,7 +25,7 @@ export type ConnectionCheck = z.infer<typeof checkSchema>;
 
 async function post(body: unknown, signal?: AbortSignal): Promise<unknown> {
   if (config.demoMode) throw new SettingsApiError(503, "Social connections are unavailable in the preview.");
-  const response = await fetch("/api/admin/social-connections", {
+  const response = await hubFetch("/api/admin/social-connections", {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),

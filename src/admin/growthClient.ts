@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { sessionEvent } from '../lib/appSession';
 import { config } from '../lib/config';
+import { hubFetch } from '../lib/stepUp';
 const id=z.string();
 export const opportunitySchema=z.object({id,organization_id:id,product:z.enum(['carebase','caremetric-intel']),name:z.string(),domain:z.string(),internal:z.boolean(),tenant_id:id.nullable(),contact_id:id.nullable(),email:z.string().nullable(),contact_name:z.string().nullable(),eligibility:z.string().nullable(),verified_at:z.string().nullable(),contact_version:z.number().nullable(),stage:z.string(),goal:z.string(),memory:z.record(z.string(),z.unknown()),next_action:z.string(),next_at:z.string(),trial_end:z.string().nullable(),renewal_at:z.string().nullable(),owner_agent:z.string(),fit:z.number().nullable(),intent:z.number().nullable(),version:z.number()});
 export type GrowthOpportunity=z.infer<typeof opportunitySchema>;
@@ -59,7 +60,7 @@ export function importRows(csv:string):{rows:Record<string,string>[];error:strin
 // `timeoutMs`: preparing an owner sequence reads Intel's feed for each person, a second apart, so it may take a few minutes.
 export async function growthPost<S extends z.ZodType>(operation:string,data:unknown,schema:S,signal?:AbortSignal,timeoutMs=30000):Promise<z.infer<S>> {
  if(config.demoMode)throw new Error('Customer growth is not available in the preview.');
- const response=await fetch('/api/admin/growth',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,data}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)]):AbortSignal.timeout(timeoutMs)});
+ const response=await hubFetch('/api/admin/growth',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,data}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)]):AbortSignal.timeout(timeoutMs)});
  const result:unknown=await response.json().catch(()=>null);
  if(!response.ok){if(response.status===401)window.dispatchEvent(new Event(sessionEvent));throw new Error(result&&typeof result==='object'&&'error'in result&&typeof result.error==='string'?result.error:'The request could not be confirmed. Refresh before retrying.');}
  return schema.parse(result);

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { playbooks, qualify } from './policy.mjs';
 import { experimentAngles, inboundAngle, intelSetting, kindLabels, lifecyclePlay, linkablePages, nursingHomeAngles, prospectKind, quietPlays, offersMeeting, playbookFor, playbookText, reaskAngle, reportCloseAngle, reportTouchAngle, reviewFollowupAngle, reviewTouchAngle, sequencePlan, shortFormLimits, touchAngle, unviewedTouchAngle, viewedTouchAngle } from './playbook.mjs';
 import { screenIdentifiers } from '../agents/concierge/screen.mjs';
-import { factSheetText, products as factProducts } from '../agents/content/facts.mjs';
+import { factSheetText, onFactsChange, products as factProducts } from '../agents/content/facts.mjs';
 import { catalogBlocks, catalogGuidance, catalogNumbers } from '../agents/content/features.mjs';
 import { allowedNumbers, callsDataPublic, normalizeTerms, percentsOf, textProblems, unclearCopy } from '../agents/content/validate.mjs';
 import { linkTags, tagLinks, untagLinks } from '../agents/links.mjs';
@@ -49,7 +49,7 @@ import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mj
 export const growthPromptVersion='growth.22';
 const fields={subject:{type:'string'},body:{type:'string'},citations:{type:'array',items:{type:'string'}},needsHuman:{type:'boolean'}};
 export const draftSchema={type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false};
-export const growthSystem=`You write one short business email for CareMetric about one CareMetric product: outreach to a prospect, written as CareMetric's founder, or a message to a customer from its Account Manager. A person at CareMetric reviews model-written messages, and code checks every draft against the fact sheet below.
+const buildGrowthSystem = () => `You write one short business email for CareMetric about one CareMetric product: outreach to a prospect, written as CareMetric's founder, or a message to a customer from its Account Manager. A person at CareMetric reviews model-written messages, and code checks every draft against the fact sheet below.
 
 Outreach to a prospect ("touchPlan" is set) comes from the founder, one operator writing to another, so it reads warm and personal rather than like marketing:
 - Write in the founder's first person ("I", "my agency"). The founder's name and title are added below the message for you: never write the name in the body.
@@ -106,6 +106,9 @@ ${catalogGuidance} Each message has the catalog of the product it is about after
 ${factSheetText()}
 
 ${playbookText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let growthSystem = buildGrowthSystem();
+onFactsChange(() => { growthSystem = buildGrowthSystem(); });
 
 const day=86400000;
 // A sentence about CareMetric or one of its products, however the model capitalized the name, or one in the first person ("we cover",

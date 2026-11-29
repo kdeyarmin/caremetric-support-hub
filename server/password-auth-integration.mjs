@@ -82,6 +82,12 @@ try {
   assert.equal((await enrolled.call('auth/session')).body.authenticated,true);
   const authority=await withSession(pool,enrolled.jar[sessionCookie],async db=>(await db.query('select hub.authorize_app_admin() as value')).rows[0].value);
   assert.equal(authority.method,'password');assert.equal(authority.user_id,owner);
+  // A password session reads, and confirms a text code once before its first command (owner decision, November 29, 2026).
+  await assert.rejects(withSession(pool,enrolled.jar[sessionCookie],db=>db.query('select hub.authorize_app_command() as value')),
+    error=>error.status===403&&error.code==='step_up_required');
+  assert.equal((await enrolled.call('auth/session')).body.confirmed,false);
+  await admin.query('update private.sms_sessions set stepped_up_at=now() where token_hash=$1',[digest(enrolled.jar[sessionCookie])]);
+  assert.equal((await enrolled.call('auth/session')).body.confirmed,true);
   await withSession(pool,enrolled.jar[sessionCookie],async(db,current)=>{
     const command=(await db.query('select hub.authorize_app_command() as value')).rows[0].value;
     assert.equal(command.method,'password');assert.equal(command.session_id,current.id);
@@ -138,10 +144,14 @@ try {
   await admin.query('update private.password_credentials set password_hash=$2 where user_id=$1',[owner,await hashPassword(nextPassword)]);
   release();assert.equal((await signingIn).status,401);
 
-  // Persisted rate limits survive a new authentication service instance.
+  // Persisted rate limits survive a new authentication service instance. One requester has ten tries at a username, and
+  // fifty from anywhere fill the username's shared limit (sign-in review of November 29, 2026: the shared limits no longer
+  // hold back a browser that has signed in to the account before).
   const limited=`limited-${suffix}`;
-  await admin.query("insert into private.password_attempts(username_hash,client_hash) select $1,'test-limit' from generate_series(1,10)",[digest(limited)]);
+  await admin.query("insert into private.password_attempts(username_hash,client_hash) select $1,$2 from generate_series(1,10)",[digest(limited),digest('new-replica')]);
   await assert.rejects(passwordAuth({pool}).login({username:limited,password:firstPassword},'new-replica'),error=>error.status===429);
+  await admin.query("insert into private.password_attempts(username_hash,client_hash) select $1,'stranger-'||g from generate_series(1,50) g",[digest(limited)]);
+  await assert.rejects(passwordAuth({pool}).login({username:limited,password:firstPassword},'another-replica'),error=>error.status===429);
 
   // Identity rotation invalidates password login until the owner recovers
   // through their current approved mobile identity.

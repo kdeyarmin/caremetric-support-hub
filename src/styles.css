@@ -104,6 +104,10 @@ textarea { resize: vertical; padding: 12px; line-height: 1.5; }
 input:focus, select:focus, textarea:focus { border-color: #264491; box-shadow: 0 0 0 3px rgba(31,50,97,.11); }
 input::placeholder, textarea::placeholder { color: #94a3b8; }
 .sign-in-form input { height: 50px; }
+.step-up-form { display: grid; gap: 12px; }
+.step-up-form p { margin: 0; display: flex; gap: 8px; align-items: flex-start; }
+.step-up-form label { color: #475569; font-size: var(--text-md); font-weight: 700; }
+.step-up-form input { height: 44px; font-size: 1.1rem; letter-spacing: 0.2em; }
 .sign-in-support { margin-top: 18px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
 .sign-in-support a { min-width: 0; min-height: 58px; padding: 10px 12px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--line); border-radius: 11px; color: #1f3261; background: #f8fafc; transition: border-color .16s, background .16s, transform .12s; }
 .sign-in-support a:hover { transform: translateY(-1px); border-color: #88a5e0; background: var(--brand-light); }

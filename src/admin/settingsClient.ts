@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { config } from "../lib/config";
 import { sessionEvent, responseErrorMessage } from "../lib/appSession";
+import { hubFetch } from "../lib/stepUp";
 
 /**
  * The Hub's settings (server/hub-settings.mjs): switches and values the owner changes on the Settings page instead of in Railway
@@ -45,7 +46,7 @@ export class SettingsApiError extends Error {
 
 async function post(body: unknown, signal?: AbortSignal): Promise<SettingsView> {
   if (config.demoMode) throw new SettingsApiError(503, "Settings are not available in the preview.");
-  const response = await fetch("/api/admin/settings", {
+  const response = await hubFetch("/api/admin/settings", {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),

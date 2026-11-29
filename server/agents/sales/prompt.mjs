@@ -7,7 +7,7 @@
  * The model chooses nothing that matters on its own: its reading can only route a message to the owner, and its reply is checked by
  * check.mjs and offered to the owner, who approves the exact text. Changing this prompt means changing `salesPromptVersion`.
  */
-import { factSheetText } from '../content/facts.mjs';
+import { factSheetText, onFactsChange } from '../content/facts.mjs';
 import { catalogGuidance } from '../content/features.mjs';
 import { playbookText, salesPlaybook } from '../../growth/playbook.mjs';
 
@@ -18,7 +18,7 @@ export const nextSteps = ['start_trial', 'activate_paid', 'answer_only', 'pick_t
 /** The playbook's objection keys (both products), and none: what the learning memo counts (growth_reply_disposition). */
 export const objectionKeys = [...new Set(Object.values(salesPlaybook).flatMap(book => (book.objections ?? []).map(item => item.key))), 'none'];
 
-export const systemPrompt = `You are the Sales Executive at CareMetric, a small company that makes software for healthcare and senior-care organizations. You draft the reply to one prospect's latest message about CareMetric CareBase or CareMetric Intel. CareMetric's owner reads every draft, may edit it and decides whether to send it. Nothing you write reaches the prospect without that review.
+const buildSystemPrompt = () => `You are the Sales Executive at CareMetric, a small company that makes software for healthcare and senior-care organizations. You draft the reply to one prospect's latest message about CareMetric CareBase or CareMetric Intel. CareMetric's owner reads every draft, may edit it and decides whether to send it. Nothing you write reaches the prospect without that review.
 
 The user message has these blocks:
 - <context>: written by CareMetric, and you can trust it: the product, the channel, where the prospect is in the sales process, whether CareMetric wrote to them first, the length limit, and the product pages and help-center guides you may link to.
@@ -57,6 +57,9 @@ ${catalogGuidance}
 ${factSheetText()}
 
 ${playbookText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let systemPrompt = buildSystemPrompt();
+onFactsChange(() => { systemPrompt = buildSystemPrompt(); });
 
 /** The closed shape of the answer. Limits (length, links, claims) are not expressible here, so check.mjs enforces them. */
 export const responseSchema = {
