@@ -167,6 +167,7 @@ export function flightBudget({ monthlyBudgetCents, maxDailyBudgetCents, flightDa
   if (Number.isInteger(maxDailyBudgetCents) && maxDailyBudgetCents > 0) daily = Math.min(daily, maxDailyBudgetCents);
   if (daily < least) return null;
   const days = Math.min(flightDays, Math.floor(monthlyBudgetCents / daily), daysLeft);
+  if (platform === 'linkedin' && daily * days < 10000) return null;
   return days >= leastFlightDays ? { dailyBudgetCents: daily, days } : null;
 }
 
@@ -420,7 +421,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           const waitingForCreative = history.some(item => item.empty === true) && slots.some(slot => onItsOwn(slot.kind));
           const chosen = proposedAlready ? null : (slots.find(slot => starts(slot) && fits(slot)) ?? (waitingForCreative ? null : slots.find(slot => fits(slot))) ?? null);
           if (waitingForCreative && !chosen && !proposedAlready) skip('waiting_for_launch_ready');
-          for (const slot of slots) if (slot !== chosen) skip(proposedAlready ? 'flight_this_month' : chosen ? 'flight_taken' : 'flight_does_not_fit');
+          for (const slot of slots) if (slot !== chosen) skip(proposedAlready ? 'flight_this_month' : slot.platform === 'linkedin' && !fits(slot) ? 'linkedin_budget_minimum' : chosen ? 'flight_taken' : 'flight_does_not_fit');
           if (chosen) chosen.flight = fits(chosen);
           slots.splice(0, slots.length, ...(chosen ? [chosen] : []));
         }
@@ -662,6 +663,10 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         if (!reservation?.reserved) return fallback(/^[a-z][a-z_]{0,59}$/.test(reservation?.reason ?? '') ? reservation.reason : 'not_reserved');
         const daily = reservation.dailyBudgetCents;
         const total = reservation.committedCents ?? daily * (reservation.days ?? left.days);
+        if (platform === 'linkedin' && total < 10000) {
+          await release(execution);
+          throw failure('linkedin_budget_minimum');
+        }
         let created;
         try {
           created = await (platform === 'meta'
@@ -751,7 +756,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
             // nationwide in its place.
             const unnamed = /_geo_unresolved$/.test(code);
             await tell(execution, 'warning', `New ${platformNames[platform] ? `${platformNames[platform]} ` : ''}campaign not created${input.name ? `: ${input.name}` : ''}`,
-              unnamed ? `${name} could not name one of the roster's states (${statesWords()}) as a place to show ads, so nothing was created and nothing spends, rather than run it nationwide. Check Settings → Customer growth → States to prospect in. The plan tries this month's campaign again the next day.`
+              code === 'linkedin_budget_minimum' ? 'LinkedIn requires at least $100 for the initial total campaign-group budget and $10 per day. No campaign was started. Review your monthly advertising cap, remaining days and existing reservations in Settings → Paid ads; no budget was increased.'
+              : unnamed ? `${name} could not name one of the roster's states (${statesWords()}) as a place to show ads, so nothing was created and nothing spends, rather than run it nationwide. Check Settings → Customer growth → States to prospect in. The plan tries this month's campaign again the next day.`
               : `${name} refused it (${code.replaceAll('_', ' ')}), so nothing was created and nothing spends.${access
                 ? ` Reconnect ${name} (${platform === 'google' ? 'Settings → Paid ads' : 'Settings → Social media'}). Until then the plan proposes this month's campaign on another platform the next day.`
                 : ' The plan tries this month\'s campaign again the next day.'}`);
@@ -778,6 +784,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           }
           if (input.platform === 'linkedin') {
             if (!linkedin?.configured?.ads) throw failure('linkedin_not_configured');
+            if (input.flightDays !== undefined && input.dailyBudgetCents * campaignWindow(now(), input.flightDays).days < 10000) throw failure('linkedin_budget_minimum');
             const createPaused = () => linkedin.createCampaign({ name: input.name, dailyBudgetCents: input.dailyBudgetCents, ...located(),
               ...(input.flightDays === undefined ? {} : { startAt: new Date(now().getTime() + 3_600_000).toISOString(), ...flightEnd() }) });
             return automatic ? launchSocial(execution, input, linkedin, createPaused) : { created: true, ...(await createPaused()) };
