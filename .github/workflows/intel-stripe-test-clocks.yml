@@ -1,0 +1,28 @@
+name: Intel Stripe test-clock release evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/intel-fixed-intro.mjs'
+      - 'server/intel-fixed-rollout.mjs'
+      - 'scripts/verify-intel-stripe-test-clocks.mjs'
+      - 'scripts/check-intel-stripe-release-evidence.mjs'
+      - 'docs/evidence/intel-fixed-first-year-sandbox-20261129.json'
+      - '.github/workflows/intel-stripe-test-clocks.yml'
+permissions:
+  contents: read
+jobs:
+  provider:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/intel-authoritative-pricing-catalog')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Check recorded Sandbox provider receipts
+        run: node scripts/check-intel-stripe-release-evidence.mjs

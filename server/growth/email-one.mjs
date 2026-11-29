@@ -8,7 +8,7 @@
  * - A short P.S.: the free trial and founding member pricing, in the fact sheet's own words.
  * - A walkthrough link: only when a booking address is saved. Blank means the line is not written.
  */
-import { INTEL_FOUNDING_PREFIX, products } from '../agents/content/facts.mjs';
+import { intelIntroOfferSummary, intelOfferMismatch, products } from '../agents/content/facts.mjs';
 
 const starSentence = /^Medicare's quality of patient care rating for this agency is (?:4(?:\.\d)?|5) stars\.$/;
 const trendSentence = /^Medicare fee-for-service patients rose from (\d{1,6}) to (\d{1,6})\.$/;
@@ -64,9 +64,7 @@ export function paymentChanged(facts) {
 }
 
 /** Intel's offer in one sentence, while the fact sheet states it (facts.mjs INTEL_FOUNDING_PREFIX). */
-const saleLine = () => (products.intel.offers.some(item => item.startsWith(INTEL_FOUNDING_PREFIX))
-  ? 'Founding member pricing: the price you start with never goes up while you stay subscribed.'
-  : null);
+const saleLine = () => intelIntroOfferSummary();
 
 /**
  * The lines code adds under the writer's opening on a first Intel email, or ''. `oneFact` / `oneOffer` are the settings.
@@ -76,8 +74,8 @@ export function emailOneNote({ oneFact = false, fact = null, oneOffer = false, t
   const lines = [];
   if (oneFact && fact) lines.push(fact);
   const sale = saleLine();
-  if (oneOffer && trialUrl && sale) {
-    lines.push(`P.S. You can try CareMetric Intel free for ${products.intel.trialDays} days on one county. ${sale}\n${trialUrl}`);
+  if (oneOffer && trialUrl) {
+    lines.push(`P.S. You can try CareMetric Intel free for ${products.intel.trialDays} days on one county.${sale ? ' '+sale : ''}\n${trialUrl}`);
   }
   if (isBookingUrl(bookingUrl)) lines.push(`If a short walkthrough would help, you can book one here:\n${bookingUrl.trim()}`);
   return lines.join('\n\n');
@@ -97,5 +95,5 @@ export function isBookingUrl(value) {
  */
 export function quotesOldSale(text) {
   const words = String(text ?? '');
-  return /founders sale/i.test(words) || /\b(?:50|75)%\s*off (?:your first|the first|eligible)/i.test(words);
+  return intelOfferMismatch(words);
 }

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import {describe, expect, it, afterEach} from 'vitest';
+import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fixed-facts.mjs';
+afterEach(resetAppCatalogFacts);
 import { campaignBlock, campaignBlocks, campaignCopy, campaignEyebrow, campaignSettings, campaignTouches, dataFigures, founderQuote, hasReport, readCampaign, reviewPage, withCampaign } from './campaign.mjs';
 import { emailAngles } from './agency-campaign.mjs';
 import { callsDataPublic, citesDataFile, namesCard, outdatedWords, productNumbers } from './draft.mjs';
@@ -40,11 +42,14 @@ describe('the marketing sections of an email about CareMetric Intel (email revie
     expect(first).toContain(`"${founderQuote}"`);
     expect(first).toContain(`Try CareMetric Intel free for ${products.intel.trialDays} days on one county, with your own team. No demo to sit through, and the prices are on our website.\n${trial(1)}`);
     expect(first).toMatch(/Have a question first\? Just reply\. I'll answer it\.$/);
+    const pending = campaignBlock(2, links(2, 'home_health'));
+    expect(pending).not.toMatch(/Founders Sale|introductory pricing|never goes up/i);
+    loadFixedIntelFacts();
     const second = campaignBlock(2, links(2, 'home_health'));
     expect(second).toMatch(/^A week in CareMetric Intel\n\nMonday: Pick who to see\n/);
     expect(copy.weekSteps.map(step => step.tag)).toEqual(['Monday', 'Every day', 'After each visit', 'Friday']);
-    expect(second).toContain('Founding member pricing: Your price never goes up\nSubscribe while founding member pricing is offered and the price you start with stays the same for as long as you stay subscribed. You pay for the marketers in the field; organization admins and intake staff are free.');
-    expect(second).not.toMatch(/Founders Sale|75%/);
+    expect(second).toContain('Founders Sale: Introductory pricing\nEligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
+    expect(second).not.toMatch(/75%|never goes up|lifetime/i);
     expect(second).toContain(`Try it on your county, free for ${products.intel.trialDays} days\nYour own county, your own team. No demo to sit through, and the prices are on our website.\n${trial(2)}`);
     expect(second).toMatch(new RegExp(`Your market report is still here:\\n${report.replace(/[.]/g, '\\.')}$`));
     const third = campaignBlock(3, links(3, 'home_health'));
@@ -195,6 +200,8 @@ describe('the marketing sections of an email about CareMetric Intel (email revie
     expect(first[5]).toMatchObject({ text: founderQuote, name: founder.signOff[0], role: founder.signOff[1] });
     expect(first[6].button).toMatchObject({ label: 'Start your free trial', url: trial(1), quiet: true });
     expect(blocksFor(1, 'home_health', false)[2]).toMatchObject({ label: 'Get your free county report', url: reviewPage(), note: 'Choose your state and county and it is emailed to you as a PDF.' });
+    expect(blocksFor(2).map(block=>block.type)).toEqual(['message','cards','panel']);
+    loadFixedIntelFacts();
     const second = blocksFor(2);
     expect(second.map(block => block.type)).toEqual(['message', 'cards', 'offer', 'panel']);
     expect(second[3]).toMatchObject({ button: { label: 'Start your free trial', url: trial(2) }, link: { lead: 'Your market report is still here:', label: 'Open your market report (PDF)', url: report } });

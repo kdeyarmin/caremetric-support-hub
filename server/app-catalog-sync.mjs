@@ -135,14 +135,48 @@ export function parseAppCatalog(body, app) {
     };
   });
   const trialDays = Number.isInteger(body.trial_days) && body.trial_days >= 1 && body.trial_days <= 90 ? body.trial_days : null;
-  // The application's founding offer (Intel: a price lock), optional: plan keys and its terms in words.
-  const offer = body.founding_offer && typeof body.founding_offer === 'object' && body.founding_offer.kind === 'price_lock'
-    ? { kind: 'price_lock', plans: (Array.isArray(body.founding_offer.plans) ? body.founding_offer.plans : []).filter(key => keyPattern.test(String(key))).slice(0, 10),
-        terms: words(body.founding_offer.terms, 1200) }
-    : null;
+  // Fixed introductory rates are never regular Stripe price changes or percentage coupons.
+  // Reject malformed offers rather than silently dropping them and quoting the wrong amount.
+  const rawOffer = body.founding_offer;
+  let offer = null;
+  if (rawOffer?.kind === 'fixed_introductory_rate') {
+    const terms = words(rawOffer.terms, 1200);
+    const eligible = products.filter(item => item.kind === 'plan' && item.self_serve);
+    const keys = eligible.map(item => item.entitlement_key);
+    const uniqueKeys = new Set(keys);
+    if (app !== 'caremetric-intel' || !terms || uniqueKeys.size !== keys.length ||
+        !trialDays || body.trial?.days !== trialDays || body.trial?.card_required_to_start !== false ||
+        rawOffer.duration_months !== 12 || rawOffer.starts_at !== 'first_paid_service' ||
+        rawOffer.one_per_organization !== true || rawOffer.includes_addons !== false ||
+        !Array.isArray(rawOffer.plans) || rawOffer.plans.length !== keys.length ||
+        new Set(rawOffer.plans).size !== keys.length || rawOffer.plans.some(key => !uniqueKeys.has(key)) ||
+        !Array.isArray(rawOffer.rates) || rawOffer.rates.length !== keys.length * 2) {
+      throw new Error('Invalid fixed introductory pricing policy.');
+    }
+    const seen = new Set();
+    const rates = rawOffer.rates.map(rate => {
+      const key = rate?.plan + ':' + rate?.interval;
+      const plan = eligible.find(item => item.entitlement_key === rate?.plan);
+      const prices = plan?.prices.filter(price => price.interval === rate?.interval && !price.plan);
+      if (!plan || !['month', 'year'].includes(rate.interval) || seen.has(key) ||
+          prices?.length !== 1 || rate.regular_cents !== prices[0].unit_amount ||
+          !isAmount(rate.introductory_cents) || rate.introductory_cents >= rate.regular_cents) {
+        throw new Error('Invalid or duplicate introductory rate: ' + key);
+      }
+      seen.add(key);
+      return { plan: rate.plan, interval: rate.interval, regular_cents: rate.regular_cents, introductory_cents: rate.introductory_cents };
+    });
+    offer = { kind: rawOffer.kind, plans: keys, terms, duration_months: rawOffer.duration_months,
+      starts_at: rawOffer.starts_at, one_per_organization: true, includes_addons: false, rates };
+  } else if (rawOffer?.kind === 'price_lock') {
+    // Backward-compatible parsing of the deployed catalog only; not a new fixed-rate offer.
+    offer = { kind: 'price_lock', plans: (Array.isArray(rawOffer.plans) ? rawOffer.plans : []).filter(key => keyPattern.test(String(key))).slice(0, 10), terms: words(rawOffer.terms, 1200) };
+  } else if (rawOffer != null) {
+    throw new Error('Unknown founding offer kind.');
+  }
   const saving = Number.isInteger(body.annual_saving_percent) && body.annual_saving_percent > 0 && body.annual_saving_percent < 100 ? body.annual_saving_percent : null;
   return {
-    app, version: body.version, trial_days: trialDays, trial_includes: words(body.trial?.includes, 200),
+    app, version: body.version, trial_days: trialDays, trial_includes: words(body.trial?.includes, 200), trial_card_required_to_start: body.trial?.card_required_to_start ?? null,
     annual_saving_percent: saving, free_onboarding: body.free_onboarding === true, founding_offer: offer, products,
   };
 }

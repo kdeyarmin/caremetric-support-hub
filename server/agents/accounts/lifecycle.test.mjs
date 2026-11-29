@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import {describe, expect, it, afterEach} from 'vitest';
+import { loadFixedIntelFacts, resetAppCatalogFacts } from '../../fixtures/intel-fixed-facts.mjs';
+afterEach(resetAppCatalogFacts);
 import { LAYOUT_MARKER, escapeHtml } from '../../email-layout.mjs';
 import {
   cardTermsWords, dueTemplates, foundersWords, httpsOrigin, lifecycleEmail, lifecycleInput, lifecyclePreview, lifecycleProducts, lifecycleReadiness, lifecycleTemplates,
@@ -205,8 +207,10 @@ describe('the emails', () => {
     expect(words('trial_checkin')).toContain('This is a personal check-in, not a billing notice.');
     expect(words('trial_checkin')).toContain('Is anything getting in the way');
     // Intel's check-in names founding member pricing (2026-11-28: it replaced the Founders Sale for Intel); CareBase's the sale.
-    expect(words('trial_checkin')).toContain('If you decide to keep CareMetric Intel, founding member pricing applies: the plan price you start with, and the price of each additional marketer, never goes up for as long as you stay subscribed.');
     expect(words('trial_checkin')).not.toContain('Founders Sale');
+    loadFixedIntelFacts();
+    expect(words('trial_checkin')).toContain('If you decide to keep CareMetric Intel, eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
+    expect(words('trial_checkin')).not.toMatch(/never goes up|75%/);
     expect(words('trial_checkin')).not.toContain('https://www.caremetricintel.com/Help');
   });
 

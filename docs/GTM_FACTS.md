@@ -269,7 +269,7 @@ Founders Sale below for new offers. Do not advertise lifetime pricing as part of
 
 Plans (Intel's `src/lib/planCatalog.ts`). Annual billing saves about 17%. **Onboarding is free on every plan.**
 Intel publishes these figures at `https://www.caremetricintel.com/api/billing/catalog`; once the Hub has read it, the AI team
-quotes the catalog (`useAppCatalogFacts` in `server/agents/content/facts.mjs`) and this table is the reviewed copy. When the
+quotes the verified catalog (`useAppCatalogFacts` in `server/agents/content/facts.mjs`) and this table is the reviewed copy. No Intel amount or introductory offer is promised before verification. When the
 catalog moves on, the Hub logs and audits `billing.catalog.facts_stale` until this page and `intelReviewedFacts` are updated.
 
 | Plan | Monthly billing | Annual billing | Includes |
@@ -281,22 +281,16 @@ Multi-state. Organization admins (up to two), intake staff and one manager per l
 
 | Plan | Monthly billing | Annual billing | Includes |
 | --- | --- | --- | --- |
-| Local | $99 per month | $82.50 per month ($990 per year) | One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Each additional marketer $29 per month ($290 per year on annual billing). Free onboarding. |
-| Team | $199 per month | $165.83 per month ($1,990 per year) | For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Each additional marketer $39 per month ($390 per year on annual billing). Free onboarding. |
-| Multi-state | $499 per month | $415.83 per month ($4,990 per year) | For several territories, with forecasting, territory tools and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Each additional marketer $35 per month ($350 per year on annual billing). Free onboarding. |
+| Local | $99 per month first paid year; then $129 per month | $990 first paid year; then $1,290 per year | One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Each additional marketer $29 per month ($290 per year on annual billing). Free onboarding. |
+| Team | $199 per month first paid year; then $249 per month | $1,990 first paid year; then $2,490 per year | For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Each additional marketer $39 per month ($390 per year on annual billing). Free onboarding. |
+| Multi-state | $499 per month first paid year; then $599 per month | $4,990 first paid year; then $5,990 per year | For several territories, with forecasting, territory tools and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Each additional marketer $35 per month ($350 per year on annual billing). Free onboarding. |
 | Enterprise | custom | annual only, from about $1,500 per month | larger footprints by agreement |
 
 Extra locations are $49 per month each ($490 per year on annual billing) and extra states $99 per month each
 ($990 per year on annual billing). AI packs, on a plan with the AI Assistant: AI Plus $29 per month ($290 per year on annual
 billing) and AI Max $79 per month ($790 per year on annual billing); each adds AI Assistant questions to the month's allowance.
 
-**Founding member pricing (Intel).** A Local, Team or Multi-state subscription started while founding member pricing is
-offered keeps the plan price, and the price of each additional marketer, that it started with for as long as the subscription
-stays active. A later price increase does not apply to it. Changing to another plan takes that plan's published price on the day
-of the change, which is then kept the same way. The price lock ends if the subscription is canceled or ends. Other add-ons, AI
-packs, taxes and custom contracts follow the published prices. Subscriptions that started under the earlier Founders Sale keep
-their discount until it ends, then renew at the current published price. The Hub keeps it by grandfathering every Intel price
-increase and moving subscribers onto any lower price the owner has reviewed (`server/app-catalog-sync.mjs`, `REVIEWED_PRICE_MOVES`).
+**Founders Sale (Intel; pending coordinated release).** Eligible new Local, Team or Multi-state subscriptions receive the displayed introductory plan rate for the first 12 months of paid service after the 30-day free trial. The regular renewal rate is shown on each plan and will apply after that period, subject to applicable notice requirements. Monthly plans are billed monthly; annual plans are paid upfront. Additional marketer rates and other add-ons are separately priced and are not discounted by this offer. Cancellation and restart do not reset the introductory period; existing founding and other pricing agreements retain their original terms. One introductory period per organization. The Hub must verify the regular provider prices and fixed-amount coupons before marketing agents may quote the offer. Existing contracts are not changed.
 
 ### Top reasons a company would choose Intel
 
@@ -431,7 +425,7 @@ and [the verified live configuration](evidence/founders-sale-20261108.json) are 
   75% off the published annual price, paid upfront. Standard pricing resumes after the introductory year.
 - Includes current CareBase Core, Complete, Compliance Suite, Small Home, Small Home Complete, Train, Train Single Facility,
   and the eMAR, Staff Training, Workforce, Survey & Compliance and Resident Billing & Payments add-ons. It ended for new Intel
-  subscriptions on 2026-11-28 (Intel's founding member pricing replaced it); an Intel subscription already in its Founders year
+  subscriptions on 2026-11-28 (Intel now has a separate fixed-rate offer pending verification); an Intel subscription already in its Founders year
   keeps the discount until the year ends. Small Home and single-facility eligibility and all capacity limits still apply.
 - Core example: **$49.75 per facility per month**, or **$497.50 for the first annual payment**, then the regular rate.
 - Setup fees, taxes, legacy plans and custom contracts are excluded. Other promotional discounts cannot be combined. One introductory year per organization
@@ -541,7 +535,7 @@ An exported report or completed task demonstrates a workflow; it does not establ
 **Budget for the ongoing scope:** all published prices here are USD, before applicable taxes. Count billed facilities for CareBase,
 the applicable organization or single-facility basis for Train, and the plan plus needed additional marketers, locations, states and AI packs for Intel.
 Compare the actual annual payment with monthly billing; Intel's displayed annual monthly equivalent is not a monthly payment schedule.
-Evaluate the first paid year and the regular renewal price separately for CareBase and Train; Intel's founding member pricing keeps a new subscription's plan and marketer prices.
+Evaluate the first paid year and regular renewal separately for every product. Intel has fixed introductory base-plan rates; additional marketers and add-ons are separate.
 Intel onboarding is free on every plan; this does not establish free custom migration, integration work or onboarding terms for another product.
 
 ## Data ownership and exports

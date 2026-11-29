@@ -1,4 +1,6 @@
-import {describe,it,expect,vi} from 'vitest';
+import {describe,it,expect,vi, afterEach} from 'vitest';
+import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fixed-facts.mjs';
+afterEach(resetAppCatalogFacts);
 import {assessLimit,assessRetryMs,colleagueLimit,colleagueUnsubscribeKey,contactSearchConcurrency,contactSearchLimit,growthColleaguesFeature,growthDay,growthEmail,growthExecutors,growthHandlers,sweepContactLimit,workBudgetMs} from './worker.mjs';
 import {discoveryQueriesPerDay} from './playbook.mjs';
 import {growthLearningFeature} from './learning.mjs';
@@ -710,12 +712,14 @@ it('lays a marketing email to an Intel agency out in Intel\'s look, with what th
  expect(first.text).toContain(trialOf(1));
 
  // The second email: a week of the work, the offer and the trial, with the report still one click away.
+ loadFixedIntelFacts();
  const second=send(withCampaign('The market report I sent for Riverbend Home Health lists the hospitals its county\'s residents use.\n\nHow does your team decide who to visit each week?',2,
   {trialUrl:trialOf(2),reportUrl:link.url,ownReport:true,setting:'home_health'}),{subject:'From the report to a week\'s plan'});
  expect(second.html).toContain('>FROM YOUR MARKET REPORT TO A PLAN</p>');
  for(const step of weekSteps){expect(second.html).toContain(step.tag.toUpperCase());expect(second.html).toContain(escaped(step.title));}
- expect(second.html).toContain('>FOUNDING MEMBER PRICING</p>');
- expect(second.html).toContain('Your price never goes up');
+ expect(second.html).toContain('>FOUNDERS SALE</p>');
+ expect(second.html).toContain('first 12 paid months');
+ expect(second.html).not.toContain('Your price never goes up');
  expect(anchorOf(second.html,trialOf(2))).toBe('Start your free trial →');
  expect(anchorOf(second.html,link.url)).toBe('Open your market report (PDF)');
  expect(count(second.html,'Dr. Kevin C. Deyarmin')).toBe(1);

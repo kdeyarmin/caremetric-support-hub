@@ -29,7 +29,7 @@
  * words as written, so nothing an owner changed is replaced.
  */
 import { agencyCampaignBlocks, agencyCampaignText, emailAngles, firstWithoutTrial, isAgencyTrialUrl } from './agency-campaign.mjs';
-import { founder, products as facts } from '../agents/content/facts.mjs';
+import { founder, products as facts, intelIntroOfferSummary } from '../agents/content/facts.mjs';
 import { untaggedUrl } from '../agents/links.mjs';
 import { linkablePages, playbookFor } from './playbook.mjs';
 
@@ -146,11 +146,11 @@ const shared = {
   closeText: () => `Try CareMetric Intel free for ${trialDays()} days on one county, with your own team. No demo to sit through, and the prices are on our website.`,
   closeNote: 'Have a question first? Just reply. I\'ll answer it.',
   weekHeading: 'A week in CareMetric Intel',
-  offerEyebrow: 'Founding member pricing',
-  offerTitle: 'Your price never goes up',
+  offerEyebrow: 'Founders Sale',
+  offerTitle: 'Introductory pricing',
   // Intel's founding member pricing in everyday words (facts.mjs `intelFoundingTerms`, 2026-11-28: it replaced the Founders Sale's 75%
   // first year for Intel): the plan price a subscriber starts with stays while they stay subscribed, and only marketers take a seat.
-  offerText: 'Subscribe while founding member pricing is offered and the price you start with stays the same for as long as you stay subscribed. You pay for the marketers in the field; organization admins and intake staff are free.',
+  offerText: () => intelIntroOfferSummary(),
   weekCloseTitle: () => `Try it on your county, free for ${trialDays()} days`,
   weekCloseText: 'Your own county, your own team. No demo to sit through, and the prices are on our website.',
   reportStill: { own: 'Your market report is still here:', page: 'Your free county report is one step away:' },
@@ -193,7 +193,7 @@ export function campaignBlock(touch, { trialUrl, reportUrl = null, ownReport = f
     return [
       shared.weekHeading,
       ...copy.weekSteps.map(step => `${step.tag}: ${step.title}\n${step.text}`),
-      `${shared.offerEyebrow}: ${shared.offerTitle}\n${shared.offerText}`,
+      ...(shared.offerText() ? [`${shared.offerEyebrow}: ${shared.offerTitle}\n${shared.offerText()}`] : []),
       `${shared.weekCloseTitle()}\n${shared.weekCloseText}\n${trialUrl}`,
       ...(reported ? [`${ownReport ? shared.reportStill.own : shared.reportStill.page}\n${reportUrl}`] : []),
     ].join('\n\n');
@@ -292,7 +292,7 @@ export function campaignBlocks(campaign, { links = [] } = {}) {
     return [
       message,
       { type: 'cards', title: shared.weekHeading, items: copy.weekSteps },
-      { type: 'offer', eyebrow: shared.offerEyebrow.toUpperCase(), title: shared.offerTitle, text: shared.offerText },
+      ...(shared.offerText() ? [{ type: 'offer', eyebrow: shared.offerEyebrow.toUpperCase(), title: shared.offerTitle, text: shared.offerText() }] : []),
       { type: 'panel', title: shared.weekCloseTitle(), text: shared.weekCloseText, button: trialButton,
         // The same words to every agency: an email never says or hints whether its report was opened (opens.mjs).
         ...(reportUrl ? { link: { lead: ownReport ? shared.reportStill.own : shared.reportStill.page, label: ownReport ? 'Open your market report (PDF)' : 'Get your free county report', url: reportUrl } } : {}) },

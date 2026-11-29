@@ -76,8 +76,7 @@ reads that catalog and keeps Stripe in step (`syncAppCatalog` in
 - A published price at another amount is replaced through the same
   **Change price** command an administrator uses. A lower price reaches
   everyone already on the old one at their next invoice (**no proration**); a
-  higher one never does (**grandfather**: they keep their price, which is
-  Intel's founding member pricing promise), and new subscriptions get the new
+  higher one never does (**grandfather**: they keep their contracted price), and new subscriptions get the new
   one. Each change is audited as `billing.price.change` and
   `billing.catalog.sync`. The new price records whether its subscribers move
   (`hub_migrate`); a subscriber a move did not reach (Stripe refused it, or more
@@ -126,8 +125,7 @@ reads that catalog and keeps Stripe in step (`syncAppCatalog` in
   Sale amounts on the fact sheet (`server/agents/content/facts.mjs`,
   `useAppCatalogFacts`) are written from it, and drafts are checked against
   those amounts from the same moment. `intelReviewedFacts` and
-  `docs/GTM_FACTS.md` are the reviewed copy, quoted until the Hub has read the
-  catalog. When the catalog states an amount the reviewed copy does not, the
+  `docs/GTM_FACTS.md` are the reviewed copy; Intel amounts and introductory terms are withheld until the provider/catalog verification succeeds. When the catalog states an amount the reviewed copy does not, the
   sync logs it and audits `billing.catalog.facts_stale`: update both (the test
   `intelFactsFromCatalog(fixture)` equals `intelReviewedFacts` keeps them
   together, with `server/fixtures/intel-catalog.json` as the reviewed catalog).
@@ -525,9 +523,7 @@ customer is never billed twice. See [customer invitations](CUSTOMER_INVITATIONS.
 
 ## Current Founders Sale
 
-Eligible new paid CareBase and Train subscriptions automatically receive **75% off the first 12 paid months**, then regular renewal pricing. No code entry or assisted activation is needed. Checkout verifies the discount in its preview, session and receipt. Hub subscription creation applies it automatically; trial conversions apply it on the first paid invoice so the free trial does not consume the year. Eligibility, no stacking, one introductory year and exact public prices are checked server-side. See [pricing, exclusions and operational details](PRICING_RESEARCH_AND_FOUNDERS_SALE.md). Existing founding agreements retain their terms. Intel left the sale on 2026-11-28: its plans were repriced lower and
-founding member pricing (a subscription keeps the price it started with) took the sale's place; an Intel subscription
-already in its Founders year keeps the discount until the year ends.
+Eligible new paid CareBase and Train subscriptions automatically receive **75% off the first 12 paid months**, then regular renewal pricing. No code entry or assisted activation is needed. Checkout verifies the discount in its preview, session and receipt. Hub subscription creation applies it automatically; trial conversions apply it on the first paid invoice so the free trial does not consume the year. Eligibility, no stacking, one introductory year and exact public prices are checked server-side. See [pricing, exclusions and operational details](PRICING_RESEARCH_AND_FOUNDERS_SALE.md). Existing founding agreements retain their terms. Intel uses a separate fixed introductory offer, staged for release: monthly $99/$199/$499 then $129/$249/$599; annual $990/$1,990/$4,990 then $1,290/$2,490/$5,990. The introductory year begins at first paid service after the 30-day no-card trial. Existing agreements retain their original terms. Keep the release gate disabled until all provider and integration checks pass.
 
 ## Intel trial signup
 

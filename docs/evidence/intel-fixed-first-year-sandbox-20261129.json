@@ -1,0 +1,554 @@
+{
+  "kind": "intel-stripe-test-clocks-v1",
+  "verified_on": "2026-11-29",
+  "account": "acct_1UVIE766OwFQY1wC",
+  "livemode": false,
+  "transport": "Existing Sandbox acct_1UVIE766OwFQY1wC: the Stripe connector for setup and the first paid invoices; a Sandbox-only restricted key, held by the session network proxy, for test-clock advancement and readback of the remaining receipts",
+  "phase": "paid_invoice_and_renewal_verification",
+  "verified": true,
+  "limitations": [
+    "All 45 required paid service-period receipts were independently read back from Stripe: 33 further introductory monthly payments, and the first regular renewal for all six plan and cadence pairs.",
+    "Invoice reconciliation was run from a verification session with the Hub's own reconcileFixedIntroInvoice, not by the deployed invoice.created webhook. Earlier manual reconciliation and owner clock advancement of the first paid invoices are likewise not webhook evidence.",
+    "Application signup, authenticated checkout, payment attachment, invoice-created webhook reconciliation, renewal notice and entitlements must still be verified in a test deployment before INTEL_FIXED_INTRO_ENABLED is set."
+  ],
+  "results": [
+    {
+      "plan": "starter",
+      "interval": "month",
+      "price": "price_1Uh9ds66OwFQY1wCdZWBKjT5",
+      "coupon": "cm_intel_intro_98b29e7fa1da8f6a600bb3f2ecf5e22a",
+      "test_clock": "clock_1Uh9f166OwFQY1wCCJfK4tzs",
+      "subscription": "sub_1Uh9fP66OwFQY1wCJyThvorF",
+      "trial_invoice": "in_1Uh9fP66OwFQY1wCcPG2vLkn",
+      "trial_start": 1795964617,
+      "trial_end": 1798556617,
+      "trial_status": "trialing",
+      "trial_invoice_amount": 0,
+      "default_payment_method": null,
+      "missing_payment_method": "cancel",
+      "introductory_preview": 9900,
+      "regular_preview": 12900,
+      "receipts": [
+        {
+          "invoice": "in_1UhC3i66OwFQY1wCCq21Qrei",
+          "start": 1798556617,
+          "end": 1801235017,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF8y66OwFQY1wC5ENDJ178",
+          "start": 1801235017,
+          "end": 1803827017,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9I66OwFQY1wC746FWGAU",
+          "start": 1803827017,
+          "end": 1806332617,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9d66OwFQY1wCcLKtOxR4",
+          "start": 1806332617,
+          "end": 1809011017,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9w66OwFQY1wCpN1RSFlh",
+          "start": 1809011017,
+          "end": 1811603017,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFAG66OwFQY1wCW5SYZQlE",
+          "start": 1811603017,
+          "end": 1814281417,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFAe66OwFQY1wCWLdUOJpW",
+          "start": 1814281417,
+          "end": 1816873417,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFB166OwFQY1wCForhHLiR",
+          "start": 1816873417,
+          "end": 1819551817,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFBN66OwFQY1wCD5rWX9Ez",
+          "start": 1819551817,
+          "end": 1822230217,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFBn66OwFQY1wCRv12lLbI",
+          "start": 1822230217,
+          "end": 1824822217,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFCC66OwFQY1wCY3UEOdrP",
+          "start": 1824822217,
+          "end": 1827500617,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFCb66OwFQY1wCYFZ1Y6A5",
+          "start": 1827500617,
+          "end": 1830092617,
+          "amount": 9900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFCy66OwFQY1wCpT2XMRpf",
+          "start": 1830092617,
+          "end": 1832771017,
+          "amount": 12900,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhD2Y66OwFQY1wCerDEv6Ko",
+        "provider_discount_start": 1798556617,
+        "provider_discount_end": 1830092617,
+        "provider_amount_paid": 9900,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      },
+      "renewal_verification": {
+        "invoice": "in_1UhFCy66OwFQY1wCpT2XMRpf",
+        "draft_discounts_before": 0,
+        "draft_total_before": 12900,
+        "draft_discounts_after": 0,
+        "subscription_discounts_after": 0,
+        "total_after": 12900,
+        "verification": "Anniversary draft reconciled in this session by the Hub's reconcileFixedIntroInvoice against the existing Sandbox, then settled by the test clock; not deployed-webhook evidence."
+      }
+    },
+    {
+      "plan": "starter",
+      "interval": "year",
+      "price": "price_1Uh9du66OwFQY1wCHqEWV2qw",
+      "coupon": "cm_intel_intro_d1e2bca54fc6c77171aa96919701ae1c",
+      "test_clock": "clock_1Uh9g366OwFQY1wCfGe7tBXw",
+      "subscription": "sub_1Uh9g666OwFQY1wCoF53FGpX",
+      "trial_invoice": "in_1Uh9g766OwFQY1wCjbhZ56ov",
+      "trial_start": 1795964617,
+      "trial_end": 1798556617,
+      "trial_status": "trialing",
+      "trial_invoice_amount": 0,
+      "default_payment_method": null,
+      "missing_payment_method": "cancel",
+      "introductory_preview": 99000,
+      "regular_preview": 129000,
+      "receipts": [
+        {
+          "invoice": "in_1UhEKJ66OwFQY1wCgaFkbPrf",
+          "start": 1798556617,
+          "end": 1830092617,
+          "amount": 99000,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF8N66OwFQY1wCtgYnPUbN",
+          "start": 1830092617,
+          "end": 1861715017,
+          "amount": 129000,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhELE66OwFQY1wCf83XOBxX",
+        "provider_discount_start": 1798556677,
+        "provider_discount_end": 1830092677,
+        "provider_amount_paid": 99000,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      },
+      "renewal_verification": {
+        "invoice": "in_1UhF8N66OwFQY1wCtgYnPUbN",
+        "draft_discounts_before": 1,
+        "draft_total_before": 99000,
+        "draft_discounts_after": 0,
+        "subscription_discounts_after": 0,
+        "total_after": 129000,
+        "verification": "Anniversary draft reconciled in this session by the Hub's reconcileFixedIntroInvoice against the existing Sandbox, then settled by the test clock; not deployed-webhook evidence."
+      }
+    },
+    {
+      "plan": "growth",
+      "interval": "month",
+      "price": "price_1Uh31566OwFQY1wCKsXaZPQb",
+      "coupon": "cm_intel_intro_e9da2360c81ced8f0d68e540bb3c5df8",
+      "test_clock": "clock_1Uh9gD66OwFQY1wCd2n9kFPx",
+      "subscription": "sub_1Uh9gG66OwFQY1wCbl81PiUJ",
+      "trial_invoice": "in_1Uh9gG66OwFQY1wCC2CdpdmB",
+      "trial_start": 1795964617,
+      "trial_end": 1798556617,
+      "trial_status": "trialing",
+      "trial_invoice_amount": 0,
+      "default_payment_method": null,
+      "missing_payment_method": "cancel",
+      "introductory_preview": 19900,
+      "regular_preview": 24900,
+      "receipts": [
+        {
+          "invoice": "in_1UhEK066OwFQY1wCfmdEVjNj",
+          "start": 1798556617,
+          "end": 1801235017,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9366OwFQY1wCO7eJvvFE",
+          "start": 1801235017,
+          "end": 1803827017,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9O66OwFQY1wCKFnYfrMC",
+          "start": 1803827017,
+          "end": 1806332617,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9g66OwFQY1wCajAAhyP9",
+          "start": 1806332617,
+          "end": 1809011017,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFA566OwFQY1wCYsDlKwhy",
+          "start": 1809011017,
+          "end": 1811603017,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFAS66OwFQY1wCKFJ7dhyQ",
+          "start": 1811603017,
+          "end": 1814281417,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFAp66OwFQY1wCMEsSn3sG",
+          "start": 1814281417,
+          "end": 1816873417,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFBD66OwFQY1wCDpA1fRYv",
+          "start": 1816873417,
+          "end": 1819551817,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFBb66OwFQY1wCgbxGta5N",
+          "start": 1819551817,
+          "end": 1822230217,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFC066OwFQY1wC2d6YalN6",
+          "start": 1822230217,
+          "end": 1824822217,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFCO66OwFQY1wCFygce9sb",
+          "start": 1824822217,
+          "end": 1827500617,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFCl66OwFQY1wCH5uw6i3q",
+          "start": 1827500617,
+          "end": 1830092617,
+          "amount": 19900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFDC66OwFQY1wCeRmjNPel",
+          "start": 1830092617,
+          "end": 1832771017,
+          "amount": 24900,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhELJ66OwFQY1wC4Xc3hkmt",
+        "provider_discount_start": 1798556677,
+        "provider_discount_end": 1830092677,
+        "provider_amount_paid": 19900,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      },
+      "renewal_verification": {
+        "invoice": "in_1UhFDC66OwFQY1wCeRmjNPel",
+        "draft_discounts_before": 1,
+        "draft_total_before": 19900,
+        "draft_discounts_after": 0,
+        "subscription_discounts_after": 0,
+        "total_after": 24900,
+        "verification": "Anniversary draft reconciled in this session by the Hub's reconcileFixedIntroInvoice against the existing Sandbox, then settled by the test clock; not deployed-webhook evidence."
+      }
+    },
+    {
+      "plan": "growth",
+      "interval": "year",
+      "price": "price_1Uh31766OwFQY1wC92XG3oyd",
+      "coupon": "cm_intel_intro_9f646d92fbe2857414ee884c877b3baf",
+      "test_clock": "clock_1Uh9gM66OwFQY1wCV6dRf7nb",
+      "subscription": "sub_1Uh9gQ66OwFQY1wCetnNBLuh",
+      "trial_invoice": "in_1Uh9gQ66OwFQY1wCdLsVpNph",
+      "trial_start": 1795964617,
+      "trial_end": 1798556617,
+      "trial_status": "trialing",
+      "trial_invoice_amount": 0,
+      "default_payment_method": null,
+      "missing_payment_method": "cancel",
+      "introductory_preview": 199000,
+      "regular_preview": 249000,
+      "receipts": [
+        {
+          "invoice": "in_1UhEJf66OwFQY1wC4ZWYzlXZ",
+          "start": 1798556617,
+          "end": 1830092617,
+          "amount": 199000,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9466OwFQY1wCUd2RGaBG",
+          "start": 1830092617,
+          "end": 1861715017,
+          "amount": 249000,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhELk66OwFQY1wCZFKdrVVi",
+        "provider_discount_start": 1798556640,
+        "provider_discount_end": 1830092640,
+        "provider_amount_paid": 199000,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      },
+      "renewal_verification": {
+        "invoice": "in_1UhF9466OwFQY1wCUd2RGaBG",
+        "draft_discounts_before": 1,
+        "draft_total_before": 199000,
+        "draft_discounts_after": 0,
+        "subscription_discounts_after": 0,
+        "total_after": 249000,
+        "verification": "Anniversary draft reconciled in this session by the Hub's reconcileFixedIntroInvoice against the existing Sandbox, then settled by the test clock; not deployed-webhook evidence."
+      }
+    },
+    {
+      "plan": "pro",
+      "interval": "month",
+      "price": "price_1Uh9dw66OwFQY1wC1WvAPCNW",
+      "coupon": "cm_intel_intro_7f7488e9b0e21925601eff52c62cd7d3",
+      "test_clock": "clock_1Uh9gW66OwFQY1wClkY5XciG",
+      "subscription": "sub_1Uh9gZ66OwFQY1wCVK22DotT",
+      "trial_invoice": "in_1Uh9gZ66OwFQY1wCffcEzP38",
+      "trial_start": 1795964617,
+      "trial_end": 1798556617,
+      "trial_status": "trialing",
+      "trial_invoice_amount": 0,
+      "default_payment_method": null,
+      "missing_payment_method": "cancel",
+      "introductory_preview": 49900,
+      "regular_preview": 59900,
+      "receipts": [
+        {
+          "invoice": "in_1UhEJK66OwFQY1wCQHb6IuQu",
+          "start": 1798556617,
+          "end": 1801235017,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF8y66OwFQY1wCc0DLIPka",
+          "start": 1801235017,
+          "end": 1803827017,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9K66OwFQY1wCGzlyOGVo",
+          "start": 1803827017,
+          "end": 1806332617,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9a66OwFQY1wCpwOUo5wD",
+          "start": 1806332617,
+          "end": 1809011017,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9w66OwFQY1wCP9R6j6w7",
+          "start": 1809011017,
+          "end": 1811603017,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFAI66OwFQY1wCuDuMgMn1",
+          "start": 1811603017,
+          "end": 1814281417,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFAc66OwFQY1wCy2weh3r1",
+          "start": 1814281417,
+          "end": 1816873417,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFAz66OwFQY1wCeato1EXJ",
+          "start": 1816873417,
+          "end": 1819551817,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFBK66OwFQY1wCB8qKdbkZ",
+          "start": 1819551817,
+          "end": 1822230217,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFBk66OwFQY1wCGkBfdE7G",
+          "start": 1822230217,
+          "end": 1824822217,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFC566OwFQY1wC0DhRdFV1",
+          "start": 1824822217,
+          "end": 1827500617,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFCS66OwFQY1wCaK7lGN3L",
+          "start": 1827500617,
+          "end": 1830092617,
+          "amount": 49900,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhFCr66OwFQY1wCfLa4N6Kd",
+          "start": 1830092617,
+          "end": 1832771017,
+          "amount": 59900,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhELp66OwFQY1wCQuNuuRk5",
+        "provider_discount_start": 1798556640,
+        "provider_discount_end": 1830092640,
+        "provider_amount_paid": 49900,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      },
+      "renewal_verification": {
+        "invoice": "in_1UhFCr66OwFQY1wCfLa4N6Kd",
+        "draft_discounts_before": 1,
+        "draft_total_before": 49900,
+        "draft_discounts_after": 0,
+        "subscription_discounts_after": 0,
+        "total_after": 59900,
+        "verification": "Anniversary draft reconciled in this session by the Hub's reconcileFixedIntroInvoice against the existing Sandbox, then settled by the test clock; not deployed-webhook evidence."
+      }
+    },
+    {
+      "plan": "pro",
+      "interval": "year",
+      "price": "price_1Uh9dy66OwFQY1wCv3MECV8J",
+      "coupon": "cm_intel_intro_6ee0b2c4721c853a21ee37d32004bcab",
+      "test_clock": "clock_1Uh9h166OwFQY1wC2gUgeiQD",
+      "subscription": "sub_1Uh9h466OwFQY1wCTgPekW5w",
+      "trial_invoice": "in_1Uh9h466OwFQY1wCcsOfViJ1",
+      "trial_start": 1795964617,
+      "trial_end": 1798556617,
+      "trial_status": "trialing",
+      "trial_invoice_amount": 0,
+      "default_payment_method": null,
+      "missing_payment_method": "cancel",
+      "introductory_preview": 499000,
+      "regular_preview": 599000,
+      "receipts": [
+        {
+          "invoice": "in_1UhEIy66OwFQY1wCKuqO7dS3",
+          "start": 1798556617,
+          "end": 1830092617,
+          "amount": 499000,
+          "status": "paid"
+        },
+        {
+          "invoice": "in_1UhF9166OwFQY1wCTO0yLx1N",
+          "start": 1830092617,
+          "end": 1861715017,
+          "amount": 599000,
+          "status": "paid"
+        }
+      ],
+      "first_paid_verification": {
+        "provider_discount_id": "di_1UhEMC66OwFQY1wCDNPOBKxS",
+        "provider_discount_start": 1798556640,
+        "provider_discount_end": 1830092640,
+        "provider_amount_paid": 499000,
+        "livemode": false,
+        "verification": "Independent Stripe Sandbox readback following manual provider reconciliation and owner clock advancement; not application webhook evidence."
+      },
+      "renewal_verification": {
+        "invoice": "in_1UhF9166OwFQY1wCTO0yLx1N",
+        "draft_discounts_before": 1,
+        "draft_total_before": 499000,
+        "draft_discounts_after": 0,
+        "subscription_discounts_after": 0,
+        "total_after": 599000,
+        "verification": "Anniversary draft reconciled in this session by the Hub's reconcileFixedIntroInvoice against the existing Sandbox, then settled by the test clock; not deployed-webhook evidence."
+      }
+    }
+  ],
+  "paid_invoice_verification": {
+    "paid_invoices_verified": 45,
+    "required_paid_invoices": 45,
+    "livemode": false,
+    "verified_on": "2026-11-29",
+    "verification": "Independent Stripe Sandbox readback of every receipt: status paid, amount paid, subtotal, discount, service period, subscription and test clock; each subscription active after renewal with the introductory coupon removed."
+  }
+}

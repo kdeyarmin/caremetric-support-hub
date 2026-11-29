@@ -5,6 +5,8 @@ import { billingCommandSchema, localBillingActions, entitlementRequestSchema, us
 import { customerBillingWorkspace } from '../src/billing/customerBillingProtocol.ts';
 import { stripeClient, StripeError, STRIPE_ACCOUNT_ID, verifyStripeSignature, eventTarget, retrievePaths, normalizers, withAllSubscriptionItems } from './stripe.mjs';
 import { customerBillingService } from './customer-billing.mjs';
+import { createIntelFixedIntro, fixedOfferMetadata, fixedActive, reconcileFixedIntroInvoice, confirmedTrialIntroAgreement } from './intel-fixed-intro.mjs';
+import { planFixedRollout, verifyFixedRollout, activateFixedRollout, reconcileFixedRolloutTrials } from './intel-fixed-rollout.mjs';
 import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowLoaded, foundersFollowProducts, foundersMetadata } from './founders-sale.mjs';
 import { FOR_PLAN_KEY, appCatalogSources, deterministicKey, parseAppCatalog, planCatalogSync } from './app-catalog-sync.mjs';
 import { useAppCatalogFacts } from './agents/content/facts.mjs';
@@ -104,7 +106,7 @@ function asHttpError(error) {
 export function platformBilling({ pool, secretKey, webhookSecrets = [], accountId = STRIPE_ACCOUNT_ID, portalConfiguration,
   publicOrigin, fetchImpl = fetch, apiBase, now = () => Date.now(), log = console, authorizeCustomerBilling, customerPurchasingEnabled = false, features = new Set(),
   // A Checkout session an owner's invitation started (customer-invitations.mjs): its events record the paid plan on the invitation.
-  onInvitationCheckout = null }) {
+  onInvitationCheckout = null, intelFixedIntroEnabled = () => process.env.INTEL_FIXED_INTRO_ENABLED === 'true' }) {
   // The customer portal configuration (Settings → Billing); `portalConfiguration` may be a function, read on each use.
   const portal = () => { const value = live(portalConfiguration); return typeof value === 'string' && /^bpc_[A-Za-z0-9]+$/.test(value) ? value : undefined; };
   const client = stripeClient({ secretKey, fetchImpl, ...(apiBase ? { apiBase } : {}) });
@@ -112,6 +114,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
   let verifying = null;
   // Trial lengths an application's own catalog states (syncAppCatalog); trialDays is the fallback.
   const catalogTrialDays = new Map();
+  const fixedIntro = createIntelFixedIntro({enabled: intelFixedIntroEnabled});
 
   // A key is used only after GET /v1/account proves it belongs to the CareMetric account.
   async function verify() {
@@ -180,7 +183,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
     return object;
   }
 
-  const customerSelfService = customerBillingService({ pool, stripe, now, publicOrigin, purchasingEnabled: customerPurchasingEnabled, log,
+  const customerSelfService = customerBillingService({ pool, stripe, now, publicOrigin, purchasingEnabled: customerPurchasingEnabled, log, fixedIntro,
     authorize: authorizeCustomerBilling ?? (() => { throw new HttpError(503, 'Native purchasing verification is unavailable.'); }),
     mirrorSubscription: subscription => transaction(pool, db => mirror(db, 'subscription', subscription, new Date(now()), { live: client })),
     mirrorCustomer: customer => transaction(pool, db => mirror(db, 'customer', customer, new Date(now()), { live: client })),
@@ -203,8 +206,10 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       if (live && event.type === 'invoice.created' && event.data.object.subtotal > 0) {
         // The Founders prices that replacements keep are read before an invoice is judged: in the minutes after a start
         // they weren't yet, and a renewal on a replacement price was held as if it had left the sale (review of November 28).
-        if (!foundersFollowLoaded()) await refreshFounders();
-        await applyFoundersToInvoice(live, event.data.object.id);
+        if (!await reconcileFixedIntroInvoice(live, event.data.object.id)) {
+          if (!foundersFollowLoaded()) await refreshFounders();
+          await applyFoundersToInvoice(live, event.data.object.id);
+        }
       }
       const receipt = await transaction(pool, async db => {
         await db.query("select pg_advisory_xact_lock(hashtextextended('billing_event:'||$1,0))", [event.id]);
@@ -335,25 +340,27 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
           (price.type === 'recurring' ? recurring : fees).push({ price: item.price, quantity: item.quantity });
         }
         if (!recurring.length) throw new HttpError(400, 'Choose at least one plan or add-on with a recurring price.');
+        if (request.app === 'caremetric-intel' && (request.coupon || request.promotion_code)) throw new HttpError(409, 'New Intel subscriptions use the verified fixed introductory offer; manual coupon or promotion overrides are not allowed.');
         const charge = request.collection_method === 'charge_automatically';
         const founders = !request.coupon && !request.promotion_code && await foundersEligibility(live,
           { app: request.app, customer: context.stripe_customer_id, lines: recurring, ownRequest: request.request_key });
+        const fixed = !request.coupon && !request.promotion_code && !fees.length ? await fixedIntro.select(live, {app:request.app,tenant:request.tenant_id,customer:context.stripe_customer_id,lines:recurring,ownRequest:request.request_key,allowCustomContract:true}) : null;
         const subscription = await live.post('/v1/subscriptions', {
           customer: context.stripe_customer_id, items: recurring, ...(fees.length ? { add_invoice_items: fees } : {}),
           collection_method: request.collection_method, ...(charge ? { payment_behavior: 'allow_incomplete' } : { days_until_due: request.days_until_due }),
           ...(request.trial_days ? { trial_period_days: request.trial_days, trial_settings: { end_behavior: { missing_payment_method: 'create_invoice' } } } : {}),
           ...(request.coupon || request.promotion_code ? { discounts: [request.coupon ? { coupon: request.coupon } : { promotion_code: request.promotion_code }] }
-            : founders && !request.trial_days ? { discounts: [{ coupon: FOUNDERS_COUPON }] } : {}),
+            : fixed && !request.trial_days ? { discounts: [{ coupon: fixed.coupon }] } : founders && !request.trial_days ? { discounts: [{ coupon: FOUNDERS_COUPON }] } : {}),
           payment_settings: { save_default_payment_method: 'on_subscription' },
           metadata: { app: request.app, hub_tenant_id: request.tenant_id, hub_creation_request: request.request_key,
-            ...(founders ? { ...foundersMetadata, hub_founders_origin: request.trial_days ? 'trial' : 'paid' } : {}) }, expand: ['discounts'],
+            ...(fixed ? fixedOfferMetadata(fixed,request.trial_days ? 'trial' : 'paid') : founders ? { ...foundersMetadata, hub_founders_origin: request.trial_days ? 'trial' : 'paid' } : {}) }, expand: ['discounts'],
         }, { idempotencyKey: idem(request) });
         await mirror(db, 'subscription', subscription, new Date(now()), { live });
         if (subscription.latest_invoice) await refresh(db, live, 'invoice', typeof subscription.latest_invoice === 'string' ? subscription.latest_invoice : subscription.latest_invoice.id);
         await audit(db, actor, 'billing.subscription.create', request.tenant_id, app, {
           subscription: subscription.id, status: subscription.status, items: recurring.length, fees: fees.length, trial_days: request.trial_days,
-          collection_method: request.collection_method, coupon: request.coupon ?? (founders && !request.trial_days ? FOUNDERS_COUPON : null), promotion_code: request.promotion_code,
-          ...(founders ? { automatic_offer: 'founders_sale_20261108' } : {}),
+          collection_method: request.collection_method, coupon: request.coupon ?? (!request.trial_days ? (fixed?.coupon ?? (founders ? FOUNDERS_COUPON : null)) : null), promotion_code: request.promotion_code,
+          ...(fixed ? { automatic_offer: 'intel_fixed_intro_v1' } : founders ? { automatic_offer: 'founders_sale_20261108' } : {}),
         });
         return done({ id: subscription.id });
       }
@@ -419,6 +426,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       }
       case 'subscription.discount': {
         const subscription = await subscriptionFor(db, request);
+        if (subscription.app === 'caremetric-intel' && request.op === 'apply') throw new HttpError(409,'Intel discounts are managed by the verified pricing lifecycle, not manual promotions. Existing agreements are unchanged.');
         const keep = subscription.discounts.filter(discount => request.op === 'apply'
           || (request.coupon ? discount.coupon !== request.coupon : discount.promotion_code !== request.promotion_code));
         if (request.op === 'remove' && keep.length === subscription.discounts.length) throw new HttpError(400, 'That discount is not on this subscription.');
@@ -665,7 +673,10 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       // Stripe lists a subscription with its first ten items only; the old price may be further down.
       let subscription;
       try { subscription = await withAllSubscriptionItems(live, listed); } catch { failed++; continue; }
+      let protectedOffer;
+      try { protectedOffer = fixedActive(subscription, Math.floor(now()/1000)); } catch { failed++; continue; }
       for (const item of subscription.items.data.filter(entry => (entry.price?.id ?? entry.price) === from)) {
+        if (protectedOffer?.price === from) continue; // preserve the contracted rate and renewal identity
         try {
           await live.post(`/v1/subscription_items/${item.id}`, { price: to, quantity: item.quantity,
             proration_behavior: prorate ? 'create_prorations' : 'none' }, { idempotencyKey: keyFor(item) });
@@ -852,6 +863,12 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
     });
     if (answer.app === 'caremetric-intel' && answer.status === 'trialing' && answer.entitled) {
       answer.payment_method_on_file = await trialCardAnswer(answer);
+      if (fixedIntro.enabled()) {
+        try {
+          const agreement = await confirmedTrialIntroAgreement(await stripe(),answer,Math.floor(now()/1000));
+          if (agreement) answer.introductory_agreement = agreement;
+        } catch { log.warn('Intel introductory agreement could not be confirmed; omitting pricing promise.'); }
+      }
     }
     return answer;
   }
@@ -1167,13 +1184,14 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
           await mirror(db, 'customer', created, new Date(now()), { live });
           customer = created.id;
         }
+        const fixed = await fixedIntro.select(live,{app:prepared.app.slug,tenant:prepared.tenant,customer,lines:[{price:prepared.price.price,quantity:1}]});
         const subscription = await live.post('/v1/subscriptions', {
           customer, items: [{ price: prepared.price.price, quantity: 1 }],
           collection_method: 'charge_automatically',
           trial_period_days: prepared.price.trial_days ?? catalogTrialDays.get(prepared.app.slug) ?? trialDays[prepared.app.slug] ?? 14,
           trial_settings: { end_behavior: { missing_payment_method: 'cancel' } },
           payment_settings: { save_default_payment_method: 'on_subscription', ...(request.require_payment_method ? { payment_method_types: ['card'] } : {}) },
-          metadata: { app: prepared.app.slug, hub_tenant_id: prepared.tenant, hub_source: 'app_trial' }, expand: ['discounts'],
+          metadata: { app: prepared.app.slug, hub_tenant_id: prepared.tenant, hub_source: 'app_trial', ...(fixed ? fixedOfferMetadata(fixed,'trial') : {}) }, expand: ['discounts'],
         }, { idempotencyKey: `hub-trial-subscription-${accountKey}` });
         await mirror(db, 'subscription', subscription, new Date(now()), { live });
         await audit(db, null, 'billing.trial.start', prepared.tenant, prepared.app.product_id, { subscription: subscription.id, trial_end: subscription.trial_end });
@@ -1245,6 +1263,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
             // The discounts Stripe holds now, not a mirror that may be behind (a refresh that failed, a webhook not yet arrived).
             await refresh(db, live, 'subscription', subscription);
             current = await lookup(db, 'subscription', subscription);
+            if (current?.app === 'caremetric-intel') throw new HttpError(409,'Intel coupons cannot be applied by the AI offer workflow.');
             if ((current?.discounts ?? []).some(discount => discount.coupon === coupon)) {
               // An earlier attempt of this offer applied it: nothing is asked again.
               already = true;
@@ -1370,9 +1389,22 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       log.warn(`The ${app} price catalog could not be read (${error?.message ?? 'unreadable'}); Stripe was left as it is.`);
       return { ok: false, app, reason: 'catalog_unreadable' };
     }
+    // Fixed introductory rates require verified enrollment, payment and expiry support.
+    // Never publish the new commercial facts or mutate Stripe regular prices in isolation.
+    // Remove this release gate only with the complete fixed-rate billing implementation and tests.
+    const fixedCatalog = catalog.founding_offer?.kind === 'fixed_introductory_rate';
+    if (app === 'caremetric-intel' && fixedIntro.enabled() && !fixedCatalog) {
+      fixedIntro.clear();
+      return {ok:false,app,version:catalog.version,reason:'fixed_introductory_catalog_required'};
+    }
+    if (fixedCatalog && !fixedIntro.enabled()) {
+      log.warn(`The ${app} fixed introductory pricing catalog is valid, but fixed-rate billing is not yet enabled; Stripe and marketing facts were left unchanged.`);
+      return { ok: false, app, version: catalog.version, reason: 'fixed_introductory_billing_not_ready' };
+    }
     if (catalog.trial_days) catalogTrialDays.set(app, catalog.trial_days);
     // The AI team quotes the application's published prices from here on; the reviewed copy is the fallback.
-    const stale = useAppCatalogFacts(app, catalog);
+    // A fixed introductory catalog is not quotable until all provider prices and coupons have been verified.
+    let stale = fixedCatalog ? [] : useAppCatalogFacts(app, catalog);
     const readStripe = async () => {
       const products = (await live.list('/v1/products', {}, 1000)).filter(product => normalizers.product(product).app === app);
       const prices = [];
@@ -1380,6 +1412,30 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       return { products, prices };
     };
     let { products, prices } = await readStripe();
+    let trialRollout = null;
+    if (fixedCatalog) {
+      fixedIntro.clear();
+      try {
+        // A lock covers the entire six-rate activation and free-trial migration.
+        trialRollout = await transaction(pool, async db => {
+          if (!(await one(db, "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as ok", ['billing_catalog_sync:intel:fixed_introductory_release'])).ok)
+            throw new Error('Intel release synchronization already in progress.');
+          const current = await readStripe();
+          const rollout = planFixedRollout(catalog,current.products,current.prices);
+          await verifyFixedRollout(live,rollout);
+          await reconcileFixedRolloutTrials(live,rollout,{dryRun:true,nowSeconds:Math.floor(now()/1000)});
+          await activateFixedRollout(live,rollout,price=>mirror(db,'price',price,new Date(now()),{live}));
+          const result=await reconcileFixedRolloutTrials(live,rollout,{nowSeconds:Math.floor(now()/1000)},
+            sub=>mirror(db,'subscription',sub,new Date(now()),{live}));
+          await audit(db,null,'billing.intel.fixed_intro_rollout',null,await appId(db,app),{version:catalog.version,...result});
+          return result;
+        });
+        ({products,prices}=await readStripe());
+      } catch (error) {
+        log.warn('Intel introductory release held: '+error.message);
+        return {ok:false,app,version:catalog.version,reason:'fixed_introductory_rollout_held'};
+      }
+    }
     let plan = planCatalogSync(catalog, products, prices);
     const applied = [];
     const failed = [];
@@ -1507,6 +1563,19 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         source: 'app_catalog', version: catalog.version, held: String(plan.held.length), missing: String(plan.missing.length),
       })).catch(() => {});
     }
+    // Only publish fixed-rate facts after every current provider price and coupon has been verified.
+    if (fixedCatalog) {
+      try {
+        if (failed.length || plan.held.length || plan.missing.length) throw new Error('Catalog changes remain incomplete.');
+        const current = await readStripe();
+        await fixedIntro.configure(live,catalog,current.products,current.prices);
+        stale = useAppCatalogFacts(app,catalog);
+      } catch (error) {
+        fixedIntro.clear();
+        log.warn(`Intel fixed introductory pricing remains unavailable: ${error.message}`);
+        return { ok:false, app, version:catalog.version, reason:'fixed_introductory_provider_not_ready', held:plan.held, missing:plan.missing };
+      }
+    }
     // The AI team already quotes the catalog; docs/GTM_FACTS.md, its reviewed copy, is flagged for an update.
     if (stale.length) {
       log.warn(`docs/GTM_FACTS.md and the reviewed ${app} facts in server/agents/content/facts.mjs do not state ${stale.join(', ')}; the AI team quotes the catalog meanwhile.`);
@@ -1515,7 +1584,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       })).catch(() => {});
     }
     return { ok: failed.length === 0, app, version: catalog.version, applied: applied.length, failed: failed.length,
-      unchanged: plan.unchanged, held: plan.held, missing: plan.missing, skipped: plan.skipped, facts_stale: stale, moves };
+      unchanged: plan.unchanged, held: plan.held, missing: plan.missing, skipped: plan.skipped, facts_stale: stale, moves, ...(trialRollout ? {trial_rollout:trialRollout} : {}) };
   }
 
   return {

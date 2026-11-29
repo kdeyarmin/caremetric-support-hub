@@ -7,6 +7,7 @@ import { assertPlanFits } from '../src/billing/planSize.ts';
 import { selfServiceApps } from '../src/self-service/protocol.ts';
 import { normalizers, StripeError, withAllSubscriptionItems } from './stripe.mjs';
 import { customerCheckoutService } from './customer-checkout.mjs';
+import { fixedActive, fixedQuote } from './intel-fixed-intro.mjs';
 import { FOUNDERS_COUPON, foundersAmounts, foundersEligibility, foundersPrice, foundersWindow } from './founders-sale.mjs';
 import { FOR_PLAN_KEY } from './app-catalog-sync.mjs';
 
@@ -82,7 +83,7 @@ function verifyAccount(subscription, execution) {
  * Two requesters run the same flow: a Hub customer session over its native connection, and an application server
  * acting, with its application key, for its own organization administrator.
  */
-export function customerBillingService({ pool, stripe, mirrorSubscription, mirrorCustomer, mirrorInvoice, publicOrigin, authorize, now = () => Date.now(), purchasingEnabled = false, log = console }) {
+export function customerBillingService({ pool, stripe, mirrorSubscription, mirrorCustomer, mirrorInvoice, publicOrigin, authorize, now = () => Date.now(), purchasingEnabled = false, log = console, fixedIntro = null }) {
   // Whether customers may buy subscriptions: the Hub setting (Settings → Billing). `purchasingEnabled` may be a function, read on each request.
   const purchasing = () => live(purchasingEnabled) === true;
   const one = async (db, query, values) => (await db.query(query, values)).rows[0]?.result;
@@ -91,7 +92,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     return one(db, `select private.${name}(${values.map((_, i) => `$${i + 1}`).join(',')}) as result`, values);
   });
   const service = (name, values) => transaction(pool, db => one(db, `select private.${name}(${values.map((_, i) => `$${i + 1}`).join(',')}) as result`, values));
-  const checkout = customerCheckoutService({ stripe, service, mirrorCustomer, mirrorSubscription, mirrorInvoice, publicOrigin, now });
+  const checkout = customerCheckoutService({ stripe, service, mirrorCustomer, mirrorSubscription, mirrorInvoice, publicOrigin, now, fixedIntro });
   const settle = (id, state, sub = null, schedule = null) => service('settle_customer_billing_quote', [id, state, sub, schedule, null]);
   // A Hub customer: the SMS session, the native connection and the application's purchasing authority for each request.
   const sessionRequester = session => ({
@@ -119,6 +120,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     const workspace = customerBillingWorkspace.parse(await requester.context(connection));
     if (workspace.app === 'pennsync') throw new HttpError(403, 'PennSync does not accept payments.');
     if (!selfServiceApps.includes(workspace.app)) throw new HttpError(403, 'This application is independent of the centralized Hub.');
+    if (workspace.app === 'caremetric-intel' && fixedIntro?.enabled() && !workspace.subscription) workspace.fixed_intro_prices = await fixedIntro.workspaceRates(await stripe(),workspace);
     const salePlan = workspace.catalog.find(price => price.active && price.kind === 'plan' && foundersPrice(price.id));
     if (salePlan && workspace.role === 'organization_admin' && (!workspace.subscription || workspace.subscription.status === 'trialing')) {
       const live = await stripe();
@@ -195,6 +197,8 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     workspace = await context(requester, input.connection_id);
     if (!workspace.subscription) return checkout.preview(requester, input, workspace, authority);
     const live = await stripe(), sub = await providerSubscription(live, workspace);
+    const fixed = fixedActive(sub,Math.floor(now()/1000));
+    if (fixed && input.plan && input.plan !== fixed.price) throw new HttpError(409,'Changing the base plan or billing interval during the introductory year requires billing support. Your current agreement stays in place.');
     const catalog = new Map(workspace.catalog.map(price => [price.id, price]));
     // The application's counted per-unit add-ons on the subscription, with their quantities; their price ids are the allocation's.
     const counted = new Map(countedAddonApps.includes(workspace.app) && workspace.mode === 'legacy'
@@ -253,6 +257,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
       currency: workspace.subscription.currency, recurring_subtotal: visibleLines.reduce((sum, line) => sum + catalog.get(line.price).amount * line.quantity, 0),
       effective_at: hasScheduled ? renewal : null, expires_at: new Date(now() + 300000).toISOString(), has_immediate_change: hasImmediate, has_scheduled_change: hasScheduled, cancels_scheduled_change: cancelSchedule,
       summary: visibleLines.map(line => ({ name: catalog.get(line.price).name, quantity: line.quantity, amount: catalog.get(line.price).amount * line.quantity })) };
+    if (fixed && (hasScheduled ? renewalOf(sub) : now()/1000) < fixed.end && visibleLines.some(line=>line.price===fixed.price && line.quantity===1)) Object.assign(quote,fixedQuote(fixed,quote.recurring_subtotal));
     const saleWindow = foundersWindow(sub);
     if (saleWindow && (hasScheduled ? renewalOf(sub) : now() / 1000) < saleWindow.end && visibleLines.every(line => foundersPrice(line.price))
       && sub.discounts?.length === 1 && reference(sub.discounts[0].source?.coupon ?? sub.discounts[0].coupon) === FOUNDERS_COUPON) {

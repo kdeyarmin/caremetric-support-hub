@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import {describe, expect, it, afterEach} from 'vitest';
+import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fixed-facts.mjs';
+afterEach(resetAppCatalogFacts);
 import { allowedPositiveFact, emailOneNote, isBookingUrl, paymentChanged, positiveAgencyFact, quotesOldSale } from './email-one.mjs';
 import { outdatedWords } from './draft.mjs';
 
@@ -18,7 +20,10 @@ describe('the three first-email settings', () => {
   it('writes the P.S. and the walkthrough only when asked, and only for an https link', () => {
     const trial = 'https://www.caremetricintel.com/login?signup=true';
     expect(emailOneNote({})).toBe('');
-    expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain('Founding member pricing: the price you start with never goes up while you stay subscribed.');
+    expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain(trial);
+    expect(emailOneNote({ oneOffer: true, trialUrl: trial })).not.toMatch(/introductory|never goes up/i);
+    loadFixedIntelFacts();
+    expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
     expect(emailOneNote({ oneOffer: true, trialUrl: trial })).not.toMatch(/Founders Sale|%/);
     expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain(trial);
     expect(emailOneNote({ bookingUrl: 'http://cal.example/kevin' })).toBe('');
@@ -37,6 +42,9 @@ describe('the three first-email settings', () => {
     expect(waiting('50% off your first 12 months')).toBe('old_offer');
     expect(waiting('Founders Sale: 75% off the first 12 months.')).toBe('old_offer');
     expect(waiting('75% off your first 12 months')).toBe('old_offer');
-    expect(waiting('Founding member pricing: the price you start with never goes up while you stay subscribed.')).toBeNull();
+    expect(waiting('Founding member pricing: the price you start with never goes up while you stay subscribed.')).toBe('old_offer');
+    loadFixedIntelFacts();
+    expect(waiting('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.')).toBeNull();
+    expect(waiting('Founders Sale: 75% off your first 12 months')).toBe('old_offer');
   });
 });
