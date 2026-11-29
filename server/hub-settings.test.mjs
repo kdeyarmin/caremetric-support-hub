@@ -5,6 +5,7 @@ import { hubSettings, retiredSettings, retiredVariables, settingFromEnv, setting
 import { live, rebuilt } from './live.mjs';
 import { socialConfig } from './agents/social/index.mjs';
 import { appServer } from './http.mjs';
+import { settingsViewSchema } from '../src/admin/settingsProtocol.ts';
 
 const migrationsDir = new URL('../supabase/migrations/', import.meta.url);
 // Every migration that adds settings, in order: the first creates the table, later ones add rows.
@@ -230,6 +231,22 @@ describe('settings in the database', () => {
     expect(all.find(item => item.key === 'support.chat')).toMatchObject({ value: true, effective: true, source: 'copied', variable: 'HUB_CHAT_ENABLED', variableSet: true, input: 'toggle' });
     expect(all.find(item => item.key === 'agents.owner_email')).toMatchObject({ value: 'owner@caremetric.test', source: 'hub', variableSet: false });
     expect(all.find(item => item.key === 'support.ai_draft_tier')).toMatchObject({ value: null, effective: 'draft', source: 'default', changedAt: null, choices: expect.any(Array) });
+  });
+
+  it('delivers the full server catalog and database-sized lists to the browser, including paid ads', async () => {
+    const states = Array.from({ length: 60 }, (_, index) => String.fromCharCode(65 + Math.floor(index / 26), 65 + index % 26));
+    const rows = [
+      { key: 'growth.roster_states', value: states, changedAt: '2026-11-29T10:00:00Z' },
+      { key: 'ads.monthly_budget_cents', value: 5000, changedAt: '2026-11-29T10:00:00Z' },
+    ];
+    const { settings } = harness({ rows });
+    const response = await settings.admin('token', { action: 'list' });
+    const parsed = settingsViewSchema.parse(JSON.parse(JSON.stringify(response)));
+    expect(parsed.groups.flatMap(group => group.settings)).toHaveLength(settingsCatalog.length);
+    expect(parsed.groups.find(group => group.id === 'growth').settings.find(item => item.key === 'growth.roster_states').value).toEqual(states);
+    expect(parsed.groups.find(group => group.id === 'ads').settings.find(item => item.key === 'ads.monthly_budget_cents')).toMatchObject({ value: 5000, effective: 5000, input: 'cents' });
+    const readOnly = hubSettings({ features: new Set(), env: {}, session: async (_token, work) => work({ query: async () => ({ rows: [] }) }), log: quiet });
+    expect(settingsViewSchema.parse(await readOnly.list('token')).editable).toBe(false);
   });
 
   it('saves a checked value, applies it on this server at once, and refuses what the service could not use', async () => {
