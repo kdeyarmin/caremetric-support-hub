@@ -99,6 +99,26 @@ describe('staged Intel renewal release',()=>{
     expect(replay.reconciled).toBe(0);
     expect(f.live.post.mock.calls.filter(([path])=>path.startsWith('/v1/subscriptions/'))).toHaveLength(1);
   });
+  it('accepts an already-enrolled trial with valid add-ons without writing or changing its terms',async()=>{
+    const f=fixture();
+    await activateFixedRollout(f.live,f.plan);
+    await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now});
+    const addOn={id:'price_extra',active:true,product:{id:'prod_extra',active:true,metadata:{app,kind:'addon',entitlement:'extra_seat'}},
+      currency:'usd',type:'recurring',recurring:{interval:'month',interval_count:1},unit_amount:3900};
+    f.prices.push(addOn);
+    f.sub.items.data.unshift({id:'si_extra',price:{id:addOn.id},quantity:2});
+    const before=structuredClone(f.sub);
+    f.live.post.mockClear();
+    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).toEqual({state:'already_reconciled'});
+    expect(f.sub).toEqual(before);
+    expect(f.live.post).not.toHaveBeenCalled();
+    addOn.recurring.interval='year';
+    await expect(reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).rejects.toThrow(/add-on/);
+    addOn.recurring.interval='month';
+    addOn.product.metadata.kind='plan';
+    await expect(reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).rejects.toThrow(/add-on/);
+    expect(f.live.post).not.toHaveBeenCalled();
+  });
   it('preserves historical agreements, refuses unsafe near-expiry trials and nonstandard changes',async()=>{
     const f=fixture();
     f.sub.metadata.hub_founders_sale='legacy';
