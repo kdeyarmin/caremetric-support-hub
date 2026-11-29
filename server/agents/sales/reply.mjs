@@ -46,7 +46,7 @@ function skipReason(snapshot, payload) {
   if (!snapshot) return 'not_found';
   if (snapshot.status === 'closed') return 'closed';
   if (snapshot.latestInboundId !== payload.messageId) return 'superseded';
-  if (snapshot.answered) return 'answered';
+  if (snapshot.answered && !(payload.ackFollowup === true && snapshot.ackFollowup?.agentKey === 'sales_executive')) return 'answered';
   return null;
 }
 
@@ -144,7 +144,7 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
         body: sent
           ? `The Sales Executive approved an answer to CM-${snapshot.reference} from the fact sheet, the sales playbook and your published guides. Delivery is still pending.\n\nOpen the conversation in Communications to read it. Anything that needs you personally is still left for you.`
           : `The Sales Executive drafted an answer to CM-${snapshot.reference} from the fact sheet, the sales playbook and your published guides.\n\nOpen the AI team to read it and approve it. Nothing has been sent to the prospect.`,
-        dedupeKey: `sales:draft:${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference,
+        dedupeKey: `${payload.ackFollowup === true ? 'sales:followup:draft:' : 'sales:draft:'}${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference,
         // A drafted answer waits with the other approvals for the end-of-day summary; one answered on its own is news.
         attention: sent ? 'update' : 'decision',
       });
@@ -175,7 +175,12 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
     const drafting = live(draftingOption);
     const payload = task.payload ?? {};
     if (!uuid.test(payload.communicationId ?? '') || !uuid.test(payload.messageId ?? '') || !products[payload.product]) throw permanent('invalid_payload');
-    const snapshot = await store.communicationSnapshot({ id: payload.communicationId, messages: 3, chars: readChars });
+    const followup = payload.ackFollowup === true;
+    if (followup && (!resolutionFirst || task.agent?.autonomy !== 'act')) return { result: { outcome: 'skipped', reason: 'followup_not_authorized' } };
+    const snapshot = followup ? await store.communicationFollowupSnapshot({ id: payload.communicationId, messageId: payload.messageId })
+      : await store.communicationSnapshot({ id: payload.communicationId, messages: 3, chars: readChars });
+    if (followup && (snapshot?.ackFollowup?.agentKey !== 'sales_executive' || snapshot.ackFollowup.product !== payload.product))
+      return { result: { outcome: 'skipped', reason: 'followup_no_longer_eligible' } };
     const skip = skipReason(snapshot, payload);
     if (skip) return { result: { outcome: 'skipped', reason: skip, reference: snapshot?.reference ?? null } };
     const inbound = (snapshot.messages ?? []).find(message => message.id === snapshot.latestInboundId);
@@ -196,12 +201,12 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
       try { await store.growthReplyDisposition(payload.messageId, asked.intent, asked.objection ?? null); } catch { /* the keyword reading stands */ }
     }
 
-    const first = (snapshot.outboundCount ?? 0) === 0;
+    const first = !followup && (snapshot.outboundCount ?? 0) === 0;
     let outcome = 'owner_only';
     let template = null;
     let body = null;
     if (asked.state === 'drafted') { template = 'drafted'; body = asked.draft.body; }
-    else if (asked.state === 'phi') { template = 'phi'; body = replyBody('phi', route); }
+    else if (!followup && asked.state === 'phi') { template = 'phi'; body = replyBody('phi', route); }
     else if (first && asked.state === 'support') { template = 'standard'; body = replyBody('standard', route); }
     else if (first && !['owner_only', 'refused'].includes(asked.state)) { template = 'sales'; body = replyBody('sales', route); }
 
@@ -218,7 +223,7 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
         const results = await notifier.send({ severity: 'warning', attention: 'decision',
           subject: `CM-${snapshot.reference}: sales response needs a decision`,
           body: `The Sales Executive reviewed this prospect's message. The answer could not be sent automatically (${asked.state}; ${outcome}). Review the specific exception in the AI team or Communications. No delivery is claimed.`,
-          dedupeKey: `sales:exception:${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference });
+          dedupeKey: `${followup ? 'sales:followup:exception:' : 'sales:exception:'}${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference });
         alert = results.map(item => `${item.channel}:${item.delivery}`).join(',');
       } catch { log(JSON.stringify({ event: 'hub_agent_sales_alert_unsent', task_id: task.id })); }
     }
