@@ -291,9 +291,10 @@ const cardRequiredToStart = new RegExp([
 const aboutIntel = /\b(?:caremetric\s+)?intel\b/i;
 // Intel retired the agency-specific market review on 2026-11-19. A legacy
 // redirect is not approval to keep advertising that offer (issue #334).
-// Scope the words to the retired offer; agency-specific signed report links
-// and ordinary county market reports must remain valid.
-const retiredIntelAgencyReport = /\bfree\s+(?:agency(?:[-\s]+specific)?\s+market\s+(?:report|review)|market\s+(?:report|review)\s+for\s+(?:your|an?|the)\s+agency)\b|\b(?:https?:\/\/)?(?:www\.)?caremetricintel\.com\/market-review(?=[/?#\s)\]"']|$)/i;
+// Reject requests for the retired offer, not descriptions of a report already
+// prepared for a recipient. Agency-specific signed report links and ordinary
+// county market reports must remain valid.
+const retiredIntelAgencyReport = /\bfree\s+agency(?:[-\s]+specific)?\s+market\s+(?:report|review)\b|\b(?:request|claim|order|sign\s+up\s+for)\s+(?:(?:a|the|your)\s+)?free\s+market\s+(?:report|review)\s+for\s+(?:your|an?|the)\s+agency\b|\b(?:https?:\/\/)?(?:www\.)?caremetricintel\.com\/market-review(?=[/?#\s)\]"']|$)/i;
 
 // CareMetric Intel has no Founders Sale: founding member pricing replaced it on 2026-11-28 (Intel's src/lib/foundersSale.ts). Its 75% and
 // "first 12 months" are CareBase's terms on the same fact sheet, so the number checks passed them for Intel too (review of November 29,
