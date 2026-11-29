@@ -495,6 +495,34 @@ describe('LinkedIn paid authorization diagnostics', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('renews an expired advertising token once across concurrent role and scope checks, then verifies the replacement', async () => {
+    const adsToken = 'separate-ad-test-token';
+    const replacement = 'renewed-advertising-token-test';
+    let renewals = 0;
+    let introspections = 0;
+    const fetchImpl = vi.fn(async (url, init) => {
+      const pathname = new URL(url).pathname;
+      if (pathname === '/oauth/v2/accessToken') {
+        renewals += 1;
+        return json({ access_token: replacement });
+      }
+      if (pathname === '/oauth/v2/introspectToken') {
+        introspections += 1;
+        const current = new URLSearchParams(init.body).get('token');
+        return json(current === adsToken ? { active: false, status: 'expired' } : { active: true, client_id: 'ads-app', scope: 'rw_ads,r_ads_reporting' });
+      }
+      if (pathname === '/rest/adAccountUsers') return init.headers.Authorization === `Bearer ${adsToken}`
+        ? json({}, 401) : json({ elements: [{ account: 'urn:li:sponsoredAccount:5080001', role: 'CAMPAIGN_MANAGER' }] });
+      return json({}, 404);
+    });
+    const li = client(fetchImpl, { adsToken, adsRefreshToken: 'refresh-advertising-test-token', adsClientId: 'ads-app', adsClientSecret: 'ads-secret' });
+    const [scopes, role] = await Promise.all([li.adTokenStatus(), li.adAccountRole()]);
+    expect(scopes).toEqual({ verified: true, active: true, canWrite: true, canReport: true });
+    expect(role).toEqual({ role: 'CAMPAIGN_MANAGER', canCreateCampaigns: true });
+    expect(renewals).toBe(1);
+    expect(introspections).toBe(2);
+  });
+
   it('only introspects the advertising token with its own app and returns boolean scope evidence', async () => {
     const fetchImpl = vi.fn(async () => json({ active: true, client_id: 'ads-app', scope: 'r_ads,r_ads_reporting', token: 'not-for-output' }));
     const li = linkedinClient({ token, clientId: 'page-app', clientSecret: 'page-secret', adsClientId: 'ads-app', adsClientSecret: 'ads-secret', adsToken: 'separate-ad-test-token', adAccountId: '5080001', fetchImpl });
@@ -543,7 +571,7 @@ describe('new campaigns and lead reports on LinkedIn', () => {
     expect(await li.createCampaign({ name: 'Intel prospecting', dailyBudgetCents: 3000, startAt: '2026-11-17T00:00:00Z' })).toEqual({ campaignGroupId: '701', campaignId: '702' });
     expect(calls[0][0]).toBe('https://api.linkedin.com/rest/adAccounts/5080001/adCampaignGroups');
     const campaign = JSON.parse(calls[1][1].body);
-    expect(campaign).toMatchObject({ associatedEntity: 'urn:li:organization:5550001', campaignGroup: 'urn:li:sponsoredCampaignGroup:701', status: 'DRAFT', objectiveType: 'WEBSITE_VISIT', dailyBudget: { amount: '30.00', currencyCode: 'USD' } });
+    expect(campaign).toMatchObject({ associatedEntity: 'urn:li:organization:5550001', campaignGroup: 'urn:li:sponsoredCampaignGroup:701', status: 'DRAFT', objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', dailyBudget: { amount: '30.00', currencyCode: 'USD' } });
     expect(JSON.stringify(campaign.targetingCriteria)).toContain('urn:li:geo:103644278');
     expect(campaign.targetingCriteria.include.and).toContainEqual({ or: { 'urn:li:adTargetingFacet:interfaceLocales': ['urn:li:locale:en_US'] } });
     await expect(li.createCampaign({ name: 'x', dailyBudgetCents: 500 })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
