@@ -9,11 +9,38 @@
  * Errors carry a code the Team screen can show: meta_token_invalid (expired or revoked token), meta_permission (a permission the
  * token lacks), meta_rate_limited and meta_unavailable (transient: the scheduler retries), meta_invalid_request and meta_error.
  */
+import { setTimeout as delay } from 'node:timers/promises';
+
 const host = 'https://graph.facebook.com';
 const readLimit = 1_000_000;
 const idPattern = /^[0-9]{1,40}(?:_[0-9]{1,40})?$/;
 
 const failure = (code, transient = false) => Object.assign(new Error('Meta refused the request.'), { code, transient });
+// Only bounded numeric provider diagnostics and known stages, never Meta's raw message, request URL or credential.
+const metaStages = new Set(['image_create', 'image_status', 'image_publish']);
+export function metaFailureDetails(error) {
+  const details = {};
+  for (const key of ['metaCode', 'metaSubcode', 'metaHttpStatus']) {
+    if (Number.isSafeInteger(error?.[key]) && Math.abs(error[key]) <= 100_000_000) details[key] = error[key];
+  }
+  if (metaStages.has(error?.metaStage)) details.metaStage = error.metaStage;
+  if (typeof error?.metaContainerId === 'string' && /^[0-9]{1,40}$/.test(error.metaContainerId)) details.metaContainerId = error.metaContainerId;
+  return details;
+}
+function providerFailure(status, error) {
+  const result = codeFor(status, error);
+  return Object.assign(result, metaFailureDetails({ metaCode: error?.code, metaSubcode: error?.error_subcode, metaHttpStatus: status }));
+}
+async function imageStage(stage, containerId, work) {
+  try { return await work(); }
+  catch (error) {
+    // Approval/asset checks are performed outside this wrapper; keep non-Meta failures unchanged.
+    if (error && typeof error === 'object' && typeof error.code === 'string' && error.code.startsWith('meta_')) {
+      Object.assign(error, metaFailureDetails({ metaStage: stage, metaContainerId: containerId }));
+    }
+    throw error;
+  }
+}
 /** Whether a platform's video is published by its upload (a Facebook Page video), so a later processing timeout is not a failure. */
 export const videoPublishedOnUpload = platform => platform === 'facebook';
 function codeFor(status, error) {
@@ -63,7 +90,7 @@ export function creativeShape(creative) {
   return 'other';
 }
 
-export function metaClient({ token = '', pageId = '', instagramId = '', adAccountId = '', version = 'v23.0', fetchImpl = fetch, timeoutMs = 15_000 } = {}) {
+export function metaClient({ token = '', pageId = '', instagramId = '', adAccountId = '', version = 'v23.0', fetchImpl = fetch, timeoutMs = 15_000, waitForImage = (ms, signal) => delay(ms, undefined, { signal }) } = {}) {
   const page = metaId(pageId);
   const instagram = metaId(instagramId);
   const account = metaId(String(adAccountId ?? '').replace(/^act_/, ''));
@@ -100,7 +127,7 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
     try { data = text ? JSON.parse(text) : {}; } catch { data = null; }
     // A write can have reached Meta before its response fails. Never replay it as a transient read failure.
     if (method === 'POST' && (response.status >= 500 || !data)) throw failure('meta_unconfirmed');
-    if (!response.ok || !data || data.error) throw codeFor(response.status, data?.error);
+    if (!response.ok || !data || data.error) throw providerFailure(response.status, data?.error);
     return data;
   }
 
@@ -132,6 +159,41 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
   const get = (path, params, options) => request('GET', path, params, options);
   const post = (path, params, options) => request('POST', path, params, options);
   const list = data => (Array.isArray(data?.data) ? data.data : []);
+  // An image upload is asynchronous too. A successful creation receipt is not proof it is ready to publish.
+  // Check at one-minute intervals, at most three times; retry only read-only status calls. Never recreate a
+  // container or replay an uncertain publish. This stays well inside the ten-minute action execution lease.
+  async function publishInstagramImage(params, { signal, beforePublish } = {}) {
+    const creationId = await imageStage('image_create', null, async () => confirmedId((await post(`${instagram}/media`, params, { signal })).id));
+    let ready = false;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt > 0) await waitForImage(60_000, signal);
+      const status = await imageStage('image_status', creationId, async () => {
+        try { return (await get(creationId, { fields: 'status_code' }, { signal })).status_code; }
+        catch (error) {
+          if (error?.transient && attempt < 2 && !signal?.aborted) return 'IN_PROGRESS';
+          throw error;
+        }
+      });
+      if (status === 'FINISHED') { ready = true; break; }
+      if (status === 'PUBLISHED') throw Object.assign(failure('meta_unconfirmed'), { metaStage: 'image_status', metaContainerId: creationId });
+      if (status === 'ERROR' || status === 'EXPIRED') throw Object.assign(failure('meta_image_processing_failed'), { metaStage: 'image_status', metaContainerId: creationId });
+      if (status !== 'IN_PROGRESS') throw Object.assign(failure('meta_image_status_unknown'), { metaStage: 'image_status', metaContainerId: creationId });
+    }
+    if (!ready) throw Object.assign(failure('meta_image_processing_timeout'), { metaStage: 'image_status', metaContainerId: creationId });
+    // Approval, asset terms and article may have changed while Meta was processing the image.
+    await beforePublish?.();
+    return imageStage('image_publish', creationId, async () => {
+      try {
+        return { id: confirmedId((await post(`${instagram}/media_publish`, { creation_id: creationId }, { signal })).id) };
+      } catch (error) {
+        // A write that may have succeeded is never replayed; retain only safe diagnostics for reconciliation.
+        if (error?.transient || ['meta_error', 'meta_response_too_large'].includes(error?.code) || !error?.code) {
+          throw Object.assign(failure('meta_unconfirmed'), metaFailureDetails(error));
+        }
+        throw error;
+      }
+    });
+  }
   const regionCache = new Map();
   /**
    * Meta's region keys for US states, found by its location search (`search?type=adgeolocation`), never written by hand. `states` is
@@ -268,7 +330,7 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
       return { gone: true };
     },
 
-    async publishPost({ platform, message, link = null, imageUrl = null }, { signal } = {}) {
+    async publishPost({ platform, message, link = null, imageUrl = null }, { signal, beforePublish } = {}) {
       // A Facebook post with an approved image is a photo post (Page photos, the caption its message, which carries the link); without
       // one, a link post as before (team review 2026-11-17, stage 6).
       if (platform === 'facebook' && imageUrl) {
@@ -278,9 +340,7 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
       }
       if (platform === 'facebook') return { id: confirmedId((await post(`${page}/feed`, { message, ...(link ? { link } : {}) }, { as: 'page', signal })).id) };
       if (platform === 'instagram') {
-        const created = await post(`${instagram}/media`, { image_url: instagramImageUrl(imageUrl), caption: message }, { signal });
-        const creationId = confirmedId(created.id);
-        return { id: confirmedId((await post(`${instagram}/media_publish`, { creation_id: creationId }, { signal })).id) };
+        return publishInstagramImage({ image_url: instagramImageUrl(imageUrl), caption: message }, { signal, beforePublish });
       }
       throw failure('meta_invalid_request');
     },
@@ -289,11 +349,9 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
      * A story from an approved 1080×1920 image (shown for 24 hours): on Instagram a STORIES container published like a post; on the
      * Facebook Page the photo uploaded unpublished, then posted as a photo story.
      */
-    async publishStory({ platform, imageUrl }, { signal } = {}) {
+    async publishStory({ platform, imageUrl }, { signal, beforePublish } = {}) {
       if (platform === 'instagram') {
-        const created = await post(`${instagram}/media`, { image_url: instagramImageUrl(imageUrl), media_type: 'STORIES' }, { signal });
-        const creationId = confirmedId(created.id);
-        return { id: confirmedId((await post(`${instagram}/media_publish`, { creation_id: creationId }, { signal })).id) };
+        return publishInstagramImage({ image_url: instagramImageUrl(imageUrl), media_type: 'STORIES' }, { signal, beforePublish });
       }
       if (platform === 'facebook') {
         const photo = await post(`${page}/photos`, { url: imageUrl, published: false }, { as: 'page', signal });
