@@ -16,7 +16,7 @@ const taskOf = (overrides = {}) => ({
 });
 const now = () => new Date('2026-11-02T12:00:00Z');
 
-const fixture = ({ snapshot = snapshotOf('How do I export the staff roster by month?'), counts = {}, bookingUrl = null } = {}) => {
+const fixture = ({ snapshot = snapshotOf('How do I export the staff roster by month?'), counts = {}, bookingUrl = null, resolutionFirst = false, extra = {} } = {}) => {
   const sent = [];
   const logs = [];
   const store = {
@@ -29,7 +29,7 @@ const fixture = ({ snapshot = snapshotOf('How do I export the staff roster by mo
   const notifier = {
     send: vi.fn(async input => { sent.push(input); return (input.severity === 'urgent' ? ['sms', 'email'] : ['email']).map(channel => ({ channel, delivery: 'sent' })); }),
   };
-  const handler = triageHandler({ store, notifier, bookingUrl, log: line => logs.push(line) });
+  const handler = triageHandler({ store, notifier, bookingUrl, resolutionFirst, ...extra, log: line => logs.push(line) });
   return { store, notifier, sent, logs, run: (task = taskOf()) => handler(task, { now }) };
 };
 const everywhere = ({ sent, store, logs }, outcome) => JSON.stringify([sent, store.finishRun.mock.calls, store.startRun.mock.calls, store.proposeAction.mock.calls, logs, outcome]);
@@ -1041,5 +1041,36 @@ describe('a message that names no product (the Nov 24 follow-up, platform.agents
     const harness = await run({ snapshot: noProduct('How do I export the staff roster by month?', { senderProduct: 'advisors' }) });
     expect(harness.model.run).not.toHaveBeenCalled();
     expect(harness.outcome.result).toMatchObject({ reply: 'owner_only', inferredProduct: 'advisors', productFrom: 'sender' });
+  });
+});
+
+describe('resolution-first acting workforce', () => {
+  const acting = taskOf({ agent: { autonomy: 'act', config: {} } });
+  it('hands a safe prospect to Sales without sending the owner an intake decision', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('How much is the subscription?', { inquiryType: 'sales' }),
+      extra: { sales: true } });
+    h.store.salesHandoff = vi.fn(async () => ({ handoff: true, product: 'carebase' }));
+    expect(await h.run(acting)).toMatchObject({ result: { reply: 'sales_handoff', delivery: [] } });
+    expect(h.sent).toHaveLength(0);
+  });
+  it('records a verified routine automatic reply as a no-action disposition, not a customer response', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('I am currently out of the office.',
+      { subject: 'Automatic reply: Hello', sender: { machine: true }, senderVerified: true }) });
+    expect(await h.run(acting)).toMatchObject({ result: { reason: 'auto_reply', resolution: 'no_action' } });
+    expect(h.sent).toHaveLength(0);
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+  });
+  it('does not dismiss or answer an unverified historical machine reply', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('I am currently out of the office.',
+      { subject: 'Automatic reply: Hello', sender: { machine: true }, senderVerified: null }) });
+    const outcome = await h.run(acting);
+    expect(outcome.result.resolution).toBe('exception');
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(h.sent).toHaveLength(1);
+  });
+  it('retains urgent alerts even when automatic resolution is enabled', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('Everything is down for every user.') });
+    await h.run(acting);
+    expect(h.sent[0]).toMatchObject({ severity: 'urgent', attention: 'now' });
   });
 });
