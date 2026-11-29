@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { creativeShape, metaClient } from './meta.mjs';
+import { creativeShape, metaClient, metaFailureDetails } from './meta.mjs';
 
 const token = 'EAAG-system-user-token-0123456789';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -9,7 +9,7 @@ const route = handlers => vi.fn(async (url, init = {}) => {
   for (const [pattern, reply] of handlers) if (pattern.test(`${init.method ?? 'GET'} ${parsed.pathname}`)) return typeof reply === 'function' ? reply(parsed, params) : reply instanceof Response ? reply.clone() : json(reply);
   return json({ error: { code: 100, message: 'unknown path' } }, 400);
 });
-const client = (fetchImpl, over = {}) => metaClient({ token, pageId: '1111', instagramId: '2222', adAccountId: 'act_3333', fetchImpl, ...over });
+const client = (fetchImpl, over = {}) => metaClient({ token, pageId: '1111', instagramId: '2222', adAccountId: 'act_3333', fetchImpl, waitForImage: async () => {}, ...over });
 
 describe('confirmed Meta social writes', () => {
   const imageUrl = 'https://help.caremetric.ai/api/creative/a/x.jpg';
@@ -32,16 +32,16 @@ describe('confirmed Meta social writes', () => {
 
   it.each(['instagram', 'facebook'])('does not mistake an uploaded %s story image for a published story', async platform => {
     let writes = 0;
-    const fetchImpl = route([[/^GET/, { access_token: token }], [/^POST/, () => json(++writes === 1 ? { id: '900' } : { success: true })]]);
+    const fetchImpl = route([[/^GET .*\/900$/, { status_code: 'FINISHED' }], [/^GET/, { access_token: token }], [/^POST/, () => json(++writes === 1 ? { id: '900' } : { success: true })]]);
     await expect(client(fetchImpl).publishStory({ platform, imageUrl })).rejects.toMatchObject({ code: 'meta_unconfirmed', transient: false });
     expect(writes).toBe(2);
   });
 
   it('requires the final Instagram post receipt and accepts a confirmed one', async () => {
-    const fetchImpl = route([[/\/media$/, { id: '900' }], [/\/media_publish$/, {}]]);
+    const fetchImpl = route([[/\/media$/, { id: '900' }], [/^GET .*\/900$/, { status_code: 'FINISHED' }], [/\/media_publish$/, {}]]);
     await expect(client(fetchImpl).publishPost({ platform: 'instagram', message: 'Hello', imageUrl })).rejects.toMatchObject({ code: 'meta_unconfirmed' });
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-    const success = route([[/\/media$/, { id: '900' }], [/\/media_publish$/, { id: '901' }]]);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    const success = route([[/\/media$/, { id: '900' }], [/^GET .*\/900$/, { status_code: 'FINISHED' }], [/\/media_publish$/, { id: '901' }]]);
     expect(await client(success).publishPost({ platform: 'instagram', message: 'Hello', imageUrl })).toEqual({ id: '901' });
   });
 
@@ -63,6 +63,73 @@ describe('confirmed Meta social writes', () => {
     const fetchImpl = route([[/^GET/, { access_token: token }], [/^POST/, { message_id: 'mid.$opaque-message-id' }]]);
     expect(await client(fetchImpl).reply({ platform: 'messenger', kind: 'message', recipient: '999', message: 'Hello' }))
       .toEqual({ id: 'mid.$opaque-message-id' });
+  });
+});
+
+describe('Instagram image processing and recovery', () => {
+  const imageUrl = 'https://example.test/image.jpg';
+  const post = meta => meta.publishPost({ platform: 'instagram', message: 'Approved caption', imageUrl });
+  const statuses = (values, publish = { id: '901' }) => {
+    const remaining = [...values];
+    return route([
+      [/^POST .*\/2222\/media$/, { id: '900' }],
+      [/^GET .*\/900$/, () => {
+        const next = remaining.shift();
+        return next instanceof Response ? next : json({ status_code: next });
+      }],
+      [/^POST .*\/2222\/media_publish$/, (url, params) => {
+        expect(params.get('creation_id')).toBe('900');
+        return publish instanceof Response ? publish : json(publish);
+      }],
+    ]);
+  };
+  const writes = fetchImpl => fetchImpl.mock.calls.filter(([, init]) => init.method === 'POST').map(([url]) => new URL(url).pathname);
+  it.each(['post', 'story'])('waits for a %s container to finish, without creating a second container', async format => {
+    const fetchImpl = statuses(['IN_PROGRESS', 'IN_PROGRESS', 'FINISHED']);
+    const waitForImage = vi.fn(async () => {});
+    const beforePublish = vi.fn(async () => {});
+    const meta = client(fetchImpl, { waitForImage });
+    const result = format === 'story' ? await meta.publishStory({ platform: 'instagram', imageUrl }, { beforePublish })
+      : await meta.publishPost({ platform: 'instagram', message: 'Approved caption', imageUrl }, { beforePublish });
+    expect(result).toEqual({ id: '901' });
+    expect(waitForImage.mock.calls.map(([ms]) => ms)).toEqual([60_000, 60_000]);
+    expect(beforePublish).toHaveBeenCalledTimes(1);
+    expect(writes(fetchImpl)).toEqual(['/v23.0/2222/media', '/v23.0/2222/media_publish']);
+  });
+  it('retries transient status reads but never writes until the container finishes', async () => {
+    const fetchImpl = statuses([json({ error: { code: 2 } }, 503), 'FINISHED']);
+    expect(await post(client(fetchImpl))).toEqual({ id: '901' });
+    expect(writes(fetchImpl)).toHaveLength(2);
+  });
+  it.each([
+    [['ERROR'], 'meta_image_processing_failed'],
+    [['EXPIRED'], 'meta_image_processing_failed'],
+    [['PUBLISHED'], 'meta_unconfirmed'],
+    [[undefined], 'meta_image_status_unknown'],
+    [['IN_PROGRESS', 'IN_PROGRESS', 'IN_PROGRESS'], 'meta_image_processing_timeout'],
+  ])('stops without publishing when the container reports %j', async (states, code) => {
+    const fetchImpl = statuses(states);
+    await expect(post(client(fetchImpl))).rejects.toMatchObject({ code, metaStage: 'image_status', metaContainerId: '900' });
+    expect(writes(fetchImpl)).toEqual(['/v23.0/2222/media']);
+  });
+  it('never publishes if approval is withdrawn while processing', async () => {
+    const fetchImpl = statuses(['FINISHED']);
+    await expect(client(fetchImpl).publishPost({ platform: 'instagram', message: 'Approved caption', imageUrl }, { beforePublish: async () => {
+      throw Object.assign(new Error('approval withdrawn'), { code: 'approval_required' });
+    } })).rejects.toMatchObject({ code: 'approval_required' });
+    expect(writes(fetchImpl)).toEqual(['/v23.0/2222/media']);
+  });
+  it('retains safe provider details, not raw error text, and never replays a publish', async () => {
+    const fetchImpl = statuses(['FINISHED'], json({ error: { code: 100, error_subcode: 2207027, message: token } }, 400));
+    const error = await post(client(fetchImpl)).catch(e => e);
+    expect(error).toMatchObject({ code: 'meta_invalid_request' });
+    expect(metaFailureDetails(error)).toEqual({ metaCode: 100, metaSubcode: 2207027, metaHttpStatus: 400, metaStage: 'image_publish', metaContainerId: '900' });
+    expect(JSON.stringify(error)).not.toContain(token);
+    expect(error.message).not.toContain(token);
+    expect(writes(fetchImpl)).toHaveLength(2);
+    const uncertain = statuses(['FINISHED'], json({ error: { code: 2 } }, 503));
+    await expect(post(client(uncertain))).rejects.toMatchObject({ code: 'meta_unconfirmed', metaStage: 'image_publish', metaContainerId: '900' });
+    expect(writes(uncertain)).toHaveLength(2);
   });
 });
 
@@ -114,6 +181,7 @@ describe('the Meta client', () => {
     const fetchImpl = route([
       [/^GET \/v23\.0\/1111$/, { access_token: 'EAAG-page-token-abcdefghijklmnop' }],
       [/^POST \/v23\.0\/2222\/media$/, (url, params) => json({ id: params.get('media_type') === 'STORIES' && params.get('image_url') ? '7001' : 'wrong' })],
+      [/^GET \/v23\.0\/7001$/, { status_code: 'FINISHED' }],
       [/^POST \/v23\.0\/2222\/media_publish$/, (url, params) => json({ id: params.get('creation_id') === '7001' ? '1790000' : 'wrong' })],
       [/^POST \/v23\.0\/1111\/photos$/, (url, params) => json({ id: params.get('published') === 'false' && params.get('url') ? '7002' : 'wrong' })],
       [/^POST \/v23\.0\/1111\/photo_stories$/, (url, params) => json({ success: true, post_id: params.get('photo_id') === '7002' ? '1111_55' : 'wrong' })],
@@ -409,6 +477,7 @@ describe('Instagram images', () => {
   const fetchImpl = route([
     [/^GET \/v23\.0\/1111$/, { access_token: 'EAAG-page-token-abcdefghijklmnop' }],
     [/^POST \/v23\.0\/2222\/media$/, (url, params) => { sent.push(['instagram', params.get('image_url'), params.get('media_type')]); return json({ id: '777' }); }],
+    [/^GET \/v23\.0\/777$/, { status_code: 'FINISHED' }],
     [/^POST \/v23\.0\/2222\/media_publish$/, { id: '778' }],
     [/^POST \/v23\.0\/1111\/photos$/, (url, params) => { sent.push(['facebook', params.get('url'), null]); return json({ id: '55', post_id: '1111_55' }); }],
   ]);

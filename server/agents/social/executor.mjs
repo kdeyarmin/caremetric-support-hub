@@ -15,7 +15,7 @@
  * is asked to look before trying again.
  */
 import { checkSocialText, adCopyFromCreative, adImagePlacements } from './content.mjs';
-import { metaId } from './meta.mjs';
+import { metaFailureDetails, metaId } from './meta.mjs';
 import { linkedinComment, linkedinPost } from './linkedin.mjs';
 import { publishApprovedVideo } from './video.mjs';
 import { termsHold } from '../creative/compliance.mjs';
@@ -56,12 +56,16 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       return await work();
     } catch (error) {
       if (['meta_unconfirmed', 'linkedin_unconfirmed', 'social_unconfirmed'].includes(error?.code)) {
+        // The Instagram image failure alert is delivered by actionExecutor after bounded recovery, once per action.
+        if (execution.kind === 'social.post' && execution.input?.platform === 'instagram' && metaFailureDetails(error).metaStage) {
+          throw Object.assign(failure('social_unconfirmed'), metaFailureDetails(error));
+        }
         try {
           await notifier?.send({ severity: 'warning', subject: `Check ${error.code === 'linkedin_unconfirmed' || execution.input?.platform === 'linkedin' ? 'LinkedIn' : 'Meta'} before trying a social action again`,
             body: 'Meta or LinkedIn did not confirm a post, reply or ad change the Social Media Manager made. It may or may not have happened: look at your Page, Instagram, LinkedIn or the ads manager before approving it again.',
             dedupeKey: `social:unconfirmed:${execution.id}`, agentKey: execution.agentKey, taskId: execution.taskId, attention: 'now' });
         } catch { log(JSON.stringify({ event: 'hub_agent_social_warning_unsent', action_id: execution.id })); }
-        throw failure('social_unconfirmed');
+        throw Object.assign(failure('social_unconfirmed'), metaFailureDetails(error));
       }
       throw error;
     }
@@ -71,10 +75,11 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
    * that is no longer true (compliance.mjs, outdatedTerms; Intel's trial and the Founders Sale both changed after creative saying the old
    * terms was approved), nothing is published. A post without creative, or a store that cannot read creative, is not held here.
    */
-  const currentCreative = async input => {
+  const currentCreative = async (input, { mustExist = false } = {}) => {
     if (!/^[0-9a-f-]{36}$/.test(input?.creativeAssetId ?? '') || typeof store?.creativeLiveAssets !== 'function') return;
     const products = typeof input.product === 'string' ? [input.product] : null;
     const asset = ((await store.creativeLiveAssets(products)) ?? []).find(item => item.id === input.creativeAssetId);
+    if (mustExist && (!asset || !['approved', 'live'].includes(asset.status))) throw failure('post_creative_outdated');
     if (asset && !termsHold(asset)) throw failure('post_creative_outdated');
   };
   const currentArticle = async input => {
@@ -94,10 +99,15 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       if (Number.isFinite(due) && due - now().getTime() > 2 * 60_000) throw deferred();
       await currentCreative(input);
       await stillHandedOver(execution);
+      const beforePublish = async () => {
+        await currentCreative(input, { mustExist: true });
+        await currentArticle(input);
+        await stillHandedOver(execution);
+      };
       // A story: an approved image alone, no text and no link, on Instagram or the Facebook Page.
       if (input.format === 'story') {
         if (input.platform === 'linkedin' || input.message !== '' || input.link || !/^https:\/\//.test(input.imageUrl ?? '') || typeof meta?.publishStory !== 'function') throw failure('invalid_post');
-        const published = await careful(execution, () => meta.publishStory({ platform: input.platform, imageUrl: input.imageUrl }));
+        const published = await careful(execution, () => meta.publishStory({ platform: input.platform, imageUrl: input.imageUrl }, ...(input.platform === 'instagram' ? [{ beforePublish }] : [])));
         await markLive(input, published.id);
         return { published: true, id: published.id, story: true };
       }
@@ -119,7 +129,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       try {
         published = await careful(execution, () => (onLinkedIn(input)
           ? li.publishPost({ message: input.message, link: input.link ?? null, linkTitle: input.linkLabel ?? null, imageUrl: input.imageUrl ?? null })
-          : meta.publishPost({ platform: input.platform, message: input.message, link: input.link ?? null, imageUrl: input.imageUrl ?? null })));
+          : meta.publishPost({ platform: input.platform, message: input.message, link: input.link ?? null, imageUrl: input.imageUrl ?? null }, ...(input.platform === 'instagram' ? [{ beforePublish }] : []))));
       } catch (error) {
         // A LinkedIn post refused for the team's sign-in or permission is not lost (reach, team review 2026-11-17, stage 6): the owner gets
         // it to paste, its link included. It still fails here, with LinkedIn's code, so nothing claims it was published.
