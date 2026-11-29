@@ -158,7 +158,8 @@ describe('December-only LinkedIn test', () => {
   it('plans only the approved Pennsylvania LinkedIn flight even on December 1', async () => {
     const h = make();
     await h.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
-    expect(h.store.proposeAction.mock.calls.map(([item]) => [item.targetId, item.input.dailyBudgetCents, item.input.flightDays])).toEqual([['linkedin:caremetric-intel:2026-12', 1000, 10]]);
+    expect(h.store.proposeAction.mock.calls.map(([item]) => [item.targetId, item.input.dailyBudgetCents, item.input.flightDays, item.input.linkedinAudience])).toEqual([['linkedin:caremetric-intel:2026-12', 1000, 10, 'pa-healthcare-executive-marketing-v1']]);
+    expect(h.store.proposeAction.mock.calls[0][0].preview).toContain('Marketing or Business Development');
   });
   it('never falls back when readiness, inventory, approval, creative or history blocks the flight', async () => {
     for (const extra of [{}, { history: [{ status: 'failed', flight: true }] }, { handover: false }]) {
@@ -185,6 +186,8 @@ describe('December-only LinkedIn test', () => {
   it('refuses stale Meta and Google actions and manual LinkedIn drafts at execution', async () => {
     const h = make();
     const input = { product: 'caremetric-intel', name: 'Test', dailyBudgetCents: 1000, flightDays: 10 };
+    await expect(h.executors['social.campaign_create']({ id: 'stale', autoApproved: true, targetId: 'linkedin:caremetric-intel:2026-12', input: { ...input, platform: 'linkedin', linkedinPaidIdentity: '561614589:147049306', firstAd: {} } })).rejects.toMatchObject({ code: 'december_linkedin_preflight' });
+    expect(h.store.adsLaunchReserve).not.toHaveBeenCalled();
     await expect(h.executors['social.campaign_create']({ id: 'm', autoApproved: true, targetId: 'meta:caremetric-intel:2026-12', input: { ...input, platform: 'meta' } })).rejects.toMatchObject({ code: 'december_linkedin_preflight' });
     await expect(h.executors['social.google_campaign']({ id: 'g', autoApproved: true, input })).rejects.toMatchObject({ code: 'budget_changed' });
     await expect(h.executors['social.campaign_create']({ id: 'l', input: { ...input, platform: 'linkedin' } })).rejects.toMatchObject({ code: 'december_linkedin_preflight' });
