@@ -35,7 +35,7 @@ import { conciergeSettings } from './settings.mjs';
 import { replyBody } from './templates.mjs';
 import { live } from '../../live.mjs';
 import { delivered } from '../notify.mjs';
-import { routineNoAction, ownerException } from './resolution.mjs';
+import { routineNoAction, ownerException, specialistFor } from './resolution.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const dailyEmailCap = 20;
@@ -84,10 +84,10 @@ export function senderKind(snapshot) {
   return null;
 }
 
-function skipReason(snapshot, payload, settings, { alertTexts = false } = {}) {
+function skipReason(snapshot, payload, settings, { alertTexts = false, resolutionFirst = false } = {}) {
   if (!snapshot) return 'not_found';
   if (snapshot.status === 'closed') return 'closed';
-  if (senderKind(snapshot) === 'own_sender') return 'own_sender';
+  if (senderKind(snapshot) === 'own_sender' && !resolutionFirst) return 'own_sender';
   // A newer message arrived: it gets its own task once it has settled.
   if (snapshot.latestInboundId !== payload.messageId) return 'superseded';
   if (snapshot.answered && !(payload.ackFollowup === true && snapshot.ackFollowup?.agentKey === 'support_concierge')) return 'answered';
@@ -263,7 +263,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
       ? await store.communicationFollowupSnapshot({ id: payload.communicationId, messageId: payload.messageId })
       : await store.communicationSnapshot({ id: payload.communicationId, messages: drafting?.followups ? 3 : 1, chars: readChars });
     if (followup && snapshot?.ackFollowup?.agentKey !== 'support_concierge') return { result: { outcome: 'skipped', reason: 'followup_no_longer_eligible' } };
-    const skip = skipReason(snapshot, payload, settings, { alertTexts: truth });
+    const skip = skipReason(snapshot, payload, settings, { alertTexts: truth, resolutionFirst: resolutionFirst && task.agent?.autonomy === 'act' });
     if (skip) return { result: { outcome: 'skipped', reason: skip, reference: snapshot?.reference ?? null } };
     const inbound = (snapshot.messages ?? []).find(message => message.id === snapshot.latestInboundId);
     if (!inbound) return { result: { outcome: 'skipped', reason: 'no_message', reference: snapshot.reference } };
@@ -296,6 +296,20 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     }
     if (severity === null || (unread && severityRank[severity] < severityRank.warning)) severity = 'warning';
 
+    // An internal specialist gets only the communication and inbound IDs. Legal, security,
+    // urgent and sensitive notices retain the existing immediate alert path.
+    const specialist = actsForResolution && !followup && !screen.flagged && !unread && typeof store.communicationReviewHandoff === 'function'
+      ? specialistFor({ category: ruleCategory, sender: senderKind(snapshot), channel: snapshot.channel,
+        channelEnabled: settings.channels.includes(snapshot.channel), route: replyRoute(snapshot) }) : null;
+    let delegated = false;
+    if (specialist) {
+      if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
+      delegated = await store.communicationReviewHandoff({ id: snapshot.id, messageId: inbound.id, ...specialist }) === true;
+      if (delegated && severity !== 'urgent') {
+        await recordRun({ store, log }, task, { promptVersion: 'rules.1', summary: `CM-${snapshot.reference}: delegated to ${specialist.agentKey} for ${specialist.category} review.` });
+        return { result: { outcome: 'delegated', reference: snapshot.reference, category: ruleCategory, resolution: 'queued', agent: specialist.agentKey, reviewCategory: specialist.category } };
+      }
+    }
     const minutes = minutesBetween(inbound.at, now());
     const alert = alertWords({ category: ruleCategory, phi: screen.flagged, severity, channel: snapshot.channel, productSlug: snapshot.productSlug, reference: snapshot.reference, minutes, unread });
     // An acting team tries to resolve a routine message before asking the owner. Urgent, sensitive,
@@ -303,6 +317,8 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     const deferOwner = actsForResolution && severity !== 'urgent' && !screen.flagged && !unread && settings.channels.includes(snapshot.channel);
     let ownerAlerted = !deferOwner;
     const delivery = ownerAlerted ? await tellOwner({ task, snapshot, payload, words: alert, severity, now }) : [];
+
+    if (delegated) return { result: { outcome: 'delegated', reference: snapshot.reference, category: ruleCategory, resolution: 'queued', agent: specialist.agentKey, reviewCategory: specialist.category, delivery } };
 
     // A text while texts are not triaged: the owner has the alert, and nothing is offered back by text.
     if (!settings.channels.includes(snapshot.channel)) {
