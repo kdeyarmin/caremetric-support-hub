@@ -66,14 +66,17 @@ describe('workforce recovery sweep', () => {
     const store = { conciergePending: vi.fn(async () => [item(1)]),
       conciergeRecoveryPending: vi.fn(async () => [item(2), item(3, { previouslyTriaged: true })]),
       conciergeAckPending: vi.fn(async () => [item(4, { agentKey: 'support_concierge' }), item(5, { agentKey: 'sales_executive', product: 'caremetric-intel' })]),
+      communicationReconcilePending: vi.fn(async () => [item(6, { reason: 'previously_rejected' })]),
       enqueue: vi.fn(async () => 'task-id') };
     const acting = { ...task(), agent: { autonomy: 'act', config: {} } };
     expect((await sweepHandler({ store, recovery: true, alertTexts: true })(acting)).result)
-      .toEqual({ pending: 1, enqueued: 1, recoveryPending: 2, recovered: 2, acknowledgmentPending: 2, followedUp: 2 });
+      .toEqual({ pending: 1, enqueued: 1, recoveryPending: 2, recovered: 2, acknowledgmentPending: 2, followedUp: 2, reconciliationPending: 1, reconciled: 1 });
     expect(store.conciergeRecoveryPending).toHaveBeenCalledWith({ limit: 10, channels: ['email','chat','web_form','phone','sms'] });
+    expect(store.communicationReconcilePending).toHaveBeenCalledWith({ limit: 10 });
     expect(store.enqueue.mock.calls.map(call => call[2])).toEqual([
       'concierge:' + item(1).messageId, 'concierge:' + item(2).messageId, 'concierge-recovery:' + item(3).messageId,
       'communication-followup:' + item(4).messageId, 'communication-followup:' + item(5).messageId,
+      'communication-reconcile:' + item(6).messageId,
     ]);
   });
   it('does not recover messages when the agent is not acting', async () => {
