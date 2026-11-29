@@ -1,0 +1,41 @@
+name: Generate reviewed article migration (temporary)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generate-reviewed-article-migration.yml'
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubicloud-standard-2
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Generate migration file with repository CLI
+        run: |
+          npx supabase migration new reviewed_article_corrections
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const dir = 'supabase/migrations';
+          const files = fs.readdirSync(dir).filter(name => /^\d{14}_.+\.sql$/.test(name)).sort();
+          const generated = files.find(name => name.endsWith('_reviewed_article_corrections.sql'));
+          if (!generated) throw Error('CLI did not generate the migration');
+          const latest = files.filter(name => name !== generated).at(-1);
+          let target = generated;
+          if (latest && generated.slice(0,14) <= latest.slice(0,14)) {
+            // Existing release batches can use ahead-of-clock migration versions.
+            // Place this generated migration after all its reviewed dependencies.
+            const stamp = latest.slice(0,14);
+            const time = new Date(Date.UTC(+stamp.slice(0,4),+stamp.slice(4,6)-1,+stamp.slice(6,8),+stamp.slice(8,10),+stamp.slice(10,12),+stamp.slice(12,14)+1));
+            const next = time.toISOString().replace(/[-:T]/g,'').slice(0,14);
+            if (next <= stamp) throw Error('Cannot order generated migration');
+            target = next + '_reviewed_article_corrections.sql';
+            fs.renameSync(dir+'/'+generated,dir+'/'+target);
+          }
+          console.log('GENERATED_MIGRATION=' + dir + '/' + target);
+          JS
