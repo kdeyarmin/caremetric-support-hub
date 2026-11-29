@@ -260,7 +260,7 @@ export const foundersWords = productName => `If you decide to keep ${productName
  * Intel's offer as the trial check-in states it (2026-11-28: founding member pricing replaced the Founders Sale for
  * Intel; server/founders-sale.mjs FOUNDERS_ENROLLING_APPS): the price lock in words, no price.
  */
-export const foundingWords = productName => intelIntroOfferSummary() ? `If you decide to keep ${productName}, ${intelIntroOfferSummary()}` : '';
+export const foundingWords = productName => intelIntroOfferSummary() ? `If you decide to keep ${productName}, ${intelIntroOfferSummary().replace(/^Eligible/, 'eligible')}` : '';
 
 /**
  * The trial check-in's offer callout for a product: Intel's founding member pricing while its catalog offers it, the Founders Sale

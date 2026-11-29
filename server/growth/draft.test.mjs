@@ -1,4 +1,6 @@
-import {it,expect,vi} from 'vitest';
+import {it,expect,vi, afterEach} from 'vitest';
+import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fixed-facts.mjs';
+afterEach(resetAppCatalogFacts);
 import {callsDataPublic,citesDataFile,criticMaxTokens,criticPromptVersion,criticRules,criticSchema,criticSystem,criticWeaknesses,draftMessage,draftProblem,growthPromptVersion,growthSystem,messageArms,namesCard,outdatedWords,problemHints,shortFormProblem,weaknessMeanings} from './draft.mjs';
 import {nursingHomeAngles,offersMeeting,playbookFor,prospectKind,quietPlays,reasonNowRule,reportCloseAngle,reportTouchAngle,reviewFollowupAngle,reviewTouchAngle,shortFormLimits,touchAngle,unviewedTouchAngle,viewedTouchAngle} from './playbook.mjs';
 import {readCampaign,founderQuote} from './campaign.mjs';
@@ -359,9 +361,10 @@ it('adds the trial, the sale and one allowed fact only when those settings are o
  expect(quiet.body).not.toContain('Founders Sale');
  expect(quiet.body).not.toContain('walkthrough');
  expect(quiet.arms.reason).toBe('payment');
+ loadFixedIntelFacts();
  const loud=await draftMessage({opportunity:intel,work,task:{},report,brief,offers:{oneFact:true,oneOffer:true,bookingUrl:'https://cal.example/kevin'}});
  expect(loud.body).toContain('Medicare\'s quality of patient care rating for this agency is 4.5 stars.');
- expect(loud.body).toContain('Founding member pricing: the price you start with never goes up while you stay subscribed.');
+ expect(loud.body).toContain('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
  expect(loud.body).toContain('https://cal.example/kevin');
  expect(loud.body.indexOf('4.5 stars')).toBeLessThan(loud.body.indexOf('Who to call on in your county'));
  const read=readCampaign(loud.body,{reports:{accepts:url=>url===report.url}});
@@ -574,7 +577,7 @@ it('offers the trial in an agency\'s second email and leaves the report with it 
  for(const plan of [viewedTouchAngle,unviewedTouchAngle,reviewFollowupAngle]) {
   // The writer writes the opening; the email adds a week of the work, founding member pricing, the trial and the report's link.
   expect(plan).toMatch(/You write only the opening of this email/);
-  expect(plan).toMatch(/The email adds: three steps for the week in CareMetric Intel, founding member pricing, the 30-day free trial button, and a link back to the report\./);
+  expect(plan).toMatch(/The email adds: three steps for the week in CareMetric Intel, verified introductory pricing when available, the 30-day free trial button, and a link back to the report\./);
   expect(plan).toMatch(/No link in your words, and nothing about the credit card or billing\./);
  }
  expect(viewedTouchAngle).toMatch(/^Second email to an agency whose market report was sent with the first\. Do not say or hint that you know whether anyone opened it\./);

@@ -74,8 +74,8 @@ export function emailOneNote({ oneFact = false, fact = null, oneOffer = false, t
   const lines = [];
   if (oneFact && fact) lines.push(fact);
   const sale = saleLine();
-  if (oneOffer && trialUrl && sale) {
-    lines.push(`P.S. You can try CareMetric Intel free for ${products.intel.trialDays} days on one county. ${sale}\n${trialUrl}`);
+  if (oneOffer && trialUrl) {
+    lines.push(`P.S. You can try CareMetric Intel free for ${products.intel.trialDays} days on one county.${sale ? ' '+sale : ''}\n${trialUrl}`);
   }
   if (isBookingUrl(bookingUrl)) lines.push(`If a short walkthrough would help, you can book one here:\n${bookingUrl.trim()}`);
   return lines.join('\n\n');
