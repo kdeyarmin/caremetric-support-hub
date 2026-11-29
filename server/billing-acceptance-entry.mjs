@@ -4,8 +4,8 @@ import pg from 'pg';
 import { platformBilling } from './billing.mjs';
 import { appServer } from './http.mjs';
 import { gateway } from './gateway.mjs';
-import { HttpError } from './sms-auth.mjs';
-import { stripeClient, verifyStripeSignature } from './stripe.mjs';
+import { HttpError, transaction } from './sms-auth.mjs';
+import { stripeClient, verifyStripeSignature, normalizers } from './stripe.mjs';
 import { acceptanceConfig, acceptanceRoute, isSyntheticEmail, stripeEventCustomer, stripeOnlyFetch, SANDBOX_ACCOUNT, SANDBOX_PROJECT, SANDBOX_ENVIRONMENT } from './billing-acceptance-config.mjs';
 
 let pool;
@@ -27,13 +27,19 @@ try {
   const contract = await api.rpc('get_backend_contract', {});
   const features = new Set(contract.features);
   if (!features.has('billing.platform.v1')) throw new Error('migrated billing contract required');
+  let bootstrapping = true;
+  const providerFetch = (url, opts) => {
+    if (bootstrapping && (opts?.method ?? 'GET') !== 'GET') throw new Error('Catalog bootstrap permits provider reads only');
+    return stripeOnlyFetch(url, opts);
+  };
   const billing = platformBilling({ pool, secretKey: c.secretKey, accountId: SANDBOX_ACCOUNT,
-    webhookSecrets: [c.webhookSecret], publicOrigin: c.publicOrigin, fetchImpl: stripeOnlyFetch, features,
+    webhookSecrets: [c.webhookSecret], publicOrigin: c.publicOrigin, fetchImpl: providerFetch, features,
     intelFixedIntroEnabled: () => true, customerPurchasingEnabled: true });
   if (!await billing.start()) throw new Error('Sandbox billing initialization failed');
 
-  // Deliberately not automatic: the Sandbox catalog must be checked separately for
-  // preexisting non-fixture subscriptions and validated prices before authorizing sync.
+  // Existing Sandbox catalog must be checked separately for preexisting non-fixture
+  // subscriptions and validated prices. The provider fetch guard permits only GET
+  // during boot even if the production catalog code attempts a provider mutation.
   if (!c.catalogSync) throw new Error('Sandbox catalog preflight has not been authorized');
   const url = c.intelOrigin + '/api/billing/catalog';
   const sync = await billing.syncAppCatalog('caremetric-intel', {
@@ -43,8 +49,22 @@ try {
     }
   });
   if (sync?.ok !== true) throw new Error('Sandbox catalog synchronization incomplete');
-  // Read catalog into this fresh test database without importing other customers.
-  // syncAppCatalog mirrors catalog changes; reconcile() is intentionally not called.
+  // An unchanged catalog may not have been mirrored by sync. Populate only the
+  // isolated database with verified Intel products and prices, never customer data.
+  const products = await provider.list('/v1/products', {}, 1000);
+  if (products.truncated) throw new Error('Incomplete Sandbox catalog');
+  for (const product of products.filter(p => normalizers.product(p).app === 'caremetric-intel')) {
+    if (product.livemode !== false) throw new Error('Non-Sandbox product refused');
+    await transaction(pool, db => billing.invitationStripe.mirror(db, provider, 'product', product));
+    const prices = await provider.list('/v1/prices', { product: product.id }, 1000);
+    if (prices.truncated) throw new Error('Incomplete Sandbox prices');
+    for (const price of prices) {
+      if (price.livemode !== false) throw new Error('Non-Sandbox price refused');
+      await transaction(pool, db => billing.invitationStripe.mirror(db, provider, 'price', price));
+    }
+  }
+  bootstrapping = false;
+  // reconcile() is intentionally not called: it would import unrelated customers.
 
   const scoped = {
     ...billing,
