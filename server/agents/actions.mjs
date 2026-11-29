@@ -19,6 +19,7 @@
  * reaches only the executors marked with `sessionExecutor`.
  */
 import { linkedinFailureDetails } from './social/linkedin.mjs';
+import { metaFailureDetails } from './social/meta.mjs';
 const databaseCode = /^[a-z][a-z_]{0,59}$/;
 const codeOf = error => (databaseCode.test(error?.code ?? '') ? error.code : 'executor_error');
 
@@ -78,14 +79,25 @@ export function actionExecutor({ store, executors = {}, log = line => console.wa
           && await Promise.resolve(store.releaseExecution?.(execution.id, execution.execution ?? null)).catch(() => false) === true) {
           return { executed: false, failed: false, skipped: true, needsSession: true };
         }
-        result = { error: code, ...linkedinFailureDetails(error) };
-        log(JSON.stringify({ event: 'hub_agent_action_error', action_id: execution.id, agent: execution.agentKey, kind: execution.kind, code: result.error, ...linkedinFailureDetails(error) }));
+        const details = { ...linkedinFailureDetails(error), ...metaFailureDetails(error) };
+        result = { error: code, ...details };
+        log(JSON.stringify({ event: 'hub_agent_action_error', action_id: execution.id, agent: execution.agentKey, kind: execution.kind, code: result.error, ...details }));
         if (socialPostKinds.has(execution.kind) && !toldElsewhere.has(code) && error?.ownerTold !== true && typeof notifier?.send === 'function') {
           const where = execution.input?.platform ? String(execution.input.platform).replace(/[^a-z]/g, '') : 'social';
-          await notifier.send({ severity: 'warning', attention: 'now', agentKey: execution.agentKey ?? null, taskId: execution.taskId ?? null,
+          const instagram = where === 'instagram';
+          const needsConnection = ['meta_token_invalid', 'meta_permission', 'meta_not_configured'].includes(code);
+          const unconfirmed = code === 'social_unconfirmed' || code === 'meta_unconfirmed';
+          // A provider/processing refusal is not evidence that the owner's token needs replacing.
+          // Surface routine failure in the workforce's update stream; genuinely blocked access and uncertain publication need attention.
+          const routineInstagram = instagram && !needsConnection && !unconfirmed;
+          const instruction = instagram
+            ? (needsConnection ? 'The team cannot access the account with its current connection. Review Settings → Social media; reconnect only if the access check fails.'
+              : unconfirmed ? 'Publication was not confirmed. The action and diagnostic receipt are on the AI team page. Do not repost until the account has been reconciled.'
+              : 'The action and diagnostic receipt are on the AI team page for investigation. No connection change or manual publication is requested.')
+            : 'It is marked failed on the AI team page, with the post, so you can fix the connection (Settings → Social media) or publish it yourself.';
+          await notifier.send({ severity: 'warning', attention: routineInstagram ? 'update' : 'now', agentKey: execution.agentKey ?? null, taskId: execution.taskId ?? null,
             subject: `An approved ${where === 'social' ? 'social' : where} post failed`,
-            body: `An approved ${execution.kind === 'social.founder_post' ? 'post for your LinkedIn profile' : `${where} post`} could not be published (${code.replaceAll('_', ' ')}). `
-              + 'It is marked failed on the AI team page, with the post, so you can fix the connection (Settings → Social media) or publish it yourself.',
+            body: `An approved ${execution.kind === 'social.founder_post' ? 'post for your LinkedIn profile' : `${where} post`} could not be published (${code.replaceAll('_', ' ')}). ` + instruction,
             dedupeKey: `social:failed:${execution.id}` }).catch(() => log(JSON.stringify({ event: 'hub_social_failure_unsent', action_id: execution.id })));
         }
       }
