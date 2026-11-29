@@ -74,7 +74,7 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
     const signal = AbortSignal.timeout(32_000);
     const { start, end, previousStart, days } = window;
     const readFacts = async range => factsOf(await quiet(() => store.scorecardFacts({ since: easternMidnight(range.start), until: easternMidnight(range.end) })), range);
-    // Full-period totals are read independently from weekly trend buckets. Each SQL read is at most 14 calendar days,
+    // Full-period totals are aggregated from nonoverlapping buckets. Each SQL read is at most 14 calendar days,
     // including DST. Counts refer to first events, not repeated renewals or opens.
     const currentRanges = intervals(start, end, 7);
     const previousRanges = intervals(previousStart, start, 14);
@@ -89,7 +89,9 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
     const reader = searchConsoleReader({ credentials: searchCredentials, sites: Array.isArray(live(searchSites)) ? live(searchSites).join(',') : live(searchSites), fetchImpl });
     const readSearch = async () => {
       if (!reader.configured) return null;
-      const result = await reader.totals({ now: moment, days, signal });
+      // Historical periods use their own end date when the provider's final-data lag permits.
+      const finalAnchor = new Date(shift(end, 2) + 'T20:00:00Z');
+      const result = await reader.totals({ now: finalAnchor < moment ? finalAnchor : moment, days, signal });
       return { window: result.window, products: searchFigures(result)?.products ?? {} };
     };
     const readAd = async (name, client, configured) => {
