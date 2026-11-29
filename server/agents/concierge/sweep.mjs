@@ -39,6 +39,20 @@ export function sweepHandler({ store, alertTexts = false, recovery = false }) {
       });
       if (id) recovered += 1;
     }
-    return { result: { pending: pending.length, enqueued, recoveryPending: older.length, recovered } };
+    if (typeof store.conciergeAckPending !== 'function') throw new Error('Acknowledgment follow-up is declared but unavailable.');
+    const acknowledged = await store.conciergeAckPending({ limit: batch, channels: settings.channels });
+    let followedUp = 0;
+    for (const item of acknowledged) {
+      if (signal?.aborted) throw Object.assign(new Error('The sweep was stopped.'), { code: 'task_timeout', transient: true });
+      const sales = item.agentKey === 'sales_executive';
+      if (!sales && item.agentKey !== 'support_concierge') continue;
+      if (sales && !['carebase','caremetric-intel'].includes(item.product)) continue;
+      const id = await store.enqueue(item.agentKey, sales ? 'sales.reply' : 'concierge.communication', `communication-followup:${item.messageId}`, {
+        payload: { communicationId: item.id, messageId: item.messageId, ackFollowup: true, ...(sales ? { product: item.product } : {}) },
+        priority: 5, sourceKind: 'communication', sourceRef: `CM-${item.reference}`,
+      });
+      if (id) followedUp += 1;
+    }
+    return { result: { pending: pending.length, enqueued, recoveryPending: older.length, recovered, acknowledgmentPending: acknowledged.length, followedUp } };
   };
 }
