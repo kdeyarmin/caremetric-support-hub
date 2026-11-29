@@ -39,6 +39,7 @@ export const navSections: readonly NavSection[] = [
     { to: "/overview", label: "Overview", icon: LayoutDashboard },
   ] },
   { label: "Administration", items: [
+    { to: "/admin/analytics", label: "Analytics", icon: Activity, audience: "platformAdmin" },
     { to: "/admin/apps", label: "Applications", icon: Boxes, audience: "platformAdmin" },
     { to: "/admin/leads", label: "Leads", icon: UserPlus, audience: "platformAdmin" },
     { to: "/admin/billing", label: "Billing", icon: CreditCard, audience: "platformAdmin" },

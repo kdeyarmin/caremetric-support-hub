@@ -22,7 +22,7 @@ const stepCategory = /^[a-z][a-z_]{2,39}$/;
 const offerKeyPattern = /^[a-z][a-z0-9_]{2,39}$/;
 const productSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const couponId = /^[A-Za-z0-9_-]{1,255}$/;
-export const agentAdminActions = new Set(['overview', 'status', 'autonomy', 'budget', 'decide', 'run', 'cancel', 'waiting', 'step', 'email', 'offer', 'addOffer', 'marketing', 'reports']);
+export const agentAdminActions = new Set(['overview', 'status', 'autonomy', 'budget', 'decide', 'run', 'cancel', 'waiting', 'step', 'email', 'offer', 'addOffer', 'marketing', 'reports', 'analytics']);
 
 /** A database refusal as an HTTP error with its reviewed wording; anything else unchanged. Shared with the Creative screen (creative/admin.mjs). */
 export function reviewed(error) {
@@ -47,7 +47,7 @@ function oneOf(value, allowed, label) {
   return value;
 }
 
-export function agentAdmin({ pool, actions, services = () => ({}), kick = null, waiting = null, externalEmailReady = null, session = (token, work) => withSession(pool, token, work) }) {
+export function agentAdmin({ pool, actions, services = () => ({}), kick = null, waiting = null, externalEmailReady = null, analytics = null, session = (token, work) => withSession(pool, token, work) }) {
   const query = (token, operation, args = []) => session(token, async db =>
     (await db.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result).catch(error => { throw reviewed(error); });
   // A queued task starts within a second instead of waiting for the next minute's tick.
@@ -80,6 +80,14 @@ export function agentAdmin({ pool, actions, services = () => ({}), kick = null, 
   }
 
   return {
+    async analytics(token, input = {}) {
+      exactly(input, ['period']);
+      const period = oneOf(input.period, ['month', 'lastMonth', '7', '30', '90'], 'analytics period');
+      // Authorize every request, including cache hits, before server-only aggregate reads.
+      await query(token, 'hub.authorize_app_admin');
+      if (!analytics) throw new HttpError(503, 'Analytics is not configured.');
+      return analytics(period);
+    },
     /** The roster, what waits for approval, and which services the team can use right now. */
     async overview(token, input = {}) {
       exactly(input, []);
