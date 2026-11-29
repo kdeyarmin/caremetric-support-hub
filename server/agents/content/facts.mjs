@@ -77,8 +77,8 @@ const foundersSaleTerms = 'Founders Sale: 75% off eligible subscription charges 
  * 75% first year, which ended for Intel (server/founders-sale.mjs FOUNDERS_ENROLLING_APPS). Intel's catalog states the
  * terms (`founding_offer`); this is the sheet's fallback and the words drafts may use.
  */
-export const INTEL_FOUNDING_PREFIX = 'Founding member pricing (Intel): ';
-const intelFoundingTerms = 'A Local, Team or Multi-state subscription started while founding member pricing is offered keeps the plan price, and the price of each additional marketer, that it started with for as long as the subscription stays active. A later price increase does not apply to it. Changing to another plan takes that plan\'s published price on the day of the change, which is then kept the same way. The price lock ends if the subscription is canceled or ends; a subscription started again later takes the prices published then. Other add-ons, AI packs, taxes and custom contracts follow the published prices. Subscriptions that started under the earlier Founders Sale keep their discount until it ends, then renew at the current published price, which is then kept the same way. One price lock per organization.';
+export const INTEL_FOUNDING_PREFIX = 'Founders Sale (Intel): ';
+const intelFoundingTerms = 'See the published Intel pricing page for the current offer; existing agreements retain their terms.';
 
 const usd = cents => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const listNames = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '');
@@ -95,12 +95,15 @@ export function intelFactsFromCatalog(catalog) {
   const perYear = (month, year, suffix = 'on annual billing') => (year ? ` (${usd(year)} per year ${suffix})` : '');
   const plans = catalog.products.filter(item => item.kind === 'plan' && item.self_serve && amount(item, 'month'));
   const seats = product('extra_seat');
+  const fixedOffer = catalog.founding_offer?.kind === 'fixed_introductory_rate' ? catalog.founding_offer : null;
   const pricing = plans.map(item => {
     const month = amount(item, 'month');
     const year = amount(item, 'year');
     const seat = amount(seats, 'month', item.entitlement_key);
+    const introMonth = fixedOffer?.rates.find(rate => rate.plan === item.entitlement_key && rate.interval === 'month');
+    const introYear = fixedOffer?.rates.find(rate => rate.plan === item.entitlement_key && rate.interval === 'year');
     return [
-      `${item.name}: ${usd(month)} per month${year ? `, or ${usd(Math.round(year / 12))} per month billed annually (${usd(year)} per year)` : ''}.`,
+      introMonth && introYear ? `${item.name}: ${usd(introMonth.introductory_cents)} per month for the first ${fixedOffer.duration_months} paid months, then ${usd(month)} per month; annual billing ${usd(introYear.introductory_cents)} first year, then ${usd(year)} per year.` : `${item.name}: ${usd(month)} per month${year ? `, or ${usd(Math.round(year / 12))} per month billed annually (${usd(year)} per year)` : ''}.`,
       item.description,
       seat ? `Each additional marketer ${usd(seat)} per month${perYear(seat, amount(seats, 'year', item.entitlement_key))}.` : '',
       catalog.free_onboarding ? 'Free onboarding.' : '',
@@ -122,13 +125,13 @@ export function intelFactsFromCatalog(catalog) {
     pricing.push(`AI packs, on a plan with the AI Assistant: ${listNames(packs.map(item => `${item.name} ${usd(amount(item, 'month'))} per month${perYear(0, amount(item, 'year'))}`))}.`);
   }
   if (seats?.description) pricing.push(seats.description);
-  const offer = catalog.founding_offer?.kind === 'price_lock' ? (catalog.founding_offer.terms || intelFoundingTerms) : null;
+  const offer = fixedOffer?.terms ?? null;
   const offers = [
     `A ${catalog.trial_days}-day free trial${catalog.trial_includes ? `, covering ${catalog.trial_includes}` : ''}. ${trialCardTerms}`,
     ...(offer ? [`${INTEL_FOUNDING_PREFIX}${offer}`] : []),
-    `Intel plans: ${listNames(plans.map(item => item.name))}. The Founders Sale does not apply to new Intel subscriptions.${catalog.free_onboarding ? ' Onboarding is free on every plan.' : ''}`,
+    `Intel plans: ${listNames(plans.map(item => item.name))}. ${catalog.free_onboarding ? ' Onboarding is free on every plan.' : ''}`,
   ];
-  return { trialDays: catalog.trial_days, pricing, offers };
+  return { trialDays: catalog.trial_days, pricing, offers, fixedOfferDuration: fixedOffer?.duration_months ?? null };
 }
 
 /**
@@ -157,7 +160,7 @@ export const intelReviewedFacts = deepFreeze({
 // Intel's facts as last read from its catalog; null until the first read.
 let intelLive = null;
 let intelLiveVersion = null;
-const intelFacts = () => intelLive ?? intelReviewedFacts;
+const intelFacts = () => intelLive ?? { trialDays: intelReviewedFacts.trialDays, pricing: ['Consult the current Intel pricing page; do not quote a price before the authoritative catalog has been verified.'], offers: [intelReviewedFacts.offers[0]] };
 
 /** The three things CareMetric sells. `slug` is the Hub's product slug, which is where an article about the product is published. */
 export const products = deepFreeze({
@@ -603,10 +606,14 @@ export function useAppCatalogFacts(app, catalog) {
  * catalog, the reviewed copy does). Without it no draft or email may promise the price lock (agents review of November 29, A2).
  */
 export function intelFoundingOffered() {
-  return intelFacts().offers.some(line => line.startsWith(INTEL_FOUNDING_PREFIX));
+  return Boolean(intelLive?.fixedOfferDuration && intelLive.offers.some(line => line.startsWith(INTEL_FOUNDING_PREFIX)));
 }
 
 /** Back to the reviewed copy (tests). */
+export function intelIntroOfferSummary() {
+  return intelFoundingOffered() ? `Eligible new organizations keep the introductory plan rate for the first ${intelLive.fixedOfferDuration} paid months after the free trial; regular renewal rates then apply. See Intel's pricing page for both rates.` : null;
+}
+
 export function resetAppCatalogFacts() {
   intelLive = null;
   intelLiveVersion = null;
