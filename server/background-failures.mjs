@@ -10,6 +10,8 @@
  * When an alerted job works again the owner is told that too. A failure is still logged as before, by its code. A job that answers
  * its failures instead of throwing them (Stripe recovery, the catalog sync) says so through `failedWhen`.
  */
+import { delivered } from './agents/notify.mjs';
+
 export const failuresBeforeAlert = 3;
 
 const codeOf = error => {
@@ -20,9 +22,21 @@ const codeOf = error => {
 export function backgroundFailures({ notify = null, now = () => new Date(), threshold = failuresBeforeAlert, log = line => console.warn(line) } = {}) {
   const jobs = new Map();
   const day = () => now().toISOString().slice(0, 10);
+  // True only when the owner has the message (the notifier's own `delivered`: sent, or held for the end-of-day summary). A job fails mostly
+  // when the database does, and the notifier records every alert there first, so an alert that didn't arrive is tried again at the job's
+  // next failure, under the day's key (the notifier retries a failed one), and is never counted as told (review of November 29, 2026,
+  // AI team runtime 4: the day went quiet, then "works again" arrived for an alert that never had).
   const tell = async message => {
-    if (typeof notify !== 'function') return;
-    try { await notify(message); } catch { log(JSON.stringify({ event: 'hub_background_alert_unsent', job: message.job })); }
+    if (typeof notify !== 'function') return false;
+    try {
+      const results = await notify(message);
+      const told = !Array.isArray(results) || results.some(delivered);
+      if (!told) log(JSON.stringify({ event: 'hub_background_alert_unsent', job: message.job }));
+      return told;
+    } catch {
+      log(JSON.stringify({ event: 'hub_background_alert_unsent', job: message.job }));
+      return false;
+    }
   };
 
   async function failed(job, label, error, { quiet = false, hint = null } = {}) {
@@ -37,12 +51,14 @@ export function backgroundFailures({ notify = null, now = () => new Date(), thre
     jobs.set(job, entry);
     if (!quiet) log(`${label} could not complete (${code}); it will retry.`);
     if (entry.failures < threshold || entry.toldOn === day()) return entry;
-    entry.toldOn = day();
-    entry.told = true;
-    await tell({ job, severity: 'warning', attention: 'now', subject: `${label} keeps failing`,
+    const told = await tell({ job, severity: 'warning', attention: 'now', subject: `${label} keeps failing`,
       body: `${label} has failed ${entry.failures} times in a row since ${entry.since} (last error: ${code}). It keeps retrying on its own; `
         + `${hint ?? 'if it doesn\'t recover, check the Hub\'s logs on Railway for that job.'} You are told once a day while it fails, and again when it works.`,
       dedupeKey: `background:${job}:${day()}` });
+    if (told) {
+      entry.toldOn = day();
+      entry.told = true;
+    }
     return entry;
   }
 

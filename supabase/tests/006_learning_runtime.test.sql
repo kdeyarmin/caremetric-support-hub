@@ -1,5 +1,5 @@
 begin;
-select plan(100);
+select plan(102);
 insert into auth.users(id,email,raw_user_meta_data,is_anonymous)
 values ('98000000-0000-4000-8000-000000000001','learning-editor@test.invalid','{"display_name":"Editor"}',false),
 ('98000000-0000-4000-8000-000000000002','learning-one@test.invalid','{"display_name":"Learner One"}',false),
@@ -181,6 +181,9 @@ set local role authenticated;
 select is(hub.get_learning_editor_access(),false,'portfolio content permission alone no longer grants course editing');
 select throws_ok($$select hub.save_learning_draft(null,doc,0) from learning_access_fixture$$,'42501','Shared-course editor access required.','portfolio content writer cannot create courses');
 select throws_ok($$select hub.publish_learning_course(item_id,1,true) from learning_access_fixture$$,'42501','Shared-course editor access required.','portfolio content writer cannot publish courses');
+-- Nor upload or read lesson media outside a course they are enrolled in (20261129132000_staff_gates.sql).
+select is(private.can_upload_learning_object('learning/98700000-0000-4000-8000-000000000001/video.mp4'),false,'portfolio content writer cannot upload shared media');
+select is(private.can_read_learning_object('learning/98700000-0000-4000-8000-000000000001/video.mp4'),false,'portfolio content writer cannot read draft media');
 reset role;
 
 set local request.jwt.claims='{"sub":"98000000-0000-4000-8000-000000000004","role":"authenticated","aal":"aal2"}';

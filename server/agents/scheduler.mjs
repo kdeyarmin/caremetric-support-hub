@@ -32,7 +32,7 @@ const stepLabels = Object.freeze({
 export function agentScheduler({
   store, handlers = {}, actions = null, enabled = false, leaseSeconds = 600, claimLimit = 3, maxConcurrent = 10, heartbeatMs = 60_000,
   taskTimeoutMs = 4 * 60_000, retryDelayMs = 5 * 60_000, maxRetryDelayMs = 30 * 60_000, maxPermanentAttempts = 3,
-  now = () => new Date(), log = line => console.warn(line), failures = null,
+  now = () => new Date(), log = line => console.warn(line), failures = null, notifier = null,
 }) {
   // Claiming is one at a time; running is not. Tasks a tick started keep running while the next ticks claim more, up to the number of
   // tasks allowed at once (Settings → AI team → Tasks at once, `claimLimit`), so one slow task no longer holds up the whole team.
@@ -117,6 +117,27 @@ export function agentScheduler({
     }
   }
 
+  /**
+   * A post, reply, new ad or campaign that was cut off mid-flight is settled by housekeeping as failed, never carried out again
+   * (20261129130000_agent_unconfirmed_actions.sql; review of November 29, 2026, AI team runtime 2). It may or may not have happened, so the
+   * owner is told to look before approving it again, under the key the executor's own "not confirmed" notice uses.
+   */
+  async function tellUnconfirmed(settled) {
+    if (!Array.isArray(settled) || typeof notifier?.send !== 'function') return;
+    for (const action of settled) {
+      const where = action?.platform === 'linkedin' ? 'LinkedIn' : action?.platform ? 'Meta' : 'Meta or LinkedIn';
+      const what = { 'social.reply': 'a reply', 'social.ad_create': 'a new ad', 'social.campaign_create': 'a new campaign', 'social.google_campaign': 'a new Google campaign',
+        'social.founder_post': 'a post on your LinkedIn profile' }[action?.kind] ?? 'a post';
+      try {
+        await notifier.send({ severity: 'warning', attention: 'now', agentKey: action?.agentKey ?? null, taskId: action?.taskId ?? null,
+          subject: `Check ${action?.kind === 'social.google_campaign' ? 'Google Ads' : where} before trying a social action again`,
+          body: `The Hub stopped while ${what} was being carried out, so it is not known whether it happened. It is marked failed on the AI team page and won't be tried again on its own. `
+            + `Look at your ${action?.kind === 'social.google_campaign' ? 'Google Ads account' : 'Page, Instagram, LinkedIn or the ads manager'} before approving it again.`,
+          dedupeKey: `social:unconfirmed:${action?.id}` });
+      } catch { log(JSON.stringify({ event: 'hub_agent_unconfirmed_unsent', action_id: action?.id ?? null })); }
+    }
+  }
+
   /** Approved actions, carried out by one caller at a time. */
   async function drain() {
     if (!actions || draining) return undefined;
@@ -133,7 +154,8 @@ export function agentScheduler({
     claiming = true;
     let fired, tasks = [];
     try {
-      await guarded('maintenance', () => store.maintenance());
+      const housekeeping = await guarded('maintenance', () => store.maintenance());
+      await tellUnconfirmed(housekeeping?.unconfirmedActions);
       fired = await guarded('fire', () => store.fireSchedules(kinds()));
       const room = capacity() - inFlight.size;
       if (room > 0) tasks = (await guarded('claim', () => store.claim(room, leaseSeconds))) ?? [];

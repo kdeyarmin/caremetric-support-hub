@@ -52,6 +52,36 @@ describe('a background job that keeps failing', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  // Review of November 29, 2026 (AI team runtime 4): the alert was marked sent before it was sent, so one that failed (the database the
+  // notifier records it in was failing too) silenced the job for the day, and "works again" followed an alert that never arrived.
+  it('tries an alert that did not arrive again at the next failure, and says "works again" only after one did', async () => {
+    let clock = Date.parse('2026-11-28T15:00:00Z');
+    const answers = [Promise.reject(new Error('database unavailable')), [{ channel: 'email', delivery: 'failed' }], [{ channel: 'email', delivery: 'sent' }]];
+    const notify = vi.fn(() => answers.shift());
+    const failures = backgroundFailures({ notify, log: () => {}, now: () => new Date(clock) });
+    const fail = () => failures.guard('agents.tick', 'The AI team', async () => { throw boom('db_unavailable'); });
+    for (let i = 0; i < 3; i += 1) await fail();
+    expect(notify).toHaveBeenCalledTimes(1);
+    await fail();
+    expect(notify).toHaveBeenCalledTimes(2);
+    await fail();
+    expect(notify).toHaveBeenCalledTimes(3);
+    // Told now: once a day.
+    await fail();
+    expect(notify).toHaveBeenCalledTimes(3);
+    expect(notify.mock.calls.map((call) => call[0].dedupeKey)).toEqual(Array(3).fill('background:agents.tick:2026-11-28'));
+    await failures.guard('agents.tick', 'The AI team', async () => 'ok');
+    expect(notify).toHaveBeenCalledTimes(4);
+    expect(notify.mock.calls[3][0].subject).toBe('The AI team works again');
+
+    // An alert that never arrived is followed by no "works again".
+    const quiet = vi.fn(async () => [{ channel: 'email', delivery: 'suppressed' }]);
+    const unseen = backgroundFailures({ notify: quiet, log: () => {}, now: () => new Date(clock) });
+    for (let i = 0; i < 3; i += 1) await unseen.guard('x', 'X', async () => { throw boom(); });
+    await unseen.guard('x', 'X', async () => 'ok');
+    expect(quiet).toHaveBeenCalledTimes(1);
+  });
+
   it('never throws, even when the owner cannot be told', async () => {
     const log = vi.fn();
     const failures = backgroundFailures({ notify: async () => { throw new Error('no owner email'); }, log });

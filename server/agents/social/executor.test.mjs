@@ -22,10 +22,39 @@ const linkedinOf = (over = {}) => ({
   readAdset: vi.fn(async () => ({ id: '610001', dailyBudget: 2000, currency: 'USD', active: true })), setDailyBudget: vi.fn(async () => ({ success: true })),
   ...over,
 });
-const run = (kind, input, { meta = metaOf(), linkedin = linkedinOf(), settings = {}, autoApproved = false, notifier = null, targetId = '' } = {}) => {
-  const executors = socialExecutors({ meta, linkedin, settings, notifier, now, log: () => {} });
-  return { meta, linkedin, promise: executors[kind]({ id: 'a1', kind, input, autoApproved, targetId, agentKey: 'social_manager', taskId: 't1' }) };
+const run = (kind, input, { meta = metaOf(), linkedin = linkedinOf(), settings = {}, autoApproved = false, notifier = null, targetId = '', store = null } = {}) => {
+  const executors = socialExecutors({ meta, linkedin, settings, notifier, now, log: () => {}, store });
+  return { meta, linkedin, promise: executors[kind]({ id: 'a1', kind, input, autoApproved, targetId, agentKey: 'social_manager', taskId: 't1', execution: 3 }) };
 };
+
+// Review of November 29, 2026 (AI team runtime 1): a post approved automatically waited for its slot and went out after the owner paused
+// the Social Media Manager, moved it off Act or chose Keep approving. Each automatic kind now asks just before it acts.
+describe('an automatic approval still handed over when it acts', () => {
+  const trust = value => ({ actionTrusted: vi.fn(async () => value) });
+  const cases = [
+    ['social.post', { platform: 'facebook', message: 'A short update.' }, {}, meta => meta.publishPost],
+    ['social.reply', { platform: 'facebook', kind: 'comment', id: '1_2', parentId: '1', message: 'Thank you!' }, {}, meta => meta.reply],
+    ['social.moderate', { operation: 'hide', platform: 'facebook', kind: 'comment', id: '1_2' }, {}, meta => meta.hide],
+    ['social.ad_pause', { adId: '120000000000001' }, { targetId: '120000000000001' }, meta => meta.pauseAd],
+  ];
+  it.each(cases)('%s waits for the owner once its kind is no longer handed over', async (kind, input, extra, called) => {
+    const held = run(kind, input, { ...extra, autoApproved: true, store: trust(false) });
+    await expect(held.promise).rejects.toMatchObject({ code: 'approval_required' });
+    expect(called(held.meta)).not.toHaveBeenCalled();
+    // No way to read the handover is no trust.
+    await expect(run(kind, input, { ...extra, autoApproved: true }).promise).rejects.toMatchObject({ code: 'approval_required' });
+  });
+  it.each(cases)('%s goes ahead while it is handed over, or on the owner\'s own approval', async (kind, input, extra, called) => {
+    const store = trust(true);
+    const handed = run(kind, input, { ...extra, autoApproved: true, store });
+    await handed.promise;
+    expect(called(handed.meta)).toHaveBeenCalled();
+    expect(store.actionTrusted).toHaveBeenCalledWith('a1', 3);
+    const owners = run(kind, input, { ...extra });
+    await owners.promise;
+    expect(called(owners.meta)).toHaveBeenCalled();
+  });
+});
 
 describe('carrying out social actions', () => {
   it('publishes a post at its time slot, and hands back one that started early', async () => {

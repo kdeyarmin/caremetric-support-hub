@@ -482,8 +482,20 @@ export function launchHandlers({ launches, notifier = null, store = null, model 
   };
 }
 
-/** Carries out an approved answer to an Instantly reply (replies.mjs). */
-export function launchExecutors({ launches }) {
+/**
+ * Carries out an approved answer to an Instantly reply (replies.mjs). One approved automatically is sent only while the Sales Executive
+ * still has replies handed over, read just before it goes (review of November 29, 2026, AI team runtime 1): pausing it, moving it off
+ * Act or taking the kind back used to leave answers already queued to go out. `store` is the agents store (agent_action_trusted).
+ */
+export function launchExecutors({ launches, store = null }) {
   if (!launches?.declared?.() || !launches.replies?.declared?.()) return {};
-  return { 'outreach.reply': execution => launches.replies.replyExecutor(execution) };
+  return {
+    'outreach.reply': async execution => {
+      if (execution?.autoApproved === true
+        && !(typeof store?.actionTrusted === 'function' && await store.actionTrusted(execution.id, execution.execution ?? null) === true)) {
+        throw Object.assign(new Error('The answer now waits for the owner\'s approval.'), { code: 'approval_required' });
+      }
+      return launches.replies.replyExecutor(execution);
+    },
+  };
 }

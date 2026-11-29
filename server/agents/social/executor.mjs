@@ -40,6 +40,13 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
     if (!creative?.live || !/^[0-9a-f-]{36}$/.test(input?.creativeAssetId ?? '')) return;
     try { await creative.live(input.creativeAssetId, String(id ?? '')); } catch { log(JSON.stringify({ event: 'hub_social_creative_live_unrecorded' })); }
   };
+  // An action approved automatically goes out only while the owner still hands its kind over, read just before it does (review of
+  // November 29, 2026, AI team runtime 1): a post queued for Thursday went out after the owner paused the Social Media Manager, moved it off
+  // Act or chose Keep approving on Tuesday. An approval the owner gave needs no check. No way to read it is no trust.
+  const stillHandedOver = async execution => {
+    if (execution.autoApproved !== true) return;
+    if (!(typeof store?.actionTrusted === 'function' && await store.actionTrusted(execution.id, execution.execution ?? null) === true)) throw failure('approval_required');
+  };
   // LinkedIn is optional: without it, a LinkedIn action is refused as not configured.
   const li = linkedin ?? { configured: { page: false, ads: false } };
   const onLinkedIn = input => input?.platform === 'linkedin';
@@ -80,6 +87,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       const due = Date.parse(input.scheduledFor ?? '');
       if (Number.isFinite(due) && due - now().getTime() > 2 * 60_000) throw deferred();
       await currentCreative(input);
+      await stillHandedOver(execution);
       // A story: an approved image alone, no text and no link, on Instagram or the Facebook Page.
       if (input.format === 'story') {
         if (input.platform === 'linkedin' || input.message !== '' || input.link || !/^https:\/\//.test(input.imageUrl ?? '') || typeof meta?.publishStory !== 'function') throw failure('invalid_post');
@@ -174,6 +182,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       if (read.gone) throw failure('item_gone');
       if (read.answered || read.fromPage) throw failure('already_answered');
       if (input.kind === 'message' && (!read.open || !read.recipient)) throw failure('window_closed');
+      await stillHandedOver(execution);
       const sent = await careful(execution, () => client.reply({ platform: input.platform, kind: input.kind, id: input.id, parentId: input.parentId ?? null, recipient: read.recipient ?? null, message: input.message }));
       return { replied: true, id: sent.id };
     },
@@ -190,6 +199,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       }
       if (input.operation !== 'hide' || input.kind !== 'comment' || !metaId(input.id)) throw failure('invalid_moderation');
       ready(input.platform === 'instagram' ? 'instagram' : 'pages');
+      await stillHandedOver(execution);
       await careful(execution, () => meta.hide({ platform: input.platform, id: input.id }));
       return { hidden: true };
     },
@@ -199,11 +209,13 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       if (onLinkedIn(input)) {
         readyLinkedIn('ads');
         if (!/^\d{1,30}$/.test(input.adId ?? '') || execution.targetId !== `linkedin:${input.adId}`) throw failure('invalid_ad');
+        await stillHandedOver(execution);
         await careful(execution, () => li.pauseAd(input.adId));
         return { paused: true };
       }
       ready('ads');
       if (!metaId(input.adId) || input.adId !== execution.targetId) throw failure('invalid_ad');
+      await stillHandedOver(execution);
       await careful(execution, () => meta.pauseAd(input.adId));
       return { paused: true };
     },
@@ -233,6 +245,8 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
         // Approved under terms that have since changed (a trial length, a sale): never put in an ad (compliance.mjs, outdatedTerms).
         if (!termsHold(asset)) throw failure('ad_creative_outdated');
       }
+      // A campaign's first ad is made from inside its launch, with no approval of its own: the launch checked its handover.
+      await stillHandedOver(execution);
       const created = await careful(execution, () => (onLinkedIn(input) ? li : meta).createAd({ adsetId: input.adsetId, name: String(input.name ?? 'CareMetric ad'), message: input.message, headline: input.headline,
         description: input.description, link: input.link, imageHash: typeof input.imageHash === 'string' ? input.imageHash : null,
         imageUrl: /^https:\/\//.test(input.imageUrl ?? '') ? input.imageUrl : null, callToAction: input.callToAction }));

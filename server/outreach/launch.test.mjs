@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, webhookEvents } from './launch.mjs';
+import { launchExecutors, launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, webhookEvents } from './launch.mjs';
 import { webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { repliesFeature } from './replies.mjs';
 
@@ -486,5 +486,24 @@ describe('State launches: the board and the campaign controls', () => {
     expect(launches.controls()).toBe(false);
     await expect(launches.campaign('owner', 'x', campaignIds[0], 'pause')).rejects.toMatchObject({ code: 'not_declared' });
     expect((await launches.list('owner')).services.controls).toBe(false);
+  });
+});
+
+// Review of November 29, 2026 (AI team runtime 1): an answer approved automatically is sent only while the Sales Executive still has
+// replies handed over, read just before it goes.
+describe('an automatically approved answer to an Instantly reply', () => {
+  const launchesWith = replyExecutor => ({ declared: () => true, replies: { declared: () => true, replyExecutor } });
+  const answer = { id: 'a7', kind: 'outreach.reply', autoApproved: true, execution: 2, input: {} };
+  it('waits for the owner once replies are no longer handed over, and goes while they are', async () => {
+    const replyExecutor = vi.fn(async () => ({ sent: true }));
+    const held = launchExecutors({ launches: launchesWith(replyExecutor), store: { actionTrusted: vi.fn(async () => false) } });
+    await expect(held['outreach.reply'](answer)).rejects.toMatchObject({ code: 'approval_required' });
+    await expect(launchExecutors({ launches: launchesWith(replyExecutor) })['outreach.reply'](answer)).rejects.toMatchObject({ code: 'approval_required' });
+    expect(replyExecutor).not.toHaveBeenCalled();
+    const store = { actionTrusted: vi.fn(async () => true) };
+    expect(await launchExecutors({ launches: launchesWith(replyExecutor), store })['outreach.reply'](answer)).toEqual({ sent: true });
+    expect(store.actionTrusted).toHaveBeenCalledWith('a7', 2);
+    // The owner's own approval needs no check.
+    expect(await launchExecutors({ launches: launchesWith(replyExecutor) })['outreach.reply']({ ...answer, autoApproved: false })).toEqual({ sent: true });
   });
 });
