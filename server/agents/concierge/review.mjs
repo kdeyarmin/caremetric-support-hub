@@ -140,5 +140,33 @@ export function communicationReviewHandlers({ store, notifier, features = null, 
     }
     return { status: 'awaiting_approval', result: { resolution: 'queued', reference: snapshot.reference, reply: proposal.status === 'auto_approved' ? 'answer_approved' : 'answer_proposed' } };
   }
-  return { 'communication.review': review, 'communication.billing_guide': billingGuide };
+  async function reconcile(task, { signal } = {}) {
+    if (task.agentKey !== 'support_concierge' || task.agent?.autonomy !== 'act')
+      return { result: { resolution: 'exception', reason: 'workforce_disabled' } };
+    const payload = task.payload ?? {};
+    if (!uuid.test(payload.communicationId ?? '') || !uuid.test(payload.messageId ?? '')) throw permanent('invalid_payload');
+    const context = await store.communicationReconcileSnapshot({ id: payload.communicationId, messageId: payload.messageId });
+    if (!context) return { result: { skipped: 'superseded_or_resolved' } };
+    const reasons = {
+      previously_rejected: 'An earlier proposed reply was rejected. Do not replay it.',
+      approval_expired: 'An earlier approval expired. Do not replay it.',
+      approval_required: 'An existing response requires its original authorization.',
+      delivery_uncertain: 'A prior send is unconfirmed. Confirm delivery with the provider before any resend.',
+      delivery_failed: 'A prior response failed. The original delivery needs reconciliation before a new reply.',
+      staff_note_review: 'Staff recorded an internal note; confirm its disposition before contacting the customer.',
+      ack_sender_unverified: 'Only an acknowledgment was sent; the historical email sender cannot be authenticated. Do not send another message without verified identity.',
+      aged_backlog: 'The conversation exceeds the automatic send-recovery window. Review its current relevance without automatically contacting the sender.',
+      prior_action_review: 'A previous executed action prevents automatic replay; the conversation still needs a disposition.',
+    };
+    if (!Object.hasOwn(reasons, context.reason)) throw permanent('invalid_reconciliation_reason');
+    interrupted(signal);
+    // Reconciliation is deliberately internal: no proposeAction, provider call, or per-item owner
+    // alert. The durable exception is included in the existing periodic owner summary.
+    await recordRun({ store, log }, task, {
+      promptVersion: 'communication.reconcile.1',
+      summary: `CM-${context.reference}: ${context.reason}.`,
+    });
+    return { result: { resolution: 'exception', reason: context.reason, reference: context.reference, nextStep: reasons[context.reason] } };
+  }
+  return { 'communication.review': review, 'communication.billing_guide': billingGuide, 'communication.reconcile': reconcile };
 }
