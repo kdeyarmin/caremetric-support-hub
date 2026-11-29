@@ -148,10 +148,10 @@ describe('the monthly plan with flights on', () => {
 
 describe('December-only LinkedIn test', () => {
   const clock = () => new Date('2026-12-01T14:20:00Z');
-  const options = { values: { 'ads.monthly_budget_cents': 10000, 'growth.roster_states': ['PA'] }, clock, reach: true, handover: true, status: 'auto_approved', googleConfigured: true };
+  const options = { values: { 'ads.monthly_budget_cents': 10000, 'growth.roster_states': ['PA'], 'ads.linkedin_intel_identity': '561614589:147049306' }, clock, reach: true, handover: true, status: 'auto_approved', googleConfigured: true };
   const make = (extra = {}) => {
     const h = setup({ ...options, ...extra });
-    h.linkedin.advertisingReadiness = vi.fn(async () => ({ ready: true, inventory: { clear: true } }));
+    h.linkedin.advertisingReadiness = vi.fn(async () => ({ ready: true, inventory: { clear: true }, account: { ready: true, organizationMatches: true, accountId: '561614589', organizationId: '147049306' } }));
     h.creative.approved.mockImplementation(async ({ platform }) => [asset(platform)]);
     return h;
   };
@@ -171,6 +171,16 @@ describe('December-only LinkedIn test', () => {
     missing.creative.approved.mockResolvedValue([]);
     await missing.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
     expect(missing.store.proposeAction).not.toHaveBeenCalled();
+  });
+  it('never uses a legacy or mismatched paid account for December', async () => {
+    const missing = make({ values: { ...options.values, 'ads.linkedin_intel_identity': '' } });
+    await missing.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
+    expect(missing.store.proposeAction).not.toHaveBeenCalled();
+    const wrong = make();
+    wrong.linkedin.advertisingReadiness.mockResolvedValue({ ready: true, inventory: { clear: true }, account: { ready: true, organizationMatches: true, accountId: '559389115', organizationId: '111034576' } });
+    await wrong.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
+    expect(wrong.store.proposeAction).not.toHaveBeenCalled();
+    expect(adsConfig({}, settingsOf({ 'ads.linkedin_intel_identity': '561614589:147049306', 'ads.linkedin_conversion_id': '123456' })).linkedinConversionId).toBe('');
   });
   it('refuses stale Meta and Google actions and manual LinkedIn drafts at execution', async () => {
     const h = make();
