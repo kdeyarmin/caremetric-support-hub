@@ -728,7 +728,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           made = await adCreate({ id: execution.id, kind: 'social.ad_create', agentKey: execution.agentKey, taskId: execution.taskId, targetId: execution.targetId,
             input: { adsetId: platform === 'meta' ? created.adsetId : created.campaignId, name: ad.name, message: ad.message, headline: ad.headline, description: ad.description,
               link: ad.link, imageHash: null, imageUrl: ad.imageUrl, callToAction: ad.callToAction, product: input.product, creativeAssetId: ad.creativeAssetId,
-              ...(platform === 'linkedin' ? { platform: 'linkedin' } : {}) } });
+              ...(platform === 'linkedin' ? { platform: 'linkedin', ...(input.linkedinPaidIdentity ? { linkedinPaidIdentity: input.linkedinPaidIdentity } : {}) } : {}) } });
         } catch (error) {
           // The campaign was never started, so nothing spends: its share is given back and it waits, paused, for the owner.
           if (!decemberLinkedIn(moment)) await release(execution);
@@ -737,7 +737,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           return { created: true, ...created, launched: false, reason: codeOf(error) };
         }
         try {
-          await client.startCampaign(created);
+          await client.startCampaign({ ...created, ...(input.linkedinPaidIdentity ? { expectedPaidIdentity: input.linkedinPaidIdentity } : {}) });
         } catch (error) {
           // The campaign and its ad exist; whether it started is not known for certain. Its budget and end date bound it either way, so its
           // share stays reserved.
