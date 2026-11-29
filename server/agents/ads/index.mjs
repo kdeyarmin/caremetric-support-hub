@@ -329,13 +329,26 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
       }
 
       async function plan(task, options = {}) {
-        const outcome = await planCampaigns(task, options);
-        // Read after planning, so a campaign launched by this run is on its receipt too.
-        const delivery = await googleDelivery(task, (options.now ?? (() => new Date()))(), options.signal);
-        return delivery ? { ...outcome, result: { ...outcome.result, google: delivery } } : outcome;
+        const moment = (options.now ?? (() => new Date()))();
+        let linkedinReady = null;
+        // A fresh bounded, read-only check is recorded even on days when the monthly plan does not propose.
+        if (typeof linkedin?.advertisingReadiness === 'function') {
+          try { linkedinReady = await linkedin.advertisingReadiness({ signal: options.signal }); }
+          catch (error) { if (options.signal?.aborted) throw error; linkedinReady = { ready: false, code: codeOf(error) }; }
+        }
+        const outcome = await planCampaigns(task, { ...options, linkedinReady });
+        const delivery = await googleDelivery(task, moment, options.signal);
+        if (linkedinReady && !linkedinReady.ready && config().monthlyBudgetCents >= 10000) {
+          const code = codeOf({ code: linkedinReady.code });
+          await notifier.send({ severity: 'warning', subject: 'LinkedIn paid advertising is not ready',
+            body: `LinkedIn campaign launch is blocked (${code}). Review Settings → Social media → LinkedIn. Check the advertising app token scopes, account role and account billing or serving holds. No token was replaced and this check did not create an ad.`,
+            dedupeKey: `ads:linkedin:readiness:${easternDate(moment).slice(0, 7)}:${code}`, agentKey: task.agentKey, taskId: task.id, attention: 'now' })
+            .catch(error => log(JSON.stringify({ event: 'hub_ads_linkedin_readiness_notice_unsent', code: codeOf(error) })));
+        }
+        return { ...outcome, result: { ...outcome.result, ...(delivery ? { google: delivery } : {}), ...(linkedinReady ? { linkedinReadiness: linkedinReady } : {}) } };
       }
 
-      async function planCampaigns(task, { signal, now = () => new Date() } = {}) {
+      async function planCampaigns(task, { signal, now = () => new Date(), linkedinReady = null } = {}) {
         if (task.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
         const moment = now();
         const monthly = config().monthlyBudgetCents;
@@ -386,7 +399,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           for (const platform of ['linkedin', 'meta']) {
             const client = platform === 'linkedin' ? linkedin : meta;
             if (!client?.configured?.ads || typeof client.createCampaign !== 'function') { skip(`${platform}_not_connected`); continue; }
-            if (failing.has(platform)) { skip(`${platform}_connection_failing`); continue; }
+            if (platform === 'linkedin' && linkedinReady && !linkedinReady.ready) { skip('linkedin_readiness_blocked'); continue; }
+            if (failing.has(platform) && !(platform === 'linkedin' && linkedinReady?.ready)) { skip(`${platform}_connection_failing`); continue; }
             if (platform === 'meta' && !/^[0-9]{5,30}$/.test(config().metaAudienceId)) { skip('meta_audience_missing'); continue; }
             const targetId = `${platform}:${product}:${month}`;
             if (await taken('social.campaign_create', targetId)) { proposedAlready += 1; continue; }
@@ -784,9 +798,13 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           }
           if (input.platform === 'linkedin') {
             if (!linkedin?.configured?.ads) throw failure('linkedin_not_configured');
+            if (typeof linkedin.advertisingReadiness === 'function') {
+              const readiness = await linkedin.advertisingReadiness();
+              if (!readiness?.ready) throw failure(/^linkedin_[a-z_]{1,40}$/.test(readiness?.code ?? '') ? readiness.code : 'linkedin_not_configured');
+            }
             if (input.flightDays !== undefined && input.dailyBudgetCents * campaignWindow(now(), input.flightDays).days < 10000) throw failure('linkedin_budget_minimum');
             const createPaused = () => linkedin.createCampaign({ name: input.name, dailyBudgetCents: input.dailyBudgetCents, ...located(),
-              ...(input.flightDays === undefined ? {} : { startAt: new Date(now().getTime() + 3_600_000).toISOString(), ...flightEnd() }) });
+              ...(input.flightDays === undefined ? {} : { totalBudgetCents: input.dailyBudgetCents * campaignWindow(now(), input.flightDays).days, startAt: new Date(now().getTime() + 3_600_000).toISOString(), ...flightEnd() }) });
             return automatic ? launchSocial(execution, input, linkedin, createPaused) : { created: true, ...(await createPaused()) };
           }
           throw failure('invalid_campaign');
