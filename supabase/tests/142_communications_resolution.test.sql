@@ -1,5 +1,5 @@
 begin;
-select plan(22);
+select plan(30);
 -- The test admin cannot set session authorization; replace only inside this rollback fixture.
 create or replace function private.require_hub_app_server() returns void
 language plpgsql stable set search_path = '' as $$ begin return; end; $$;
@@ -70,5 +70,21 @@ select is((select count(*) from private.agent_tasks where request_key='communica
 select ok(not private.agent_communication_review_handoff('a1420000-0000-4000-8000-000000000001','a1421000-0000-4000-8000-000000000001','account_manager','outage'),'wrong specialist rejected');
 select ok(not private.agent_communication_review_handoff('a1420000-0000-4000-8000-000000000001','a1421000-0000-4000-8000-000000000002','account_manager','billing'),'cross-thread inbound rejected');
 select ok(not has_function_privilege('authenticated','private.agent_communication_review_handoff(uuid,uuid,text,text)','execute'),'specialist handoff not browser accessible');
+-- Reconciliation reviews excluded records without replaying a rejected action or an uncertain delivery.
+select is(private.agent_communication_reconcile_snapshot('a1420000-0000-4000-8000-000000000003','a1421000-0000-4000-8000-000000000003')->>'reason','previously_rejected','rejected response receives read-only reconciliation');
+select is(private.agent_communication_reconcile_snapshot('a1420000-0000-4000-8000-000000000005','a1421000-0000-4000-8000-000000000005')->>'reason','delivery_uncertain','uncertain send receives read-only reconciliation');
+select ok(private.agent_communication_reconcile_pending(50) @> '[{"messageId":"a1421000-0000-4000-8000-000000000003"}]','rejected message queued for reconciliation only');
+insert into private.agent_tasks(agent_key,kind,request_key,status)
+values ('support_concierge','communication.reconcile','communication-reconcile:a1421000-0000-4000-8000-000000000003','queued');
+select ok(not (private.agent_communication_reconcile_pending(50) @> '[{"messageId":"a1421000-0000-4000-8000-000000000003"}]'),'reconciliation queues once per inbound');
+update private.communications set status='closed' where id='a1420000-0000-4000-8000-000000000005';
+select ok(private.agent_communication_reconcile_snapshot('a1420000-0000-4000-8000-000000000005','a1421000-0000-4000-8000-000000000005') is null,'closed message not reconciled');
+insert into private.communications(id,channel,source_system,source_key,subject,status,contact_email)
+values ('a1420000-0000-4000-8000-000000000007','email','hub.email','u142-7','Old synthetic question','new','old@example.test');
+insert into private.communication_messages(id,communication_id,direction,body,delivery,created_at)
+values ('a1421000-0000-4000-8000-000000000007','a1420000-0000-4000-8000-000000000007','inbound','Old question','received',now()-interval '45 days');
+select is(private.agent_communication_reconcile_snapshot('a1420000-0000-4000-8000-000000000007','a1421000-0000-4000-8000-000000000007')->>'reason','aged_backlog','older than 30 days remains eligible for internal review');
+select ok(not (private.agent_concierge_recovery_pending(50,array['email']) @> '[{"messageId":"a1421000-0000-4000-8000-000000000007"}]'),'older than 30 days never enters automatic send recovery');
+select ok(not has_function_privilege('authenticated','private.agent_communication_reconcile_snapshot(uuid,uuid)','execute'),'reconciliation snapshot is server only');
 select * from finish();
 rollback;
