@@ -114,6 +114,9 @@ begin
       'oldSentence',v_old_sentence,'newSentence',v_new_sentence,'oldLink',v_old_link,'newLink',v_new_link,
       'correctedMarkdown',v_body);
   end if;
+  if (hub.authorize_app_command() ->> 'user_id')::uuid is distinct from v_actor then
+    raise exception 'The administrator session changed during review.' using errcode = '28000';
+  end if;
   v_metadata := (v_revision.variables - 'action' - 'approval' - 'approvedBy' - 'edit' - 'editedVia' - 'previousRevision')
     || jsonb_build_object('approval','owner','approvedBy',v_actor,'previousRevision',2,
       'editorialCorrection',jsonb_build_object('issue','334','previousRevisionId',v_revision.id,
