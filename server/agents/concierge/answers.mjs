@@ -12,7 +12,10 @@ import { subjectFor } from './executor.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const failure = code => Object.assign(new Error('The answer could not be sent.'), { code });
-const refusals = new Set(['answers_off', 'acknowledge_off', 'not_a_person', 'conversation_closed', 'conversation_missing', 'target_mismatch', 'thread_changed', 'reply_refused']);
+// The database's own refusals are recorded as they are, so the owner reads why: an address nobody verified, someone who opted out
+// or one in the owner's own sequence waits for the owner (20261129136000_sender_verification.sql, 20261129133000_sales_answer_optouts.sql).
+const refusals = new Set(['answers_off', 'acknowledge_off', 'not_a_person', 'conversation_closed', 'conversation_missing', 'target_mismatch', 'thread_changed', 'reply_refused',
+  'sender_unverified', 'opted_out', 'owner_sequence']);
 
 /**
  * An executor that sends without the owner's session through one of the inbox's server paths: `communications.answer` (a drafted
