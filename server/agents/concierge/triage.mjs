@@ -34,7 +34,7 @@ import { screenIdentifiers } from './screen.mjs';
 import { conciergeSettings } from './settings.mjs';
 import { replyBody } from './templates.mjs';
 import { live } from '../../live.mjs';
-import { delivered } from '../notify.mjs';
+import { serializeCommunicationAlert, requireAlertDelivery } from './alerts.mjs';
 import { routineNoAction, ownerException, specialistFor } from './resolution.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -50,20 +50,6 @@ const draftWords = {
   refused: 'the model declined', budget: 'the model budget is used up', unavailable: 'the model was unavailable', no_guides: 'no guide matches', no_text: 'too little text to read',
 };
 const easternDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
-
-/**
- * A delivery the provider definitely refused (`failed`) is an alert the owner never got. The task is retried by the scheduler a few
- * minutes later and the notifier reopens only that channel under the same key, so a channel that was sent is never sent again.
- * An unknown delivery may have arrived and is not retried; a suppressed channel has nothing to retry.
- */
-const undelivered = results => (results.some(item => item.delivery === 'failed')
-  ? Object.assign(new Error('The owner alert could not be delivered.'), { code: 'alert_not_delivered', transient: true })
-  : null);
-// After the notifier's attempts are used up, every try says "duplicate" and the earlier status says why. When nothing reached the owner and a
-// channel ended failed, there is nothing left to retry: the task fails, which shows on the Team screen, instead of passing for an alert.
-const exhausted = results => (results.some(item => item.delivery === 'duplicate' && item.original === 'failed') && !results.some(delivered)
-  ? Object.assign(new Error('The owner alert could not be delivered.'), { code: 'alert_not_delivered' })
-  : null);
 
 /**
  * Who wrote an email, from the snapshot's flags (20261117220000_email_review.sql); the address itself never reaches the Concierge.
@@ -140,12 +126,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
 
   // The caps are a count followed by a send, and up to three tasks run at once in this process: left alone, each would read the same
   // count and all would send. Alerts go one at a time through the counting and the sending, so the caps say what they mean.
-  let alertQueue = Promise.resolve();
-  const sendAlert = input => {
-    const turn = alertQueue.then(() => deliverAlert(input), () => deliverAlert(input));
-    alertQueue = turn.catch(() => {});
-    return turn;
-  };
+  const sendAlert = input => serializeCommunicationAlert(store, () => deliverAlert(input));
 
   /**
    * One call to the model for a message that qualifies (the caller decides that). Returns what happened as a `state` and what
@@ -234,7 +215,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
           body, classification: { category, phi, ...(draft ? { drafted: true } : {}) }, template, ...(draft ? { sources: draft.sources } : {}),
         },
       });
-      if (proposal.created === false) return { reply: 'already_proposed', template };
+      if (proposal.created === false) return { reply: 'already_proposed', template, existingStatus: proposal.status };
       if (answer) return { reply: proposal.status === 'auto_approved' ? 'answer_approved' : 'answer_proposed', template };
       if (acknowledgment) return { reply: proposal.status === 'auto_approved' ? 'acknowledgment_approved' : 'proposed', template };
       return { reply: 'proposed', template };
@@ -247,8 +228,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
   // One alert, counted and sent in turn. A definite failure ends the attempt, before anything else is done, so the retry starts clean.
   async function tellOwner(input) {
     const results = await sendAlert(input);
-    const refused = undelivered(results) ?? exhausted(results);
-    if (refused) throw refused;
+    requireAlertDelivery(results);
     return results.map(item => `${item.channel}:${item.delivery}`);
   }
 
@@ -388,7 +368,11 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     const proposal = asked?.state === 'refused' ? { reply: 'model_refused' } : followup && !asked?.draft ? { reply: 'follow_up' } : await proposeReply({ task, snapshot, category, phi, unread, draft: asked?.draft ?? null, productSlug: product.slug });
     // An approved answer is queued, not delivered yet. The overdue watcher reports stalled delivery.
     // An acknowledgment alone is not a resolution; missing guidance or required authority is a specific exception.
-    if (deferOwner && !ownerAlerted && proposal.reply !== 'answer_approved' && proposal.reply !== 'already_proposed') {
+    // A stored proposal does not prove the exception alert was delivered. In particular,
+    // fixed acknowledgments and supervised drafts still need the same idempotent alert on retry.
+    const existingApprovedAnswer = proposal.reply === 'already_proposed' && proposal.template === 'drafted'
+      && ['auto_approved', 'approved', 'executing', 'executed'].includes(proposal.existingStatus);
+    if (deferOwner && !ownerAlerted && proposal.reply !== 'answer_approved' && !existingApprovedAnswer) {
       const reason = ownerException({ reply: proposal.reply, draft: asked?.state, category, channel: snapshot.channel,
         senderVerified: snapshot.senderVerified, template: proposal.template });
       const words = { subject: `CM-${snapshot.reference}: AI workforce needs a decision`,

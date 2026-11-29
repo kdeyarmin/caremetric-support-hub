@@ -299,3 +299,26 @@ describe('confirmed sales acknowledgment follow-up', () => {
     expect(outcome.result).toMatchObject({ reply: 'owner_only' });
   });
 });
+
+
+describe('resolution-first Sales exception alerts', () => {
+  it('notifies the owner when supervised Sales cannot draft a substantive answer', async () => {
+    const h = fixture({ resolutionFirst: true });
+    expect(await h.run()).toMatchObject({ status: 'awaiting_approval', result: { alert: 'email:sent' } });
+    expect(h.sent[0]).toMatchObject({ dedupeKey: 'concierge:warn:sales:' + ids.message, attention: 'decision' });
+  });
+  it('retries a definitely failed exception under the same key after proposal replay', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+    await expect(h.run()).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+    h.store.proposeAction.mockResolvedValueOnce({ id: 'action-1', created: false, status: 'proposed' });
+    expect(await h.run(taskOf({}, { attempts: 2 }))).toMatchObject({ result: { alert: 'email:sent' } });
+    expect(h.notifier.send.mock.calls[0][0].dedupeKey).toBe(h.notifier.send.mock.calls[1][0].dedupeKey);
+  });
+  it('shares the Concierge warning quota and rollup instead of flooding the owner', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.store.notificationCount.mockImplementation(async ({ prefix }) => prefix === 'concierge:warn:' ? 20 : 0);
+    await h.run();
+    expect(h.sent[0]).toMatchObject({ dedupeKey: 'concierge:rollup:warning:2026-11-08' });
+  });
+});

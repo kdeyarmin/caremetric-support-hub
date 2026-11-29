@@ -20,6 +20,7 @@
  * It keeps no message text: the task result, the run summary and the owner's email carry kinds, the product and the reference only.
  */
 import { replyRoute } from '../concierge/policy.mjs';
+import { boundedExceptionAlert } from '../concierge/alerts.mjs';
 import { catalogBlocks } from '../content/features.mjs';
 import { redact } from '../concierge/redact.mjs';
 import { screenIdentifiers } from '../concierge/screen.mjs';
@@ -123,7 +124,7 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
             ...base, classification: { category: template === 'standard' ? 'general' : 'sales', phi: template === 'phi', ...(template === 'drafted' ? { drafted: true } : {}) }, template,
             ...(template === 'drafted' ? { sources: sources.length ? sources : ['CareMetric fact sheet', 'Sales playbook'], intent } : {}), product: payload.product,
           } });
-      if (proposal.created === false) return 'already_proposed';
+      if (proposal.created === false) return { outcome: 'already_proposed', existingStatus: proposal.status };
       return answer ? (proposal.status === 'auto_approved' ? 'answer_approved' : 'answer_proposed') : 'proposed';
     } catch (error) {
       if (error?.code === '42501') return 'observe_only';
@@ -211,21 +212,26 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
     else if (first && !['owner_only', 'refused'].includes(asked.state)) { template = 'sales'; body = replyBody('sales', route); }
 
     let alert = null;
-    if (asked.state === 'not_marketed') alert = await tellOwnerNotMarketed({ task, snapshot, payload });
+    let existingStatus = null;
+    if (!resolutionFirst && asked.state === 'not_marketed') alert = await tellOwnerNotMarketed({ task, snapshot, payload });
     if (template) {
-      outcome = await propose({ task, snapshot, route, body, template, intent: asked.intent ?? null, payload, sources: asked.sources ?? [] });
-      if (template === 'drafted' && ['proposed', 'answer_proposed', 'answer_approved'].includes(outcome)) alert = await tellOwner({ task, snapshot, payload, now, sent: outcome === 'answer_approved' });
+      const proposal = await propose({ task, snapshot, route, body, template, intent: asked.intent ?? null, payload, sources: asked.sources ?? [] });
+      outcome = typeof proposal === 'string' ? proposal : proposal.outcome;
+      existingStatus = typeof proposal === 'object' ? proposal.existingStatus : null;
+      if (!resolutionFirst && template === 'drafted' && ['proposed', 'answer_proposed', 'answer_approved'].includes(outcome)) alert = await tellOwner({ task, snapshot, payload, now, sent: outcome === 'answer_approved' });
     }
-    if (resolutionFirst && task.agent?.autonomy === 'act' && !alert && !['answer_approved', 'already_proposed'].includes(outcome) && notifier) {
-      // Concierge deferred its routine intake alert. The Sales Executive must report a genuine blocker,
-      // including a fixed acknowledgment or a missing guide, instead of silently returning owner_only.
-      try {
-        const results = await notifier.send({ severity: 'warning', attention: 'decision',
-          subject: `CM-${snapshot.reference}: sales response needs a decision`,
-          body: `The Sales Executive reviewed this prospect's message. The answer could not be sent automatically (${asked.state}; ${outcome}). Review the specific exception in the AI team or Communications. No delivery is claimed.`,
-          dedupeKey: `${followup ? 'sales:followup:exception:' : 'sales:exception:'}${payload.messageId}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference });
-        alert = results.map(item => `${item.channel}:${item.delivery}`).join(',');
-      } catch { log(JSON.stringify({ event: 'hub_agent_sales_alert_unsent', task_id: task.id })); }
+    const existingApprovedAnswer = outcome === 'already_proposed' && template === 'drafted'
+      && ['auto_approved', 'approved', 'executing', 'executed'].includes(existingStatus);
+    if (resolutionFirst && ['act', 'propose'].includes(task.agent?.autonomy) && outcome !== 'answer_approved' && !existingApprovedAnswer && notifier) {
+      // Both acting and supervised Sales may receive a handoff after Concierge defers its
+      // alert. A duplicate proposal is not evidence of notification delivery.
+      const results = await boundedExceptionAlert({ store, notifier, task, snapshot, now,
+        key: `sales:${followup ? 'followup:' : ''}${payload.messageId}`,
+        subject: `CM-${snapshot.reference}: sales response needs a decision`,
+        body: asked.state === 'not_marketed'
+          ? `A prospect asked about ${products[payload.product]}, which the AI team is not marketing right now. Review whether this organization should join the pilot. No delivery is claimed.`
+          : `The Sales Executive reviewed this prospect's message. The answer could not be sent automatically (${asked.state}; ${outcome}). Review the specific exception in the AI team or Communications. No delivery is claimed.` });
+      alert = results.map(item => `${item.channel}:${item.delivery}`).join(',');
     }
     // An answer waits like a reply: for the owner, or for the drain that sends it once approved on its own.
     const proposed = ['proposed', 'already_proposed', 'answer_proposed', 'answer_approved'].includes(outcome);

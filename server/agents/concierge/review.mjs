@@ -3,7 +3,8 @@
  * The task holds only IDs and a fixed category. No customer text is sent to a model, URL,
  * owner notification or task receipt. Never change a subscription or restart a service.
  */
-import { permanent, recordRun, mustHaveReached } from '../tasks/shared.mjs';
+import { permanent, recordRun } from '../tasks/shared.mjs';
+import { boundedExceptionAlert } from './alerts.mjs';
 import { checkTarget, rateLimited } from '../tasks/probe.mjs';
 import { categorize } from './rules.mjs';
 import { screenIdentifiers } from './screen.mjs';
@@ -57,12 +58,9 @@ export function communicationReviewHandlers({ store, notifier, features = null, 
     if (!inbound) return null;
     return { snapshot, inbound, payload };
   };
-  const notify = async (task, snapshot, reason, detail, attention = 'decision') => {
-    const results = await notifier.send({ severity: attention === 'update' ? 'info' : 'warning', attention,
-      subject: `CM-${snapshot.reference}: specialist review`, body: detail,
-      dedupeKey: `communication:review:${task.id}:${reason}`, agentKey: task.agentKey, taskId: task.id, communicationReference: snapshot.reference });
-    mustHaveReached(results);
-  };
+  const notify = (task, snapshot, reason, detail, attention = 'decision') => boundedExceptionAlert({
+    store, notifier, task, snapshot, key: `review:${task.id}:${reason}`, subject: `CM-${snapshot.reference}: specialist review`, body: detail, attention,
+  });
   async function exception(task, snapshot, reason, detail, attention = 'decision', facts = {}) {
     await notify(task, snapshot, reason, detail, attention);
     await recordRun({ store, log }, task, { promptVersion: 'communication.review.1', summary: `CM-${snapshot.reference}: ${reason}.` });
@@ -134,7 +132,10 @@ export function communicationReviewHandlers({ store, notifier, features = null, 
     const proposal = await store.proposeAction({ taskId: task.id, kind: 'communication.answer', targetKind: 'communication', targetId: `CM-${snapshot.reference}`, preview: body,
       input: { communicationId: snapshot.id, reference: snapshot.reference, channel: snapshot.channel, route, basedOnMessageId: snapshot.headMessageId,
         body, classification: { category: 'general', phi: false, drafted: true }, template: 'drafted', sources: [guideTitle] } });
-    if (proposal.created === false) return { result: { resolution: 'queued', reference: snapshot.reference, reply: 'already_proposed' } };
+    if (proposal.created === false) {
+      if (proposal.status === 'proposed') await notify(task, snapshot, 'approval_required', 'The Concierge prepared the published, read-only billing navigation answer. This response awaits the existing approval policy; no billing change was made.');
+      return { result: { resolution: 'queued', reference: snapshot.reference, reply: 'already_proposed' } };
+    }
     if (proposal.status !== 'auto_approved') {
       await notify(task, snapshot, 'approval_required', 'The Concierge prepared the published, read-only billing navigation answer. This response awaits the existing approval policy; no billing change was made.');
     }

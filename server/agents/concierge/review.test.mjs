@@ -9,7 +9,7 @@ const snapshot=(body,over={})=>({...base,...over,messages:[{id:messageId,directi
 const task=(agentKey,category,over={})=>({ id:'task',agentKey,agent:{autonomy:'act'},payload:{communicationId:id,messageId,category}, ...over });
 const guide={title:'Plans, add-ons, invoices, and payments',body:'Open Plans & add-ons in Customer center and select the connected application. Use Invoices & payments to update shared payment details or pay an open invoice in Stripe.'};
 const fixture=(snap,{guideAvailable=true,targets=[],fetchImpl=vi.fn()}={})=>{
-  const store={communicationSnapshot:vi.fn(async()=>snap),enqueue:vi.fn(async()=>'next'),proposeAction:vi.fn(async()=>({created:true,status:'auto_approved'})),
+  const store={notificationCount:vi.fn(async()=>0),communicationSnapshot:vi.fn(async()=>snap),enqueue:vi.fn(async()=>'next'),proposeAction:vi.fn(async()=>({created:true,status:'auto_approved'})),
     startRun:vi.fn(async()=>'run'),finishRun:vi.fn(async()=>{})};
   const notifier={send:vi.fn(async()=>[{channel:'email',delivery:'sent'}])};
   const guides={top:vi.fn(async()=>guideAvailable?[guide]:[])};
@@ -79,4 +79,22 @@ describe('historical communication reconciliation',()=>{
     expect(await h.handlers['communication.reconcile'](task('support_concierge',undefined))).toEqual({result:{skipped:'superseded_or_resolved'}});
     expect(h.store.proposeAction).not.toHaveBeenCalled();
   });
+});
+
+
+it('shares the Concierge warning cap for specialist decisions', async () => {
+  const h = fixture(snapshot('Please refund my invoice.'));
+  h.store.notificationCount.mockImplementation(async ({ prefix }) => prefix === 'concierge:warn:' ? 20 : 0);
+  await h.handlers['communication.review'](task('account_manager','billing'));
+  expect(h.notifier.send).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: expect.stringMatching(/^concierge:rollup:warning:/) }));
+});
+
+it('retries the billing-guide approval alert when a proposal already exists', async () => {
+  const h = fixture(snapshot('Where can I view my invoice?'));
+  h.store.proposeAction.mockResolvedValueOnce({ created: true, status: 'proposed' }).mockResolvedValueOnce({ created: false, status: 'proposed' });
+  h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+  const handler = h.handlers['communication.billing_guide'];
+  await expect(handler(task('support_concierge',undefined))).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+  await handler(task('support_concierge',undefined));
+  expect(h.notifier.send.mock.calls[0][0].dedupeKey).toBe(h.notifier.send.mock.calls[1][0].dedupeKey);
 });

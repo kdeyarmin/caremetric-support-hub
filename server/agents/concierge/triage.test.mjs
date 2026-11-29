@@ -1119,3 +1119,14 @@ describe('resolution-first specialist routing', () => {
     expect(h.sent).toHaveLength(1);
   });
 });
+
+
+it('retries a failed deferred Concierge alert even when the proposal already exists', async () => {
+  const h = fixture({ resolutionFirst: true });
+  const task = taskOf({ agent: { autonomy: 'act', config: {} } });
+  h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+  await expect(h.run(task)).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+  h.store.proposeAction.mockResolvedValueOnce({ id: 'action-1', created: false, status: 'proposed' });
+  await expect(h.run({ ...task, attempts: 2 })).resolves.toMatchObject({ result: { reply: 'already_proposed', delivery: ['email:sent'] } });
+  expect(h.notifier.send.mock.calls[0][0].dedupeKey).toBe(h.notifier.send.mock.calls[1][0].dedupeKey);
+});
