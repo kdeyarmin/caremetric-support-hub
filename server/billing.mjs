@@ -344,7 +344,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         const charge = request.collection_method === 'charge_automatically';
         const founders = !request.coupon && !request.promotion_code && await foundersEligibility(live,
           { app: request.app, customer: context.stripe_customer_id, lines: recurring, ownRequest: request.request_key });
-        const fixed = !request.coupon && !request.promotion_code && !fees.length ? await fixedIntro.select(live, {app:request.app,tenant:request.tenant_id,customer:context.stripe_customer_id,lines:recurring,ownRequest:request.request_key}) : null;
+        const fixed = !request.coupon && !request.promotion_code && !fees.length ? await fixedIntro.select(live, {app:request.app,tenant:request.tenant_id,customer:context.stripe_customer_id,lines:recurring,ownRequest:request.request_key,allowCustomContract:true}) : null;
         const subscription = await live.post('/v1/subscriptions', {
           customer: context.stripe_customer_id, items: recurring, ...(fees.length ? { add_invoice_items: fees } : {}),
           collection_method: request.collection_method, ...(charge ? { payment_behavior: 'allow_incomplete' } : { days_until_due: request.days_until_due }),
