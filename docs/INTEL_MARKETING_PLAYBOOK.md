@@ -31,8 +31,7 @@ here may be repeated in AI-written text: no competitor names, no comparisons and
 
 ## 2. What CareMetric Intel is
 
-CareMetric Intel runs a home health or hospice agency's whole marketing program in one workspace: deciding where to focus, finding
-referral sources, working the relationships, and seeing what the work led to. Every message should leave the reader with that whole
+CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings: deciding where to focus, finding referral sources, working relationships and reviewing results. Every message should leave the reader with that whole
 picture, even when it leads with one part.
 
 **The working loop the product supports:**
@@ -75,9 +74,7 @@ per location are free.
 
 ## 3. Who buys and why now
 
-The best-fit buyer is an independent or regional home health or hospice agency with 1 to 3 branches and about 3 to 10 users, where one
-manager answers for referral growth. Hospitals, nursing homes and personal care homes can use the research tools on every plan, but
-self-serve CRM workflows are home health and hospice only.
+The product serves healthcare organizations across specialties, including hospitals and health systems, physician practices, behavioral health, rehabilitation, senior care, home health, hospice, diagnostics, dialysis and DME. Current prospecting and campaign cohorts are operational priorities, not eligibility restrictions. Standard plans offer CRM workflows for every healthcare service line, within each plan's allowance of service lines the organization chooses; Enterprise covers every line.
 
 | Who | What they care about | Lead with |
 | --- | --- | --- |
@@ -183,7 +180,7 @@ honestly offer today.
 personal care and assisted living homes and others; owner direction 2026-11-19: Intel is not just for home health agencies, and no
 message promotes one kind of organization over another), CareMetric Intel is one workspace that shows who to
 call on, keeps every relationship moving, and connects the team's work to the referrals it records. It was custom built by someone who
-uses it every day. Its data is public and clearly sourced, its prices are on the website, and the trial is free.
+uses it every day. Its data is clearly sourced from Medicare, CMS, NPPES, Census and other named sources, its prices are on the website, and the trial is free.
 
 Every message leads with one pillar and closes with the whole picture in one sentence. Rotate pillars so no reader sees the same lead
 twice in a row.
@@ -218,8 +215,7 @@ Email campaigns and expenses are never a pillar. When either comes up, show it a
 | Marketer or liaison | "How long does it take to write up a day of visits?" | "Check in from your phone, type a short note, and set the next visit before you leave the parking lot." | Walkthrough (`/#how-it-works`) |
 | Growth or strategy lead | "Which counties deserve more of your team's time next year?" | "Compare counties by older residents, Medicare use, provider supply and growth since 2020." | Territory analysis, free county report |
 
-**By care setting** (research tools are open to every setting; self-serve CRM workflows are home health and hospice, and other settings
-arrange CRM on Enterprise)
+**By care setting** (standard CRM workflows are available across healthcare service lines within plan limits; specialized datasets and analyses vary by setting and geography)
 
 | Setting | Lead with | Detail that makes it specific |
 | --- | --- | --- |
@@ -246,7 +242,7 @@ Each agent keeps its existing controls and approval steps. This section only say
   the form and its checks.
 - **The three touches to a nursing home** are the same designed emails in a nursing home's words: its hospital sources, the homes
   it competes with (ranked by Medicare share, with alerts, since Intel began ranking nursing homes on 2026-11-17), its county, and
-  the free trial. No market report: Intel's free reports cover home health and hospice only.
+  the free trial. Do not offer a sector-specific signed agency report where unsupported; the free county report is available to any healthcare organization.
 - **Touch 1 to a CareBase prospect** keeps the general plan (`touchAngle`): one likely problem as a question, one sentence on how
   the product helps, then the free trial. No price.
 - **Rotate the lead pillar** across prospects. The experiment angles are referral sources, territory, competitors, visit prep, hospital
@@ -283,9 +279,7 @@ answer lives in Intel. Rotate through these:
 
 ### SEO Analyst
 
-- Candidate search themes to test once Search Console is connected: home health marketing plan, hospice marketing ideas, home health
-  referral sources, physician referrals for home health, home health CRM, hospice CRM, referral tracking for home health, hospice SSVI
-  score, HHVBP score, TEAM model hospitals.
+- Candidate search themes to test once Search Console is connected: healthcare market intelligence, healthcare competitive analytics, referral development CRM, hospital business development, physician liaison software, senior-care market research, behavioral health referral development, therapy outreach, home health marketing and hospice CRM. Sector-specific search topics supplement the broad product category.
 - These are hypotheses, not measured demand. Keep the ones Search Console shows real impressions for.
 
 ### Social Media Manager
@@ -316,8 +310,7 @@ product or a feature. The feature is the reason to believe in the primary text. 
 - **No single county in broad marketing** (owner decision 2026-11-20): an ad, campaign or post names one county, or shows that county's
   figure, only when it is shown in that county alone. Every campaign today reaches the roster's whole states, so county snapshot images
   are retired; an agency's own county stays in the email written to that agency.
-- **Targeting:** home health and hospice owners, administrators, and directors of business development or marketing. Google search should
-  start with high-intent terms such as "home health CRM" and "hospice marketing software".
+- **Targeting:** distinguish approved active ad audiences from product eligibility. General ads and brand copy must establish the full healthcare audience. Keep existing targeting and spending until separately approved; consider broad healthcare market intelligence and healthcare referral CRM terms alongside sector-specific terms in future reviewed plans.
 
 ### Growth Manager and Account Manager (trial to paid)
 

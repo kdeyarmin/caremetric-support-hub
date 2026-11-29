@@ -275,6 +275,31 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
   return {
     configured, auth,
 
+    /** Dashboard account totals. Account currency is verified separately; never assume dollars. */
+    async analyticsReport({ since, until }, { signal } = {}) {
+      if (!configured || !calendarDay(since) || !calendarDay(until) || since > until) throw failure('google_invalid_request');
+      const token = await accessToken(signal);
+      const [identity, rows] = await Promise.all([
+        search('SELECT customer.currency_code FROM customer', token, signal),
+        search(`SELECT metrics.cost_micros, metrics.impressions, metrics.clicks FROM customer WHERE segments.date BETWEEN '${since}' AND '${until}'`, token, signal),
+      ]);
+      const currency = identity[0]?.customer?.currencyCode;
+      if (identity.length !== 1 || !/^[A-Z]{3}$/.test(currency ?? '')) throw failure('google_response_invalid', true);
+      const read = value => {
+        if (value === undefined) return 0n;
+        if ((typeof value === 'string' && /^[0-9]+$/.test(value)) || (Number.isSafeInteger(value) && value >= 0)) return BigInt(value);
+        throw failure('google_response_invalid', true);
+      };
+      const totals = [0n, 0n, 0n];
+      for (const row of rows) {
+        if (row.metrics !== undefined && (!row.metrics || typeof row.metrics !== 'object' || Array.isArray(row.metrics))) throw failure('google_response_invalid', true);
+        totals[0] += read(row.metrics?.costMicros); totals[1] += read(row.metrics?.impressions); totals[2] += read(row.metrics?.clicks);
+      }
+      totals[0] = (totals[0] + 5000n) / 10000n;
+      if (totals.some(value => value > BigInt(Number.MAX_SAFE_INTEGER))) throw failure('google_response_invalid', true);
+      return { currency, spendCents: Number(totals[0]), impressions: Number(totals[1]), clicks: Number(totals[2]) };
+    },
+
     /** All account spend for the requested account-calendar days, including campaigns paused or removed after they spent. */
     async spendReport({ since, until }, { signal } = {}) {
       if (!configured) throw failure('google_not_configured');

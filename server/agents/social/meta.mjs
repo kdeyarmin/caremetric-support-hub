@@ -369,6 +369,21 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
       throw failure('meta_invalid_request');
     },
 
+    /** Exact account-level dates, including spend by campaigns that are no longer active. */
+    async analyticsReport({ since, until }, { signal } = {}) {
+      if (!configured.ads || !/^\d{4}-\d{2}-\d{2}$/.test(since) || !/^\d{4}-\d{2}-\d{2}$/.test(until) || since > until) throw failure('meta_invalid_request');
+      const [accountInfo, report] = await Promise.all([
+        get(`act_${account}`, { fields: 'currency' }, { signal }),
+        get(`act_${account}/insights`, { level: 'account', fields: 'spend,impressions,inline_link_clicks', time_range: { since, until }, limit: 10 }, { signal }),
+      ]);
+      if (!/^[A-Z]{3}$/.test(accountInfo?.currency ?? '') || !Array.isArray(report?.data) || report.data.length > 1 || report.paging?.next) throw failure('meta_response_invalid');
+      const row = report.data[0];
+      if (!row) return { currency: accountInfo.currency, spendCents: 0, impressions: 0, clicks: 0 };
+      const values = [row.spend, row.impressions, row.inline_link_clicks ?? '0'];
+      if (values.some(v => !['string', 'number'].includes(typeof v) || String(v).trim() === '' || !Number.isFinite(Number(v)) || Number(v) < 0)) throw failure('meta_response_invalid');
+      return { currency: accountInfo.currency, spendCents: Math.round(Number(values[0]) * 100), impressions: Number(values[1]), clicks: Number(values[2]) };
+    },
+
     /** The ad account as the daily review needs it: ad sets, ads with their copy, and two seven-day windows of insights. */
     async adsOverview({ signal, now = new Date() } = {}) {
       const day = iso => iso.toISOString().slice(0, 10);

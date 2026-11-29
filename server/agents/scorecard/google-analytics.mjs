@@ -15,6 +15,7 @@
  */
 import { readCredentials, signAssertion, tokenUrl } from '../seo/search-console.mjs';
 import { live } from '../../live.mjs';
+import { easternMidnight } from '../accounts/week.mjs';
 
 export const analyticsScope = 'https://www.googleapis.com/auth/analytics.readonly';
 export const analyticsDataOrigin = 'https://analyticsdata.googleapis.com';
@@ -219,5 +220,35 @@ export function websiteVisitors({ native = null, analytics = null } = {}) {
     const metric = nativeOn && own?.metric ? own.metric : 'visitors';
     return { state, metric, products, ...(Object.keys(sources).length ? { sources } : {}), ...(own?.error ? { error: own.error } : {}) };
   }
-  return { readiness, get configured() { return native?.configured === true || analytics?.configured === true; }, read };
+  // Dashboard ranges may be longer than the native endpoint's 14-day maximum. Native sessions
+  // count a tab at first appearance, so disjoint intervals are additive. GA4 active users are
+  // not additive and must always be read once for the whole selected period.
+  async function dashboardRead({ before, since, until, signal }) {
+    const nativeOn = native?.configured === true;
+    const googleOn = analytics?.configured === true;
+    const advance = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+    const nativeTotal = async (start, end) => {
+      const jobs = [];
+      for (let a = day(start); a < day(end);) {
+        const b = [advance(a, 14), day(end)].sort()[0];
+        jobs.push({ before: easternMidnight(advance(a, -1)), since: easternMidnight(a), until: easternMidnight(b), signal });
+        a = b;
+      }
+      const counts = await Promise.all(jobs.map(async window => {
+        try { return (await native.read(window)).products?.['caremetric-intel']?.visitors ?? null; } catch { return null; }
+      }));
+      return counts.length && counts.every(n => Number.isSafeInteger(n) && n >= 0) ? counts.reduce((a, b) => a + b, 0) : null;
+    };
+    const [current, previous, google] = await Promise.all([
+      nativeOn ? nativeTotal(since, until) : null, nativeOn ? nativeTotal(before, since) : null,
+      googleOn ? analytics.read({ before, since, until, signal, products: analyticsProducts.filter(key => !(nativeOn && key === 'caremetric-intel')) }).catch(() => null) : null,
+    ]);
+    const state = (a, b) => a !== null && b !== null ? 'read' : a !== null || b !== null ? 'partial' : 'unavailable';
+    return { products: Object.fromEntries(analyticsProducts.map(key => {
+      if (nativeOn && key === 'caremetric-intel') return [key, { metric: 'anonymous_sessions', state: state(current, previous), visitors: current, previous }];
+      const row = google?.products?.[key];
+      return [key, row ? { ...row, metric: 'active_users' } : { metric: null, state: googleOn && !google ? 'unavailable' : 'not_configured', visitors: null, previous: null }];
+    })) };
+  }
+  return { readiness, get configured() { return native?.configured === true || analytics?.configured === true; }, read, dashboardRead };
 }

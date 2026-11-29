@@ -100,12 +100,15 @@ export function linkedinClient({
   const apiVersion = /^20\d{4}$/.test(version) ? version : '202609';
   // One credential per LinkedIn app: the Page's, and the ad account's when it has an app of its own.
   const credential = (value, refresh, id, secret) => ({
+    id, secret, renewing: null,
     current: typeof value === 'string' && value.length >= 20 ? value : '',
     refresh: typeof refresh === 'string' && refresh.length >= 20 && id && secret ? { refresh, id, secret } : null,
   });
   const pageAuth = credential(token, refreshToken, clientId, clientSecret);
-  const ownAds = credential(adsToken, adsRefreshToken, adsClientId || clientId, adsClientSecret || clientSecret);
-  const adsAuth = ownAds.current || ownAds.refresh ? ownAds : pageAuth;
+  const separateApp = Boolean(adsClientId && adsClientId !== clientId);
+  const ownAds = credential(adsToken, adsRefreshToken, adsClientId || clientId, adsClientSecret || (separateApp ? '' : clientSecret));
+  // A separately configured advertising app must never silently use the Page app's token or secret.
+  const adsAuth = separateApp || adsToken || adsRefreshToken || adsClientSecret ? ownAds : pageAuth;
   const usable = auth => Boolean(auth.current || auth.refresh);
   let memberUrn = null;
   // The founder's own profile: a "Share on LinkedIn" token (scopes openid, profile, w_member_social), with no renewal.
@@ -135,7 +138,7 @@ export function linkedinClient({
   const bounded = async response => (await readBytes(response, readLimit)).toString('utf8');
   const timeout = signal => (signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs));
 
-  async function renew(auth, signal) {
+  async function requestRenewal(auth, signal) {
     if (!auth.refresh) return false;
     let response;
     try {
@@ -150,6 +153,15 @@ export function linkedinClient({
     return true;
   }
 
+  // Reads and token introspection can discover the same expired token concurrently.
+  // Share a renewal and reuse a newer token when another request has already replaced it.
+  async function renew(auth, signal, rejected = auth.current) {
+    if (auth.current && auth.current !== rejected) return true;
+    if (!auth.refresh) return false;
+    if (!auth.renewing) auth.renewing = requestRenewal(auth, signal).finally(() => { auth.renewing = null; });
+    return auth.renewing;
+  }
+
   /**
    * One call. `path` is built here from validated ids only; `query` is LinkedIn's Rest.li query string, already encoded. `auth` is the
    * Page's credential unless the call is for the ad account.
@@ -157,11 +169,12 @@ export function linkedinClient({
   async function call(method, path, { query = '', body = null, headers = {}, signal, retried = false, auth = pageAuth } = {}) {
     if (!auth.current && !(await renew(auth, signal))) throw failure('linkedin_not_configured');
     const url = `${api}/${path}${query ? `?${query}` : ''}`;
+    const usedToken = auth.current;
     let response;
     try {
       response = await fetchImpl(url, {
         method, redirect: 'error',
-        headers: { Authorization: `Bearer ${auth.current}`, 'LinkedIn-Version': apiVersion, 'X-Restli-Protocol-Version': '2.0.0', Accept: 'application/json',
+        headers: { Authorization: `Bearer ${usedToken}`, 'LinkedIn-Version': apiVersion, 'X-Restli-Protocol-Version': '2.0.0', Accept: 'application/json',
           ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
         ...(body ? { body: JSON.stringify(body) } : {}),
         signal: timeout(signal),
@@ -173,7 +186,7 @@ export function linkedinClient({
     if (response.status === 401 && !retried && auth.refresh) {
       // LinkedIn did not act on a request it refused as unauthorised, so it is safe to send again once with a renewed token.
       await response.body?.cancel?.().catch(() => {});
-      if (await renew(auth, signal)) return call(method, path, { query, body, headers, signal, retried: true, auth });
+      if (await renew(auth, signal, usedToken)) return call(method, path, { query, body, headers, signal, retried: true, auth });
       throw failure('linkedin_token_invalid');
     }
     let text;
@@ -377,6 +390,56 @@ export function linkedinClient({
       return { role, canCreateCampaigns: campaignRoles.includes(role) };
     },
 
+    /** Account status and serving holds are independent of OAuth scope and the account user's role. */
+    async adAccountStatus({ signal } = {}) {
+      needAds();
+      const data = await get(`adAccounts/${account}`, '', { signal, auth: adsAuth });
+      const allowed = ['RUNNABLE', 'STOPPED', 'BILLING_HOLD', 'ACCOUNT_TOTAL_BUDGET_HOLD', 'ACCOUNT_END_DATE_HOLD', 'RESTRICTED_HOLD', 'INTERNAL_HOLD'];
+      const holds = Array.isArray(data?.servingStatuses) ? data.servingStatuses.map(value => allowed.includes(value) ? value : 'UNKNOWN').slice(0, 10) : [];
+      const status = ['ACTIVE', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'].includes(data?.status) ? data.status : null;
+      const currency = typeof data?.currency === 'string' && /^[A-Z]{3}$/.test(data.currency) ? data.currency : null;
+      const accountMatches = String(data?.id ?? '') === account;
+      return { status, holds, currency, test: data?.test === true, accountMatches,
+        ready: accountMatches && status === 'ACTIVE' && currency === 'USD' && data?.test === false && holds.length === 1 && holds[0] === 'RUNNABLE' };
+    },
+
+    /** A bounded, read-only readiness receipt, usable in background jobs as well as Settings. */
+    async advertisingReadiness({ signal } = {}) {
+      if (!configured.ads || !org) return { ready: false, code: 'linkedin_not_configured' };
+      const checked = await Promise.allSettled([client.adAccountStatus({ signal }), client.adAccountRole({ signal }), client.adTokenStatus({ signal })]);
+      if (signal?.aborted) signal.throwIfAborted();
+      const summary = checked.map(item => item.status === 'fulfilled' ? item.value : { code: /^linkedin_[a-z_]{1,40}$/.test(item.reason?.code ?? '') ? item.reason.code : 'linkedin_unavailable' });
+      const [accountStatus, role, scopes] = summary;
+      const code = accountStatus.code || role.code || scopes.code || (!accountStatus.ready ? 'linkedin_account_not_ready' : !role.canCreateCampaigns ? 'linkedin_account_role' : !scopes.verified ? 'linkedin_scopes_unverified' : !scopes.active ? 'linkedin_token_invalid' : !scopes.canWrite || !scopes.canReport ? 'linkedin_missing_scopes' : null);
+      return { ready: code === null, code, account: accountStatus, role, scopes };
+    },
+
+    /** OAuth token introspection is read-only; never return a token, secret, or raw provider response. */
+    async adTokenStatus({ signal, retried = false } = {}) {
+      needAds();
+      if (!adsAuth.id || !adsAuth.secret) return { verified: false, reason: 'app_credentials_missing' };
+      if (!adsAuth.current && !(await renew(adsAuth, signal))) throw failure('linkedin_token_invalid');
+      const usedToken = adsAuth.current;
+      let response;
+      try {
+        response = await fetchImpl('https://www.linkedin.com/oauth/v2/introspectToken', {
+          method: 'POST', redirect: 'error',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body: new URLSearchParams({ token: usedToken, client_id: adsAuth.id, client_secret: adsAuth.secret }).toString(),
+          signal: timeout(signal),
+        });
+      } catch { return { verified: false, reason: 'introspection_unavailable' }; }
+      let data;
+      try { data = JSON.parse(await bounded(response)); } catch { return { verified: false, reason: 'introspection_unavailable' }; }
+      if (!response.ok || typeof data?.active !== 'boolean') return { verified: false, reason: 'introspection_unavailable' };
+      if (!data.active || (data.client_id && data.client_id !== adsAuth.id)) {
+        if (!retried && await renew(adsAuth, signal, usedToken)) return client.adTokenStatus({ signal, retried: true });
+        return { verified: true, active: false, canWrite: false, canReport: false };
+      }
+      const scopes = typeof data.scope === 'string' ? data.scope.split(/[,\s]+/) : [];
+      return { verified: true, active: true, canWrite: scopes.includes('rw_ads'), canReport: scopes.includes('r_ads_reporting') };
+    },
+
     async recentPosts({ signal } = {}) {
       if (!configured.page) return [];
       const all = await pagePosts(signal);
@@ -468,6 +531,24 @@ export function linkedinClient({
       return { deleted: true };
     },
 
+    /** Account-wide totals for exact provider-calendar dates. No campaign status filter. */
+    async analyticsReport({ since, until }, { signal } = {}) {
+      needAds();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || !/^\d{4}-\d{2}-\d{2}$/.test(until) || since > until) throw failure('linkedin_invalid_request');
+      const start = dateParam(new Date(since + 'T00:00:00Z')), end = dateParam(new Date(until + 'T00:00:00Z'));
+      const [accountInfo, report] = await Promise.all([
+        get(`adAccounts/${account}`, '', { signal, auth: adsAuth }),
+        get('adAnalytics', `q=analytics&pivot=ACCOUNT&timeGranularity=ALL&dateRange=(start:${start},end:${end})&accounts=List(${enc(accountUrn)})&fields=costInLocalCurrency,impressions,clicks,pivotValues`, { signal, auth: adsAuth }),
+      ]);
+      if (!/^[A-Z]{3}$/.test(accountInfo?.currency ?? '') || !Array.isArray(report?.elements) || report.elements.length > 1
+        || report.paging?.links?.some(link => link.rel === 'next')) throw failure('linkedin_response_invalid');
+      const row = report.elements[0];
+      if (!row) return { currency: accountInfo.currency, spendCents: 0, impressions: 0, clicks: 0 };
+      const values = [row.costInLocalCurrency, row.impressions, row.clicks];
+      if (values.some(v => !['string', 'number'].includes(typeof v) || String(v).trim() === '' || !Number.isFinite(Number(v)) || Number(v) < 0)) throw failure('linkedin_response_invalid');
+      return { currency: accountInfo.currency, spendCents: Math.round(Number(values[0]) * 100), impressions: Number(values[1]), clicks: Number(values[2]) };
+    },
+
     /** The ad account as the daily review needs it: campaigns as ad sets, creatives as ads with their copy, two weeks of analytics. */
     async adsOverview({ signal, now = new Date() } = {}) {
       needAds();
@@ -552,14 +633,16 @@ export function linkedinClient({
       needAds();
       // Sponsored Content requires its beneficiary organization even when ads use a separate token.
       if (!org) throw failure('linkedin_not_configured');
-      // Limited to the roster's states (team review 2026-11-17, stage 6), each found through LinkedIn's own location lookup before anything
-      // is created: a state it cannot name stops the campaign rather than letting it run nationwide.
-      const locations = states.length ? await geoUrns(states, signal) : ['urn:li:geo:103644278'];
       if (!Number.isInteger(dailyBudgetCents) || dailyBudgetCents < 1000 || !/^[A-Z]{3}$/.test(currency)) throw failure('linkedin_invalid_request');
       const start = Number.isFinite(Date.parse(startAt ?? '')) ? Date.parse(startAt) : Date.now() + 86_400_000;
       const end = endAt === null ? null : Date.parse(endAt);
       if (end !== null && !(Number.isFinite(end) && end > start)) throw failure('linkedin_invalid_request');
       if (totalBudgetCents !== null && (!Number.isInteger(totalBudgetCents) || totalBudgetCents < dailyBudgetCents || !Number.isFinite(end))) throw failure('linkedin_invalid_request');
+      // LinkedIn's minimum initial total campaign-group budget is $100 USD, not just its $10 daily minimum.
+      if (currency === 'USD' && totalBudgetCents !== null && totalBudgetCents < 10000) throw failure('linkedin_budget_minimum');
+      // Limited to the roster's states (team review 2026-11-17, stage 6), each found through LinkedIn's own location lookup before anything
+      // is created: a state it cannot name stops the campaign rather than letting it run nationwide.
+      const locations = states.length ? await geoUrns(states, signal) : ['urn:li:geo:103644278'];
       const runSchedule = end === null ? { start } : { start, end };
       const group = await call('POST', `adAccounts/${account}/adCampaignGroups`, { signal, auth: adsAuth, body: {
         account: accountUrn, name: name.slice(0, 100), status: 'DRAFT', runSchedule,
@@ -570,7 +653,7 @@ export function linkedinClient({
       const campaign = await call('POST', `adAccounts/${account}/adCampaigns`, { signal, auth: adsAuth, body: {
         account: accountUrn, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`, associatedEntity: org,
         name: name.slice(0, 100), status: 'DRAFT', type: 'SPONSORED_UPDATES',
-        objectiveType: 'WEBSITE_VISIT', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', dailyBudget: { amount, currencyCode: currency },
+        objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', dailyBudget: { amount, currencyCode: currency },
         locale: { country: 'US', language: 'en' }, offsiteDeliveryEnabled: false, runSchedule,
         targetingCriteria: { include: { and: [
           { or: { 'urn:li:adTargetingFacet:locations': locations } },

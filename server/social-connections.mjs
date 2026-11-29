@@ -88,6 +88,15 @@ const roleMessage = account => ({ role, canCreateCampaigns }) => {
   return { ok: true, message: `Ad account role: ${adAccountRoles[role]} on ad account${where}, which can create campaigns.` };
 };
 
+const tokenStatusMessage = status => {
+  if (!status.verified) return { ok: false, message: status.reason === 'app_credentials_missing'
+    ? 'Advertising token scopes not verified: enter the advertising app’s client ID and client secret in Settings → Social media. Do not replace a working Page token.'
+    : 'Advertising token scopes not verified: LinkedIn did not confirm the token introspection request. Verify the advertising app’s credentials and API access.' };
+  if (!status.active) return { ok: false, message: 'The advertising token is inactive or belongs to another app. Reauthorize the advertising app, not the Page app.' };
+  if (!status.canWrite || !status.canReport) return { ok: false, message: `The advertising token is active but lacks ${[!status.canWrite && 'rw_ads', !status.canReport && 'r_ads_reporting'].filter(Boolean).join(' and ')}. Request the missing advertising permissions on the correct app.` };
+  return { ok: true, message: 'Advertising token is active and includes rw_ads and r_ads_reporting. Provider approval, billing, and delivery still require separate verification.' };
+};
+
 const failureMessage = (code, advertising = false) => {
   if (/token_invalid$/.test(code)) {
     const provider = code.startsWith('linkedin_') ? 'LinkedIn' : 'Meta';
@@ -219,14 +228,19 @@ export function socialConnections({ pool, features, settings, env = process.env,
       ...(pageConfigured ? [{ label: 'Page', advertising: false, read: () => client.checkConnection({ signal, includeAds: false }) }] : []),
       ...(client.configured.ads ? [{ label: 'Advertising data', advertising: true, read: () => client.adsOverview({ signal }) }] : []),
       ...(roleCheck ? [{ label: 'Ad account role', advertising: true, read: () => client.adAccountRole({ signal }), describe: roleMessage(client.ids?.account) }] : []),
+      ...(provider === 'linkedin' && client.configured.ads ? [{ label: 'Advertising token', advertising: true, read: () => client.adTokenStatus({ signal }), describe: tokenStatusMessage }] : []),
     ].map(async ({ label, advertising, read, describe }) => {
       try { const result = await read(); return describe ? describe(result) : { ok: true, message: `${label} read access verified.` }; }
       catch (error) { return { ok: false, message: `${label}: ${failureMessage(String(error?.code ?? ''), advertising)}` }; }
     }));
-    return { ok: checks.every(check => check.ok), message: [
+    const monthly = state.values.get('ads.monthly_budget_cents')?.value ?? catalog.get('ads.monthly_budget_cents')?.default;
+    const budgetBlocked = provider === 'linkedin' && client.configured.ads && Number.isFinite(monthly) && monthly < 10000;
+    const adsMissing = provider === 'linkedin' && Boolean(config.linkedin.adAccountId || config.linkedin.adsClientId) && !client.configured.ads;
+    return { ok: checks.every(check => check.ok) && !budgetBlocked && !adsMissing, message: [
       ...checks.map(check => check.message),
-      ...(!client.configured.ads ? ['Advertising is not configured.'] : []),
-      `Publishing permission, ${roleCheck ? 'the token\'s own ' : ''}campaign-write permission${roleCheck ? ' (rw_ads)' : ''}, conversion reporting and ad delivery are not verified by this read-only check. No content was published and no campaign was created or changed.`,
+      ...(!client.configured.ads ? [adsMissing ? 'Advertising is not configured: save an access token (or supported refresh credentials) for the advertising app and account. Page access does not establish advertising access.' : 'Advertising is not configured.'] : []),
+      ...(budgetBlocked ? ['Paid launch blocked: the shared monthly budget is below LinkedIn’s $100 initial lifetime minimum. Adjust Settings → Paid ads only if you authorize additional spending.'] : []),
+      `Publishing permission, ${roleCheck ? 'actual campaign-write permission, ' : 'campaign-write permission, '}conversion reporting and ad delivery are not verified by this read-only check. No content was published and no campaign was created or changed.`,
     ].join(' ') };
   }
   async function admin(token, input) {

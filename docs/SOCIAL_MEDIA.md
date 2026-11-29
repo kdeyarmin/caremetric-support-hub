@@ -87,7 +87,7 @@ short flight** set (3 to 30 days; empty is off), the month's number funds one ca
 `server/agents/ads/index.mjs`):
 
 - It runs at the number divided by those days a day, never below the platform's least (so fewer days when the number is small) nor
-  above the daily ad-set limit, and never past the month. At $50 and 10 days: Meta $5 a day for 10 days, or LinkedIn $10 a day for 5.
+  above the daily ad-set limit, and never past the month. At $50 and 10 days: Meta or Google $5 a day for 10 days. LinkedIn also requires a $100 initial lifetime campaign-group budget; it is ineligible below that amount (including truncated flights). With an authorized $100 monthly cap, a 10-day LinkedIn flight can use $10 a day. The existing one-flight shared cap remains in effect; no budget increases automatically.
 - The plan proposes one campaign a month: the first that can carry the flight in its usual order (LinkedIn, Meta, Google search),
   one that would start on its own with approved creative first when you handed launch over. None in a month whose flight is taken,
   so the number is never spent twice. The month's campaigns are read on every platform and product, connected or not
@@ -384,6 +384,8 @@ Provider menus and eligibility can vary; these sources describe the public requi
 5. Copy the number from the Page's admin address into **LinkedIn Company Page ID**, and the generated value into **LinkedIn access
    token**. Choose **Save and check**. Numeric IDs, `urn:li:organization:…` and numeric `/company/123456/admin/` addresses work;
    vanity-name URLs do not. A saved number alone does not verify which Page it belongs to.
+
+**Paid advertising readiness:** A successful Page check or advertising read does not prove permission to create ads. The connection check uses the separately configured advertising application's own credentials to introspect the token, verifies `rw_ads` and `r_ads_reporting`, checks the ad account role, and explains a budget below $100. An incomplete separate advertising app never borrows the Page token. Introspection is a read-only OAuth operation, not a paid campaign creation; billing, approval, creative review and delivery still need verification in Campaign Manager.
 
 **Optional: renew LinkedIn tokens automatically** needs a refresh token issued by LinkedIn plus the same app's client ID and
 secret from **Auth**. Eligibility is controlled by LinkedIn; an app secret alone does not enable renewal. Otherwise replace the

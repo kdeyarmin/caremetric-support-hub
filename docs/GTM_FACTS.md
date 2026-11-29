@@ -219,11 +219,8 @@ Founders Sale below for new offers. Do not advertise lifetime pricing as part of
 
 ## CareMetric Intel
 
-- **For:** home health agencies, hospice agencies, hospitals, nursing homes and personal care homes that want more targeted
-  marketing. These five are the primary audience. Site: https://www.caremetricintel.com.
-- **Secondary markets** (owner decision 2026-11-16): physician practices, behavioral health, rehabilitation and therapy,
-  diagnostics, dialysis and DME suppliers. Intel serves them too, and its site lists them after the primary five, but no outreach,
-  content or ads are aimed at them until the primary audience has been thoroughly marketed to.
+- **For:** CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living and personal care homes, home health agencies, hospice agencies, diagnostics, dialysis, DME and other healthcare organizations. No single industry defines the product. Site: https://www.caremetricintel.com.
+- **Positioning:** In platform-level descriptions, always communicate the full healthcare audience; home health and hospice are examples, not the product's scope. Tailor sector-specific material to the reader without implying exclusivity. This product positioning does not expand approved prospecting eligibility, targeted campaign audiences, spending or outreach permissions.
 - **Prospect discovery** (`discoveryGrid` in `server/growth/playbook.mjs`) searches for home health and hospice agencies and, since
   2026-11-16 (owner decision), nursing homes. An agency's own market report covers home health and hospice agencies only, so a prospect
   whose own name or research shows it is a nursing home gets emails written for a nursing home instead (its hospital sources, the homes
@@ -357,13 +354,13 @@ plan's count of lines. It does not refresh the saved feature inventory or verify
 
 **Industry fit and access conditions:**
 
-- These industries are ordered by fit with the current product. The feature priorities describe likely uses, not measured customer usage or proven demand.
-- Home health and hospice have the strongest combination of daily CRM use and market intelligence. Standard plans offer CRM workflows for every healthcare service line, within each plan's allowance of service lines the organization chooses; Enterprise covers every line.
+- These industries are examples of product fit, not a ranking of who the product is for. The feature priorities describe likely uses, not measured customer usage or proven demand.
+- Standard plans offer CRM workflows for every healthcare service line, within each plan's allowance of service lines the organization chooses; Enterprise covers every line.
 - Every care setting can use market and territory research within the subscribed territory. Datasets and specialized analyses cover particular settings and geographies, so research depth varies by industry: specialized Medicare share rankings and competitor alerts cover home health agencies, hospices and nursing homes.
 - Research coverage varies by dataset, geography and reporting period. State-licensed residential coverage depends on which state files are loaded. Feature access also depends on the plan, role and configured services.
 - Provider and market data from CMS and the Census Bureau supports research and planning; it does not establish confirmed referral relationships. Referral and admission results come from what the organization records or imports.
 - For each audience, lead with its relevant features and main purpose below, within these conditions. This guidance does not change prospecting eligibility, campaign audiences or outreach permissions.
-- Secondary markets, by owner decision: physician practices, behavioral health, rehabilitation and therapy (inpatient rehabilitation included), diagnostics, dialysis and DME suppliers. Use their rows only to answer a reader from one of those settings, and never aim outreach, content or ads at them until home health agencies, hospice agencies, hospitals, nursing homes and personal care homes have been thoroughly marketed to.
+- Existing targeted outreach and advertising priorities remain unchanged unless separately approved. General product descriptions and educational content must represent healthcare organizations across specialties, including physician practices, behavioral health, rehabilitation and therapy, diagnostics, dialysis and DME suppliers. Do not treat a campaign audience as a product eligibility rule.
 
 | Industry | Most useful features, in priority order | Main purpose |
 | --- | --- | --- |
