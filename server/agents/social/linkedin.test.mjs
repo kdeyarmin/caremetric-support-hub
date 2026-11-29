@@ -17,6 +17,50 @@ const route = handlers => vi.fn(async (url, init = {}) => {
 const client = (fetchImpl, over = {}) => linkedinClient({ token, organizationId: '5550001', adAccountId: '5080001', fetchImpl, ...over });
 const bodyOf = call => JSON.parse(call[1].body);
 
+describe('December executive or marketing audience', () => {
+  it('resolves named roles, counts the exact OR audience before creating, and verifies saved targeting before activation', async () => {
+    const identity = '561614589:147049306', audience = 'pa-healthcare-executive-marketing-v1';
+    const states = [{ code: 'PA', name: 'Pennsylvania' }];
+    const seniors = ['Director', 'VP', 'CXO', 'Partner', 'Owner', 'Manager'];
+    let total = 299, saved = null, expanded = true;
+    const fetchImpl = vi.fn(async (url, init = {}) => {
+      const parsed = new URL(url), path = parsed.pathname, method = init.method ?? 'GET';
+      if (path.endsWith('/adTargetingEntities')) {
+        const facet = parsed.searchParams.get('facet');
+        if (facet.endsWith(':locations')) return json({ elements: [{ name: 'Pennsylvania, United States', urn: 'urn:li:geo:101689' }] });
+        const names = facet.endsWith(':seniorities') ? seniors : ['Marketing', 'Business Development', 'Engineering'];
+        const type = facet.endsWith(':seniorities') ? 'seniority' : 'function';
+        return json({ elements: names.map((name, i) => ({ name, facetUrn: facet, urn: `urn:li:${type}:${i+20}` })) });
+      }
+      if (path.endsWith('/audienceCounts')) return json({ elements: [{ total }] });
+      if (path.endsWith('/adAccounts/561614589')) return json({ id: 561614589, reference: 'urn:li:organization:147049306', currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
+      if (method === 'POST' && path.endsWith('/adCampaignGroups')) return json({}, 201, { 'x-restli-id': '701' });
+      if (method === 'POST' && path.endsWith('/adCampaigns')) { saved = JSON.parse(init.body); return json({}, 201, { 'x-restli-id': '702' }); }
+      if (method === 'GET' && path.endsWith('/adCampaigns/702')) return json({ ...saved, id: 702, audienceExpansionEnabled: expanded });
+      if (method === 'POST' && /\/(adCampaigns\/702|adCampaignGroups\/701)$/.test(path)) return json({});
+      return json({}, 404);
+    });
+    const li = client(fetchImpl, { paidIdentity: identity });
+    const input = { name: 'Intel December', dailyBudgetCents: 1000, totalBudgetCents: 10000, startAt: '2026-12-01T15:00:00Z', endAt: '2026-12-11T05:00:00Z', expectedPaidIdentity: identity, audience, states };
+    await expect(li.createCampaign(input)).rejects.toMatchObject({ code: 'linkedin_audience_too_small_or_unverified' });
+    expect(fetchImpl.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false);
+    total = 1200;
+    expect(await li.verifyIntelAudience({ states })).toEqual({ audience, total });
+    await li.createCampaign(input);
+    expect(saved).toMatchObject({ audienceExpansionEnabled: false, offsiteDeliveryEnabled: false });
+    expect(saved.targetingCriteria.include.and[3].or).toEqual({ 'urn:li:adTargetingFacet:seniorities': [20,21,22,23,24].map(id => `urn:li:seniority:${id}`), 'urn:li:adTargetingFacet:jobFunctions': ['urn:li:function:20','urn:li:function:21'] });
+    expect(saved.targetingCriteria.include.and[0].or).toEqual({ 'urn:li:adTargetingFacet:locations': ['urn:li:geo:101689'] });
+    const countUrl = decodeURIComponent(fetchImpl.mock.calls.find(([url]) => url.includes('/audienceCounts'))[0]);
+    expect(countUrl).toContain('q=targetingCriteriaV2');
+    expect(countUrl).toContain('urn:li:adTargetingFacet:seniorities:List(urn:li:seniority:20,urn:li:seniority:21,urn:li:seniority:22,urn:li:seniority:23,urn:li:seniority:24),urn:li:adTargetingFacet:jobFunctions:List(urn:li:function:20,urn:li:function:21)');
+    const start = { campaignGroupId: '701', campaignId: '702', expectedPaidIdentity: identity, audience, states };
+    await expect(li.startCampaign(start)).rejects.toMatchObject({ code: 'linkedin_audience_changed' });
+    expect(fetchImpl.mock.calls.some(([url, init]) => url.endsWith('/adCampaignGroups/701') && init.method === 'POST')).toBe(false);
+    expanded = false;
+    await expect(li.startCampaign(start)).resolves.toEqual({ started: true });
+  });
+});
+
 describe('dedicated Intel paid identity', () => {
   it('requires provider-confirmed account and Page association, without changing the organic Page', async () => {
     let reference = 'urn:li:organization:5550001';
