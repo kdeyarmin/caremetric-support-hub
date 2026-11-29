@@ -396,6 +396,38 @@ describe('Intel trial terms', () => {
   });
 });
 
+describe('retired Intel agency market report (issue #334)', () => {
+  const retiredSentence = 'To see your own market first, request the free market report for your agency, or start the 30-day free trial.';
+  const retiredLink = 'https://www.caremetricintel.com/market-review?utm_source=help_center&utm_medium=article&utm_campaign=content-intel';
+  const currentSentence = 'Request a free county market report to research the healthcare market in your selected county. No account is required for the report.';
+  it('refuses the retired offer in Intel copy without blocking the current county report', () => {
+    for (const text of [retiredSentence, 'Free agency-specific market review', retiredLink, 'https://caremetricintel.com/market-review/']) {
+      expect(textProblems(text, { product: 'intel' }), text).toContain('retired_report_offer');
+    }
+    expect(textProblems('CareMetric Intel: ' + retiredLink)).toContain('retired_report_offer');
+    expect(textProblems(retiredSentence, { product: 'carebase' })).not.toContain('retired_report_offer');
+    for (const text of [currentSentence, 'Free county market report', 'https://www.caremetricintel.com/county-report?utm_source=help_center&utm_medium=article&utm_campaign=content-intel', 'Review the market for your agency.']) {
+      expect(textProblems(text, { product: 'intel' }), text).not.toContain('retired_report_offer');
+    }
+  });
+  it('allows personalized outreach about a report already prepared, including signed report links', () => {
+    const prepared = 'I put together a free market report for your agency from Medicare data. It opens as a PDF, with nothing to sign up for:\\nhttps://www.caremetricintel.com/report/synthetic.case';
+    expect(textProblems(prepared, { product: 'intel' })).not.toContain('retired_report_offer');
+    expect(textProblems('A market report for your agency', { product: 'intel' })).not.toContain('retired_report_offer');
+    expect(textProblems('Request a free market review for your agency.', { product: 'intel' })).toContain('retired_report_offer');
+  });
+  it('refuses the retired offer when drafting and again before publishing an Intel article', () => {
+    const before = 'Medicare data can show where to look.';
+    expect(referralDraft.body).toContain(before);
+    const draft = { ...referralDraft, body: referralDraft.body.replace(before, retiredSentence) };
+    expect(checkDraft(draft, { topic: referral, promptVersion: 'content.5', features: featuresText(referral.product) }).reasons).toContain('retired_report_offer');
+    const accepted = checkDraft(referralDraft, { topic: referral, promptVersion: 'content.5', features: featuresText(referral.product) });
+    expect(accepted.ok).toBe(true);
+    expect(checkArticle({ ...accepted.article, body: accepted.article.body.replace(before, retiredSentence) })).toContain('retired_report_offer');
+    expect(checkArticle({ ...accepted.article, body: accepted.article.body.replace(before, currentSentence) })).not.toContain('retired_report_offer');
+  });
+});
+
 // The owner, 2026-11-17: no word about CareMetric Intel calls its data public, first in email, then "fix everywhere" the same day.
 describe('naming Intel\'s data by its source on every surface', () => {
   it('refuses "public" data about Intel in an article, a post, an ad and a sales reply, and passes the plain version', async () => {
