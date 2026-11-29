@@ -1370,6 +1370,13 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       log.warn(`The ${app} price catalog could not be read (${error?.message ?? 'unreadable'}); Stripe was left as it is.`);
       return { ok: false, app, reason: 'catalog_unreadable' };
     }
+    // Fixed introductory rates require verified enrollment, payment and expiry support.
+    // Never publish the new commercial facts or mutate Stripe regular prices in isolation.
+    // Remove this release gate only with the complete fixed-rate billing implementation and tests.
+    if (catalog.founding_offer?.kind === 'fixed_introductory_rate') {
+      log.warn(`The ${app} fixed introductory pricing catalog is valid, but fixed-rate billing is not yet enabled; Stripe and marketing facts were left unchanged.`);
+      return { ok: false, app, version: catalog.version, reason: 'fixed_introductory_billing_not_ready' };
+    }
     if (catalog.trial_days) catalogTrialDays.set(app, catalog.trial_days);
     // The AI team quotes the application's published prices from here on; the reviewed copy is the fallback.
     const stale = useAppCatalogFacts(app, catalog);
