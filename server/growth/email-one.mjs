@@ -8,7 +8,7 @@
  * - A short P.S.: the free trial and founding member pricing, in the fact sheet's own words.
  * - A walkthrough link: only when a booking address is saved. Blank means the line is not written.
  */
-import { intelIntroOfferSummary, products } from '../agents/content/facts.mjs';
+import { intelIntroOfferSummary, intelOfferMismatch, products } from '../agents/content/facts.mjs';
 
 const starSentence = /^Medicare's quality of patient care rating for this agency is (?:4(?:\.\d)?|5) stars\.$/;
 const trendSentence = /^Medicare fee-for-service patients rose from (\d{1,6}) to (\d{1,6})\.$/;
@@ -95,5 +95,5 @@ export function isBookingUrl(value) {
  */
 export function quotesOldSale(text) {
   const words = String(text ?? '');
-  return /founders sale/i.test(words) || /\b(?:50|75)%\s*off (?:your first|the first|eligible)/i.test(words);
+  return intelOfferMismatch(words);
 }
