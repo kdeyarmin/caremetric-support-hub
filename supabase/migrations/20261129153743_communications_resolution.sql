@@ -45,10 +45,12 @@ grant execute on function private.agent_concierge_recovery_pending(integer,text[
 
 -- Only the one confirmed, executed acknowledgment for the current inbound may be followed up.
 -- No unknown delivery, prior rejection, other action, or staff intervention is replayed.
+-- The exact follow-up's own still-pending draft may resume owner notification only.
 -- Internal helper: its callers are the server-only candidate and snapshot functions.
 create or replace function private.agent_communication_ack_context(p_id uuid, p_message uuid)
 returns jsonb language sql stable set search_path = '' as $$
-  select jsonb_build_object('agentKey', a.agent_key, 'product', case when a.agent_key = 'sales_executive' then t.payload->>'product' end)
+  select jsonb_build_object('agentKey', a.agent_key, 'product', case when a.agent_key = 'sales_executive' then t.payload->>'product' end,
+    'approvalAlertTaskId', pending.task_id)
   from private.communications c
   join private.communication_messages m on m.communication_id = c.id and m.id = p_message and m.direction = 'inbound'
   join private.communication_messages o on o.communication_id = c.id and o.direction = 'outbound'
@@ -58,6 +60,21 @@ returns jsonb language sql stable set search_path = '' as $$
     and a.input->>'basedOnMessageId' = m.id::text
   left join private.agent_tasks t on t.id = a.task_id
   join private.agents g on g.key = a.agent_key and g.status = 'active' and g.autonomy = 'act'
+  left join lateral (
+    select x.id, x.task_id
+    from private.agent_actions x
+    join private.agent_tasks f on f.id = x.task_id
+    where f.request_key = 'communication-followup:' || m.id::text
+      and f.agent_key = a.agent_key and x.agent_key = a.agent_key
+      and f.kind = case when a.agent_key = 'sales_executive' then 'sales.reply' else 'concierge.communication' end
+      and f.payload->>'communicationId' = c.id::text and f.payload->>'messageId' = m.id::text
+      and f.payload->'ackFollowup' = 'true'::jsonb
+      and (a.agent_key <> 'sales_executive' or f.payload->>'product' = t.payload->>'product')
+      and x.status = 'proposed' and x.kind in ('communication.answer','communication.reply')
+      and x.target_kind = 'communication' and x.input->>'communicationId' = c.id::text
+      and x.input->>'basedOnMessageId' = o.id::text and x.input->>'template' = 'drafted'
+    limit 1
+  ) pending on true
   where c.id = p_id and c.status <> 'closed'
     and (c.channel = 'chat' or private.communication_sender_verified(c.id))
     and m.created_at >= now() - interval '30 days'
@@ -66,7 +83,7 @@ returns jsonb language sql stable set search_path = '' as $$
     and (a.agent_key = 'support_concierge' or (a.agent_key = 'sales_executive' and t.payload->>'product' in ('carebase','caremetric-intel')))
     and not exists (select 1 from private.communication_messages x where x.communication_id = c.id
       and x.direction in ('inbound','outbound','note') and x.id <> o.id and (x.created_at,x.id) > (m.created_at,m.id))
-    and not exists (select 1 from private.agent_actions x where x.id <> a.id and
+    and not exists (select 1 from private.agent_actions x where x.id <> a.id and x.id is distinct from pending.id and
       (x.target_kind = 'communication' and x.input->>'communicationId' = c.id::text and x.created_at >= m.created_at
         or x.task_id = a.task_id))
     and not exists (select 1 from private.agent_tasks x where x.kind = 'sales.reply' and x.payload->>'messageId' = m.id::text

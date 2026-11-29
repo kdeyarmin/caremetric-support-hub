@@ -1130,3 +1130,20 @@ it('retries a failed deferred Concierge alert even when the proposal already exi
   await expect(h.run({ ...task, attempts: 2 })).resolves.toMatchObject({ result: { reply: 'already_proposed', delivery: ['email:sent'] } });
   expect(h.notifier.send.mock.calls[0][0].dedupeKey).toBe(h.notifier.send.mock.calls[1][0].dedupeKey);
 });
+
+it('resumes a persisted acknowledgment follow-up approval alert without drafting or proposing again', async () => {
+  const model = { configured: true, run: vi.fn() };
+  const h = fixture({ resolutionFirst: true, extra: { drafting: { model } } });
+  const task = taskOf({ agent: { autonomy: 'act', config: {} }, payload: { communicationId: ids.communication, messageId: ids.message, ackFollowup: true } });
+  h.store.communicationFollowupSnapshot = vi.fn(async () => snapshotOf('How do I get started?', {
+    answered: true, outboundCount: 1, ackFollowup: { agentKey: 'support_concierge', approvalAlertTaskId: task.id },
+  }));
+  h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+  await expect(h.run(task)).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+  await expect(h.run({ ...task, attempts: 2 })).resolves.toMatchObject({ status: 'awaiting_approval', result: { reply: 'already_proposed', delivery: ['email:sent'] } });
+  expect(h.notifier.send.mock.calls.map(([x]) => x.dedupeKey)).toEqual(Array(2).fill('concierge:warn:concierge-followup:' + ids.message));
+  expect(model.run).not.toHaveBeenCalled();
+  expect(h.store.proposeAction).not.toHaveBeenCalled();
+  expect(await h.run({ ...task, id: 'wrong' })).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
+  expect(h.notifier.send).toHaveBeenCalledTimes(2);
+});

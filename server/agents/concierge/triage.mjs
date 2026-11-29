@@ -34,7 +34,7 @@ import { screenIdentifiers } from './screen.mjs';
 import { conciergeSettings } from './settings.mjs';
 import { replyBody } from './templates.mjs';
 import { live } from '../../live.mjs';
-import { serializeCommunicationAlert, requireAlertDelivery } from './alerts.mjs';
+import { serializeCommunicationAlert, requireAlertDelivery, boundedExceptionAlert } from './alerts.mjs';
 import { routineNoAction, ownerException, specialistFor } from './resolution.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -245,6 +245,19 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     if (followup && snapshot?.ackFollowup?.agentKey !== 'support_concierge') return { result: { outcome: 'skipped', reason: 'followup_no_longer_eligible' } };
     const skip = skipReason(snapshot, payload, settings, { alertTexts: truth, resolutionFirst: resolutionFirst && task.agent?.autonomy === 'act' });
     if (skip) return { result: { outcome: 'skipped', reason: skip, reference: snapshot?.reference ?? null } };
+    // A persisted follow-up proposal is a notification-only continuation. Never call the
+    // model or propose again on this path, even if settings or model output changed.
+    const followupAlert = words => boundedExceptionAlert({ store, notifier, task, snapshot, now,
+      key: `concierge-followup:${payload.messageId}`, ...words });
+    if (followup && snapshot.ackFollowup.approvalAlertTaskId) {
+      if (snapshot.ackFollowup.approvalAlertTaskId !== task.id)
+        return { result: { outcome: 'skipped', reason: 'followup_no_longer_eligible' } };
+      if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
+      const results = await followupAlert({ subject: `CM-${snapshot.reference}: AI workforce needs a decision`,
+        body: 'The Support Concierge prepared a follow-up reply awaiting the existing approval policy. Review the stored proposal; no delivery is claimed.' });
+      return { status: 'awaiting_approval', result: { outcome: 'alerted', reference: snapshot.reference,
+        reply: 'already_proposed', resolution: 'exception', delivery: results.map(item => `${item.channel}:${item.delivery}`) } };
+    }
     const inbound = (snapshot.messages ?? []).find(message => message.id === snapshot.latestInboundId);
     if (!inbound) return { result: { outcome: 'skipped', reason: 'no_message', reference: snapshot.reference } };
 
@@ -377,7 +390,8 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
         senderVerified: snapshot.senderVerified, template: proposal.template });
       const words = { subject: `CM-${snapshot.reference}: AI workforce needs a decision`,
         body: `The Support Concierge reviewed CM-${snapshot.reference}. ${reason} Open the AI team or Communications for this specific exception; routine messages remain the team's responsibility.` };
-      delivery.push(...(await tellOwner({ task, snapshot, payload, words, severity, now })));
+      delivery.push(...(followup ? (await followupAlert(words)).map(item => `${item.channel}:${item.delivery}`)
+        : await tellOwner({ task, snapshot, payload, words, severity, now })));
     }
     // An answer waits like a reply: for the owner during the supervised week, or for the drain that sends it once approved on its own.
     const proposed = ['proposed', 'already_proposed', 'answer_proposed', 'answer_approved', 'acknowledgment_approved'].includes(proposal.reply);

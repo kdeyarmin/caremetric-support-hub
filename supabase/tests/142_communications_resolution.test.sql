@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(36);
 -- The test admin cannot set session authorization; replace only inside this rollback fixture.
 create or replace function private.require_hub_app_server() returns void
 language plpgsql stable set search_path = '' as $$ begin return; end; $$;
@@ -55,8 +55,29 @@ update private.communication_messages set sender_verified=true where id='a142100
 update private.communication_messages set delivery='unknown' where id='a1424000-0000-4000-8000-000000000006';
 select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'unknown acknowledgment delivery cannot follow up');
 update private.communication_messages set delivery='sent' where id='a1424000-0000-4000-8000-000000000006';
-insert into private.agent_tasks(agent_key,kind,request_key,status)
-values ('support_concierge','concierge.communication','communication-followup:a1421000-0000-4000-8000-000000000006','queued');
+insert into private.agent_tasks(id,agent_key,kind,request_key,status,payload)
+values ('a1422000-0000-4000-8000-000000000006','support_concierge','concierge.communication','communication-followup:a1421000-0000-4000-8000-000000000006','queued',
+'{"communicationId":"a1420000-0000-4000-8000-000000000006","messageId":"a1421000-0000-4000-8000-000000000006","ackFollowup":true}');
+insert into private.agent_actions(id,task_id,agent_key,kind,target_kind,target_id,preview,input,status)
+values ('a1425000-0000-4000-8000-000000000006','a1422000-0000-4000-8000-000000000006','support_concierge','communication.answer','communication','CM-142','Synthetic draft',
+'{"communicationId":"a1420000-0000-4000-8000-000000000006","basedOnMessageId":"a1424000-0000-4000-8000-000000000006","template":"drafted"}','proposed');
+select is(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006')#>>'{ackFollowup,approvalAlertTaskId}',
+'a1422000-0000-4000-8000-000000000006','own pending draft permits notification-only continuation');
+update private.agent_actions set status='rejected' where id='a1425000-0000-4000-8000-000000000006';
+select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'rejected own draft never resumes');
+update private.agent_actions set status='failed' where id='a1425000-0000-4000-8000-000000000006';
+select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'failed own draft never resumes');
+update private.agent_actions set status='proposed',input=jsonb_set(input,'{basedOnMessageId}','"a1421000-0000-4000-8000-000000000006"') where id='a1425000-0000-4000-8000-000000000006';
+select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'draft tied to wrong head never resumes');
+update private.agent_actions set input=jsonb_set(input,'{basedOnMessageId}','"a1424000-0000-4000-8000-000000000006"') where id='a1425000-0000-4000-8000-000000000006';
+update private.agent_tasks set payload=jsonb_set(payload,'{ackFollowup}','false') where id='a1422000-0000-4000-8000-000000000006';
+select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'unrelated task payload never resumes');
+update private.agent_tasks set payload=jsonb_set(payload,'{ackFollowup}','true') where id='a1422000-0000-4000-8000-000000000006';
+insert into private.agent_actions(id,agent_key,kind,target_kind,target_id,preview,input,status)
+values ('a1426000-0000-4000-8000-000000000006','support_concierge','communication.reply','communication','CM-142','Unrelated draft',
+'{"communicationId":"a1420000-0000-4000-8000-000000000006"}','proposed');
+select ok(private.agent_communication_followup_snapshot('a1420000-0000-4000-8000-000000000006','a1421000-0000-4000-8000-000000000006') is null,'another proposal prevents notification continuation');
+delete from private.agent_actions where id='a1426000-0000-4000-8000-000000000006';
 select ok(not (private.agent_concierge_ack_pending(50,array['email']) @> '[{"messageId":"a1421000-0000-4000-8000-000000000006"}]'),'follow-up task queued at most once');
 insert into private.communication_messages(communication_id,direction,body,delivery,created_at)
 values ('a1420000-0000-4000-8000-000000000006','note','Staff intervened','recorded',now()-interval '1 hour');

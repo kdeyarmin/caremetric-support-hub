@@ -322,3 +322,20 @@ describe('resolution-first Sales exception alerts', () => {
     expect(h.sent[0]).toMatchObject({ dedupeKey: 'concierge:rollup:warning:2026-11-08' });
   });
 });
+
+it('resumes a stored Sales follow-up approval alert without a new model call or proposal', async () => {
+  const model = modelOf();
+  const h = fixture({ resolutionFirst: true, model });
+  const task = taskOf({ ackFollowup: true }, { agent: { autonomy: 'act', config: {} } });
+  h.store.communicationFollowupSnapshot = vi.fn(async () => snapshotOf('How much is it?', {
+    answered: true, outboundCount: 1, ackFollowup: { agentKey: 'sales_executive', product: 'carebase', approvalAlertTaskId: task.id },
+  }));
+  h.notifier.send.mockResolvedValueOnce([{ channel: 'email', delivery: 'failed' }]);
+  await expect(h.run(task)).rejects.toMatchObject({ code: 'alert_not_delivered', transient: true });
+  await expect(h.run({ ...task, attempts: 2 })).resolves.toMatchObject({ status: 'awaiting_approval', result: { alert: 'email:sent' } });
+  expect(h.notifier.send.mock.calls.map(([x]) => x.dedupeKey)).toEqual(Array(2).fill('concierge:warn:sales:followup:' + ids.message));
+  expect(model.run).not.toHaveBeenCalled();
+  expect(h.store.proposeAction).not.toHaveBeenCalled();
+  expect(await h.run({ ...task, id: 'wrong' })).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
+  expect(h.notifier.send).toHaveBeenCalledTimes(2);
+});

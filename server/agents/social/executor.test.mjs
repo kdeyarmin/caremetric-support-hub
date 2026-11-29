@@ -276,7 +276,7 @@ describe('stories and article links', () => {
     const creative = { live: vi.fn(async () => true) };
     const executors = socialExecutors({ meta, settings: {}, now, log: () => {}, creative });
     expect(await executors['social.post']({ id: 'a1', kind: 'social.post', input: story(), agentKey: 'social_manager' })).toEqual({ published: true, id: '1790000', story: true });
-    expect(meta.publishStory).toHaveBeenCalledWith({ platform: 'instagram', imageUrl: image });
+    expect(meta.publishStory).toHaveBeenCalledWith({ platform: 'instagram', imageUrl: image }, { beforePublish: expect.any(Function) });
     expect(meta.publishPost).not.toHaveBeenCalled();
     expect(creative.live).toHaveBeenCalledWith('22222222-2222-4222-8222-222222222222', '1790000');
     for (const bad of [story({ message: 'Text' }), story({ link: 'https://www.caremetricintel.com/' }), story({ imageUrl: 'http://x.test/a.png' })]) {
@@ -286,6 +286,20 @@ describe('stories and article links', () => {
     await expect(socialExecutors({ meta, linkedin: { configured: { page: true } }, settings: {}, now, log: () => {} })['social.post']({ id: 'a3', kind: 'social.post', input: story({ platform: 'linkedin' }),
       agentKey: 'social_manager' })).rejects.toMatchObject({ code: 'invalid_post' });
     expect(meta.publishStory).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks handover after Instagram processing and does not publish when it was withdrawn', async () => {
+    const store = { actionTrusted: vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false) };
+    const meta = metaOf({ publishStory: vi.fn(async (_, { beforePublish }) => {
+      await beforePublish();
+      return { id: '1790000' };
+    }) });
+    const creative = { live: vi.fn(async () => true) };
+    const executors = socialExecutors({ meta, store, creative, now, log: () => {} });
+    await expect(executors['social.post']({ id: 'a1', kind: 'social.post', execution: 1, autoApproved: true, input: story(), agentKey: 'social_manager' }))
+      .rejects.toMatchObject({ code: 'approval_required' });
+    expect(store.actionTrusted).toHaveBeenCalledTimes(2);
+    expect(creative.live).not.toHaveBeenCalled();
   });
 
   it('lets a post link to the product\'s own published article, and nothing else outside its pages', async () => {

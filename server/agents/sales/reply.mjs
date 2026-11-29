@@ -184,6 +184,18 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
       return { result: { outcome: 'skipped', reason: 'followup_no_longer_eligible' } };
     const skip = skipReason(snapshot, payload);
     if (skip) return { result: { outcome: 'skipped', reason: skip, reference: snapshot?.reference ?? null } };
+    // The exact stored follow-up draft can resume its owner alert, not customer drafting.
+    if (followup && snapshot.ackFollowup.approvalAlertTaskId) {
+      if (snapshot.ackFollowup.approvalAlertTaskId !== task.id)
+        return { result: { outcome: 'skipped', reason: 'followup_no_longer_eligible' } };
+      if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
+      if (!notifier) throw Object.assign(new Error('The owner notifier is unavailable.'), { code: 'alert_not_delivered', transient: true });
+      const results = await boundedExceptionAlert({ store, notifier, task, snapshot, now,
+        key: `sales:followup:${payload.messageId}`, subject: `CM-${snapshot.reference}: sales response needs a decision`,
+        body: 'The Sales Executive prepared a follow-up reply awaiting the existing approval policy. Review the stored proposal; no delivery is claimed.' });
+      return { status: 'awaiting_approval', result: { outcome: 'proposed', reference: snapshot.reference, product: payload.product,
+        reply: 'drafted', alert: results.map(item => `${item.channel}:${item.delivery}`).join(',') } };
+    }
     const inbound = (snapshot.messages ?? []).find(message => message.id === snapshot.latestInboundId);
     if (!inbound) return { result: { outcome: 'skipped', reason: 'no_message', reference: snapshot.reference } };
     const route = replyRoute(snapshot);
