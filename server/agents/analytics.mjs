@@ -1,0 +1,137 @@
+/** Owner analytics: only aggregate, read-only reports; no agent execution, emails, payments or ad changes. */
+import { easternDate, easternMidnight } from './accounts/week.mjs';
+import { monthlyTotals } from './accounts/money.mjs';
+import { readAccountsSnapshot } from './tasks/accounts.mjs';
+import { searchConsoleReader } from './seo/search-console.mjs';
+import { searchFigures } from './scorecard/compose.mjs';
+import { live } from '../live.mjs';
+
+export const periods = ['month', 'lastMonth', '7', '30', '90'];
+const dayMs = 86_400_000;
+const shift = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * dayMs).toISOString().slice(0, 10);
+const daysBetween = (a, b) => (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / dayMs;
+const known = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
+const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+const sum = values => values.length > 0 && values.every(v => v !== null) ? values.reduce((a, b) => a + b, 0) : null;
+const productKeys = ['caremetric-intel', 'carebase'];
+const fields = ['countyReports', 'trialStarts', 'verifiedTrialStarts', 'activated', 'verifiedPaid', 'delivered', 'replies', 'bounces', 'complaints'];
+const verifiedFields = new Set(['verifiedTrialStarts', 'verifiedPaid']);
+export function analyticsWindow(period, now = new Date()) {
+  if (!periods.includes(period)) throw new RangeError('Invalid analytics period.');
+  const today = easternDate(now);
+  const month = today.slice(0, 7) + '-01';
+  const previousMonth = shift(month, -1).slice(0, 7) + '-01';
+  const fallback = period === 'month' && month === today;
+  const end = period === 'lastMonth' || fallback ? month : today;
+  const start = period === 'lastMonth' || fallback ? previousMonth : period === 'month' ? month : shift(end, -Number(period));
+  const days = daysBetween(start, end);
+  return { start, end, previousStart: shift(start, -days), days, fallback };
+}
+const intervals = (start, end, size) => {
+  const rows = [];
+  for (let date = start; date < end;) {
+    const until = shift(date, Math.min(size, daysBetween(date, end)));
+    rows.push({ start: date, end: until });
+    date = until;
+  }
+  return rows;
+};
+function factsOf(raw, range) {
+  const start = easternMidnight(range.start).getTime();
+  const coverage = Date.parse(raw?.lifecycleStartedAt ?? '');
+  const covered = Number.isFinite(coverage) && coverage <= start;
+  const products = Object.fromEntries(productKeys.map(key => {
+    const row = Array.isArray(raw?.products) ? raw.products.find(p => p.product === key) : null;
+    return [key, Object.fromEntries(fields.map(field => [field, verifiedFields.has(field) && !covered ? null : count(row?.[field])]))];
+  }));
+  return { ...range, products, aiSpendCents: known(raw?.aiSpendCents), marketingSpendCents: known(raw?.marketingSpendCents) };
+}
+function aggregate(rows) {
+  return { products: Object.fromEntries(productKeys.map(key => [key, Object.fromEntries(fields.map(field => [field, sum(rows.map(row => row.products[key][field]))]))])),
+    aiSpendCents: sum(rows.map(row => row.aiSpendCents)), marketingSpendCents: sum(rows.map(row => row.marketingSpendCents)) };
+}
+export function billingSummary(snapshot) {
+  // Never mix test/unverified Stripe data, currencies or an incomplete paginated snapshot.
+  if (snapshot?.mode !== 'live' || !Array.isArray(snapshot.accounts) || snapshot.truncated !== false || snapshot.accounts.length !== snapshot.total || !Array.isArray(snapshot.coupons)) return null;
+  const subscriptions = snapshot.accounts.flatMap(account => account.subscriptions ?? []);
+  const keys = [...new Set([...productKeys, ...subscriptions.map(s => s.app).filter(key => typeof key === 'string' && /^[a-z0-9-]{1,80}$/.test(key))])];
+  return keys.map(product => {
+    const rows = subscriptions.filter(s => s.app === product);
+    const dollars = rows.every(s => Array.isArray(s.items) && s.items.length > 0 && s.items.every(item => item.currency === 'usd'));
+    const totals = dollars ? monthlyTotals(rows, snapshot.coupons) : null;
+    const valid = totals && Number.isFinite(totals.mrrCents) && Number.isFinite(totals.trialMrrCents);
+    return { product, subscriptions: rows.length, active: rows.filter(s => s.status === 'active' && !s.pause_behavior).length,
+      trialing: rows.filter(s => s.status === 'trialing').length, pastDue: rows.filter(s => s.status === 'past_due').length,
+      paused: rows.filter(s => s.status === 'paused' || s.pause_behavior).length,
+      canceled: rows.filter(s => s.status === 'canceled').length, canceling: rows.filter(s => s.cancel_at_period_end && ['active', 'trialing', 'past_due'].includes(s.status)).length,
+      mrrCents: valid ? totals.mrrCents : null, trialMrrCents: valid ? totals.trialMrrCents : null };
+  });
+}
+export function analyticsDashboard({ store, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
+  const cache = new Map();
+  const quiet = async work => { try { return await work(); } catch { return null; } };
+  async function read(period, moment, window) {
+    const signal = AbortSignal.timeout(32_000);
+    const { start, end, previousStart, days } = window;
+    const readFacts = async range => factsOf(await quiet(() => store.scorecardFacts({ since: easternMidnight(range.start), until: easternMidnight(range.end) })), range);
+    // Full-period totals are read independently from weekly trend buckets. Each SQL read is at most 14 calendar days,
+    // including DST. Counts refer to first events, not repeated renewals or opens.
+    const currentRanges = intervals(start, end, 7);
+    const previousRanges = intervals(previousStart, start, 14);
+    const all = [...currentRanges, ...previousRanges];
+    const facts = async () => {
+      const rows = [];
+      // Bound concurrent reads to avoid overwhelming the shared pool.
+      for (let i = 0; i < all.length; i += 4) rows.push(...await Promise.all(all.slice(i, i + 4).map(readFacts)));
+      const trend = rows.slice(0, currentRanges.length);
+      return { current: aggregate(trend), previous: aggregate(rows.slice(currentRanges.length)), trend };
+    };
+    const reader = searchConsoleReader({ credentials: searchCredentials, sites: Array.isArray(live(searchSites)) ? live(searchSites).join(',') : live(searchSites), fetchImpl });
+    const readSearch = async () => {
+      if (!reader.configured) return null;
+      const result = await reader.totals({ now: moment, days, signal });
+      return { window: result.window, products: searchFigures(result)?.products ?? {} };
+    };
+    const readAd = async (name, client, configured) => {
+      const empty = { spendCents: null, impressions: null, clicks: null, currency: null };
+      if (!configured) return { name, state: 'not_configured', current: empty, previous: empty };
+      const report = async (a, b) => {
+        const value = await quiet(() => client.analyticsReport({ since: a, until: shift(b, -1) }, { signal }));
+        return value && count(value.spendCents) !== null && count(value.impressions) !== null && count(value.clicks) !== null && /^[A-Z]{3}$/.test(value.currency ?? '') ? value : null;
+      };
+      const [current, previous] = await Promise.all([report(start, end), report(previousStart, start)]);
+      return { name, state: current && previous ? 'read' : current || previous ? 'partial' : 'unavailable', current: current ?? empty, previous: previous ?? empty };
+    };
+    const sources = ads?.sources?.() ?? [];
+    const googleClient = google?.();
+    const channels = ['Meta', 'LinkedIn'].map(name => { const source = sources.find(s => s.name === name); return readAd(name, source?.client, Boolean(source)); });
+    channels.push(readAd('Google Ads', googleClient, googleClient?.configured === true));
+    const [data, traffic, billing, search, advertising] = await Promise.all([
+      facts(),
+      visitors?.dashboardRead ? quiet(() => visitors.dashboardRead({ before: easternMidnight(previousStart), since: easternMidnight(start), until: easternMidnight(end), signal })) : null,
+      quiet(async () => billingSummary(await readAccountsSnapshot(store))),
+      quiet(readSearch), Promise.all(channels),
+    ]);
+    const currentBudget = count(await quiet(budget));
+    return { version: 1, period, ...window, loadedAt: now().toISOString(), ...data,
+      visitors: productKeys.map(product => {
+        const value = traffic?.products?.[product];
+        return { product, metric: value?.metric ?? null, state: value?.state ?? (visitors ? 'unavailable' : 'not_configured'), current: count(value?.visitors), previous: count(value?.previous) };
+      }),
+      billing, search, advertising, monthlyNewCampaignBudgetCents: currentBudget };
+  }
+  return async period => {
+    const moment = now();
+    const window = analyticsWindow(period, moment);
+    const key = period + ':' + window.end;
+    const existing = cache.get(key);
+    if (existing && (existing.pending || existing.expires > moment.getTime())) return existing.promise;
+    if (cache.size >= 10) for (const [k, v] of cache) if (!v.pending) cache.delete(k);
+    const entry = { pending: true, expires: 0, promise: null };
+    entry.promise = read(period, moment, window).then(value => {
+      entry.pending = false; entry.expires = now().getTime() + 60_000; return value;
+    }, error => { cache.delete(key); throw error; });
+    cache.set(key, entry);
+    return entry.promise;
+  };
+}
