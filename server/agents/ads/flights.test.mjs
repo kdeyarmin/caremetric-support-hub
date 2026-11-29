@@ -41,7 +41,9 @@ describe('a flight\'s budget', () => {
     const fifty = { monthlyBudgetCents: 5000, maxDailyBudgetCents: 0, flightDays: 10 };
     expect(flightBudget(fifty, 'meta')).toEqual({ dailyBudgetCents: 500, days: 10 });
     expect(flightBudget(fifty, 'google')).toEqual({ dailyBudgetCents: 500, days: 10 });
-    expect(flightBudget(fifty, 'linkedin')).toEqual({ dailyBudgetCents: 1000, days: 5 });
+    expect(flightBudget(fifty, 'linkedin')).toBeNull();
+    expect(flightBudget({ ...fifty, monthlyBudgetCents: 10000 }, 'linkedin')).toEqual({ dailyBudgetCents: 1000, days: 10 });
+    expect(flightBudget({ ...fifty, monthlyBudgetCents: 10000 }, 'linkedin', 9)).toBeNull();
     expect(flightBudget({ ...fifty, monthlyBudgetCents: 90000 }, 'meta')).toEqual({ dailyBudgetCents: 9000, days: 10 });
     // Never past the month, nor above the daily ad-set limit; too few days, or a limit below the platform's least, is no flight.
     expect(flightBudget(fifty, 'meta', 4)).toEqual({ dailyBudgetCents: 500, days: 4 });
@@ -72,10 +74,13 @@ describe('the monthly plan with flights on', () => {
     const h = setup();
     const done = await h.handlers['ads.plan'](task(), { now: monday });
     const proposals = h.store.proposeAction.mock.calls.map(([item]) => item);
-    expect(proposals.map(item => [item.targetId, item.input.dailyBudgetCents, item.input.flightDays])).toEqual([['linkedin:caremetric-intel:2026-11', 1000, 5]]);
-    expect(proposals[0].preview).toContain('A flight: $10.00 a day for 5 days ($50.00 of your monthly $50.00), then it ends on its own.');
-    expect(proposals[0].preview).toContain('It ends on its own 5 days after it is created (today counted), so start it the day you approve it.');
-    expect(done.result).toMatchObject({ proposed: 1, skipped: { flight_taken: 2 } });
+    expect(proposals.map(item => [item.targetId, item.input.dailyBudgetCents, item.input.flightDays])).toEqual([['meta:caremetric-intel:2026-11', 500, 10]]);
+    expect(proposals[0].preview).toContain('A flight: $5.00 a day for 10 days ($50.00 of your monthly $50.00), then it ends on its own.');
+    expect(proposals[0].preview).toContain('It ends on its own 10 days after it is created (today counted), so start it the day you approve it.');
+    expect(done.result).toMatchObject({ proposed: 1, skipped: { linkedin_budget_minimum: 1, flight_taken: 1 } });
+    const funded = setup({ values: { 'ads.monthly_budget_cents': 10000 } });
+    await funded.handlers['ads.plan'](task(), { now: monday });
+    expect(funded.store.proposeAction.mock.calls.map(([item]) => [item.targetId, item.input.dailyBudgetCents, item.input.flightDays])).toEqual([['linkedin:caremetric-intel:2026-11', 1000, 10]]);
     expect(h.model.run).not.toHaveBeenCalled();
 
     // LinkedIn not connected: Meta carries it, $5 a day for 10 days.
@@ -147,8 +152,12 @@ describe('creating a flight', () => {
     const h = setup();
     expect(await h.executors['social.campaign_create']({ id: 'a1', input: metaFlight })).toEqual({ created: true, campaignId: '601', adsetId: '602' });
     expect(h.meta.createCampaign).toHaveBeenCalledWith({ name: metaFlight.name, dailyBudgetCents: 500, audienceId: '1234567', endAt: '2026-11-26T04:59:59.000Z' });
-    await h.executors['social.campaign_create']({ id: 'a2', input: { platform: 'linkedin', product: 'caremetric-intel', name: 'Intel prospecting', dailyBudgetCents: 1000, flightDays: 5 } });
-    expect(h.linkedin.createCampaign).toHaveBeenCalledWith({ name: 'Intel prospecting', dailyBudgetCents: 1000, startAt: '2026-11-16T15:20:00.000Z', endAt: '2026-11-21T04:59:59.000Z' });
+    const linked = { platform: 'linkedin', product: 'caremetric-intel', name: 'Intel prospecting', dailyBudgetCents: 1000, flightDays: 10 };
+    await expect(h.executors['social.campaign_create']({ id: 'a2', input: { ...linked, flightDays: 5 } })).rejects.toMatchObject({ code: 'budget_changed' });
+    expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
+    const funded = setup({ values: { 'ads.monthly_budget_cents': 10000 } });
+    await funded.executors['social.campaign_create']({ id: 'a2', input: linked });
+    expect(funded.linkedin.createCampaign).toHaveBeenCalledWith({ name: 'Intel prospecting', dailyBudgetCents: 1000, startAt: '2026-11-16T15:20:00.000Z', endAt: '2026-11-26T04:59:59.000Z' });
     const google = setup({ googleConfigured: true });
     await google.executors['social.google_campaign']({ id: 'a3', input: { product: 'caremetric-intel', name: 'Intel search', dailyBudgetCents: 500, finalUrl: 'https://www.caremetricintel.com/county-report', plan: googlePlan, flightDays: 10 } });
     expect(google.googleClient.createSearchCampaign.mock.calls[0][0]).toMatchObject({ dailyBudgetCents: 500, endDate: '2026-11-25' });
@@ -290,7 +299,7 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
     const h = reachSetup({ values: { 'growth.roster_states': ['PA', 'PR', 'NJ'] } });
     await h.handlers['ads.plan'](task(), { now: monday });
     const preview = h.store.proposeAction.mock.calls[0][0].preview;
-    expect(preview).toContain('in Pennsylvania, New Jersey in Hospitals and Health Care');
+    expect(preview).toContain('in Pennsylvania, New Jersey');
     expect(preview).toContain('Not Puerto Rico: the ad platforms cannot target it as a US state.');
     await h.executors['social.campaign_create']({ id: 'a1', kind: 'social.campaign_create', input: metaFlight });
     expect(h.meta.createCampaign.mock.calls[0][0].states).toEqual([{ code: 'PA', name: 'Pennsylvania' }, { code: 'NJ', name: 'New Jersey' }]);
@@ -300,7 +309,7 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
     const h = reachSetup({ values: { 'growth.roster_states': ['PR'] } });
     await h.handlers['ads.plan'](task(), { now: monday });
     const preview = h.store.proposeAction.mock.calls[0][0].preview;
-    expect(preview).toContain('in Puerto Rico in Hospitals and Health Care');
+    expect(preview).toContain('in Puerto Rico');
     expect(preview).not.toContain('United States');
     await h.executors['social.campaign_create']({ id: 'a1', kind: 'social.campaign_create', input: metaFlight });
     expect(h.meta.createCampaign.mock.calls[0][0].states).toEqual([{ code: 'PR', name: 'Puerto Rico' }]);
@@ -309,7 +318,7 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
   it('limits every new campaign to the roster\'s states, and says so in the proposal', async () => {
     const h = reachSetup();
     await h.handlers['ads.plan'](task(), { now: monday });
-    expect(h.store.proposeAction.mock.calls[0][0].preview).toContain('in Pennsylvania, New Jersey in Hospitals and Health Care');
+    expect(h.store.proposeAction.mock.calls[0][0].preview).toContain('in Pennsylvania, New Jersey');
     await h.executors['social.campaign_create']({ id: 'a1', kind: 'social.campaign_create', input: metaFlight });
     expect(h.meta.createCampaign.mock.calls[0][0].states).toEqual([{ code: 'PA', name: 'Pennsylvania' }, { code: 'NJ', name: 'New Jersey' }]);
     // Without the feature in the database, or with no states chosen: the whole country, asked for exactly as before.
