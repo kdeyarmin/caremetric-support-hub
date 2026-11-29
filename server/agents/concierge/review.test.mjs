@@ -59,3 +59,24 @@ describe('specialist communication review',()=>{
     expect(h.store.proposeAction).not.toHaveBeenCalled();
   });
 });
+
+describe('historical communication reconciliation',()=>{
+  it('records a confirmed exception without sending, proposing, or notifying individually',async()=>{
+    const h=fixture(null);
+    h.store.communicationReconcileSnapshot=vi.fn(async()=>({reference:42,channel:'email',reason:'ack_sender_unverified'}));
+    const r=await h.handlers['communication.reconcile'](task('support_concierge',undefined));
+    expect(r.result).toMatchObject({resolution:'exception',reason:'ack_sender_unverified',reference:42});
+    expect(r.result.nextStep).toContain('Do not send');
+    expect(h.store.communicationSnapshot).not.toHaveBeenCalled();
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(h.store.enqueue).not.toHaveBeenCalled();
+    expect(h.notifier.send).not.toHaveBeenCalled();
+    expect(h.fetchImpl).not.toHaveBeenCalled();
+  });
+  it('rechecks eligibility and skips a resolved or superseded conversation',async()=>{
+    const h=fixture(null);
+    h.store.communicationReconcileSnapshot=vi.fn(async()=>null);
+    expect(await h.handlers['communication.reconcile'](task('support_concierge',undefined))).toEqual({result:{skipped:'superseded_or_resolved'}});
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+  });
+});
