@@ -215,10 +215,15 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     try {
       // A drafted answer that cites the guides, for a message with no identifier, going back by email or chat, is an answer: it can go
       // out without the owner's session (approved by them, or automatically once they hand answers over). Everything else is a reply.
-      const answer = answers && Boolean(draft) && !phi && Array.isArray(draft.sources) && draft.sources.length >= 1 && draft.sources.length <= 5 && (route === 'email' || route === 'chat');
+      // By email only to a sender whose address was verified (snapshot.senderVerified; agents review A3, November 29, 2026): a forged
+      // From or a website form's typed address gets a reply the owner sends. The database refuses the rest anyway.
+      const answer = answers && Boolean(draft) && !phi && Array.isArray(draft.sources) && draft.sources.length >= 1 && draft.sources.length <= 5
+        && (route === 'chat' || (route === 'email' && snapshot.senderVerified === true));
       // The standard acknowledgment, by email or chat, to a person, while the owner's switch is on and the Concierge acts: it can go out
-      // without the owner's session (platform.agents.support-truth.v1). The database admits exactly that text and nothing else.
-      const acknowledgment = !answer && !draft && !phi && template === 'standard' && (route === 'email' || route === 'chat')
+      // without the owner's session (platform.agents.support-truth.v1). The database admits exactly that text and nothing else. By
+      // email, to a verified email sender or a website form's address.
+      const acknowledgment = !answer && !draft && !phi && template === 'standard'
+        && (route === 'chat' || (route === 'email' && (snapshot.senderVerified === true || snapshot.channel === 'web_form')))
         && task.agent?.autonomy === 'act' && truth && acknowledge() === true;
       const kind = answer ? 'communication.answer' : acknowledgment ? 'communication.acknowledge' : 'communication.reply';
       const proposal = await store.proposeAction({

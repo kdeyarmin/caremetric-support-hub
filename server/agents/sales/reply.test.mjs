@@ -7,7 +7,7 @@ const ids = { communication: '11111111-1111-4111-8111-111111111111', message: '2
 const canary = 'CANARY-5be2c0';
 const snapshotOf = (body, overrides = {}) => ({
   id: ids.communication, reference: 2048, channel: 'email', status: 'new', inquiryType: 'sales', sourceSystem: 'carebase.web', productSlug: 'carebase',
-  canEmail: true, canText: false, subject: null, headMessageId: ids.message, latestInboundId: ids.message, answered: false, inboundCount: 1, outboundCount: 0,
+  canEmail: true, canText: false, subject: null, headMessageId: ids.message, latestInboundId: ids.message, answered: false, inboundCount: 1, outboundCount: 0, senderVerified: true,
   messages: [{ id: ids.message, direction: 'inbound', at: '2026-11-08T14:55:00Z', body }], ...overrides,
 });
 const taskOf = (payload = {}, overrides = {}) => ({
@@ -184,6 +184,13 @@ describe('the Sales Executive answering a prospect', () => {
 describe('answering on its own once handed over', () => {
   const withGuide = answer({ reply: 'CareBase keeps staff training in one place. This guide walks through assigning annual training:\nhttps://help.caremetric.ai/help/articles/assign-annual-training\n\nYou can start a 30-day free trial here:\nhttps://cmcarebase.com/signup' });
   const guides = { top: vi.fn(async () => [{ title: 'Assign annual training', url: 'https://help.caremetric.ai/help/articles/assign-annual-training' }]) };
+
+  // Agents review A3, November 29, 2026: an email sender nobody verified gets a reply the owner sends.
+  it('leaves the answer to the owner when the sender was not verified', async () => {
+    const harness = fixture({ model: modelOf(withGuide), answers: true, guides, snapshot: snapshotOf(`How much is CareBase? ${canary}`, { senderVerified: false }) });
+    await harness.run();
+    expect(harness.store.proposeAction.mock.calls[0][0].kind).toBe('communication.reply');
+  });
 
   it('proposes a session-less answer with exactly the fields the database admits, citing the guide it links', async () => {
     const harness = fixture({ model: modelOf(withGuide), answers: true, guides });
