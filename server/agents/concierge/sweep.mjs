@@ -53,6 +53,16 @@ export function sweepHandler({ store, alertTexts = false, recovery = false }) {
       });
       if (id) followedUp += 1;
     }
-    return { result: { pending: pending.length, enqueued, recoveryPending: older.length, recovered, acknowledgmentPending: acknowledged.length, followedUp } };
+    if (typeof store.communicationReconcilePending !== 'function') throw new Error('Communication reconciliation is declared but unavailable.');
+    const reconciliation = await store.communicationReconcilePending({ limit: batch });
+    let reconciled = 0;
+    for (const item of reconciliation) {
+      if (signal?.aborted) throw Object.assign(new Error('The sweep was stopped.'), { code: 'task_timeout', transient: true });
+      const id = await store.enqueue(task.agentKey, 'communication.reconcile', `communication-reconcile:${item.messageId}`, {
+        payload: { communicationId: item.id, messageId: item.messageId }, priority: 6, sourceKind: 'communication', sourceRef: `CM-${item.reference}`,
+      });
+      if (id) reconciled += 1;
+    }
+    return { result: { pending: pending.length, enqueued, recoveryPending: older.length, recovered, acknowledgmentPending: acknowledged.length, followedUp, reconciliationPending: reconciliation.length, reconciled } };
   };
 }
