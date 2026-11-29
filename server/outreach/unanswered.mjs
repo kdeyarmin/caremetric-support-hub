@@ -54,7 +54,7 @@ export function answeredIn(thread, reply) {
  * again, so the threads read each run are the ones still open: with no memory, the ten oldest were read every run and, once all ten
  * were answered, a newer reply was never read until they aged out (Phase 1 review, November 28, 2026).
  */
-export async function waitingReplies({ instantly, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), signal, answered = new Set() } = {}) {
+export async function waitingReplies({ instantly, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), signal, answered = new Set(), seen = new Map() } = {}) {
   const since = new Date(now() - windowDays * 86_400_000).toISOString();
   const inbox = [];
   let cursor = null;
@@ -74,22 +74,35 @@ export async function waitingReplies({ instantly, now = () => Date.now(), sleep 
     const kept = newest.get(thread);
     if (!kept || timeOf(email) > timeOf(kept)) newest.set(thread, email);
   }
-  const candidates = [...newest.values()].filter(needsAnswer).filter(reply => !answered.has(String(reply.id ?? '')))
-    .sort((a, b) => (timeOf(a) || 0) - (timeOf(b) || 0));
-  const waiting = [];
+  // Each run reads the threads read longest ago, those never read first, so replies left unanswered can't keep newer ones from being
+  // read: ten of them stayed at the front of the oldest-first list for up to 14 days (Phase 1 review, batch 3, November 29, 2026). A
+  // reply read and found waiting is remembered in `seen` and stays listed until a later read finds its answer.
+  const idOf = reply => String(reply.id ?? '');
+  const lastRead = reply => (idOf(reply) && seen.get(idOf(reply))?.readAt) || 0;
+  const candidates = [...newest.values()].filter(needsAnswer).filter(reply => !answered.has(idOf(reply)))
+    .sort((a, b) => lastRead(a) - lastRead(b) || (timeOf(a) || 0) - (timeOf(b) || 0));
   let checked = 0;
+  // A reply Instantly gave no id can't be remembered: it is listed when this run finds it waiting.
+  const nameless = [];
   for (const reply of candidates.slice(0, threadsAtMost)) {
     signal?.throwIfAborted();
     await sleep(paceMs);
     const query = reply.thread_id ? { search: `thread:${reply.thread_id}` } : { lead: lower(reply.lead ?? reply.from_address_email) };
     const thread = await instantly.unibox({ ...query, sort_order: 'desc', limit: 20 }, { signal });
     checked += 1;
-    if (answeredIn(thread.items, reply)) { if (reply.id) answered.add(String(reply.id)); continue; }
+    if (answeredIn(thread.items, reply)) { if (reply.id) { answered.add(idOf(reply)); seen.delete(idOf(reply)); } continue; }
     const at = timeOf(reply);
-    waiting.push({ id: String(reply.id ?? ''), email: lower(reply.lead ?? reply.from_address_email), campaignId: reply.campaign_id ?? null,
-      at: Number.isFinite(at) ? new Date(at).toISOString() : null });
+    const entry = { id: idOf(reply), email: lower(reply.lead ?? reply.from_address_email), campaignId: reply.campaign_id ?? null,
+      at: Number.isFinite(at) ? new Date(at).toISOString() : null };
+    if (entry.id) seen.set(entry.id, { readAt: now(), entry });
+    else nameless.push(entry);
   }
-  return { checked, waiting, more: candidates.length > threadsAtMost };
+  // Every reply known to wait, read this run or before; a remembered reply no longer in the window (or answered) is forgotten.
+  const current = new Set(candidates.map(idOf).filter(Boolean));
+  for (const id of [...seen.keys()]) if (!current.has(id)) seen.delete(id);
+  const waiting = [...candidates.map(reply => seen.get(idOf(reply))?.entry).filter(Boolean), ...nameless]
+    .sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')));
+  return { checked, waiting, more: candidates.some(reply => !idOf(reply) || !seen.has(idOf(reply))) && candidates.length > threadsAtMost };
 }
 
 const eastern = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

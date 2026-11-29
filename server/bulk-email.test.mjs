@@ -206,3 +206,84 @@ describe('the mailing address every bulk email carries', () => {
     expect(set.mail.send.mock.calls[0][0].text).toContain('1 Main St, Altoona, PA 16601');
   });
 });
+
+// A revoked key or an unverified sender made the email service refuse every message, each refusal was recorded as final and the
+// loop kept claiming, so a whole campaign was marked failed in minutes with nobody told (Phase 1 review, batch 3, November 29, 2026).
+describe('a delivery the email service refuses outright', () => {
+  const recipients = count => Array.from({ length: count }, (_, i) => ({ id: `33333333-3333-4333-8333-${String(i).padStart(12, '0')}`, token, to: `p${i}@agency.test`, subject: 'S', body: 'B', applications: 'CareBase' }));
+  const harness = ({ features = new Set(['support.bulk-email-release.v1']), refuse = () => true } = {}) => {
+    const claims = [];
+    const released = [];
+    let clock = Date.parse('2026-11-29T12:00:00Z');
+    let waiting = recipients(200);
+    const query = async (sql, values = []) => {
+      if (/claim_email_batch/.test(sql)) {
+        claims.push(values[0]);
+        const batch = waiting.slice(0, values[0]);
+        waiting = waiting.slice(values[0]);
+        return { rows: [{ result: batch }] };
+      }
+      if (/release_email_recipients/.test(sql)) {
+        released.push(...values[0]);
+        const back = recipients(200).filter(item => values[0].includes(item.id));
+        waiting = [...back, ...waiting];
+        return { rows: [{ result: values[0].length }] };
+      }
+      return { rows: [{ result: { ok: true } }] };
+    };
+    const mail = { configured: true, send: vi.fn(async ({ to }) => (refuse(to) ? { delivery: 'failed', id: null } : { delivery: 'sent', id: 'sg' })) };
+    const service = bulkEmail({ pool: { connect: async () => ({ query, release() {} }) }, publicOrigin: origin, mail, postalAddress: '1 Main St, Altoona, PA 16601', features, now: () => clock });
+    return { service, mail, claims, released, advance: ms => { clock += ms; } };
+  };
+
+  it('stops after ten refusals in a row, puts back what it had not tried, and says so on every tick of the pause', async () => {
+    const h = harness();
+    const first = await h.service.tick();
+    expect(h.claims).toEqual([25]);
+    expect(first.stopped).toBe(true);
+    expect(first.failed).toBeGreaterThanOrEqual(10);
+    expect(first.failed).toBeLessThan(25);
+    expect(first.failed + first.released).toBe(25);
+    expect(h.released).toHaveLength(first.released);
+    // During the pause nothing is claimed, and the guard keeps hearing that delivery is held.
+    const held = await h.service.tick();
+    expect(h.claims).toEqual([25]);
+    expect(held).toMatchObject({ stopped: true, failed: 0, sent: 0 });
+  });
+
+  it('tries one message after the pause, and goes back to full batches once one is sent', async () => {
+    let refusing = true;
+    const h = harness({ refuse: () => refusing });
+    await h.service.tick();
+    h.advance(5 * 60_000);
+    const probe = await h.service.tick();
+    // One message, refused: the next pause is longer.
+    expect(h.claims).toEqual([25, 1]);
+    expect(probe).toMatchObject({ stopped: true, failed: 1, sent: 0 });
+    h.advance(5 * 60_000);
+    expect((await h.service.tick()).failed).toBe(0);
+    expect(h.claims).toEqual([25, 1]);
+    h.advance(5 * 60_000);
+    refusing = false;
+    const resumed = await h.service.tick();
+    expect(resumed.stopped).toBe(false);
+    expect(h.claims.slice(0, 4)).toEqual([25, 1, 1, 25]);
+    expect(resumed.sent).toBeGreaterThan(1);
+  });
+
+  it('keeps going through scattered refusals of single addresses', async () => {
+    const h = harness({ refuse: to => /^p\d*[05]@/.test(to) });
+    const result = await h.service.tick();
+    expect(result.stopped).toBe(false);
+    expect(h.released).toEqual([]);
+    expect(result.sent).toBeGreaterThan(result.failed);
+  });
+
+  it('without the release in the database, still tries what it claimed and stops claiming more', async () => {
+    const h = harness({ features: new Set() });
+    const result = await h.service.tick();
+    expect(h.claims).toEqual([25]);
+    expect(result).toMatchObject({ stopped: true, failed: 25, released: 0 });
+    expect(h.released).toEqual([]);
+  });
+});

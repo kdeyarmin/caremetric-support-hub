@@ -67,6 +67,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   let repliesReadAt = -Infinity;
   // The Unibox replies found answered (waitingReplies), so each run reads the ones still open; at most a few thousand are kept.
   const answeredReplies = new Set();
+  // And the ones read and found still waiting, with when they were read, so each run reads the threads read longest ago.
+  const waitingSeen = new Map();
   // Webhook subscriptions that failed in a row: replies and opt-outs arrive only by webhook, so the owner is told at the third.
   let subscribeFailures = 0;
   // The Sales Executive answers the replies while "Answer Instantly replies with the AI team" is on (replies.mjs).
@@ -97,7 +99,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   async function watchReplies(signal, task) {
     if (!instantly?.configured || typeof instantly.unibox !== 'function' || now() - repliesReadAt < watchEveryMs) return null;
     if (answeredReplies.size > 5000) answeredReplies.clear();
-    const found = await waitingReplies({ instantly, now, sleep, signal, answered: answeredReplies });
+    const found = await waitingReplies({ instantly, now, sleep, signal, answered: answeredReplies, seen: waitingSeen });
     // Marked read only once it was: a read that failed is tried again on the next run, not half an hour later.
     repliesReadAt = now();
     const reminder = waitingReminder(found.waiting, { now: now(), waitHours: number(waitHours, defaultWaitHours, 1, 72), more: found.more, aiAnswering: replies.on() });

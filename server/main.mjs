@@ -223,7 +223,7 @@ const team=agentTeam({failures,pool,growth,growthMail,postalAddress,sms:textSend
   lifecycle:{mail:customerMail,get postalAddress(){return postalAddress().trim();},saveEmails:setting('growth.save_emails')},
   // Offers from the owner's menu: platform billing (created below) makes them, so the call is deferred until an offer is approved.
   offerBilling:{agentOffer:input=>billing.agentOffer(input)}});
-const announcements=bulkEmail({pool,delegations:capabilities,publicOrigin:process.env.HUB_PUBLIC_ORIGIN||defaultPublicOrigin,postalAddress,
+const announcements=bulkEmail({pool,delegations:capabilities,publicOrigin:process.env.HUB_PUBLIC_ORIGIN||defaultPublicOrigin,postalAddress,features,
   mail:bulkSender({from:supportFrom,replyTo:supportReplyTo})});
 // Platform billing: the Hub is the only Stripe client for every application's subscriptions.
 const customerSelfService=selfService({pool,provider});
@@ -339,7 +339,9 @@ const waitingTimer=setInterval(()=>void remindWaiting(),waitingEveryMs);waitingT
 const watchIntel=intelWatch();
 const checkIntel=()=>failures.guard('intel.uptime',"CareMetric Intel's website",()=>watchIntel.tick(),{hint:'check the Intel service and its database on Railway (Deployments, then Logs).'});
 const intelTimer=setInterval(()=>void checkIntel(),intelWatchEveryMs);intelTimer.unref();void checkIntel();
-const deliverEmail=()=>failures.guard('email.bulk_delivery','Bulk email delivery',()=>announcements.tick());
+// A delivery the email service refused outright reports `stopped` instead of throwing (server/bulk-email.mjs refusalStreak).
+const deliverEmail=()=>failures.guard('email.bulk_delivery','Bulk email delivery',()=>announcements.tick(),
+  {failedWhen:result=>result?.stopped?'email_service_refusing':null,hint:'check the email service in Settings → Email and its key on Railway; delivery resumes on its own once a message goes out.'});
 const emailTimer=setInterval(()=>void deliverEmail(),60*1000);emailTimer.unref();void deliverEmail();
 // Started: from here a stray rejection is logged and the Hub keeps running; an uncaught exception is logged and still stops it.
 guardProcess();

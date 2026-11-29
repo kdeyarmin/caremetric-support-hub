@@ -377,6 +377,23 @@ describe('replies waiting for the owner in Instantly', () => {
     expect((await run()).result.replies).toMatchObject({ checked: 2, waiting: 2 });
   });
 
+  // Phase 1 review, batch 3, November 29, 2026: ten replies left unanswered stayed the oldest, so a newer question was never read.
+  it('reads the threads read longest ago, so ten replies left unanswered do not hide a newer one, and keeps listing them', async () => {
+    const at = offset => new Date(start - offset).toISOString();
+    const inbox = Array.from({ length: 12 }, (_, i) => email(`w${i}`, { lead: `p${i}@agency${i}.org`, timestamp_email: at((20 - i) * hour), body: { text: 'What does it cost?' } }));
+    const clock = { now: start };
+    const box = unibox(inbox);
+    const { notifier, run } = watcher(box, clock);
+    expect((await run()).result.replies).toMatchObject({ checked: 10, waiting: 10 });
+    clock.now += 31 * 60_000;
+    // The two never read come first; the ten already found waiting stay on the list without being read again this run.
+    const second = (await run()).result.replies;
+    expect(second).toMatchObject({ checked: 10, waiting: 12 });
+    const read = box.asked.filter(query => query.search).map(query => query.search);
+    expect(read.slice(10, 12)).toEqual(['thread:th-w10', 'thread:th-w11']);
+    expect(notifier.sent.at(-1).body).toContain('p11@agency11.org');
+  });
+
   it('tells the owner once when Instantly\'s events could not be subscribed three times in a row', async () => {
     const clock = { now: start };
     const failing = { async unibox() { return { items: [], next: null }; }, async webhooks() { throw Object.assign(new Error('down'), { code: 'instantly_unavailable' }); } };

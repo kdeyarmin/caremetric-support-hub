@@ -36,6 +36,14 @@ administrator leaves the page. The email's page shows sent, waiting, refused,
 unconfirmed and cancelled counts. *Stop sending* cancels every message not yet
 handed to SendGrid; messages already in flight finish.
 
+When the email service refuses ten messages in a row with none sent between
+them (a revoked key, an unverified sender, Amazon SES's AccessDenied), delivery
+stops. The messages it had claimed but not tried go back in the queue
+(`private.release_email_recipients`). After five minutes it tries one message at
+a time, doubling the wait up to two hours, until one is sent; then it carries on
+as before. While it is held the owner is alerted, as for any background job that
+fails three times in a row. A refused single address does not stop it.
+
 ## What every message contains
 
 Messages come from `CareMetric <support sender>` (Settings → Email; support@caremetric.ai), the one

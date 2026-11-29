@@ -18,6 +18,14 @@ export const bulkEmailActions = actions;
 // Each load request reads at most this many pages of 50 users; the page resumes until every directory is read.
 const pagesPerRequest = 10;
 const batchSize = 25, concurrency = 5, tickBudgetMs = 45000;
+/**
+ * Refusals in a row, with nothing sent between them, that mean the email service is refusing every message (a revoked key, an
+ * unverified sender, Amazon SES's AccessDenied) rather than one bad address. Each refusal was recorded as final, and the loop kept
+ * claiming, so a whole campaign was marked failed within minutes (Phase 1 review, batch 3, November 29, 2026). After a stop the
+ * delivery waits, then tries one message at a time until one is sent; the wait doubles from five minutes to two hours.
+ */
+const refusalStreak = 10, firstPauseMs = 5 * 60_000, longestPauseMs = 2 * 3600_000;
+export const bulkEmailReleaseFeature = 'support.bulk-email-release.v1';
 
 function reviewed(error) {
   if (error instanceof HttpError) return error;
@@ -102,7 +110,7 @@ function page(title, message, form) {
 <body><main><h1>${escape(title)}</h1><p>${escape(message)}</p>${form ? '<form method="post"><input type="hidden" name="List-Unsubscribe" value="One-Click"><button type="submit">Unsubscribe</button></form>' : ''}</main></body></html>`;
 }
 
-export function bulkEmail({ pool, delegations, mail, publicOrigin, postalAddress = '' }) {
+export function bulkEmail({ pool, delegations, mail, publicOrigin, postalAddress = '', features = new Set(), now = () => Date.now() }) {
   // The footer's postal address is a Hub setting (Settings → Email); it may be a function, read on each message.
   const postal = () => String(live(postalAddress) ?? '').trim();
   const admin = (sessionToken, sql, values = []) => withSession(pool, sessionToken, async db => (await db.query(sql, values)).rows[0].result).catch(error => { throw reviewed(error); });
@@ -115,12 +123,18 @@ export function bulkEmail({ pool, delegations, mail, publicOrigin, postalAddress
   const requirePostal = () => { if (!postal()) throw new HttpError(503, 'Add the mailing address first: Settings → Email → Mailing address in email footers. Every bulk email must carry it.'); };
   const unsubscribeUrl = token => `${publicOrigin}/api/email/unsubscribe/${token}`;
   let sending = null;
+  // After the email service refused everything: when to try again, and whether to try one message at a time (see refusalStreak).
+  // `refusing` holds from a stop until a message is sent or nothing is left to send, so every tick of the pause reports it and the
+  // guard's three failures in a row tell the owner.
+  let pausedUntil = 0, pauseMs = firstPauseMs, probing = false, refusing = false;
+  const canRelease = () => (features instanceof Set ? features.has(bulkEmailReleaseFeature) : Array.isArray(features) && features.includes(bulkEmailReleaseFeature));
 
   async function deliver(item) {
     const url = unsubscribeUrl(item.token);
     const message = { subject: item.subject, body: item.body, applications: item.applications, unsubscribeUrl: url, postalAddress: postal() };
     const outcome = await mail.send({ to: item.to, subject: item.subject, text: composeBulkEmail(message), html: bulkEmailHtml(message), unsubscribeUrl: url });
     await server('select private.finish_email_delivery($1,$2,$3) as result', [item.id, outcome.delivery, outcome.id]);
+    return outcome.delivery;
   }
 
   const service = {
@@ -176,16 +190,46 @@ export function bulkEmail({ pool, delegations, mail, publicOrigin, postalAddress
     tick() {
       sending ??= (async () => {
         const deadline = Date.now() + tickBudgetMs;
+        // What the delivery did, for the background job's guard: `stopped` when the email service refused everything (main.mjs).
+        const result = { sent: 0, failed: 0, stopped: false, released: 0 };
         try {
           await server('select private.email_housekeeping() as result', []);
           // Nothing is claimed while the mailing address is blank: queued messages wait for it, and housekeeping still runs.
-          while (mail?.configured && postal() && Date.now() < deadline) {
-            const batch = await server('select private.claim_email_batch($1) as result', [batchSize]);
-            if (!batch.length) break;
+          while (mail?.configured && postal() && Date.now() < deadline && now() >= pausedUntil) {
+            const batch = await server('select private.claim_email_batch($1) as result', [probing ? 1 : batchSize]);
+            if (!batch.length) { refusing = false; probing = false; pauseMs = firstPauseMs; break; }
             const queue = [...batch];
-            await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => { for (let item = queue.shift(); item; item = queue.shift()) await deliver(item); }));
+            const untried = [];
+            let streak = 0;
+            const release = canRelease();
+            await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+              for (let item = queue.shift(); item; item = queue.shift()) {
+                // Without the release (an older database), what was claimed is still tried, as before; only claiming stops.
+                if (result.stopped && release) { untried.push(item); continue; }
+                const delivery = await deliver(item);
+                if (delivery === 'failed') {
+                  result.failed += 1;
+                  streak += 1;
+                  if (streak >= (probing ? 1 : refusalStreak)) result.stopped = true;
+                } else {
+                  streak = 0;
+                  if (delivery === 'sent') result.sent += 1;
+                }
+              }
+            }));
+            if (result.stopped) {
+              if (untried.length) result.released = await server('select private.release_email_recipients($1::uuid[]) as result', [untried.map(item => item.id)]);
+              pausedUntil = now() + pauseMs;
+              pauseMs = Math.min(pauseMs * 2, longestPauseMs);
+              probing = true;
+              refusing = true;
+              break;
+            }
+            if (result.sent) { probing = false; refusing = false; pauseMs = firstPauseMs; }
           }
         } finally { sending = null; }
+        result.stopped = refusing;
+        return result;
       })();
       return sending;
     },
