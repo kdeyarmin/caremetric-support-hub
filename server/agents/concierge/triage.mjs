@@ -35,6 +35,7 @@ import { conciergeSettings } from './settings.mjs';
 import { replyBody } from './templates.mjs';
 import { live } from '../../live.mjs';
 import { delivered } from '../notify.mjs';
+import { routineNoAction, ownerException } from './resolution.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const dailyEmailCap = 20;
@@ -99,7 +100,7 @@ function skipReason(snapshot, payload, settings, { alertTexts = false } = {}) {
  * `drafting` is `{ model, guides }` when customer text may go to the model (the owner's explicit switch, a model key
  * and the guide library), and null otherwise, which keeps the handler exactly as it is without a model.
  */
-export function triageHandler({ store, notifier, drafting: draftingOption = null, answers = false, sales = false, truth = false, firstReplies = false, acknowledge = () => false, log = line => console.warn(line) }) {
+export function triageHandler({ store, notifier, drafting: draftingOption = null, answers = false, sales = false, truth = false, firstReplies = false, resolutionFirst = false, acknowledge = () => false, log = line => console.warn(line) }) {
   // `drafting` may be a function (the owner's switch in Settings), read once per message.
   // Whether this alert has been tried before in a channel: its key already has a row there. A refused try counts toward the caps like any
   // other, so a retry has to resume the alert under its own key and channels instead of being judged by the caps again, which would turn it
@@ -278,12 +279,25 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     // quieter than a warning, and nothing is offered to the customer or sent to the model for it: not even one that opens like an
     // automatic reply, because its unread end could hold anything.
     const unread = inbound.body.length >= readChars;
-    if (severity === null && !unread) return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference } };
+    const actsForResolution = resolutionFirst && task.agent?.autonomy === 'act';
+    if (severity === null && !unread) {
+      if (!actsForResolution) return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference } };
+      if (routineNoAction({ snapshot, body: inbound.body, category: ruleCategory, reasons, flagged: screen.flagged, unread })) {
+        await recordRun({ store, log }, task, { promptVersion: 'rules.1', summary: `CM-${snapshot.reference}: verified routine automatic reply; no response required.` });
+        return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference, resolution: 'no_action' } };
+      }
+      // Delivery failures, uncertain machine mail and sensitive automatic notices must not silently disappear.
+      severity = 'warning';
+    }
     if (severity === null || (unread && severityRank[severity] < severityRank.warning)) severity = 'warning';
 
     const minutes = minutesBetween(inbound.at, now());
     const alert = alertWords({ category: ruleCategory, phi: screen.flagged, severity, channel: snapshot.channel, productSlug: snapshot.productSlug, reference: snapshot.reference, minutes, unread });
-    const delivery = await tellOwner({ task, snapshot, payload, words: alert, severity, now });
+    // An acting team tries to resolve a routine message before asking the owner. Urgent, sensitive,
+    // truncated and unsupported-channel messages retain their immediate existing safety path.
+    const deferOwner = actsForResolution && severity !== 'urgent' && !screen.flagged && !unread && settings.channels.includes(snapshot.channel);
+    let ownerAlerted = !deferOwner;
+    const delivery = ownerAlerted ? await tellOwner({ task, snapshot, payload, words: alert, severity, now }) : [];
 
     // A text while texts are not triaged: the owner has the alert, and nothing is offered back by text.
     if (!settings.channels.includes(snapshot.channel)) {
@@ -341,13 +355,25 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
       const reread = decide({ category, phi, urgent: asked.urgent === true }).severity;
       if (severityRank[reread] > severityRank[severity]) {
         const louder = alertWords({ category, phi, severity: reread, channel: snapshot.channel, productSlug: snapshot.productSlug, reference: snapshot.reference, minutes, source: 'model' });
-        delivery.push(...(await tellOwner({ task, snapshot, payload, words: louder, severity: reread, now })));
+        if (!deferOwner || reread === 'urgent' || phi) {
+          delivery.push(...(await tellOwner({ task, snapshot, payload, words: louder, severity: reread, now })));
+          ownerAlerted = true;
+        }
         severity = reread;
       }
     }
 
     // A model that declined saw something its provider objected to: a person should read it, so nothing is offered automatically.
     const proposal = asked?.state === 'refused' ? { reply: 'model_refused' } : await proposeReply({ task, snapshot, category, phi, unread, draft: asked?.draft ?? null, productSlug: product.slug });
+    // An approved answer is queued, not delivered yet. The overdue watcher reports stalled delivery.
+    // An acknowledgment alone is not a resolution; missing guidance or required authority is a specific exception.
+    if (deferOwner && !ownerAlerted && proposal.reply !== 'answer_approved' && proposal.reply !== 'already_proposed') {
+      const reason = ownerException({ reply: proposal.reply, draft: asked?.state, category, channel: snapshot.channel,
+        senderVerified: snapshot.senderVerified, template: proposal.template });
+      const words = { subject: `CM-${snapshot.reference}: AI workforce needs a decision`,
+        body: `The Support Concierge reviewed CM-${snapshot.reference}. ${reason} Open the AI team or Communications for this specific exception; routine messages remain the team's responsibility.` };
+      delivery.push(...(await tellOwner({ task, snapshot, payload, words, severity, now })));
+    }
     // An answer waits like a reply: for the owner during the supervised week, or for the drain that sends it once approved on its own.
     const proposed = ['proposed', 'already_proposed', 'answer_proposed', 'answer_approved', 'acknowledgment_approved'].includes(proposal.reply);
     const proposedWords = proposal.reply === 'answer_approved' ? 'drafted answer approved to send'
@@ -365,6 +391,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
       result: {
         outcome: 'alerted', reference: snapshot.reference, channel: snapshot.channel, product: snapshot.productSlug ?? null, category, phi,
         severity, delivery, reply: proposal.reply, ...(proposal.template ? { template: proposal.template } : {}), screen: screen.kinds, rules: reasons,
+        ...(actsForResolution ? { resolution: proposal.reply === 'answer_approved' || proposal.reply === 'already_proposed' ? 'queued' : 'exception' } : {}),
         ...(unread ? { unread: true } : {}), ...inferred,
         ...(asked ? { draft: asked.state, ...(asked.reason ? { draftReason: asked.reason } : {}) } : {}),
       },
