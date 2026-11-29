@@ -203,12 +203,12 @@ describe('answering on its own once handed over', () => {
     expect(harness.sent[0].subject).toBe('Reply drafted for CM-2048, a CareMetric CareBase prospect');
   });
 
-  it('tells the owner it answered on its own when "Sales answers" is handed over', async () => {
+  it('reports approval rather than delivery when "Sales answers" is handed over', async () => {
     const harness = fixture({ model: modelOf(withGuide), answers: true, guides, status: 'auto_approved' });
     const outcome = await harness.run();
     expect(outcome).toMatchObject({ status: 'awaiting_approval', result: { outcome: 'proposed', reply: 'drafted' } });
-    expect(harness.sent[0]).toMatchObject({ subject: 'Answered CM-2048, a CareMetric CareBase prospect' });
-    expect(harness.sent[0].body).toContain('on its own');
+    expect(harness.sent[0]).toMatchObject({ subject: 'Answer approved to send for CM-2048, a CareMetric CareBase prospect' });
+    expect(harness.sent[0].body).toContain('Delivery is still pending.');
     expect(harness.store.finishRun.mock.calls[0][3]).toContain('answer approved to send');
   });
 
