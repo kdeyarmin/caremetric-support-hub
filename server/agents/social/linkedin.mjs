@@ -100,7 +100,7 @@ export function linkedinClient({
   const apiVersion = /^20\d{4}$/.test(version) ? version : '202609';
   // One credential per LinkedIn app: the Page's, and the ad account's when it has an app of its own.
   const credential = (value, refresh, id, secret) => ({
-    id, secret,
+    id, secret, renewing: null,
     current: typeof value === 'string' && value.length >= 20 ? value : '',
     refresh: typeof refresh === 'string' && refresh.length >= 20 && id && secret ? { refresh, id, secret } : null,
   });
@@ -138,7 +138,7 @@ export function linkedinClient({
   const bounded = async response => (await readBytes(response, readLimit)).toString('utf8');
   const timeout = signal => (signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs));
 
-  async function renew(auth, signal) {
+  async function requestRenewal(auth, signal) {
     if (!auth.refresh) return false;
     let response;
     try {
@@ -153,6 +153,15 @@ export function linkedinClient({
     return true;
   }
 
+  // Reads and token introspection can discover the same expired token concurrently.
+  // Share a renewal and reuse a newer token when another request has already replaced it.
+  async function renew(auth, signal, rejected = auth.current) {
+    if (auth.current && auth.current !== rejected) return true;
+    if (!auth.refresh) return false;
+    if (!auth.renewing) auth.renewing = requestRenewal(auth, signal).finally(() => { auth.renewing = null; });
+    return auth.renewing;
+  }
+
   /**
    * One call. `path` is built here from validated ids only; `query` is LinkedIn's Rest.li query string, already encoded. `auth` is the
    * Page's credential unless the call is for the ad account.
@@ -160,11 +169,12 @@ export function linkedinClient({
   async function call(method, path, { query = '', body = null, headers = {}, signal, retried = false, auth = pageAuth } = {}) {
     if (!auth.current && !(await renew(auth, signal))) throw failure('linkedin_not_configured');
     const url = `${api}/${path}${query ? `?${query}` : ''}`;
+    const usedToken = auth.current;
     let response;
     try {
       response = await fetchImpl(url, {
         method, redirect: 'error',
-        headers: { Authorization: `Bearer ${auth.current}`, 'LinkedIn-Version': apiVersion, 'X-Restli-Protocol-Version': '2.0.0', Accept: 'application/json',
+        headers: { Authorization: `Bearer ${usedToken}`, 'LinkedIn-Version': apiVersion, 'X-Restli-Protocol-Version': '2.0.0', Accept: 'application/json',
           ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
         ...(body ? { body: JSON.stringify(body) } : {}),
         signal: timeout(signal),
@@ -176,7 +186,7 @@ export function linkedinClient({
     if (response.status === 401 && !retried && auth.refresh) {
       // LinkedIn did not act on a request it refused as unauthorised, so it is safe to send again once with a renewed token.
       await response.body?.cancel?.().catch(() => {});
-      if (await renew(auth, signal)) return call(method, path, { query, body, headers, signal, retried: true, auth });
+      if (await renew(auth, signal, usedToken)) return call(method, path, { query, body, headers, signal, retried: true, auth });
       throw failure('linkedin_token_invalid');
     }
     let text;
@@ -381,23 +391,27 @@ export function linkedinClient({
     },
 
     /** OAuth token introspection is read-only; never return a token, secret, or raw provider response. */
-    async adTokenStatus({ signal } = {}) {
+    async adTokenStatus({ signal, retried = false } = {}) {
       needAds();
       if (!adsAuth.id || !adsAuth.secret) return { verified: false, reason: 'app_credentials_missing' };
       if (!adsAuth.current && !(await renew(adsAuth, signal))) throw failure('linkedin_token_invalid');
+      const usedToken = adsAuth.current;
       let response;
       try {
         response = await fetchImpl('https://www.linkedin.com/oauth/v2/introspectToken', {
           method: 'POST', redirect: 'error',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-          body: new URLSearchParams({ token: adsAuth.current, client_id: adsAuth.id, client_secret: adsAuth.secret }).toString(),
+          body: new URLSearchParams({ token: usedToken, client_id: adsAuth.id, client_secret: adsAuth.secret }).toString(),
           signal: timeout(signal),
         });
       } catch { return { verified: false, reason: 'introspection_unavailable' }; }
       let data;
       try { data = JSON.parse(await bounded(response)); } catch { return { verified: false, reason: 'introspection_unavailable' }; }
       if (!response.ok || typeof data?.active !== 'boolean') return { verified: false, reason: 'introspection_unavailable' };
-      if (!data.active || (data.client_id && data.client_id !== adsAuth.id)) return { verified: true, active: false, canWrite: false, canReport: false };
+      if (!data.active || (data.client_id && data.client_id !== adsAuth.id)) {
+        if (!retried && await renew(adsAuth, signal, usedToken)) return client.adTokenStatus({ signal, retried: true });
+        return { verified: true, active: false, canWrite: false, canReport: false };
+      }
       const scopes = typeof data.scope === 'string' ? data.scope.split(/[,\s]+/) : [];
       return { verified: true, active: true, canWrite: scopes.includes('rw_ads'), canReport: scopes.includes('r_ads_reporting') };
     },
@@ -597,7 +611,7 @@ export function linkedinClient({
       const campaign = await call('POST', `adAccounts/${account}/adCampaigns`, { signal, auth: adsAuth, body: {
         account: accountUrn, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`, associatedEntity: org,
         name: name.slice(0, 100), status: 'DRAFT', type: 'SPONSORED_UPDATES',
-        objectiveType: 'WEBSITE_VISIT', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', dailyBudget: { amount, currencyCode: currency },
+        objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', dailyBudget: { amount, currencyCode: currency },
         locale: { country: 'US', language: 'en' }, offsiteDeliveryEnabled: false, runSchedule,
         targetingCriteria: { include: { and: [
           { or: { 'urn:li:adTargetingFacet:locations': locations } },
