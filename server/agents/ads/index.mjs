@@ -28,7 +28,7 @@ import { linkTags, taggedUrl, sameAdDestination } from '../links.mjs';
 import { playbookFor } from '../../growth/playbook.mjs';
 import { adCopyFromCreative, adImagePlacements } from '../social/content.mjs';
 import { socialExecutors } from '../social/executor.mjs';
-import { linkedinPaidIdentity } from '../social/linkedin.mjs';
+import { intelExecutiveMarketingAudience, linkedinPaidIdentity } from '../social/linkedin.mjs';
 import { termsHold } from '../creative/compliance.mjs';
 import { handoverDeclared, trustedWith } from '../handover.mjs';
 import { delivered } from '../notify.mjs';
@@ -485,7 +485,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
             const where = statesWords();
             // Intel's free county report serves every kind of organization (2026-11-19), so no product's audience is narrowed to agencies.
             const audience = platform === 'meta' ? `your website visitors (Custom Audience ${config().metaAudienceId}) in ${where}`
-              : `people in ${where} in Hospitals and Health Care, manager level or above (upload the roster company list in Campaign Manager to narrow it further)`;
+              : isolated ? `people in ${where} in Hospitals and Health Care who are Directors, VPs, CxOs, Partners or Owners OR work in Marketing or Business Development; no audience expansion or offsite delivery` 
+                : `people in ${where} in Hospitals and Health Care, manager level or above (upload the roster company list in Campaign Manager to narrow it further)`;
             const ad = slot.firstAd;
             const how = !onItsOwn(kind)
               ? `It is created ${pausedWords[platform]}: nothing runs or spends until you start it. It starts with no ads: add its first ad in ${managers[platform]} (your approved creative is on the Creative screen). Once an ad is running in it, the team's daily ad review can propose more.${flightNote(slot)}`
@@ -495,7 +496,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
             action = await store.proposeAction({ taskId: task.id, kind, targetKind: 'social_item', targetId,
               preview: `New ${platformNames[platform]} campaign for ${productNames[product]}: ${name}.\n\n${budgetLine(slot, daily)}\nAudience: ${audience}.${leftOutNote()}\nGoal: visits to ${page.label} (${link}).\n\n${how}`.slice(0, 6000),
               input: { platform, product, name, dailyBudgetCents: daily, ...(platform === 'meta' ? { audienceId: config().metaAudienceId } : {}),
-                ...(platform === 'linkedin' && config().linkedinIntelIdentity ? { linkedinPaidIdentity: config().linkedinIntelIdentity } : {}), link, ...(onItsOwn(kind) && ad ? { firstAd: ad } : {}),
+                ...(platform === 'linkedin' && config().linkedinIntelIdentity ? { linkedinPaidIdentity: config().linkedinIntelIdentity } : {}),
+                ...(isolated && platform === 'linkedin' ? { linkedinAudience: intelExecutiveMarketingAudience } : {}), link, ...(onItsOwn(kind) && ad ? { firstAd: ad } : {}),
                 ...(slot.flight ? { flightDays: slot.flight.days } : {}) } })
               .catch(error => { if (error?.code === '42501') return null; throw error; });
           } else {
@@ -699,6 +701,11 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         // A flight runs its own days (never past the month); any other campaign to the month's end.
         const left = campaignWindow(moment, input.flightDays ?? null);
         if (monthLeft(moment).days < 2) return fallback('month_ending');
+        if (decemberLinkedIn(moment)) {
+          if (typeof client.verifyIntelAudience !== 'function') throw failure('december_linkedin_preflight');
+          const audience = await client.verifyIntelAudience(located());
+          if (audience?.audience !== intelExecutiveMarketingAudience || !Number.isSafeInteger(audience.total) || audience.total < 300) throw failure('linkedin_audience_too_small_or_unverified');
+        }
         const reservation = await reserve(execution, input.dailyBudgetCents, platform, left.days);
         if (!reservation?.reserved) return fallback(/^[a-z][a-z_]{0,59}$/.test(reservation?.reason ?? '') ? reservation.reason : 'not_reserved');
         const daily = reservation.dailyBudgetCents;
@@ -716,7 +723,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           created = await (platform === 'meta'
             ? meta.createCampaign({ name: input.name, dailyBudgetCents: daily, lifetimeBudgetCents: total, audienceId: input.audienceId, startAt: moment.toISOString(), endAt: left.endsAt.toISOString(), ...located() })
             : linkedin.createCampaign({ name: input.name, dailyBudgetCents: daily, totalBudgetCents: total, startAt: new Date(moment.getTime() + 3_600_000).toISOString(), endAt: left.endsAt.toISOString(), ...located(),
-              ...(input.linkedinPaidIdentity ? { expectedPaidIdentity: input.linkedinPaidIdentity } : {}) }));
+              ...(input.linkedinPaidIdentity ? { expectedPaidIdentity: input.linkedinPaidIdentity } : {}),
+              ...(input.linkedinAudience ? { audience: input.linkedinAudience } : {}) }));
         } catch (error) {
           // Paused, or not there at all: nothing can spend, so its share of the month is given back.
           // In this test any ambiguous or partial create must be reconciled before another attempt.
@@ -737,7 +745,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           return { created: true, ...created, launched: false, reason: codeOf(error) };
         }
         try {
-          await client.startCampaign({ ...created, ...(input.linkedinPaidIdentity ? { expectedPaidIdentity: input.linkedinPaidIdentity } : {}) });
+          await client.startCampaign({ ...created, ...(input.linkedinPaidIdentity ? { expectedPaidIdentity: input.linkedinPaidIdentity } : {}),
+            ...(input.linkedinAudience ? { audience: input.linkedinAudience, ...located() } : {}) });
         } catch (error) {
           // The campaign and its ad exist; whether it started is not known for certain. Its budget and end date bound it either way, so its
           // share stays reserved.
@@ -819,7 +828,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           const input = execution.input ?? {};
           const automatic = execution.autoApproved === true;
           if (automatic && !(await trusted(execution))) throw failure('approval_required');
-          if (decemberLinkedIn(now()) && (!automatic || execution.targetId !== decemberTarget || !input.firstAd)) throw failure('december_linkedin_preflight');
+          if (decemberLinkedIn(now()) && (!automatic || execution.targetId !== decemberTarget || !input.firstAd || input.linkedinAudience !== intelExecutiveMarketingAudience)) throw failure('december_linkedin_preflight');
+          if (!decemberLinkedIn(now()) && (execution.targetId === decemberTarget || input.linkedinAudience !== undefined)) throw failure('december_linkedin_preflight');
           const allowed = allowedFor(input.platform, input);
           if (!allowed || !Number.isSafeInteger(input.dailyBudgetCents) || input.dailyBudgetCents < (leastDailyCents[input.platform] ?? 500) || input.dailyBudgetCents > allowed) throw failure('budget_changed');
           // A flight is created with its last day, so it ends on its own even when it is started later (it then runs fewer days, never more).
