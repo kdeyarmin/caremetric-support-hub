@@ -36,7 +36,7 @@
  */
 import { screenIdentifiers } from '../concierge/screen.mjs';
 import { catalogNumbers } from '../content/features.mjs';
-import { factSheetText, factsRevision } from '../content/facts.mjs';
+import { factSheetText, factsRevision, intelOfferMismatch } from '../content/facts.mjs';
 import { allowedNumbers, longestSentence, normalizeTerms, textProblems, unclearCopy } from '../content/validate.mjs';
 import { productAmounts } from '../../growth/draft.mjs';
 import { offersMeeting, playbookFor, playbookText } from '../../growth/playbook.mjs';
@@ -118,7 +118,7 @@ const factSheetCodes = {
   contact_detail: 'carries an email address or phone number', personal_information: 'appears to carry personal information',
   trial_terms: 'says the Intel trial needs a credit card to start (it needs none; a card added before it ends keeps the plan)',
   public_data: 'calls Intel\'s data public (name the source instead: Medicare data, CMS ratings)',
-  retired_offer: 'offers CareMetric Intel the Founders Sale (Intel has founding member pricing instead)',
+  retired_offer: 'states superseded or unverified Intel introductory pricing',
 };
 
 /**
@@ -164,7 +164,9 @@ function offerFindings({ product, raw, text, offerCode = null }) {
   }
   if (codeEntry.test(text)) findings.push(block('offer_mismatch', 'It asks people to enter a code, but the Founders Sale is applied automatically when paid service starts.'));
   if (urgency.test(text)) findings.push(block('offer_mismatch', 'It claims a deadline or limited availability the offer does not have.'));
-  if (offerMention.test(text)) {
+  if (product === 'caremetric-intel' || product === 'intel') {
+    if (intelOfferMismatch(text)) findings.push(block('offer_mismatch', 'Intel introductory terms must match the verified fixed-rate catalog.'));
+  } else if (offerMention.test(text)) {
     const named = offer ?? liveOffers.FOUNDERS75;
     if (!named.products.includes(product)) findings.push(block('offer_mismatch', `The ${named.name} does not apply to this product.`));
     for (const match of text.matchAll(/(\d{1,3})\s?%\s+off\b/gi)) {
