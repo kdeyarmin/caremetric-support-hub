@@ -12,6 +12,7 @@
 import { transaction } from './sms-auth.mjs';
 
 export const unansweredFeature = 'support.unanswered-reminders.v1';
+export const resolutionFeature = 'platform.agents.communications-resolution.v1';
 export const waitingEveryMs = 30 * 60_000;
 export const listedAtMost = 10;
 export const defaultWaitHours = 8;
@@ -27,6 +28,8 @@ const easternHour = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_Yo
 export function waitingStore(pool) {
   return {
     waiting: (hours, limit) => transaction(pool, db => db.query('select private.communications_waiting($1, $2) as result', [hours, limit])
+      .then(result => result.rows[0].result)),
+    resolutionWaiting: (hours, limit) => transaction(pool, db => db.query('select private.communications_resolution_waiting($1, $2) as result', [hours, limit])
       .then(result => result.rows[0].result)),
   };
 }
@@ -44,6 +47,27 @@ export function waitingReminder(answer, { now = Date.now(), waitHours = defaultW
   const lines = oldest.map(item => `- #${item.reference}, ${channelNames[item.channel] ?? 'message'}, waiting since ${eastern.format(new Date(item.receivedAt))}`);
   const subject = count === 1 ? 'A customer message is waiting for an answer' : `${count} customer messages are waiting for an answer`;
   const newest = Date.parse(answer?.newest ?? '');
+  if (Number.isInteger(answer?.ownerCount) && Number.isInteger(answer?.workforceCount)) {
+    const reasons = {
+      previously_rejected: 'prior response rejected; not replayed', approval_expired: 'previous approval expired',
+      delivery_uncertain: 'delivery uncertain; reconcile before sending', delivery_failed: 'delivery failed',
+      approval_required: 'specific approval required', workforce_disabled: 'workforce not authorized or running',
+      workforce_processing: 'AI processing or awaiting confirmed delivery', workforce_recovery: 'AI recovery queued for review',
+      sender_unverified: 'sender verification missing', knowledge_or_draft_blocker: 'knowledge or drafting blocker',
+      business_notice_review: 'business notice requires classification', channel_review: 'response channel needs authorization',
+      untriaged: 'no completed triage', automatic_notice_review: 'automatic notice not verified as no-action',
+      unresolved_exception: 'no safe substantive response recorded',
+    };
+    const owner = answer.ownerCount;
+    const team = answer.workforceCount;
+    const title = owner === 0 ? 'AI workforce communications update' : `${owner} communications exceptions need review`;
+    const details = oldest.map(item => `- #${item.reference}, ${channelNames[item.channel] ?? 'message'}, ${reasons[item.reason] ?? 'unclassified resolution state'} (since ${eastern.format(new Date(item.receivedAt))})`);
+    return {
+      severity: owner > 0 ? 'warning' : 'info', attention: owner > 0 ? 'decision' : 'update', subject: title,
+      body: `The AI workforce owns routine communications. ${team} are in processing or recovery; ${owner} have a recorded exception. Only review the specific exceptions for which your authorization or help is required. An acknowledgment or generic note is not a completed answer.\n\n${details.join('\n')}${count > oldest.length ? `\n\n…and ${count - oldest.length} more.` : ''}`,
+      dedupeKey: `communications-waiting:${easternDay.format(new Date(now))}:${Number.isFinite(newest) ? new Date(newest).toISOString() : count}`,
+    };
+  }
   return {
     severity: 'warning', attention: 'now', subject,
     body: `${subject}, ${waitHours} hours or more after it came in, with no reply or note after it. Answer each in Communications (or close the ones that need no answer, such as automatic mail); an answer, a note or closing it takes it off this list.\n\n${lines.join('\n')}${count > oldest.length ? `\n\n…and ${count - oldest.length} more, newer.` : ''}`,
@@ -77,7 +101,9 @@ export function communicationsWaiting({ store, features = null, notify = null, w
       const at = now();
       const hour = Number(easternHour.format(new Date(at)));
       if (hour < reminderHours.from || hour >= reminderHours.until) return { skipped: 'quiet_hours' };
-      const answer = await store.waiting(hours, listedAtMost);
+      const useResolution = features?.has?.(resolutionFeature) === true;
+      if (useResolution && typeof store.resolutionWaiting !== 'function') throw new Error('Communications resolution is declared but unavailable.');
+      const answer = useResolution ? await store.resolutionWaiting(hours, listedAtMost) : await store.waiting(hours, listedAtMost);
       const reminder = waitingReminder(answer, { now: at, waitHours: hours });
       const waiting = Number(answer?.count) || 0;
       if (!reminder) return { waiting, reminded: false };
