@@ -17,7 +17,7 @@ describe('the fact sheet', () => {
     expect(allowedAmounts).not.toContain('$499'); // Intel prices are held until a verified provider catalog is loaded.
     for (const amount of allowedAmounts) expect(doc, amount).toContain(amount);
     for (const percent of allowedPercents) expect(doc, percent).toContain(percent);
-    expect(allowedPercents).toEqual(['17%', '75%']);
+    expect(allowedPercents).toEqual(['75%']); // The Intel annual saving is held until its catalog is verified.
     expect(products.carebase.trialDays).toBe(30);
     expect(doc).toContain('a **30-day** free trial');
     expect(products.intel.trialDays).toBe(30);

@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {planFixedRollout,verifyFixedRollout,activateFixedRollout,reconcileExistingFixedTrial,reconcileFixedRolloutTrials} from './intel-fixed-rollout.mjs';
+import {planFixedRollout,activateFixedRollout,reconcileExistingFixedTrial,reconcileFixedRolloutTrials} from './intel-fixed-rollout.mjs';
 import {fixedCouponId} from './intel-fixed-intro.mjs';
 const app='caremetric-intel',tenant='c1b3bfe9-b62e-4986-bda5-89e6db2d5e30';
 const version='0123456789abcdef';

@@ -1,0 +1,46 @@
+name: Intel Stripe test-clock release evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/intel-fixed-intro.mjs'
+      - 'server/intel-fixed-rollout.mjs'
+      - 'scripts/verify-intel-stripe-test-clocks.mjs'
+      - '.github/workflows/intel-stripe-test-clocks.yml'
+permissions:
+  contents: read
+jobs:
+  provider:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/intel-authoritative-pricing-catalog')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Require dedicated test-mode Stripe credential
+        env:
+          STRIPE_INTEL_TEST_KEY: ${{ secrets.STRIPE_INTEL_TEST_KEY }}
+        run: |
+          if [ -z "$STRIPE_INTEL_TEST_KEY" ]; then
+            echo "::error::Stripe test-clock release evidence is blocked: configure STRIPE_INTEL_TEST_KEY in repository Actions secrets (test mode only)."
+            exit 1
+          fi
+          case "$STRIPE_INTEL_TEST_KEY" in
+            sk_test_*|rk_test_*) ;;
+            *) echo "::error::Only a Stripe TEST-mode key is permitted"; exit 1 ;;
+          esac
+      - run: npm ci
+      - name: Verify all six introductory and renewal scenarios
+        env:
+          STRIPE_INTEL_TEST_KEY: ${{ secrets.STRIPE_INTEL_TEST_KEY }}
+          STRIPE_INTEL_TEST_ACCOUNT: ${{ vars.STRIPE_INTEL_TEST_ACCOUNT }}
+        run: node scripts/verify-intel-stripe-test-clocks.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intel-stripe-test-clock-receipt
+          path: intel-stripe-test-clock-receipt.json
+          if-no-files-found: error

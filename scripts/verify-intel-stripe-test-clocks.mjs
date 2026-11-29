@@ -37,13 +37,6 @@ async function planProduct(plan){
   const p=await post('/v1/products',{name:'TEST Intel '+plan+' '+run,metadata:{...tag,kind:'plan',entitlement:plan}},'product-'+plan);
   assert.equal(p.livemode,false);testObjects.push(p.id);return p.id;
 }
-async function trialInvoice(sub,customer,periodStart){
-  return until(async()=>{
-    const invoices=await stripe.list('/v1/invoices',{customer,subscription:sub},1000);
-    if(invoices.truncated)throw Error('Incomplete invoice history');
-    return invoices.find(i=>i.billing_reason==='subscription_cycle'&&i.subtotal>0&&i.period_end>=periodStart);
-  },v=>Boolean(v),'first paid or renewal invoice');
-}
 // A paid service interval comes from the actual provider line, not approximate
 // 30-day arithmetic. This also handles month-end and leap-year anchors.
 async function positivePlanLine(invoice,price){

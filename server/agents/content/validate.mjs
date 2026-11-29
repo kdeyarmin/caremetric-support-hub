@@ -306,7 +306,11 @@ export const callsDataPublic = (product, words) => (product === 'caremetric-inte
 export function textProblems(value, { product = null, numbers = null, percents = null } = {}) {
   const text = String(value ?? '');
   const reasons = new Set();
-  if (amountsIn(text).some(amount => !sheet().amounts.has(amount))) reasons.add('unlisted_price');
+  // Intel's product-specific rates cannot be inferred from another application's
+  // dollar amounts while its own provider catalog is unverified.
+  const intelOnly = product === 'intel' || product === 'caremetric-intel';
+  const allowed = intelOnly ? new Set([...products.intel.pricing,...products.intel.offers].flatMap(amountsIn)) : sheet().amounts;
+  if (amountsIn(text).some(amount => !allowed.has(amount))) reasons.add('unlisted_price');
   if (percentsIn(text).some(percent => !sheet().percents.has(percent) && !percents?.has(percent))) reasons.add('unlisted_number');
   if (numbers && numbersIn(text).some(pair => !numbers.has(pair))) reasons.add('unlisted_number');
   for (const [code, pattern] of claimRules) if (pattern.test(text)) reasons.add(code);
