@@ -49,7 +49,7 @@ export function builtInHandlers({ store, notifier, model = null }, {
     ...growthHandlers({ store, notifier, publicOrigin, features, leadSecrets, fetchImpl, log, inboundFollowup }),
     ...importHandlers({ communications }),
     ...conciergeHandlers({ store, notifier, features, log, model, guides, customerTextToAi, autoAcknowledge }),
-    ...communicationReviewHandlers({ store, notifier, features, targets, fetchImpl, log }),
+    ...communicationReviewHandlers({ store, notifier, features, targets, fetchImpl, guides, log }),
     ...contentHandlers({ store, notifier, model, features, marketed, log, feed, rosterStates, countyTopics: contentCountyTopics, searchConsoleSites, fetchImpl }),
     ...autonomyHandlers({ store, notifier, publicOrigin, features, log }),
   };
