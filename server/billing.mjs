@@ -5,7 +5,7 @@ import { billingCommandSchema, localBillingActions, entitlementRequestSchema, us
 import { customerBillingWorkspace } from '../src/billing/customerBillingProtocol.ts';
 import { stripeClient, StripeError, STRIPE_ACCOUNT_ID, verifyStripeSignature, eventTarget, retrievePaths, normalizers, withAllSubscriptionItems } from './stripe.mjs';
 import { customerBillingService } from './customer-billing.mjs';
-import { createIntelFixedIntro, fixedOfferMetadata, fixedActive, reconcileFixedIntroInvoice } from './intel-fixed-intro.mjs';
+import { createIntelFixedIntro, fixedOfferMetadata, fixedActive, reconcileFixedIntroInvoice, confirmedTrialIntroAgreement } from './intel-fixed-intro.mjs';
 import { planFixedRollout, verifyFixedRollout, activateFixedRollout, reconcileFixedRolloutTrials } from './intel-fixed-rollout.mjs';
 import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowLoaded, foundersFollowProducts, foundersMetadata } from './founders-sale.mjs';
 import { FOR_PLAN_KEY, appCatalogSources, deterministicKey, parseAppCatalog, planCatalogSync } from './app-catalog-sync.mjs';
@@ -863,6 +863,12 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
     });
     if (answer.app === 'caremetric-intel' && answer.status === 'trialing' && answer.entitled) {
       answer.payment_method_on_file = await trialCardAnswer(answer);
+      if (fixedIntro.enabled()) {
+        try {
+          const agreement = await confirmedTrialIntroAgreement(await stripe(),answer,Math.floor(now()/1000));
+          if (agreement) answer.introductory_agreement = agreement;
+        } catch { log.warn('Intel introductory agreement could not be confirmed; omitting pricing promise.'); }
+      }
     }
     return answer;
   }

@@ -47,6 +47,30 @@ export function fixedSubscriptionOffer(sub) {
   return { ...rate, ...paidYear(start) };
 }
 
+/** Read-only confirmation for Intel's authenticated entitlement response.
+ * Never infer an organization's commercial agreement from trial status alone.
+ * Stripe object IDs and metadata stay in the Hub. Missing, ambiguous, stale
+ * or unverified agreements are intentionally omitted from the response. */
+export async function confirmedTrialIntroAgreement(live, entitlement, nowSeconds) {
+  if (entitlement.app!==APP || entitlement.status!=='trialing' || !entitlement.entitled || !entitlement.tenant_id) return null;
+  const plans=(entitlement.products??[]).filter(p=>p.kind==='plan'&&p.status==='trialing');
+  if(plans.length!==1 || !/^sub_[A-Za-z0-9_]+$/.test(plans[0].subscription??'')) return null;
+  const sub=await withAllSubscriptionItems(live,await live.get('/v1/subscriptions/'+plans[0].subscription,{expand:['discounts']}));
+  if(sub.id!==plans[0].subscription || sub.status!=='trialing' || sub.metadata?.hub_tenant_id!==entitlement.tenant_id ||
+    sub.cancel_at_period_end || sub.cancel_at || sub.schedule || discounts(sub).length) return null;
+  const rate=fixedSubscriptionOffer(sub);
+  if(!rate || rate.origin!=='trial' || rate.start!==sub.trial_end || rate.start<=nowSeconds || rate.plan!==plans[0].key) return null;
+  const base=sub.items.data.filter(i=>ref(i.price)===rate.price);
+  if(base.length!==1 || base[0].quantity!==1) return null;
+  const price=await live.get('/v1/prices/'+rate.price);
+  if(!price.active || ref(price.product)!==rate.product || price.unit_amount!==rate.regular_cents ||
+    price.currency!=='usd' || price.recurring?.interval!==rate.interval || price.recurring?.interval_count!==1) return null;
+  await verifyFixedCoupon(live,rate);
+  if(!await fixedHistoryEligible(live,ref(sub.customer),{tenant:entitlement.tenant_id,ownSubscription:sub.id})) return null;
+  return {kind:KIND,plan:rate.plan,interval:rate.interval,introductory_cents:rate.introductory_cents,
+    regular_cents:rate.regular_cents,duration_months:12,starts_at:rate.start,ends_at:rate.end};
+}
+
 export function fixedActive(sub, nowSeconds) {
   const offer = fixedSubscriptionOffer(sub);
   return offer && nowSeconds < offer.end ? offer : null;

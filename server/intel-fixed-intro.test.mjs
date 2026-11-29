@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { bindFixedRates, createIntelFixedIntro, fixedCouponId, fixedOfferMetadata, fixedQuote, fixedHistoryEligible, fixedSubscriptionOffer, paidYear, reconcileFixedIntroInvoice } from './intel-fixed-intro.mjs';
+import { bindFixedRates, createIntelFixedIntro, fixedCouponId, fixedOfferMetadata, fixedQuote, fixedHistoryEligible, fixedSubscriptionOffer, paidYear, reconcileFixedIntroInvoice, confirmedTrialIntroAgreement } from './intel-fixed-intro.mjs';
 
 const app = 'caremetric-intel', tenant = 'c1b3bfe9-b62e-4986-bda5-89e6db2d5e30';
 const catalog = {app, version:'0123456789abcdef', founding_offer:{kind:'fixed_introductory_rate', rates:[
@@ -85,6 +85,19 @@ describe('Intel fixed introductory billing',()=>{
     await expect(select(stalePublic.id)).rejects.toThrow();
     expect(await select(f.rate.price)).toEqual(f.rate);
     await expect(offer.select(f.live,{app,tenant,customer:null,allowCustomContract:true,lines:[{price:f.rate.price,quantity:1},{price:privatePrice.id,quantity:1}]})).rejects.toThrow();
+    expect(f.live.post).not.toHaveBeenCalled();
+  });
+  it('confirms only a scoped, current provider-backed trial agreement, without provider writes',async()=>{
+    const f=fixture();
+    f.sub.status='trialing';
+    const entitlement={app,status:'trialing',entitled:true,tenant_id:tenant,products:[{kind:'plan',status:'trialing',key:'growth',subscription:f.sub.id}]};
+    expect(await confirmedTrialIntroAgreement(f.live,entitlement,trialEnd-60)).toEqual({
+      kind:'fixed_introductory_rate',plan:'growth',interval:'month',introductory_cents:19900,regular_cents:24900,duration_months:12,starts_at:trialEnd,ends_at:end,
+    });
+    expect(await confirmedTrialIntroAgreement(f.live,{...entitlement,tenant_id:'other'},trialEnd-60)).toBeNull();
+    expect(await confirmedTrialIntroAgreement(f.live,entitlement,trialEnd)).toBeNull();
+    f.sub.metadata.hub_intel_intro='';
+    expect(await confirmedTrialIntroAgreement(f.live,entitlement,trialEnd-60)).toBeNull();
     expect(f.live.post).not.toHaveBeenCalled();
   });
   it('starts the first paid month at conversion, attaches the exact discount, and replays without a second mutation',async()=>{
