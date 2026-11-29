@@ -4,12 +4,12 @@
   "account": "acct_1UVIE766OwFQY1wC",
   "livemode": false,
   "transport": "Existing connected Stripe Sandbox API; no additional API key",
-  "phase": "trial_and_invoice_previews",
+  "phase": "partial_paid_invoice_verification",
   "verified": false,
   "limitations": [
-    "No test clock has been advanced; this connector exposes clock creation but not clock advancement.",
-    "The invoice amounts are provider previews, not actual paid invoices.",
-    "Application signup, authenticated checkout, payment attachment, invoice-created reconciliation, renewal and entitlements must still be verified."
+    "One of 45 required paid service-period receipts has been independently verified. Five clock trial conversions and all six anniversary renewals remain incomplete.",
+    "Local monthly first payment followed manual Sandbox reconciliation of the draft and the owner's normal dashboard clock advance. It is not evidence of application webhook execution.",
+    "Application signup, authenticated checkout, payment attachment, invoice-created reconciliation, renewal notice and entitlements must still be verified."
   ],
   "results": [
     {
@@ -28,7 +28,15 @@
       "missing_payment_method": "cancel",
       "introductory_preview": 9900,
       "regular_preview": 12900,
-      "receipts": []
+      "receipts": [
+        {
+          "invoice": "in_1UhC3i66OwFQY1wCCq21Qrei",
+          "start": 1798556617,
+          "end": 1801235017,
+          "amount": 9900,
+          "status": "paid"
+        }
+      ]
     },
     {
       "plan": "starter",
@@ -120,5 +128,16 @@
       "regular_preview": 599000,
       "receipts": []
     }
-  ]
+  ],
+  "partial_verification": {
+    "local_monthly_first_paid": {
+      "invoice": "in_1UhC3i66OwFQY1wCCq21Qrei",
+      "provider_total": 9900,
+      "provider_amount_paid": 9900,
+      "provider_discount": 3000,
+      "provider_discount_id": "di_1UhD2Y66OwFQY1wCerDEv6Ko",
+      "livemode": false,
+      "verification": "Existing Sandbox API readback after owner advanced clock; no live payment."
+    }
+  }
 }
