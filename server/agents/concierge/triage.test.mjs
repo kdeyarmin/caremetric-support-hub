@@ -1074,3 +1074,24 @@ describe('resolution-first acting workforce', () => {
     expect(h.sent[0]).toMatchObject({ severity: 'urgent', attention: 'now' });
   });
 });
+
+describe('confirmed acknowledgment follow-up', () => {
+  const followTask = taskOf({ agent: { autonomy: 'act', config: {} }, payload: { communicationId: ids.communication, messageId: ids.message, ackFollowup: true } });
+  it('does not send a second acknowledgment when guidance is unavailable', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.store.communicationFollowupSnapshot = vi.fn(async () => snapshotOf('How do I get started?', {
+      answered: true, outboundCount: 1, status: 'waiting', ackFollowup: { agentKey: 'support_concierge' },
+    }));
+    const outcome = await h.run(followTask);
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(outcome.result).toMatchObject({ reply: 'follow_up', resolution: 'exception' });
+    expect(h.sent).toHaveLength(1);
+  });
+  it('stops if the acknowledged thread changed before the retry', async () => {
+    const h = fixture({ resolutionFirst: true });
+    h.store.communicationFollowupSnapshot = vi.fn(async () => null);
+    expect(await h.run(followTask)).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(h.sent).toHaveLength(0);
+  });
+});
