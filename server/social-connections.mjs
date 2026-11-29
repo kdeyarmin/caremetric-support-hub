@@ -235,11 +235,12 @@ export function socialConnections({ pool, features, settings, env = process.env,
     }));
     const monthly = state.values.get('ads.monthly_budget_cents')?.value ?? catalog.get('ads.monthly_budget_cents')?.default;
     const budgetBlocked = provider === 'linkedin' && client.configured.ads && Number.isFinite(monthly) && monthly < 10000;
-    return { ok: checks.every(check => check.ok) && !budgetBlocked, message: [
+    const adsMissing = provider === 'linkedin' && Boolean(config.linkedin.adAccountId || config.linkedin.adsClientId) && !client.configured.ads;
+    return { ok: checks.every(check => check.ok) && !budgetBlocked && !adsMissing, message: [
       ...checks.map(check => check.message),
-      ...(!client.configured.ads ? ['Advertising is not configured.'] : []),
+      ...(!client.configured.ads ? [adsMissing ? 'Advertising is not configured: save an access token (or supported refresh credentials) for the advertising app and account. Page access does not establish advertising access.' : 'Advertising is not configured.'] : []),
       ...(budgetBlocked ? ['Paid launch blocked: the shared monthly budget is below LinkedIn’s $100 initial lifetime minimum. Adjust Settings → Paid ads only if you authorize additional spending.'] : []),
-      `Publishing permission, ${roleCheck ? 'actual campaign-write access, ' : 'campaign-write permission, '}conversion reporting and ad delivery are not verified by this read-only check. No content was published and no campaign was created or changed.`,
+      `Publishing permission, ${roleCheck ? 'actual campaign-write permission, ' : 'campaign-write permission, '}conversion reporting and ad delivery are not verified by this read-only check. No content was published and no campaign was created or changed.`,
     ].join(' ') };
   }
   async function admin(token, input) {
