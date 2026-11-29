@@ -47,7 +47,7 @@ grant execute on function private.agent_concierge_recovery_pending(integer,text[
 -- No unknown delivery, prior rejection, other action, or staff intervention is replayed.
 -- Internal helper: its callers are the server-only candidate and snapshot functions.
 create or replace function private.agent_communication_ack_context(p_id uuid, p_message uuid)
-returns jsonb language sql stable set search_path = '' as $
+returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('agentKey', a.agent_key, 'product', case when a.agent_key = 'sales_executive' then t.payload->>'product' end)
   from private.communications c
   join private.communication_messages m on m.communication_id = c.id and m.id = p_message and m.direction = 'inbound'
@@ -72,11 +72,11 @@ returns jsonb language sql stable set search_path = '' as $
     and not exists (select 1 from private.agent_tasks x where x.kind = 'sales.reply' and x.payload->>'messageId' = m.id::text
       and x.id is distinct from a.task_id and x.request_key <> 'communication-followup:' || m.id::text)
   limit 1;
-$;
+$$;
 revoke all on function private.agent_communication_ack_context(uuid,uuid) from public, anon, authenticated, service_role, hub_app_server;
 
 create or replace function private.agent_concierge_ack_pending(p_limit integer, p_channels text[] default null)
-returns jsonb language plpgsql stable security definer set search_path = '' as $
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
   perform private.require_hub_app_server();
   if p_limit is null or p_limit not between 1 and 50 then
@@ -98,27 +98,27 @@ begin
       order by m.created_at,m.id limit p_limit
     ) q
   );
-end $;
+end $$;
 revoke all on function private.agent_concierge_ack_pending(integer,text[]) from public, anon, authenticated, service_role;
 grant execute on function private.agent_concierge_ack_pending(integer,text[]) to hub_app_server;
 
 -- Recheck the receipt immediately before the second attempt, not only when scheduling it.
 create or replace function private.agent_communication_followup_snapshot(p_id uuid,p_message uuid)
-returns jsonb language plpgsql stable security definer set search_path = '' as $
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare context jsonb;
 begin
   perform private.require_hub_app_server();
   context := private.agent_communication_ack_context(p_id,p_message);
   if context is null then return null; end if;
   return private.agent_communication_snapshot(p_id,null,3,4000) || jsonb_build_object('ackFollowup',context);
-end $;
+end $$;
 revoke all on function private.agent_communication_followup_snapshot(uuid,uuid) from public, anon, authenticated, service_role;
 grant execute on function private.agent_communication_followup_snapshot(uuid,uuid) to hub_app_server;
 
 -- Internal specialist review is an ID-only handoff, not permission to send mail, mutate billing, or run code.
 -- One review per inbound, even when the intake task is retried.
 create or replace function private.agent_communication_review_handoff(p_id uuid,p_message uuid,p_agent text,p_category text)
-returns boolean language plpgsql volatile security definer set search_path = '' as $
+returns boolean language plpgsql volatile security definer set search_path = '' as $$
 declare c private.communications%rowtype;
 begin
   perform private.require_hub_app_server();
@@ -138,7 +138,7 @@ begin
     jsonb_build_object('communicationId',p_id,'messageId',p_message,'category',p_category),3,null,'communication','CM-' || c.reference,false);
   return exists (select 1 from private.agent_tasks where request_key = 'communication-review:' || p_message::text
     and agent_key = p_agent and kind = 'communication.review' and status in ('queued','running','done'));
-end $;
+end $$;
 revoke all on function private.agent_communication_review_handoff(uuid,uuid,text,text) from public, anon, authenticated, service_role;
 grant execute on function private.agent_communication_review_handoff(uuid,uuid,text,text) to hub_app_server;
 
