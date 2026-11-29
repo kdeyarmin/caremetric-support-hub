@@ -146,6 +146,26 @@ describe('the monthly plan with flights on', () => {
   });
 });
 
+describe('LinkedIn readiness', () => {
+  it('records read-only readiness even on a non-planning day and blocks paid campaign writes', async () => {
+    const h = setup({ values: { 'ads.monthly_budget_cents': 10000 } });
+    h.linkedin.advertisingReadiness = vi.fn(async () => ({ ready: false, code: 'linkedin_account_not_ready', account: { holds: ['BILLING_HOLD'] } }));
+    const daily = await h.handlers['ads.plan'](task(), { now: () => new Date('2026-11-17T14:20:00Z') });
+    expect(daily.result).toMatchObject({ skipped: 'not_monday', linkedinReadiness: { ready: false, account: { holds: ['BILLING_HOLD'] } } });
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    await expect(h.executors['social.campaign_create']({ id: 'a2', input: { platform: 'linkedin', product: 'caremetric-intel', name: 'Intel prospecting', dailyBudgetCents: 1000, flightDays: 10 } }))
+      .rejects.toMatchObject({ code: 'linkedin_account_not_ready' });
+    expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
+  });
+  it('allows a verified reconnection to recover from a historical permission refusal', async () => {
+    const h = setup({ values: { 'ads.monthly_budget_cents': 10000 }, refusals: { refusals: [{ platform: 'linkedin', code: 'linkedin_permission', at: '2026-11-16T13:00:00Z' }], reconnected: {} } });
+    h.linkedin.advertisingReadiness = vi.fn(async () => ({ ready: true, code: null }));
+    const done = await h.handlers['ads.plan'](task(), { now: monday });
+    expect(done.result.linkedinReadiness).toEqual({ ready: true, code: null });
+    expect(h.store.proposeAction.mock.calls.map(([item]) => item.targetId)).toEqual(['linkedin:caremetric-intel:2026-11']);
+  });
+});
+
 describe('creating a flight', () => {
   const metaFlight = { platform: 'meta', product: 'caremetric-intel', name: 'CareMetric Intel retargeting 2026-11', dailyBudgetCents: 500, audienceId: '1234567', flightDays: 10 };
   it('creates the owner\'s approved flight paused with its last day, so it ends on its own even if started later', async () => {
@@ -157,7 +177,7 @@ describe('creating a flight', () => {
     expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
     const funded = setup({ values: { 'ads.monthly_budget_cents': 10000 } });
     await funded.executors['social.campaign_create']({ id: 'a2', input: linked });
-    expect(funded.linkedin.createCampaign).toHaveBeenCalledWith({ name: 'Intel prospecting', dailyBudgetCents: 1000, startAt: '2026-11-16T15:20:00.000Z', endAt: '2026-11-26T04:59:59.000Z' });
+    expect(funded.linkedin.createCampaign).toHaveBeenCalledWith({ name: 'Intel prospecting', dailyBudgetCents: 1000, totalBudgetCents: 10000, startAt: '2026-11-16T15:20:00.000Z', endAt: '2026-11-26T04:59:59.000Z' });
     const google = setup({ googleConfigured: true });
     await google.executors['social.google_campaign']({ id: 'a3', input: { product: 'caremetric-intel', name: 'Intel search', dailyBudgetCents: 500, finalUrl: 'https://www.caremetricintel.com/county-report', plan: googlePlan, flightDays: 10 } });
     expect(google.googleClient.createSearchCampaign.mock.calls[0][0]).toMatchObject({ dailyBudgetCents: 500, endDate: '2026-11-25' });
