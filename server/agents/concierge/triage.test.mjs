@@ -1095,3 +1095,27 @@ describe('confirmed acknowledgment follow-up', () => {
     expect(h.sent).toHaveLength(0);
   });
 });
+
+describe('resolution-first specialist routing', () => {
+  const acting = taskOf({ agent: { autonomy: 'act', config: {} } });
+  it('delegates a nonurgent billing question without creating an owner alert', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('Where can I view my invoice?') });
+    h.store.communicationReviewHandoff = vi.fn(async () => true);
+    expect(await h.run(acting)).toMatchObject({ result: { resolution: 'queued', agent: 'account_manager', reviewCategory: 'billing' } });
+    expect(h.store.communicationReviewHandoff).toHaveBeenCalledWith({ id: ids.communication, messageId: ids.message, agentKey: 'account_manager', category: 'billing' });
+    expect(h.sent).toHaveLength(0);
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+  });
+  it('keeps the urgent outage alert while delegating the actual investigation', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('Everything is down for every user.') });
+    h.store.communicationReviewHandoff = vi.fn(async () => true);
+    expect(await h.run(acting)).toMatchObject({ result: { resolution: 'queued', agent: 'platform_engineer' } });
+    expect(h.sent[0]).toMatchObject({ severity: 'urgent', attention: 'now' });
+  });
+  it('does not suppress an exception when a specialist is unavailable', async () => {
+    const h = fixture({ resolutionFirst: true, snapshot: snapshotOf('Where can I view my invoice?') });
+    h.store.communicationReviewHandoff = vi.fn(async () => false);
+    expect(await h.run(acting)).toMatchObject({ result: { resolution: 'exception' } });
+    expect(h.sent).toHaveLength(1);
+  });
+});
