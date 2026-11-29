@@ -102,6 +102,7 @@ const Growth = lazy(() => import("./admin/Growth").then(module => ({ default: mo
 const StateLaunches = lazy(() => import("./admin/StateLaunches").then(module => ({ default: module.StateLaunches })));
 const AdminWorkspace = lazy(() => import("./admin/AdminWorkspace").then(module => ({ default: module.AdminWorkspace })));
 const ControlCenter = lazy(() => import("./admin/ControlCenter").then(module => ({ default: module.ControlCenter })));
+const Analytics = lazy(() => import("./admin/Analytics").then(module => ({ default: module.Analytics })));
 const PortfolioRollup = lazy(() => import("./admin/PortfolioRollup").then(module => ({ default: module.PortfolioRollup })));
 const GoLiveReadiness = lazy(() => import("./admin/GoLiveReadiness").then(module => ({ default: module.GoLiveReadiness })));
 const Team = lazy(() => import("./admin/Team").then(module => ({ default: module.Team })));
@@ -409,6 +410,7 @@ function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (
             <Route path="/billing" element={tenantAdmin ? <MyBilling key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/subscriptions" element={<Subscriptions key={data.actor.id} />} />
             <Route path="/admin/email" element={data.actor.role === "platform_admin" ? <BulkEmail key={data.actor.id} products={data.products} /> : <Navigate to="/overview" replace />} />
+            <Route path="/admin/analytics" element={data.actor.role === "platform_admin" ? <Analytics key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/portfolio" element={data.actor.role === "platform_admin" ? <PortfolioRollup key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/go-live-readiness" element={data.actor.role === "platform_admin" ? <GoLiveReadiness key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/growth" element={data.actor.role === "platform_admin" ? <Growth key={data.actor.id} /> : <Navigate to="/overview" replace />} />
