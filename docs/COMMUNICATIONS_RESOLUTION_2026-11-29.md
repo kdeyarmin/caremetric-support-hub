@@ -30,6 +30,10 @@ answer is merely approved to send.
 7. Remaining limitations: SMS/phone sending lacks authorized automatic routes, vendor actions and account-specific
    financial changes require verified authority, and failed/unknown deliveries require reconciliation instead of replay.
    Knowledge-base gaps may still require escalation. Historical unverified email is never treated as authenticated.
+   A separate bounded reconciliation queue reviews prior rejected, expired, pending, failed, or uncertain actions,
+   acknowledgment-only unverified threads, staff notes, and older unresolved conversations. Its receipt contains a
+   fixed reason and recommended next step only. It cannot send, create proposals, or silently close the thread.
+   Its results appear in the owner exception digest rather than a separate alert for every historical message.
 8. Verify the owner only receives unavoidable authority/identity/delivery exceptions, with routine actions in the summary,
    and that no original outstanding conversation disappeared merely because it was acknowledged or noted.
 
