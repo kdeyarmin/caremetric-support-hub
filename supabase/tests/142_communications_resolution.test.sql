@@ -42,7 +42,7 @@ insert into private.agent_actions(agent_key,kind,target_kind,target_id,preview,i
 values ('support_concierge','communication.acknowledge','communication','CM-142','Hello',
 jsonb_build_object('communicationId','a1420000-0000-4000-8000-000000000006','reference',142,'channel','email','route','email',
 'basedOnMessageId','a1421000-0000-4000-8000-000000000006','template','standard','classification','{"category":"general","phi":false}'::jsonb,
-'body',E'Hello,\\n\\nThank you for contacting CareMetric Support. We have your message and a member of our team will review it and reply here.'),
+'body',E'Hello,\n\nThank you for contacting CareMetric Support. We have your message and a member of our team will review it and reply here.'),
 'executed','a1423000-0000-4000-8000-000000000006');
 insert into private.communication_messages(id,communication_id,direction,body,delivery,delivery_channel,request_key,created_at)
 values ('a1424000-0000-4000-8000-000000000006','a1420000-0000-4000-8000-000000000006','outbound','Acknowledged','sent','email','a1423000-0000-4000-8000-000000000006',now()-interval '2 hours');
