@@ -715,7 +715,7 @@ describe('syncing Stripe from Intel\'s catalog', () => {
     const result = await t.billing.syncAppCatalog('caremetric-intel', { fetchCatalog: async () => ({ ok: false, status: 404, json: async () => ({}) }) });
     expect(result).toEqual({ ok: false, app: 'caremetric-intel', reason: 'catalog_unreadable' });
     expect(t.posts).toEqual([]);
-    expect(facts.intel.pricing).toEqual(intelReviewedFacts.pricing);
+    expect(facts.intel.pricing.join(' ')).toContain('do not quote a price');
   });
 
   it('refreshes the followed Founders prices on its own', async () => {

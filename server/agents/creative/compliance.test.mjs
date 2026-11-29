@@ -91,7 +91,7 @@ describe('copy compliance', () => {
     expect(rulesOf(intel({ primaryText: 'Take SAVE30 for a discount.' }))).toContain('block:offer_mismatch');
     expect(rulesOf(intel({ headline: 'Founders Sale ends Friday' }))).toContain('block:offer_mismatch');
     expect(rulesOf(intel({ primaryText: 'Intel Local is $649 per month.' }))).toContain('block:offer_mismatch');
-    expect(rulesOf(intel({ primaryText: 'Intel Local is $99 per month.' }))).not.toContain('block:offer_mismatch');
+    expect(rulesOf(intel({ primaryText: 'Intel Local is $99 per month.' }))).toContain('block:offer_mismatch');
   });
 
   it('brand_name: CareMetric is one word and product names are exact', () => {
@@ -214,7 +214,7 @@ describe('approved creative against today\'s terms (outdatedTerms)', () => {
     expect(termsHold(approved({ ...sale, product: 'carebase' }))).toBe(true);
     // Intel's Founders Sale ended on 2026-11-28 (founding member pricing replaced it): an Intel ad that names it no longer holds.
     expect(termsHold(approved(sale))).toBe(false);
-    expect(termsHold(approved({ primaryText: 'Intel Local is $99 per month.' }))).toBe(true);
+    expect(termsHold(approved({ primaryText: 'Intel Local is $99 per month.' }))).toBe(false);
     expect(termsHold(approved({ primaryText: 'Intel Starter is $349 per month.' }))).toBe(false);
   });
 
@@ -222,7 +222,7 @@ describe('approved creative against today\'s terms (outdatedTerms)', () => {
     expect(messages(approved({ primaryText: 'Email campaigns are on Growth and Pro. Try Intel free for 14 days.' }))).toContain('It states a number the fact sheet does not.');
     expect(messages(approved({ overlay: { beats: ['Try it free for 14 days, no credit card'] } }))).toContain('It states a number the fact sheet does not.');
     expect(messages(approved({ overlay: { offerLine: 'Founders Sale: 50% off eligible subscription charges for the first 12 months of paid service.' } })))
-      .toContain('It says 50% off; billing applies 75%.');
+      .toContain('Intel introductory terms must match the verified fixed-rate catalog.');
     expect(messages(approved({ overlay: { beats: ['Try it free for 30 days.', 'Credit card required to start.'] } })).join(' ')).toMatch(/needs a credit card/);
     expect(messages(approved({ primaryText: 'Intel Starter is $299 per month.' }))).toContain('It states a price that is not this product\'s listed price.');
   });

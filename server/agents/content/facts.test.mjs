@@ -13,7 +13,8 @@ const doc = readFileSync(new URL('../../../docs/GTM_FACTS.md', import.meta.url),
 
 describe('the fact sheet', () => {
   it('states every price, percentage and trial length the agent may use in docs/GTM_FACTS.md as well', () => {
-    expect(allowedAmounts.length).toBeGreaterThan(25);
+    expect(allowedAmounts.length).toBeGreaterThan(15);
+    expect(allowedAmounts).not.toContain('$499'); // Intel prices are held until a verified provider catalog is loaded.
     for (const amount of allowedAmounts) expect(doc, amount).toContain(amount);
     for (const percent of allowedPercents) expect(doc, percent).toContain(percent);
     expect(allowedPercents).toEqual(['17%', '75%']);
@@ -29,7 +30,7 @@ describe('the fact sheet', () => {
     // $499 is Intel Multi-state's price since 2026-11-28, never a CareBase package.
     expect(products.carebase.pricing.join(' ')).not.toContain('$499');
     expect(products.carebase.offers.join(' ')).not.toContain('$499');
-    expect(factSheetText()).toMatch(/Multi-state: \$499 per month/);
+    expect(factSheetText()).not.toMatch(/Multi-state: \$499 per month/);
     expect(products.carebase.pricing[0]).toMatch(/^CareBase Core: \$199 per facility per month/);
     expect(doc).toMatch(/CareBase Core is \$199 per facility per month/);
     expect(doc).toMatch(/MARKETING_SITE_REDESIGN_HANDOFF\.md[\s\S]{0,200}\$499/);
@@ -54,11 +55,10 @@ describe('the fact sheet', () => {
   it('keeps the sale duration, renewal, exclusions and assisted trial redemption with CareBase, and Intel\'s founding member pricing instead', () => {
     // The Founders Sale ended for new Intel subscriptions on 2026-11-28 (server/founders-sale.mjs FOUNDERS_ENROLLING_APPS).
     expect(products.intel.offers.find(line => line.startsWith('Founders Sale:'))).toBeUndefined();
-    const founding = products.intel.offers.find(line => line.startsWith(facts.INTEL_FOUNDING_PREFIX));
-    expect(founding).toContain('keeps the plan price, and the price of each additional marketer');
-    expect(founding).toContain('A later price increase does not apply to it');
-    expect(founding).not.toMatch(/\d+%/);
-    expect(products.intel.offers.join(' ')).toContain('The Founders Sale does not apply to new Intel subscriptions');
+    expect(products.intel.offers.find(line => line.startsWith(facts.INTEL_FOUNDING_PREFIX))).toBeUndefined();
+    expect(facts.intelFoundingOffered()).toBe(false);
+    expect(facts.intelOfferMismatch('Founding member pricing never goes up.')).toBe(true);
+    expect(facts.intelOfferMismatch('Founders Sale: first 12 paid months.')).toBe(true);
     for (const product of [products.carebase]) {
       const offer = product.offers.find(line => line.startsWith('Founders Sale:'));
       expect(offer).toContain('75% off');
@@ -239,11 +239,12 @@ describe('the fact sheet', () => {
 });
 
 describe("Intel's facts from its published catalog", () => {
-  const fixture = JSON.parse(readFileSync(new URL('../../fixtures/intel-catalog.json', import.meta.url), 'utf8'));
+  const fixture = JSON.parse(readFileSync(new URL('../../fixtures/intel-fixed-catalog.json', import.meta.url), 'utf8'));
   const catalog = (edit = body => body) => parseAppCatalog(edit(structuredClone(fixture)), 'caremetric-intel');
   const repriced = catalog(body => {
     body.version = 'abcdef0123456789';
     body.products.find(product => product.entitlement_key === 'growth').prices.find(price => price.interval === 'month').unit_amount = 94900;
+    body.founding_offer.rates.find(rate => rate.plan === 'growth' && rate.interval === 'month').regular_cents = 94900;
     return body;
   });
   afterEach(() => resetAppCatalogFacts());
@@ -259,7 +260,7 @@ describe("Intel's facts from its published catalog", () => {
     const before = facts.factsRevision;
     expect(useAppCatalogFacts('caremetric-intel', repriced)).toEqual(['$949']);
     expect(facts.factsRevision).toBe(before + 1);
-    expect(products.intel.pricing[1]).toMatch(/^Team: \$949 per month, or \$165\.83 per month billed annually/);
+    expect(products.intel.pricing[1]).toMatch(/^Team: \$199 per month for the first 12 paid months, then \$949 per month/);
     expect(facts.allowedAmounts).toContain('$949');
     expect(facts.allowedAmounts).not.toContain('$899');
     expect(factSheetText()).toContain('Intel catalog abcdef0123456789');
@@ -285,30 +286,34 @@ describe("Intel's facts from its published catalog", () => {
       outreach.outreachSystemPrompt, google.googleSystem, creative.conceptSystem, creative.variantsSystem, growth.growthSystem, brief.briefSystem];
     for (const text of prompts()) expect(text).not.toContain('$949');
     useAppCatalogFacts('caremetric-intel', repriced);
-    for (const text of prompts()) expect(text).toContain('Team: $949 per month');
+    for (const text of prompts()) expect(text).toContain('then $949 per month');
     resetAppCatalogFacts();
     for (const text of prompts()) expect(text).not.toContain('$949');
   });
 
-  it('refuses the price lock in Intel copy once the catalog stops offering it, and the trial check-in leaves it out', async () => {
+  it('permits only verified fixed-year terms and never lifetime or percentage offers for Intel', async () => {
     const { offerCallout } = await import('../accounts/lifecycle.mjs');
-    expect(textProblems('CareMetric Intel founding member pricing keeps your price locked.', { product: 'intel' })).not.toContain('retired_offer');
-    expect(offerCallout('caremetric-intel', 'CareMetric Intel')).toMatchObject({ title: 'Founding member pricing.' });
-    useAppCatalogFacts('caremetric-intel', catalog(body => { body.version = 'fedcba9876543210'; delete body.founding_offer; return body; }));
-    expect(facts.intelFoundingOffered()).toBe(false);
-    expect(textProblems('CareMetric Intel founding member pricing keeps your price locked.', { product: 'intel' })).toContain('retired_offer');
-    expect(textProblems('With CareMetric Intel your plan price never goes up.', { product: 'intel' })).toContain('retired_offer');
+    const summary='Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.';
+    expect(textProblems(summary, { product: 'intel' })).toContain('retired_offer');
     expect(offerCallout('caremetric-intel', 'CareMetric Intel')).toBeNull();
-    expect(offerCallout('carebase', 'CareBase')).toMatchObject({ title: 'The Founders Sale.' });
+    useAppCatalogFacts('caremetric-intel',catalog());
+    expect(textProblems(summary,{product:'intel'})).not.toContain('retired_offer');
+    expect(offerCallout('caremetric-intel','CareMetric Intel')).toMatchObject({title:'Founders Sale.'});
+    for (const words of ['CareMetric Intel founding member pricing keeps your price locked.','With CareMetric Intel your plan price never goes up.','Founders Sale: 75% off.','Introductory plan rate for the first 24 paid months.'])
+      expect(textProblems(words,{product:'intel'})).toContain('retired_offer');
+    useAppCatalogFacts('caremetric-intel',catalog(body=>{body.version='fedcba9876543210';delete body.founding_offer;return body;}));
+    expect(facts.intelFoundingOffered()).toBe(false);
+    expect(offerCallout('caremetric-intel','CareMetric Intel')).toBeNull();
+    expect(offerCallout('carebase','CareBase')).toMatchObject({title:'The Founders Sale.'});
   });
 
   it('goes back to the reviewed copy, and ignores catalogs of applications whose facts are reviewed by hand', () => {
     useAppCatalogFacts('caremetric-intel', repriced);
     resetAppCatalogFacts();
-    expect(products.intel.pricing).toEqual(intelReviewedFacts.pricing);
+    expect(products.intel.pricing.join(' ')).toContain('do not quote a price');
     expect(facts.allowedAmounts).toEqual(allowedAmounts);
     expect(textProblems('Intel Team is $949 per month.')).toContain('unlisted_price');
     expect(useAppCatalogFacts('carebase', repriced)).toEqual([]);
-    expect(products.intel.pricing).toEqual(intelReviewedFacts.pricing);
+    expect(products.intel.pricing.join(' ')).toContain('do not quote a price');
   });
 });

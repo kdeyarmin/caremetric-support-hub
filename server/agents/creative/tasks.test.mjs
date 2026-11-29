@@ -305,7 +305,7 @@ describe('the work', () => {
     expect(retirements[0]).toMatchObject({ targetKind: 'creative_asset', input: { assetId: posted.id } });
     expect(retirements[0].preview).toMatch(/no longer true/);
     expect(retirements[0].preview).toMatch(/already posted/);
-    expect(retirements[1].preview).toContain('It says 50% off; billing applies 75%.');
+    expect(retirements[1].preview).toContain('Intel introductory terms must match the verified fixed-rate catalog.');
     expect(retirements[1].preview).not.toMatch(/already posted/);
     expect(store.creativeRetire).not.toHaveBeenCalled();
   });

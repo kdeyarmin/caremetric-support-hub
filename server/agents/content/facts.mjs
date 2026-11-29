@@ -73,9 +73,9 @@ export const dataMention = 'Name where the data comes from: "Medicare data", "CM
 const foundersSaleTerms = 'Founders Sale: 75% off eligible subscription charges for the first 12 months of paid service on new paid product subscriptions, including existing free-trial users. The discount is applied automatically to eligible subscriptions after the trial, when paid service starts. No code or activation request is needed. Monthly billing receives 75% off the regular monthly rate; annual billing receives 75% off the published annual price paid upfront. Standard pricing resumes after the introductory year. Setup fees, taxes, legacy plans and custom contracts are excluded. Other promotional discounts cannot be combined. One introductory year per organization and product; plan eligibility and capacity limits still apply. No enrollment deadline or cap has been set. Source: live Stripe offer verified 2026-11-24; docs/PRICING_RESEARCH_AND_FOUNDERS_SALE.md.';
 
 /**
- * Intel's offer since 2026-11-28 (owner decision): founding member pricing, a price lock, in place of the Founders Sale's
- * 75% first year, which ended for Intel (server/founders-sale.mjs FOUNDERS_ENROLLING_APPS). Intel's catalog states the
- * terms (`founding_offer`); this is the sheet's fallback and the words drafts may use.
+ * Intel's current approved offer is a fixed introductory plan rate for 12 paid months.
+ * The historical percentage and lifetime offers are not available for new subscriptions.
+ * These reviewed facts are not publishable until the provider catalog has been verified.
  */
 export const INTEL_FOUNDING_PREFIX = 'Founders Sale (Intel): ';
 const intelFoundingTerms = "Eligible new Local, Team or Multi-state subscriptions receive the displayed introductory plan rate for the first 12 months of paid service after the 30-day free trial. The regular renewal rate is shown on each plan and will apply after that period, subject to applicable notice requirements. Monthly plans are billed monthly; annual plans are paid upfront. Additional marketer rates and other add-ons are separately priced and are not discounted by this offer. Cancellation and restart do not reset the introductory period; existing founding and other pricing agreements retain their original terms. One introductory period per organization.";
