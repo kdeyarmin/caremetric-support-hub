@@ -186,7 +186,7 @@ export const salesPlaybook = deepFreeze({
       'Targeted marketing, marketing analysis and territory analysis from healthcare and demographic data.',
       'A marketing CRM that keeps outreach, follow-up and the referrals the organization records in one place.',
       'One workspace for the whole marketing job: territory research, focused referral lists, account relationships, planned visits, expenses and recorded results. Email campaigns are one part of it, never the point (fact sheet, "How to present it").',
-      'Plans from Starter (3 marketer seats + 1 manager) to Pro, with annual billing saving about 17%.',
+      'Local, Team and Multi-state plans with monthly or annual billing; the current verified pricing catalog sets the terms.',
       `A ${facts.intel.trialDays}-day free trial on one county, started online.`,
     ],
     nextStep: { label: 'Start a CareMetric Intel free trial', url: pageUrl('intel-home') },
@@ -199,7 +199,7 @@ export const salesPlaybook = deepFreeze({
       'Who else would weigh in on choosing a tool?',
     ],
     objections: [
-      { key: 'price', when: 'Cost or budget.', answer: 'Quote only the fact sheet: Starter, Growth and Pro with seats and counties, annual billing saving about 17%, and the Founders Sale (75% off eligible subscription charges for the first 12 months of paid service). Never promise more referrals or revenue.' },
+      { key: 'price', when: 'Cost or budget.', answer: 'Quote only the verified Intel pricing catalog: Local, Team and Multi-state with their included marketers and territories. Explain first-paid-year and regular renewal amounts separately if the offer is verified; otherwise refer to the pricing page. Never promise a percentage discount, lifetime price lock, more referrals or revenue.' },
       { key: 'timing', when: 'Not now or busy.', answer: `Acknowledge it, say the ${facts.intel.trialDays}-day free trial can start whenever suits them, and ask when to check back. Record a dated follow-up.` },
       { key: 'current_system', when: 'They already use a CRM, a spreadsheet or another data tool.', answer: 'Ask what it leaves out (territory analysis, focused lists, recorded referrals in one place). Never name or criticize another product.' },
       { key: 'data_trust', when: 'They ask whether the data shows real referrals.', answer: 'Be precise: Medicare and Census figures are research signals; referrals are what the organization records in Intel. Name the source (Medicare, CMS, the Census Bureau) without calling it public. If they ask whether the data is public or where it comes from, say plainly that it is CMS, NPPES and Census Bureau data that CareMetric Intel analyzes; never call it proprietary, exclusive or licensed.' },
