@@ -14,7 +14,9 @@ const bound = bindFixedRates(catalog,products,prices);
 const seconds = iso=>Date.parse(iso)/1000;
 const trialEnd=seconds('2027-01-01T00:00:00Z'), end=seconds('2028-01-01T00:00:00Z');
 const couponObject = rate=>({id:rate.coupon,valid:true,percent_off:null,amount_off:rate.regular_cents-rate.introductory_cents,currency:'usd',duration:'repeating',duration_in_months:12,applies_to:{products:[rate.product]},metadata:{app,hub_intel_intro:'v1',interval:rate.interval,price:rate.price}});
-const discount = rate=>({id:'di_intro',coupon:rate.coupon});
+// Current Stripe discount shape; repeating coupons are not valid direct
+// invoice discounts. The subscription's existing discount ID is reusable.
+const discount = rate=>({id:'di_intro',source:{type:'coupon',coupon:rate.coupon}});
 function fixture({interval='month',start=trialEnd,periodEnd=seconds('2027-02-01T00:00:00Z'),applied=false,origin='trial',marker=true}={}) {
   const rate=bound.find(r=>r.plan==='growth'&&r.interval===interval);
   const sub={id:'sub_test',customer:'cus_test',metadata:{app,hub_tenant_id:tenant,...(marker?fixedOfferMetadata(rate,origin):{})},trial_end:trialEnd,start_date:trialEnd,status:'active',discounts:applied?[discount(rate)]:[],items:{data:[{id:'si_plan',price:{id:rate.price},quantity:1}],has_more:false}};
@@ -38,7 +40,14 @@ function fixture({interval='month',start=trialEnd,periodEnd=seconds('2027-02-01T
       if(!target)throw Error('unexpected POST '+path);
       if(body.metadata)Object.assign(target.metadata,body.metadata);
       if(body.auto_advance!==undefined)target.auto_advance=body.auto_advance;
-      if(body.discounts){target.discounts=body.discounts.map(d=>d.coupon?discount(rate):{id:d.discount,coupon:'other'});if(target===invoice)invoice.total_discount_amounts=target.discounts.filter(d=>d.coupon===rate.coupon).map(()=>({amount:rate.regular_cents-rate.introductory_cents}));}
+      if(body.discounts){
+        if(target===invoice && body.discounts.some(d=>d.coupon))throw Error('Repeating coupon cannot be applied to a one-time object');
+        target.discounts=body.discounts.map(d=>d.coupon?discount(rate):d.discount==='di_intro'?discount(rate):{id:d.discount,coupon:'other'});
+        if(target===invoice){
+          invoice.total_discount_amounts=target.discounts.filter(d=>(d.source?.coupon??d.coupon)===rate.coupon).map(()=>({amount:rate.regular_cents-rate.introductory_cents}));
+          invoice.total=invoice.subtotal-invoice.total_discount_amounts.reduce((sum,d)=>sum+d.amount,0);
+        }
+      }
       return target;
     }),
   };
@@ -107,8 +116,34 @@ describe('Intel fixed introductory billing',()=>{
     expect(f.invoice.total_discount_amounts).toEqual([{amount:5000}]);
     expect(f.sub.metadata.hub_intel_intro_start).toBe(String(trialEnd));
     expect(f.live.post).toHaveBeenCalledTimes(2);
+    expect(f.live.post).toHaveBeenNthCalledWith(2,'/v1/invoices/in_test',{discounts:[{discount:'di_intro'}]},expect.objectContaining({idempotencyKey:'hub-intel-intro-invoice-discount-in_test'}));
+    expect(f.invoice.total).toBe(19900);
     await reconcileFixedIntroInvoice(f.live,f.invoice.id);
     expect(f.live.post).toHaveBeenCalledTimes(2);
+  });
+  it('retries a partially reconciled trial by reusing its existing discount without redeeming the coupon twice',async()=>{
+    const f=fixture();
+    f.sub.discounts=[discount(f.rate)];
+    expect(await reconcileFixedIntroInvoice(f.live,f.invoice.id)).toBe(true);
+    expect(f.live.post).toHaveBeenCalledTimes(1);
+    expect(f.live.post).toHaveBeenCalledWith('/v1/invoices/in_test',{discounts:[{discount:'di_intro'}]},expect.anything());
+    expect(f.invoice.total).toBe(19900);
+  });
+  it('holds a draft invoice when Stripe rejects the discount update, then safely retries',async()=>{
+    const f=fixture(), original=f.live.post.getMockImplementation();
+    f.live.post.mockImplementation(async(path,body,...args)=>{
+      if(path==='/v1/invoices/in_test' && body.discounts)throw Error('provider failure');
+      return original(path,body,...args);
+    });
+    await expect(reconcileFixedIntroInvoice(f.live,f.invoice.id)).rejects.toThrow(/could not be reconciled/);
+    expect(f.invoice.auto_advance).toBe(false);
+    expect(f.invoice.metadata.hub_intel_intro_hold).toBe('held');
+    expect(f.sub.discounts).toEqual([discount(f.rate)]);
+    f.live.post.mockImplementation(original);
+    await expect(reconcileFixedIntroInvoice(f.live,f.invoice.id)).resolves.toBe(true);
+    expect(f.invoice.total).toBe(19900);
+    expect(f.invoice.auto_advance).toBe(true);
+    expect(f.invoice.metadata.hub_intel_intro_hold).toBe('');
   });
   it('discounts an annual first paid invoice and restores the exact regular amount at the anniversary',async()=>{
     const f=fixture({interval:'year',periodEnd:end});
