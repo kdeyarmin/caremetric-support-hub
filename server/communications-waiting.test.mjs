@@ -142,3 +142,36 @@ describe('resolution-first reporting', () => {
     expect(report.body).toContain('An acknowledgment or generic note is not a completed answer');
   });
 });
+
+describe('resolution digest tracks newly discovered owner decisions', () => {
+  const k1='1'.repeat(32), k2='2'.repeat(32);
+  const features=new Set([unansweredFeature, 'platform.agents.communications-resolution.v1']);
+  const snapshot=(keys)=>({...answer, ownerCount:keys.length, workforceCount:3-keys.length, ownerKeys:keys});
+  it('does not suppress a new exception just because the newest inbound is unchanged',async()=>{
+    let state=snapshot([]);
+    const store={resolutionWaiting:vi.fn(async()=>state)};
+    const notify=vi.fn(async()=>[]);
+    const watcher=communicationsWaiting({store,features,notify,now:()=>at('2026-11-28T15:00:00Z')});
+    expect((await watcher.tick()).reminded).toBe(true);
+    state=snapshot([k1]);
+    expect((await watcher.tick()).reminded).toBe(true);
+    expect((await watcher.tick()).reminded).toBe(false);
+    state=snapshot([k1,k2]);
+    expect((await watcher.tick()).reminded).toBe(true);
+    state=snapshot([k2]);
+    expect((await watcher.tick()).reminded).toBe(false);
+    expect(notify).toHaveBeenCalledTimes(3);
+    expect(notify.mock.calls[1][0].attention).toBe('decision');
+  });
+  it('uses the exact exception digest for durable duplicate checks',async()=>{
+    const store={resolutionWaiting:vi.fn(async()=>snapshot([k1]))};
+    const notify=vi.fn(async()=>[]);
+    const toldToday=vi.fn(async()=>true);
+    const watcher=communicationsWaiting({store,features,notify,toldToday,now:()=>at('2026-11-28T15:00:00Z')});
+    expect((await watcher.tick()).reminded).toBe(false);
+    const [key,prefix]=toldToday.mock.calls[0];
+    expect(key).toBe(prefix);
+    expect(key).toContain(':exceptions:');
+    expect(notify).not.toHaveBeenCalled();
+  });
+});
