@@ -1,0 +1,19 @@
+name: Isolated billing acceptance guard
+on:
+  push:
+    branches: [test/intel-billing-acceptance-20261129]
+    paths: ['server/billing-acceptance-*.mjs', '.github/workflows/billing-acceptance-guard.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --check server/billing-acceptance-entry.mjs
+      - run: node --test server/billing-acceptance-config.test.mjs
