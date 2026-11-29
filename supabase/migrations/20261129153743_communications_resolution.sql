@@ -142,6 +142,89 @@ end $$;
 revoke all on function private.agent_communication_review_handoff(uuid,uuid,text,text) from public, anon, authenticated, service_role;
 grant execute on function private.agent_communication_review_handoff(uuid,uuid,text,text) to hub_app_server;
 
+-- Read-only reconciliation covers cases that may not be retried automatically.
+-- Keep old open conversations visible even after the ordinary thirty-day send-recovery window.
+-- Neither the candidate query nor its context grants permission to send or to change a conversation.
+create or replace function private.agent_communication_reconcile_context(p_id uuid,p_message uuid)
+returns text language sql stable set search_path = '' as $$
+  select case
+    when a.status = 'rejected' then 'previously_rejected'
+    when a.status = 'expired' then 'approval_expired'
+    when a.status = 'proposed' then 'approval_required'
+    when a.status = 'failed' and a.error in ('delivery_unknown','delivery_unconfirmed','delivery_unsettled') then 'delivery_uncertain'
+    when exists (select 1 from private.communication_messages u where u.communication_id=c.id and u.direction='outbound'
+      and u.delivery in ('unknown','pending') and (u.created_at,u.id)>(m.created_at,m.id)) then 'delivery_uncertain'
+    when a.status = 'failed' or exists (select 1 from private.communication_messages u where u.communication_id=c.id and u.direction='outbound'
+      and u.delivery='failed' and (u.created_at,u.id)>(m.created_at,m.id)) then 'delivery_failed'
+    when exists (select 1 from private.communication_messages n where n.communication_id=c.id and n.direction='note'
+      and (n.created_at,n.id)>(m.created_at,m.id)) then 'staff_note_review'
+    when c.channel='email' and not private.communication_sender_verified(c.id)
+      and exists (select 1 from private.communication_messages o where o.communication_id=c.id and o.direction='outbound'
+        and o.delivery='sent' and private.agent_growth_acknowledgment(o.request_key) and (o.created_at,o.id)>(m.created_at,m.id))
+      then 'ack_sender_unverified'
+    when m.created_at < now()-interval '30 days' then 'aged_backlog'
+    when a.status='executed' and private.agent_communication_ack_context(c.id,m.id) is null then 'prior_action_review'
+    else null end
+  from private.communications c
+  join private.communication_messages m on m.communication_id=c.id and m.id=p_message and m.direction='inbound'
+  left join lateral (
+    select x.status,x.result->>'error' as error from private.agent_actions x
+    where x.target_kind='communication' and x.input->>'communicationId'=c.id::text and x.created_at>=m.created_at
+    order by x.created_at desc,x.id desc limit 1
+  ) a on true
+  where c.id=p_id and c.status<>'closed'
+    and m.created_at<=now()-interval '8 hours'
+    and not exists (select 1 from private.communication_messages i where i.communication_id=c.id and i.direction='inbound'
+      and (i.created_at,i.id)>(m.created_at,m.id))
+    and not exists (select 1 from private.communication_messages o where o.communication_id=c.id and o.direction='outbound'
+      and o.delivery='sent' and not private.agent_growth_acknowledgment(o.request_key) and (o.created_at,o.id)>(m.created_at,m.id))
+    and not exists (select 1 from private.agent_tasks t where t.request_key in (
+      'concierge:'||m.id::text,'concierge-recovery:'||m.id::text,'sales:'||m.id::text,'communication-followup:'||m.id::text,
+      'communication-review:'||m.id::text,'communication-billing-guide:'||m.id::text) and t.status in ('queued','running','pending','retry'))
+    and coalesce(a.status,'') not in ('approved','auto_approved','executing')
+    and not exists (select 1 from private.agent_tasks t where t.request_key in ('concierge:'||m.id::text,'concierge-recovery:'||m.id::text)
+      and t.result->>'resolution'='no_action' and m.sender_verified is true);
+$$;
+revoke all on function private.agent_communication_reconcile_context(uuid,uuid) from public, anon, authenticated, service_role, hub_app_server;
+
+create or replace function private.agent_communication_reconcile_pending(p_limit integer)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.require_hub_app_server();
+  if p_limit is null or p_limit not between 1 and 50 then
+    raise exception 'Choose between 1 and 50 conversations.' using errcode='22023';
+  end if;
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('id',q.id,'reference',q.reference,'messageId',q.message_id,
+      'receivedAt',q.received_at,'reason',q.reason) order by q.received_at,q.message_id),'[]'::jsonb)
+    from (
+      select c.id,c.reference,m.id as message_id,m.created_at as received_at,r.reason
+      from private.communications c
+      cross join lateral (select i.id,i.created_at from private.communication_messages i where i.communication_id=c.id and i.direction='inbound'
+        order by i.created_at desc,i.id desc limit 1) m
+      cross join lateral (select private.agent_communication_reconcile_context(c.id,m.id) as reason) r
+      where c.status<>'closed' and r.reason is not null
+        and not exists (select 1 from private.agent_tasks t where t.request_key='communication-reconcile:'||m.id::text)
+      order by m.created_at,m.id limit p_limit
+    ) q
+  );
+end $$;
+revoke all on function private.agent_communication_reconcile_pending(integer) from public, anon, authenticated, service_role;
+grant execute on function private.agent_communication_reconcile_pending(integer) to hub_app_server;
+
+create or replace function private.agent_communication_reconcile_snapshot(p_id uuid,p_message uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare reason text;
+begin
+  perform private.require_hub_app_server();
+  reason:=private.agent_communication_reconcile_context(p_id,p_message);
+  if reason is null then return null; end if;
+  return (select jsonb_build_object('reference',c.reference,'channel',c.channel,'reason',reason)
+    from private.communications c where c.id=p_id);
+end $$;
+revoke all on function private.agent_communication_reconcile_snapshot(uuid,uuid) from public, anon, authenticated, service_role;
+grant execute on function private.agent_communication_reconcile_snapshot(uuid,uuid) to hub_app_server;
+
 -- The owner sees specific exceptions, not a generic instruction to answer everything. Retain failed,
 -- unknown and pending deliveries as unresolved. Only a confirmed substantive outbound reply or an
 -- explicit closed conversation resolves a request; a generic note or acknowledgment does not.
@@ -161,6 +244,10 @@ begin
     ), pending as (
       select c.reference, c.channel, m.created_at as received_at,
         case
+          when reconcile.status in ('queued','running') and team.active then 'workforce_processing'
+          when reconcile.status in ('failed','cancelled') then 'specialist_review_failed'
+          when reconcile.status = 'done' and reconcile.result->>'reason' in ('previously_rejected','approval_expired','approval_required','delivery_uncertain','delivery_failed','staff_note_review','ack_sender_unverified','aged_backlog','prior_action_review') then reconcile.result->>'reason'
+          when team.active and reconcile.id is null and private.agent_communication_reconcile_context(c.id,m.id) is not null then 'workforce_recovery'
           when a.status = 'rejected' then 'previously_rejected'
           when a.status = 'expired' then 'approval_expired'
           when a.status = 'failed' and a.error in ('delivery_unknown','delivery_unconfirmed','delivery_unsettled') then 'delivery_uncertain'
@@ -219,12 +306,16 @@ begin
         limit 1
       ) billing on true
       left join lateral (
+        select t.id,t.status,t.result from private.agent_tasks t
+        where t.request_key='communication-reconcile:'||m.id::text limit 1
+      ) reconcile on true
+      left join lateral (
         select a.status,a.result->>'error' as error from private.agent_actions a where a.target_kind = 'communication'
           and a.input->>'communicationId' = c.id::text and a.created_at >= m.created_at
         order by a.created_at desc,a.id desc limit 1
       ) a on true
       where c.status <> 'closed'
-        and m.created_at between now() - interval '30 days' and now() - make_interval(hours => p_hours)
+        and m.created_at <= now() - make_interval(hours => p_hours)
         and not (m.sender_verified is true and coalesce(t.result->>'resolution','') = 'no_action')
         and not exists (
           select 1 from private.communication_messages a where a.communication_id = c.id and a.direction = 'outbound'
@@ -257,7 +348,7 @@ begin
      or not (contract->'features' @> '["platform.agents.concierge.v1","support.unanswered-reminders.v1"]'::jsonb) then
     raise exception 'The communications resolution feature requires the Concierge and overdue reminder contract.' using errcode = '55000';
   end if;
-  foreach fn in array array['private.agent_concierge_recovery_pending(integer,text[])','private.communications_resolution_waiting(integer,integer)','private.agent_concierge_ack_pending(integer,text[])','private.agent_communication_followup_snapshot(uuid,uuid)','private.agent_communication_review_handoff(uuid,uuid,text,text)'] loop
+  foreach fn in array array['private.agent_concierge_recovery_pending(integer,text[])','private.communications_resolution_waiting(integer,integer)','private.agent_concierge_ack_pending(integer,text[])','private.agent_communication_followup_snapshot(uuid,uuid)','private.agent_communication_review_handoff(uuid,uuid,text,text)','private.agent_communication_reconcile_pending(integer)','private.agent_communication_reconcile_snapshot(uuid,uuid)'] loop
     if not has_function_privilege('hub_app_server',fn,'execute')
        or has_function_privilege('anon',fn,'execute') or has_function_privilege('authenticated',fn,'execute')
        or has_function_privilege('service_role',fn,'execute')
