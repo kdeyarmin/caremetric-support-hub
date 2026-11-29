@@ -429,7 +429,8 @@ under the account's billing lock:
   so the seat price the subscription started with (a founding member's) holds when a seat is bought again. Intel lowers a
   quantity only just before renewal, so nothing paid for is taken away early;
 - with `dry_run: true`, changes nothing and answers `{ outcome: "quote", unit_amount, currency, interval, ... }`: the price
-  it would charge, the item's own when one is on the subscription. Intel quotes a seat from it;
+  it would charge, the item's own when one is on the subscription, at any quantity, the one already held included. Intel
+  quotes a seat from it;
 - changes an item already on the subscription at its own price, so a founding member's locked seat price stays;
 - leaves alone a subscription with a scheduled change, a pending payment, a pause or a cancellation (409).
 

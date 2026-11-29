@@ -34,3 +34,15 @@ it("caps response bytes and cancels an interrupted response read", async () => {
   const controller = new AbortController(), request = packageClient.context(operation, controller.signal); await ready;
   controller.abort(); await expect(request).rejects.toThrow(); expect(cancelled).toHaveBeenCalledOnce();
 });
+
+// Codex on #333: a command resent after a text code that took longer than its 120-second limit came back on a fresh signal, but its
+// answer was read under the expired one, so a change made on the server read as "upstream".
+it("reads a command's answer under a live signal when it was resent after a slow text code", async () => {
+  const expired = new AbortController(); expired.abort(new DOMException("The operation timed out.", "TimeoutError"));
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementationOnce(() => expired.signal).mockImplementation(ms => realTimeout(ms));
+  try {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(packageContext)));
+    expect(await packageClient.context(operation, new AbortController().signal)).toEqual(packageContext);
+  } finally { timeout.mockRestore(); }
+});

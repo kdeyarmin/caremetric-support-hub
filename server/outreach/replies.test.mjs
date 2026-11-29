@@ -171,6 +171,14 @@ describe('a plain "yes" while the AI may not read the reply', () => {
     expect(notifier.sent.at(-1).body).toContain('Intel did email them the free county report they asked for.');
   });
 
+  // Codex on #333: "Yes, please send Franklin County instead" got Blair's report first, and its claim kept Franklin's from going.
+  it('sends nothing first for a yes that names another county, and leaves it to be read', async () => {
+    const { answer, calls, store } = setup({ textOn: false, thread: [sentEmail, inbound('Yes, please send Franklin County instead')], context: { target: { county: 'Blair' } } });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'off' });
+    expect(calls.filter(([url]) => String(url).includes('county-report'))).toHaveLength(0);
+    expect(store.claimReport).not.toHaveBeenCalled();
+  });
+
   // Cross-app contracts review of November 29, 2026, 5: Intel keeps working after the Hub stops waiting.
   it('keeps the claim on a report Intel did not answer for in time, and tells the owner it may be on its way', async () => {
     const { answer, store, notifier } = setup({ textOn: false, reportTimeout: true, context: { target: { county: 'Blair' } } });

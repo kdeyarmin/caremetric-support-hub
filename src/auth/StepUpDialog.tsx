@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { LoaderCircle, Phone, ShieldCheck } from "lucide-react";
 import { Sheet } from "../billing/BillingUi";
+// The sheet's styles live with Billing, which loads them lazily; the dialog is mounted on every page (Codex on #333).
+import "../billing/billing.css";
 import { appRequest } from "../lib/appSession";
 import { setStepUpHandler } from "../lib/stepUp";
 

@@ -140,6 +140,16 @@ describe('setting an application customer\'s add-on quantity', () => {
     expect(scheduled.audits.at(-1).metadata).toMatchObject({ outcome: 'refused', status: 409 });
   });
 
+  // Codex on #333: a quote at the quantity already held took the "unchanged" shortcut and came back with no price, so Intel fell
+  // back to its catalog's price instead of the subscription's own (a founding member's locked seat price).
+  it('answers a dry run with a quote even at the quantity already on the subscription', async () => {
+    const seat = { id: 'si_seat', quantity: 2, price: { id: 'price_seat_old', product: 'prod_seat_team', unit_amount: 1900, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } };
+    const t = harness({ items: [seat] });
+    expect(await t.set('extra_seat', 2, REQUEST, true)).toMatchObject({ outcome: 'quote', quantity: 2, previous: 2, unit_amount: 1900, currency: 'usd', interval: 'month' });
+    expect(t.posts).toEqual([]);
+    expect(t.deletes).toEqual([]);
+  });
+
   it('raises a seat already on the subscription at its own price, and lowers or removes it without a credit', async () => {
     // A founding member's older seat price stays: the item is changed, never replaced.
     const seat = { id: 'si_seat', quantity: 2, price: { id: 'price_seat_old', product: 'prod_seat_team', currency: 'usd', recurring: { interval: 'month', interval_count: 1 } } };

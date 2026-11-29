@@ -48,8 +48,11 @@ async function request(operation: PackageOperation, signal: AbortSignal, file: F
   const response = await hubFetch("/api/admin/packages", { method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store", signal: timeout,
     headers: upload ? { "Content-Type": "application/zip", "x-caremetric-package-request": encodePackageHeader(op) } : { "Content-Type": "application/json" },
     body: upload ? file : JSON.stringify(op) });
+  // A command resent after a text code that took longer than the timeout came back on a fresh signal (hubFetch): its answer is
+  // read under a fresh timeout too, never the expired one, or a change made on the server read as a failure (Codex on #333).
+  const reading = timeout.aborted && !signal.aborted ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : timeout;
   let result: unknown;
-  try { result = await readJson(response, timeout); } catch { throw new AdminApiError(response.status === 401 ? "unauthenticated" : response.status === 403 ? "forbidden" : "upstream"); }
+  try { result = await readJson(response, reading); } catch { throw new AdminApiError(response.status === 401 ? "unauthenticated" : response.status === 403 ? "forbidden" : "upstream"); }
   if (!response.ok) {
     let code = response.status === 401 ? "unauthenticated" : response.status === 403 ? "forbidden" : "upstream";
     const error = result && typeof result === "object" && "error" in result ? result.error : null;

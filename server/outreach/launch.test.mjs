@@ -211,6 +211,14 @@ describe('Instantly\'s webhook', () => {
     expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(1);
   });
 
+  // Codex on #333: a yes that names another county got the report for the county on file, and its claim kept the right one from going.
+  it('leaves a yes that asks for another county to the owner, and sends nothing', async () => {
+    const { launches, notifier, calls } = await built();
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'Yes, please send Franklin County instead'), headers)).toEqual({ accepted: 1, recorded: 'reply' });
+    expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(0);
+    expect(notifier.sent.at(-1).subject).toBe('Reply from Mary Smith (Valley Hospice, Summit County)');
+  });
+
   // Phase 1 review, November 28, 2026: a report that could not be sent kept its claim, so a later "yes" was dropped without a word.
   it('gives a report that could not be sent its claim back, so the next "yes" asks Intel again', async () => {
     const { launches, calls, notifier } = await built({ guards: true, reportOk: false });

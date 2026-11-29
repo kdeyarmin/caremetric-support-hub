@@ -53,6 +53,19 @@ export function classifyReply(text) {
   return 'other';
 }
 
+// The words a bare yes to the county report is made of ("Yes please!", "Sure, send it, thanks"). A reply with any other word
+// ("Yes, please send Franklin County instead", "yes but for our other location") may ask for something else, so the report is
+// not sent for the county on file before the reply is read (Codex on kdeyarmin/caremetric-support-hub#333, November 29, 2026).
+const bareYesWords = new Set(['yes', 'please', 'sure', 'thing', 'ok', 'okay', 'yep', 'yeah', 'do', 'send', 'it', 'absolutely', 'definitely',
+  'thanks', 'thank', 'you', 'so', 'much', 'i', "i'd", 'id', 'would', 'like', 'love', 'that', 'one', 'the', 'report', 'great', 'sounds', 'good']);
+
+/** A yes to the county report with nothing else in it: the report on file may go before anything else reads the reply. */
+export function plainYes(text) {
+  if (classifyReply(text) !== 'yes') return false;
+  const words = ownWords(text).toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean);
+  return words.length > 0 && words.length <= 12 && words.every(word => bareYesWords.has(word));
+}
+
 const kinds = { reply_received: 'reply', lead_unsubscribed: 'opted_out', lead_not_interested: 'opted_out', email_bounced: 'bounced',
   lead_interested: 'interested', lead_wrong_person: 'reply' };
 
@@ -69,7 +82,7 @@ export function readEvent(body) {
   const unibox = typeof body.unibox_url === 'string' && /^https:\/\/app\.instantly\.ai\/[\w\-./?=&%#:]*$/.test(body.unibox_url) && body.unibox_url.length <= 500
     ? body.unibox_url : null;
   return { kind, email, campaign, campaignName: String(body.campaign_name ?? '').slice(0, 200), reply, at, unibox,
-    answer: kind === 'reply' ? classifyReply(reply) : null };
+    answer: kind === 'reply' ? classifyReply(reply) : null, plainYes: kind === 'reply' && plainYes(reply) };
 }
 
 /**

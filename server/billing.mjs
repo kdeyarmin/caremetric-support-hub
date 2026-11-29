@@ -961,7 +961,8 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         Object.assign(record, { previous, subscription: current.id });
         // Already at the quantity: an earlier attempt may have changed Stripe and then lost its own mirror write (its
         // transaction rolled back after the Stripe call), so the subscription just read is mirrored before answering.
-        if (previous === body.quantity) {
+        // A dry run is a price quote, so it goes on to the quote below even at the quantity already held (Codex on #333).
+        if (previous === body.quantity && !body.dry_run) {
           // Read again as the webhook reads it, discounts expanded: the subscription read above has them as bare ids, and
           // mirroring it emptied the copy's discounts, so an invitation or Founders coupon vanished from the Hub (review of
           // November 28, 2026).

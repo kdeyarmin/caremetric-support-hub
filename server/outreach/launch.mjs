@@ -433,7 +433,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       return { accepted: 1, recorded: yes ? 'reply_yes' : 'reply' };
     }
     const who = `${target.personName ?? item.email} (${target.name}${target.county ? `, ${target.county} County` : ''})`;
-    if (item.kind === 'reply' && item.answer === 'yes' && !target.reportSent) {
+    // Only a bare yes sends the report on file: "yes, but for Franklin County" goes to the owner like any reply (Codex on #333).
+    if (item.kind === 'reply' && item.answer === 'yes' && item.plainYes && !target.reportSent) {
       if (!(await store.reportClaim(target.id))) return { accepted: 1, recorded: 'reply' };
       const segmentUtm = utmCampaigns(target.state)[target.segment] ?? `${target.state.toLowerCase()}-starter`;
       const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal, feed });
@@ -450,7 +451,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     }
     // A second "yes" after the report went is already answered; anything else waits for the owner. Each reply is its own alert, so a
     // question asked after the owner's first answer is not lost. The reply's words stay in Instantly (agents/notify.mjs).
-    if (item.kind === 'reply' && item.answer === 'yes') return { accepted: 1, recorded: 'reply' };
+    if (item.kind === 'reply' && item.answer === 'yes' && item.plainYes) return { accepted: 1, recorded: 'reply' };
     await tell({ severity: 'info', attention: 'now', subject: `Reply from ${who}`,
       body: `${who} replied in ${campaignWords}. Answer in ${where}. The Hub reminds you every half hour while it waits for an answer.`,
       dedupeKey: `state-launch:reply:${key}` });

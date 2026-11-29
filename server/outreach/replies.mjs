@@ -29,7 +29,7 @@ import { buildUserMessage, responseSchema, salesPromptVersion, systemPrompt } fr
 import { permanent } from '../agents/tasks/shared.mjs';
 import { utmCampaigns } from './copy.mjs';
 import { properName } from './people.mjs';
-import { classifyReply, sendCountyReport } from './webhook.mjs';
+import { plainYes, sendCountyReport } from './webhook.mjs';
 
 export const repliesFeature = 'platform.agents.instantly-replies.v1';
 // The outreach guards (20261129110000_outreach_guards.sql): the check an approved answer asks before it is sent, among others.
@@ -249,7 +249,8 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       // A plain "yes" to the county report gets it first, before anything below can leave the answer to the owner (a long or flagged
       // message, the setting that lets the AI read customer text, the model or its budget): every "yes" went without its report
       // while that setting was off, its default (Phase 1 review, November 28, 2026). The answer itself still follows the rules below.
-      if (classifyReply(raw) === 'yes' && !context.reportSent && county) {
+      // Only a bare yes: one that names another county or asks for more is read first, and its county honoured below.
+      if (plainYes(raw) && !context.reportSent && county) {
         const failed = await sendReport(county);
         if (failed === 'unconfirmed') {
           return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
