@@ -37,6 +37,8 @@ describe('dedicated Intel paid identity', () => {
     await li.createCampaign({ name: 'Intel', dailyBudgetCents: 1000, expectedPaidIdentity: '561614589:147049306' });
     const campaign = fetchImpl.mock.calls.find(([url, init]) => String(url).endsWith('/adCampaigns') && init?.method === 'POST');
     expect(bodyOf(campaign).associatedEntity).toBe(reference);
+    await expect(li.startCampaign({ campaignGroupId: '701', campaignId: '702', expectedPaidIdentity: '5080001:5550001' })).rejects.toMatchObject({ code: 'linkedin_identity_changed' });
+    await expect(li.createAd({ adsetId: '702', message: 'Intel', headline: 'Intel', description: 'Intel', link: 'https://www.caremetricintel.com/county-report', expectedPaidIdentity: '5080001:5550001' })).rejects.toMatchObject({ code: 'linkedin_identity_changed' });
     await li.publishPost({ message: 'Organic post' });
     const organic = fetchImpl.mock.calls.find(([url, init]) => String(url).endsWith('/posts') && init?.method === 'POST');
     expect(bodyOf(organic).author).toBe(org);
