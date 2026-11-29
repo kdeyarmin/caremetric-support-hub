@@ -19,6 +19,7 @@ import { metaId } from './meta.mjs';
 import { linkedinComment, linkedinPost } from './linkedin.mjs';
 import { publishApprovedVideo } from './video.mjs';
 import { termsHold } from '../creative/compliance.mjs';
+import { intelArticleDestinations, intelArticleReady } from './article-ready.mjs';
 
 const failure = code => Object.assign(new Error('The social action was not carried out.'), { code });
 /**
@@ -34,7 +35,7 @@ const deferred = () => Object.assign(new Error('The post waits for its time slot
 const ownerTold = error => { try { if (error && typeof error === 'object') error.ownerTold = true; } catch { /* a frozen error is alerted */ } };
 const ctas = new Set(['LEARN_MORE', 'SIGN_UP']);
 
-export function socialExecutors({ meta, linkedin = null, settings = {}, notifier = null, now = () => new Date(), log = line => console.warn(line), creative = null, store = null, publicOrigin = null, handover = false }) {
+export function socialExecutors({ meta, linkedin = null, settings = {}, notifier = null, now = () => new Date(), log = line => console.warn(line), creative = null, store = null, publicOrigin = null, handover = false, fetchImpl = fetch }) {
   // A post or ad made from approved Creative Director creative marks the asset live; a failure to record that never fails the publish.
   const markLive = async (input, id) => {
     if (!creative?.live || !/^[0-9a-f-]{36}$/.test(input?.creativeAssetId ?? '')) return;
@@ -69,6 +70,11 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
     const asset = ((await store.creativeLiveAssets(products)) ?? []).find(item => item.id === input.creativeAssetId);
     if (asset && !termsHold(asset)) throw failure('post_creative_outdated');
   };
+  const currentArticle = async input => {
+    for (const url of intelArticleDestinations(input)) {
+      if (!await intelArticleReady(url, { fetchImpl })) throw failure('post_article_not_ready');
+    }
+  };
   const ready = part => { if (!meta?.configured?.[part]) throw failure('meta_not_configured'); };
   const readyLinkedIn = part => { if (!li.configured?.[part]) throw failure('linkedin_not_configured'); };
 
@@ -88,13 +94,14 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
         return { published: true, id: published.id, story: true };
       }
       // A link to one of the product's own published articles is allowed beside the product's pages.
-      const extraLinks = input.link ? [input.link] : [];
+      const extraLinks = [...new Set([...(input.link ? [input.link] : []), ...intelArticleDestinations(input)])];
       const checked = checkSocialText(input.message, { surface: input.platform, product: input.product ?? null, extraLinks });
       if (!checked.ok || checked.text !== input.message) throw checkFailure('post', checked);
       if (input.platform === 'instagram' && !input.videoUrl && !/^https:\/\//.test(input.imageUrl ?? '')) throw failure('image_missing');
       // The link beside a post: one of the product's own pages, as written or with well-formed campaign tags (links.mjs), nothing else.
       if (input.link && (!/^https:\/\//.test(input.link) || !checkSocialText(`Start here: ${input.link}`, { surface: 'facebook', product: input.product ?? null, extraLinks }).ok)) throw failure('post_check_link');
       if (input.imageUrl && !/^https:\/\//.test(input.imageUrl)) throw failure('invalid_post');
+      await currentArticle(input);
       if (input.videoUrl) {
         const published = await careful(execution, () => publishApprovedVideo(execution, { store, publicOrigin, meta, linkedin: li, now }));
         await markLive(input, published.id);
@@ -142,6 +149,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       if (execution.autoApproved === true && !(typeof store?.actionTrusted === 'function' && await store.actionTrusted(execution.id, execution.execution ?? null) === true)) {
         throw failure('approval_required');
       }
+      await currentArticle(input);
       let published;
       try {
         published = await careful(execution, () => li.publishMemberPost({ message: input.message }));

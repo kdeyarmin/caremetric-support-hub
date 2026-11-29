@@ -697,13 +697,15 @@ describe('approved creative from the Creative Director', () => {
   });
 });
 
+const readyArticleResponse = url => new Response('<html><head><title>County market basics</title><link rel="canonical" href="' + url + '"><script type="application/ld+json">{"@type":"BlogPosting"}</script></head><body><h1>County market basics</h1><p>' + 'Verified market research supports useful planning. '.repeat(20) + '</p></body></html>', { headers: { 'content-type': 'text/html' } });
+
 describe('event posts, article links and stories', () => {
   const token = 'c'.repeat(64);
   const storyAsset = { id: '33333333-3333-4333-8333-333333333333', token, product: 'caremetric-intel', platform: 'meta', placement: 'meta.story', kind: 'static', overlay: {} };
   const feed = { configured: true,
     releases: vi.fn(async () => ({ releases: [{ dataset: 'home_health_compare', title: 'Home Health Care Agencies', data_year: '2026', period_start: null, period_end: null, published: '2026-10-28', loaded: '2026-11-02' }] })),
     observances: vi.fn(async () => ({ observances: [{ id: 'np-week', name: 'National Nurse Practitioner Week', category: 'people', audience: 'Nurse practitioners', sponsor: 'AANP', start: '2026-11-15', end: '2026-11-21', idea: 'x' }] })) };
-  const setup = ({ posts = [], eventPosts = true, articles = [], stories = [storyAsset] } = {}) => {
+  const setup = ({ posts = [], eventPosts = true, articles = [], stories = [storyAsset], fetchImpl = async url => readyArticleResponse(url) } = {}) => {
     const model = modelReturning({ posts });
     const creative = { approved: vi.fn(async ({ platform }) => (platform === 'meta' ? stories : [])) };
     const sent = [];
@@ -713,7 +715,7 @@ describe('event posts, article links and stories', () => {
       socialRecentArticles: vi.fn(async () => articles) };
     const meta = metaOf({ publishStory: vi.fn() });
     const handlers = socialHandlers({ store, notifier: { send: vi.fn(async input => { sent.push(input); return [{ channel: 'email', delivery: 'sent' }]; }) }, model, meta, linkedin: null,
-      settings: { eventPosts }, imageUrls: [], publicOrigin: 'https://help.caremetric.ai', marketed: ['caremetric-intel'], log: () => {}, creative, feed });
+      settings: { eventPosts }, imageUrls: [], publicOrigin: 'https://help.caremetric.ai', marketed: ['caremetric-intel'], log: () => {}, creative, feed, fetchImpl });
     return { handlers, store, model, sent };
   };
 
@@ -739,6 +741,16 @@ describe('event posts, article links and stories', () => {
     expect(JSON.parse(h.model.run.mock.calls[0][1].user).links['caremetric-intel']).toContainEqual({ id: 'article-county-market-basics', label: 'County market basics' });
     const post = h.store.proposeAction.mock.calls.find(([item]) => item.input.pillar === 'resource')[0];
     expect(post.input.link).toBe('https://www.caremetricintel.com/resources/county-market-basics');
+  });
+
+  it('omits a Hub article until its Intel canonical page is deployed', async () => {
+    const articles = [{ slug: 'county-market-basics', product: 'caremetric-intel', title: 'County market basics' }];
+    const fetchImpl = vi.fn(async () => new Response('Not found', { status: 404 }));
+    const h = setup({ articles, fetchImpl, posts: [{ platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', day: 2, text: 'A guide to county markets.', linkId: 'article-county-market-basics', hashtags: [] }] });
+    await h.handlers['social.plan'](task('social.plan'), { now });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(h.model.run.mock.calls[0][1].user).links['caremetric-intel']).not.toContainEqual({ id: 'article-county-market-basics', label: 'County market basics' });
+    expect(h.store.proposeAction.mock.calls.some(([item]) => item.input.pillar === 'resource')).toBe(false);
   });
 
   it('proposes up to two approved story images a week, Instagram first, each to approve', async () => {
