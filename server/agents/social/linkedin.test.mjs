@@ -495,6 +495,26 @@ describe('LinkedIn paid authorization diagnostics', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('reads cursor pages of both campaigns and groups, blocks an orphan draft and fails closed on unread inventory', async () => {
+    let blocked = true, broken = false;
+    const fetchImpl = vi.fn(async url => {
+      const parsed = new URL(url);
+      if (broken) return json({}, 403);
+      if (parsed.pathname.endsWith('/adCampaignGroups')) {
+        if (parsed.searchParams.get('pageToken') === 'next') return json({ elements: blocked ? [{ id: 2, status: 'DRAFT', name: 'Previous incomplete create' }] : [] });
+        return json({ elements: [{ id: 1, status: 'ACTIVE', name: 'Default campaign group' }], metadata: { nextPageToken: 'next' } });
+      }
+      if (parsed.pathname.endsWith('/adCampaigns')) return json({ elements: [] });
+      return json({}, 404);
+    });
+    const li = client(fetchImpl);
+    expect(await li.decemberFlightInventory()).toMatchObject({ clear: false, groups: { checked: 2, blockers: 1 } });
+    blocked = false;
+    expect(await li.decemberFlightInventory()).toMatchObject({ clear: true });
+    broken = true;
+    expect(await li.decemberFlightInventory()).toMatchObject({ clear: false, code: 'linkedin_permission' });
+  });
+
   it('distinguishes provider billing holds, test accounts and verified production readiness', async () => {
     let account = { id: 5080001, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['BILLING_HOLD'] };
     const fetchImpl = vi.fn(async url => {
