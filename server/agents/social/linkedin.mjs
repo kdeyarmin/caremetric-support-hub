@@ -531,6 +531,24 @@ export function linkedinClient({
       return { deleted: true };
     },
 
+    /** Account-wide totals for exact provider-calendar dates. No campaign status filter. */
+    async analyticsReport({ since, until }, { signal } = {}) {
+      needAds();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || !/^\d{4}-\d{2}-\d{2}$/.test(until) || since > until) throw failure('linkedin_invalid_request');
+      const start = dateParam(new Date(since + 'T00:00:00Z')), end = dateParam(new Date(until + 'T00:00:00Z'));
+      const [accountInfo, report] = await Promise.all([
+        get(`adAccounts/${account}`, '', { signal, auth: adsAuth }),
+        get('adAnalytics', `q=analytics&pivot=ACCOUNT&timeGranularity=ALL&dateRange=(start:${start},end:${end})&accounts=List(${enc(accountUrn)})&fields=costInLocalCurrency,impressions,clicks,pivotValues`, { signal, auth: adsAuth }),
+      ]);
+      if (!/^[A-Z]{3}$/.test(accountInfo?.currency ?? '') || !Array.isArray(report?.elements) || report.elements.length > 1
+        || report.paging?.links?.some(link => link.rel === 'next')) throw failure('linkedin_response_invalid');
+      const row = report.elements[0];
+      if (!row) return { currency: accountInfo.currency, spendCents: 0, impressions: 0, clicks: 0 };
+      const values = [row.costInLocalCurrency, row.impressions, row.clicks];
+      if (values.some(v => !['string', 'number'].includes(typeof v) || String(v).trim() === '' || !Number.isFinite(Number(v)) || Number(v) < 0)) throw failure('linkedin_response_invalid');
+      return { currency: accountInfo.currency, spendCents: Math.round(Number(values[0]) * 100), impressions: Number(values[1]), clicks: Number(values[2]) };
+    },
+
     /** The ad account as the daily review needs it: campaigns as ad sets, creatives as ads with their copy, two weeks of analytics. */
     async adsOverview({ signal, now = new Date() } = {}) {
       needAds();

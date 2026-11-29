@@ -1,0 +1,55 @@
+import { z } from "zod";
+import { config } from "../lib/config";
+import { responseErrorMessage, sessionEvent } from "../lib/appSession";
+import { hubFetch } from "../lib/stepUp";
+import { TeamApiError } from "./teamClient";
+
+export const analyticsPeriods = ["month", "lastMonth", "7", "30", "90"] as const;
+export type AnalyticsPeriod = typeof analyticsPeriods[number];
+const count = z.number().int().nonnegative().nullable();
+const money = z.number().nonnegative().nullable();
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const sourceState = z.enum(["read", "partial", "unavailable", "not_configured"]);
+const product = z.object({
+  countyReports: count, trialStarts: count, verifiedTrialStarts: count, activated: count, verifiedPaid: count,
+  delivered: count, replies: count, bounces: count, complaints: count,
+});
+const facts = z.object({ products: z.record(z.string(), product), aiSpendCents: money, marketingSpendCents: money });
+const adPeriod = z.object({ spendCents: money, impressions: count, clicks: count, currency: z.string().regex(/^[A-Z]{3}$/).nullable() });
+const searchPeriod = z.object({ startDate: date, endDate: date });
+const analyticsSchema = z.object({
+  version: z.literal(1), period: z.enum(analyticsPeriods), start: date, end: date, previousStart: date,
+  days: z.number().int().positive(), fallback: z.boolean(), loadedAt: z.string(),
+  current: facts, previous: facts, trend: z.array(facts.extend({ start: date, end: date })),
+  visitors: z.array(z.object({ product: z.string(), metric: z.enum(["anonymous_sessions", "active_users"]).nullable(), state: sourceState, current: count, previous: count })),
+  billing: z.array(z.object({
+    product: z.string(), subscriptions: count, active: count, trialing: count, pastDue: count, paused: count, canceled: count, canceling: count, mrrCents: money, trialMrrCents: money,
+  })).nullable(),
+  search: z.object({
+    window: z.object({ current: searchPeriod, previous: searchPeriod }),
+    products: z.record(z.string(), z.object({ clicks: count, previous: count, properties: z.number().int().nonnegative(), failed: z.number().int().nonnegative() })),
+  }).nullable(),
+  advertising: z.array(z.object({ name: z.string(), state: sourceState, current: adPeriod, previous: adPeriod })),
+  monthlyNewCampaignBudgetCents: money,
+});
+
+export type AnalyticsData = z.infer<typeof analyticsSchema>;
+export type AnalyticsFacts = z.infer<typeof facts>;
+export type AnalyticsProduct = z.infer<typeof product>;
+
+export async function loadAnalytics(period: AnalyticsPeriod, signal: AbortSignal): Promise<AnalyticsData> {
+  if (config.demoMode) throw new TeamApiError(503, "Live analytics is not available in the preview.");
+  const response = await hubFetch("/api/admin/team/analytics", {
+    method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ period }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(55_000)]),
+  });
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event(sessionEvent));
+    throw new TeamApiError(response.status, responseErrorMessage(data) ?? "Analytics could not be loaded.");
+  }
+  const result = analyticsSchema.parse(data);
+  if (result.period !== period) throw new Error("The analytics period did not match this request.");
+  return result;
+}

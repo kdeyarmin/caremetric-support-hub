@@ -61,6 +61,7 @@ import { Communications } from "./support/Communications";
 import { channels, conversationStatuses, type Channel, type CommunicationsClient, type ConversationStatus } from "./support/communicationsClient";
 import { ChatPanel } from "./support/ChatPanel";
 import { KnowledgeCoverage } from "./support/KnowledgeCoverage";
+import { ReviewedArticleCorrection, reviewedArticleKey } from "./support/ReviewedArticleCorrection";
 import { demoCommunicationsClient } from "./support/demoCommunications";
 import { PhoneRegistry } from "./support/PhoneRegistry";
 import { HelpArticlePage } from "./support/HelpArticle";
@@ -101,6 +102,7 @@ const Growth = lazy(() => import("./admin/Growth").then(module => ({ default: mo
 const StateLaunches = lazy(() => import("./admin/StateLaunches").then(module => ({ default: module.StateLaunches })));
 const AdminWorkspace = lazy(() => import("./admin/AdminWorkspace").then(module => ({ default: module.AdminWorkspace })));
 const ControlCenter = lazy(() => import("./admin/ControlCenter").then(module => ({ default: module.ControlCenter })));
+const Analytics = lazy(() => import("./admin/Analytics").then(module => ({ default: module.Analytics })));
 const PortfolioRollup = lazy(() => import("./admin/PortfolioRollup").then(module => ({ default: module.PortfolioRollup })));
 const GoLiveReadiness = lazy(() => import("./admin/GoLiveReadiness").then(module => ({ default: module.GoLiveReadiness })));
 const Team = lazy(() => import("./admin/Team").then(module => ({ default: module.Team })));
@@ -408,6 +410,7 @@ function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (
             <Route path="/billing" element={tenantAdmin ? <MyBilling key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/subscriptions" element={<Subscriptions key={data.actor.id} />} />
             <Route path="/admin/email" element={data.actor.role === "platform_admin" ? <BulkEmail key={data.actor.id} products={data.products} /> : <Navigate to="/overview" replace />} />
+            <Route path="/admin/analytics" element={data.actor.role === "platform_admin" ? <Analytics key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/portfolio" element={data.actor.role === "platform_admin" ? <PortfolioRollup key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/go-live-readiness" element={data.actor.role === "platform_admin" ? <GoLiveReadiness key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/growth" element={data.actor.role === "platform_admin" ? <Growth key={data.actor.id} /> : <Navigate to="/overview" replace />} />
@@ -954,6 +957,7 @@ function KnowledgePage({ data }: { data: HubData }) {
     <>
       <PageHeading eyebrow="Canonical knowledge" title="One answer, wherever customers need it." description="Publish shared core guidance once, then add small product or industry overlays only when the workflow truly differs." />
       {isSupportStaff(data.actor.role) && <KnowledgeCoverage products={data.products} content={data.content} selectedProductId={productId} onSelect={setProductId} />}
+      {data.actor.role === "platform_admin" && !config.demoMode && selected?.contentKey === reviewedArticleKey && <ReviewedArticleCorrection key={selected.contentKey} />}
       <section className="library-toolbar panel">
         <label className="search-box large"><Search size={18} /><input aria-label="Search knowledge articles" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search articles, workflows, and questions" /></label>
         <select aria-label="Filter knowledge by product" value={productId} onChange={(event) => setProductId(event.target.value)}><option value="all">All products</option>{data.products.filter(product => isHubAdminApp(product.slug) || product.id === productId).map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select>
