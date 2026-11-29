@@ -56,6 +56,10 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       return await work();
     } catch (error) {
       if (['meta_unconfirmed', 'linkedin_unconfirmed', 'social_unconfirmed'].includes(error?.code)) {
+        // The Instagram image failure alert is delivered by actionExecutor after bounded recovery, once per action.
+        if (execution.kind === 'social.post' && execution.input?.platform === 'instagram' && metaFailureDetails(error).metaStage) {
+          throw Object.assign(failure('social_unconfirmed'), metaFailureDetails(error));
+        }
         try {
           await notifier?.send({ severity: 'warning', subject: `Check ${error.code === 'linkedin_unconfirmed' || execution.input?.platform === 'linkedin' ? 'LinkedIn' : 'Meta'} before trying a social action again`,
             body: 'Meta or LinkedIn did not confirm a post, reply or ad change the Social Media Manager made. It may or may not have happened: look at your Page, Instagram, LinkedIn or the ads manager before approving it again.',
