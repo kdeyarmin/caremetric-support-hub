@@ -299,7 +299,7 @@ stays active. A later price increase does not apply to it. Changing to another p
 of the change, which is then kept the same way. The price lock ends if the subscription is canceled or ends. Other add-ons, AI
 packs, taxes and custom contracts follow the published prices. Subscriptions that started under the earlier Founders Sale keep
 their discount until it ends, then renew at the current published price. The Hub keeps it by grandfathering every Intel price
-increase and moving subscribers onto any lower price (`server/app-catalog-sync.mjs`).
+increase and moving subscribers onto any lower price the owner has reviewed (`server/app-catalog-sync.mjs`, `REVIEWED_PRICE_MOVES`).
 
 ### Top reasons a company would choose Intel
 

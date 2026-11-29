@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, webhookEvents } from './launch.mjs';
+import { launchExecutors, launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, webhookEvents } from './launch.mjs';
 import { webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { repliesFeature } from './replies.mjs';
 
@@ -41,6 +41,8 @@ function memoryStore({ blocked = new Set() } = {}) {
       return { target: { ...copy(t), reportSent: Boolean(t.reportSentAt), state: launches.get(t.launchId).state } };
     },
     reportClaim: async tid => { const t = targets.find(x => x.id === tid); if (t.reportSentAt) return false; t.reportSentAt = 'now'; return true; },
+    reportRelease: async tid => { const t = targets.find(x => x.id === tid); const had = Boolean(t?.reportSentAt); if (t) t.reportSentAt = null; return had; },
+    usedDomains: async id => [...new Set(targets.filter(t => t.launchId === id && t.status === 'added' && t.email).map(t => t.email.split('@')[1]))],
   };
 }
 
@@ -80,19 +82,22 @@ function instantlyFake() {
     async createWebhook(body) { this.hooks.push({ ...body, status: 1 }); return {}; },
   };
 }
-const fetchFor = (calls = []) => vi.fn(async (url, init) => {
+const fetchFor = (calls = [], { reportOk = true, reportTimeout = false } = {}) => vi.fn(async (url, init) => {
   calls.push([String(url), init]);
   if (String(url).startsWith('https://data.cms.gov/')) return { ok: true, status: 200, text: async () => JSON.stringify({ count: cmsRows.length, results: cmsRows }) };
+  if (reportTimeout && String(url).includes('county-report')) throw new DOMException('The operation timed out.', 'TimeoutError');
+  if (!reportOk && String(url).includes('county-report')) return { ok: false, status: 503, body: null };
   return { ok: true, status: 200, body: null };
 });
 const notifierFake = () => ({ sent: [], send: vi.fn(async function (message) { this.sent.push(message); return { delivery: 'sent' }; }) });
 
-function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked } = {}) {
+function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false } = {}) {
   const store = memoryStore({ blocked });
   const instantly = instantlyFake();
   const calls = [];
-  const launches = stateLaunches({ store, feed, hunter: hunter(), instantly, features: new Set([stateLaunchesFeature]), senders, signingKey,
-    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls), sleep: async () => {}, paceMs: 0, hunterPerLaunch });
+  const features = new Set([stateLaunchesFeature, ...(guards ? ['platform.agents.outreach-guards.v1'] : [])]);
+  const launches = stateLaunches({ store, feed, hunter: hunter(), instantly, features, senders, signingKey,
+    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk, reportTimeout }), sleep: async () => {}, paceMs: 0, hunterPerLaunch });
   const notifier = notifierFake();
   const handlers = launchHandlers({ launches, notifier });
   const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
@@ -181,8 +186,8 @@ describe('a state launch, from the owner\'s choice to Launch', () => {
 });
 
 describe('Instantly\'s webhook', () => {
-  async function built() {
-    const context = setup();
+  async function built(options = {}) {
+    const context = setup(options);
     context.store.queue('OH');
     await context.run(); await context.run(); await context.run();
     return context;
@@ -202,6 +207,33 @@ describe('Instantly\'s webhook', () => {
     const report = calls.find(([url]) => url.includes('county-report'));
     expect(JSON.parse(report[1].body)).toMatchObject({ state: 'OH', county_fips: '39153', email: 'mary.smith@valleyhospice.com', attribution: { utmCampaign: 'oh-starter' } });
     expect(notifier.sent.at(-1).subject).toBe('Mary Smith (Valley Hospice, Summit County) asked for the county report: sent');
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'yes'), headers)).toEqual({ accepted: 1, recorded: 'reply' });
+    expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(1);
+  });
+
+  // Codex on #333: a yes that names another county got the report for the county on file, and its claim kept the right one from going.
+  it('leaves a yes that asks for another county to the owner, and sends nothing', async () => {
+    const { launches, notifier, calls } = await built();
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'Yes, please send Franklin County instead'), headers)).toEqual({ accepted: 1, recorded: 'reply' });
+    expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(0);
+    expect(notifier.sent.at(-1).subject).toBe('Reply from Mary Smith (Valley Hospice, Summit County)');
+  });
+
+  // Phase 1 review, November 28, 2026: a report that could not be sent kept its claim, so a later "yes" was dropped without a word.
+  it('gives a report that could not be sent its claim back, so the next "yes" asks Intel again', async () => {
+    const { launches, calls, notifier } = await built({ guards: true, reportOk: false });
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'Yes please!'), headers)).toEqual({ accepted: 1, recorded: 'report_failed' });
+    expect(notifier.sent.at(-1).subject).toBe('Mary Smith (Valley Hospice, Summit County) asked for the county report');
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'yes'), headers)).toEqual({ accepted: 1, recorded: 'report_failed' });
+    expect(calls.filter(([url]) => url.includes('county-report')).length).toBeGreaterThanOrEqual(2);
+  });
+
+  // Cross-app contracts review of November 29, 2026, 5: Intel keeps working after the Hub stops waiting, so the report may have
+  // gone. Giving the claim back sent a second one on the next "yes".
+  it('keeps the claim on a report Intel didn\'t answer for in time, and tells the owner it may be on its way', async () => {
+    const { launches, calls, notifier } = await built({ guards: true, reportTimeout: true });
+    expect(await launches.event(reply('mary.smith@valleyhospice.com', 'Yes please!'), headers)).toEqual({ accepted: 1, recorded: 'report_unconfirmed' });
+    expect(notifier.sent.at(-1).body).toContain('may already be on its way. Check in Intel before sending it again');
     expect(await launches.event(reply('mary.smith@valleyhospice.com', 'yes'), headers)).toEqual({ accepted: 1, recorded: 'reply' });
     expect(calls.filter(([url]) => url.includes('county-report'))).toHaveLength(1);
   });
@@ -340,10 +372,55 @@ describe('replies waiting for the owner in Instantly', () => {
     expect(notifier.sent.at(-1).body).not.toContain('lee@arcadia.com');
   });
 
-  it('carries on with the launch when the Unibox cannot be read', async () => {
+  it('carries on with the launch when the Unibox cannot be read, and reads it again on the next run', async () => {
     const clock = { now: start };
-    const { run } = watcher({ async unibox() { throw Object.assign(new Error('Instantly answered 429'), { code: 'instantly_limited' }); } }, clock);
+    let reads = 0;
+    const { run } = watcher({ async unibox() { reads++; throw Object.assign(new Error('Instantly answered 429'), { code: 'instantly_limited' }); } }, clock);
     expect((await run()).result).toEqual({ idle: true, replies: { error: 'instantly_limited' } });
+    // Phase 1 review, November 28, 2026: a failed read waited half an hour.
+    clock.now += 60_000;
+    await run();
+    expect(reads).toBe(2);
+  });
+
+  // Phase 1 review, November 28, 2026: once the ten oldest were answered, newer replies were never read.
+  it('does not read a reply it found answered again, so newer ones are read', async () => {
+    const at = offset => new Date(start - offset).toISOString();
+    const inbox = Array.from({ length: 12 }, (_, i) => email(`r${i}`, { lead: `p${i}@agency${i}.org`, timestamp_email: at((20 - i) * hour), body: { text: 'What does it cost?' } }));
+    const threads = Object.fromEntries(inbox.slice(0, 10).map(reply => [`th-${reply.id}`, [{ ue_type: 3, timestamp_email: at(1 * hour) }, reply]]));
+    const clock = { now: start };
+    const box = unibox(inbox, threads);
+    const { run } = watcher(box, clock);
+    expect((await run()).result.replies).toMatchObject({ checked: 10, waiting: 0 });
+    clock.now += 31 * 60_000;
+    expect((await run()).result.replies).toMatchObject({ checked: 2, waiting: 2 });
+  });
+
+  // Phase 1 review, batch 3, November 29, 2026: ten replies left unanswered stayed the oldest, so a newer question was never read.
+  it('reads the threads read longest ago, so ten replies left unanswered do not hide a newer one, and keeps listing them', async () => {
+    const at = offset => new Date(start - offset).toISOString();
+    const inbox = Array.from({ length: 12 }, (_, i) => email(`w${i}`, { lead: `p${i}@agency${i}.org`, timestamp_email: at((20 - i) * hour), body: { text: 'What does it cost?' } }));
+    const clock = { now: start };
+    const box = unibox(inbox);
+    const { notifier, run } = watcher(box, clock);
+    expect((await run()).result.replies).toMatchObject({ checked: 10, waiting: 10 });
+    clock.now += 31 * 60_000;
+    // The two never read come first; the ten already found waiting stay on the list without being read again this run.
+    const second = (await run()).result.replies;
+    expect(second).toMatchObject({ checked: 10, waiting: 12 });
+    const read = box.asked.filter(query => query.search).map(query => query.search);
+    expect(read.slice(10, 12)).toEqual(['thread:th-w10', 'thread:th-w11']);
+    expect(notifier.sent.at(-1).body).toContain('p11@agency11.org');
+  });
+
+  it('tells the owner once when Instantly\'s events could not be subscribed three times in a row', async () => {
+    const clock = { now: start };
+    const failing = { async unibox() { return { items: [], next: null }; }, async webhooks() { throw Object.assign(new Error('down'), { code: 'instantly_unavailable' }); } };
+    const { notifier, run } = watcher(failing, clock);
+    for (let i = 0; i < 4; i++) { const { result } = await run(); expect(result.subscribeError).toBe('instantly_unavailable'); }
+    const told = notifier.sent.filter(message => message.subject === 'Instantly is not sending the Hub its replies');
+    expect(told).toHaveLength(1);
+    expect(told[0].body).toMatch(/three times in a row \(instantly_unavailable\)/);
   });
 });
 
@@ -428,5 +505,24 @@ describe('State launches: the board and the campaign controls', () => {
     expect(launches.controls()).toBe(false);
     await expect(launches.campaign('owner', 'x', campaignIds[0], 'pause')).rejects.toMatchObject({ code: 'not_declared' });
     expect((await launches.list('owner')).services.controls).toBe(false);
+  });
+});
+
+// Review of November 29, 2026 (AI team runtime 1): an answer approved automatically is sent only while the Sales Executive still has
+// replies handed over, read just before it goes.
+describe('an automatically approved answer to an Instantly reply', () => {
+  const launchesWith = replyExecutor => ({ declared: () => true, replies: { declared: () => true, replyExecutor } });
+  const answer = { id: 'a7', kind: 'outreach.reply', autoApproved: true, execution: 2, input: {} };
+  it('waits for the owner once replies are no longer handed over, and goes while they are', async () => {
+    const replyExecutor = vi.fn(async () => ({ sent: true }));
+    const held = launchExecutors({ launches: launchesWith(replyExecutor), store: { actionTrusted: vi.fn(async () => false) } });
+    await expect(held['outreach.reply'](answer)).rejects.toMatchObject({ code: 'approval_required' });
+    await expect(launchExecutors({ launches: launchesWith(replyExecutor) })['outreach.reply'](answer)).rejects.toMatchObject({ code: 'approval_required' });
+    expect(replyExecutor).not.toHaveBeenCalled();
+    const store = { actionTrusted: vi.fn(async () => true) };
+    expect(await launchExecutors({ launches: launchesWith(replyExecutor), store })['outreach.reply'](answer)).toEqual({ sent: true });
+    expect(store.actionTrusted).toHaveBeenCalledWith('a7', 2);
+    // The owner's own approval needs no check.
+    expect(await launchExecutors({ launches: launchesWith(replyExecutor) })['outreach.reply']({ ...answer, autoApproved: false })).toEqual({ sent: true });
   });
 });

@@ -2,13 +2,14 @@ import {useState} from 'react';
 import {pennsyncCourseReviewSchema} from '../imports/pennsyncCourseReview';
 import type {PennsyncCourseReview} from '../imports/pennsyncCourseReview';
 import {RichLessonContent} from './RichLessonContent';
+import { hubFetch } from '../lib/stepUp';
 
 export function PennsyncCourseReviewPanel({sourceRevision}:{sourceRevision:string}){
   const [review,setReview]=useState<PennsyncCourseReview|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
   async function load(){
     setBusy(true);setError('');setReview(null);
     try{
-      const response=await fetch('/api/admin/pennsync-migration',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:'review',sourceRevision})});
+      const response=await hubFetch('/api/admin/pennsync-migration',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:'review',sourceRevision})});
       if(!response.ok)throw new Error(response.status===409?'The preserved source changed. Inspect and preserve the current source before reviewing it.':'Course review is unavailable. Check your administrator session and try again.');
       const result=pennsyncCourseReviewSchema.parse(await response.json());
       if(result.sourceRevision!==sourceRevision)throw new Error('The course review does not match the selected source.');

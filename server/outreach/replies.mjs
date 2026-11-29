@@ -29,9 +29,11 @@ import { buildUserMessage, responseSchema, salesPromptVersion, systemPrompt } fr
 import { permanent } from '../agents/tasks/shared.mjs';
 import { utmCampaigns } from './copy.mjs';
 import { properName } from './people.mjs';
-import { sendCountyReport } from './webhook.mjs';
+import { plainYes, sendCountyReport } from './webhook.mjs';
 
 export const repliesFeature = 'platform.agents.instantly-replies.v1';
+// The outreach guards (20261129110000_outreach_guards.sql): the check an approved answer asks before it is sent, among others.
+export const outreachGuardsFeature = 'platform.agents.outreach-guards.v1';
 export const replyPromptVersion = `${salesPromptVersion}-cold.1`;
 const product = 'caremetric-intel';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -151,7 +153,8 @@ const subjectFor = subject => {
  */
 export function outreachReplies({ instantly = null, store = null, feed = null, features = null, enabled = true, fetchImpl = globalThis.fetch,
   log = line => console.warn(line) } = {}) {
-  const declared = () => (features instanceof Set ? features.has(repliesFeature) : Array.isArray(features) && features.includes(repliesFeature))
+  const hasFeature = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
+  const declared = () => hasFeature(repliesFeature)
     && typeof store?.replyContext === 'function';
   /** Whether the webhook hands replies to the Sales Executive: the database, the owner's setting and Instantly. */
   const on = () => declared() && live(enabled) !== false && instantly?.configured === true && typeof store?.enqueueReply === 'function';
@@ -218,14 +221,44 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       const company = person?.company_name ?? context.target?.name ?? null;
       const whoText = `${who}${company ? ` (${company})` : ''}`;
       const unibox = payload.unibox ? `\n\nOpen it in Instantly: ${payload.unibox}` : '\n\nOpen it in Instantly\'s Unibox.';
+      // The county report: 'sent', 'already_sent', or null while nothing was asked of Intel.
+      let report = null;
       const ownerNeeded = async (reason, why) => {
+        const sentNote = report === 'sent' && !/county report/.test(why) ? ' Intel did email them the free county report they asked for.' : '';
         const delivery = await tell(task, { attention: 'now', subject: `${whoText} needs your answer`,
-          body: `${whoText} replied to your ${context.state} cold email, and the Sales Executive left the answer to you: ${why}${unibox}`,
+          body: `${whoText} replied to your ${context.state} cold email, and the Sales Executive left the answer to you: ${why}${sentNote}${unibox}`,
           dedupeKey: `outreach:reply:owner:${thread.inbound.id}` });
-        return { result: { outcome: 'owner', reason, alert: delivery } };
+        return { result: { outcome: 'owner', reason, alert: delivery, ...(report ? { report } : {}) } };
+      };
+      const county = String(person?.payload?.county ?? context.target?.county ?? '').replace(/[^A-Za-z .'-]/g, '').trim().slice(0, 60) || null;
+      // Asks Intel for the county report once per address and state; null when it went (or had gone), else why not.
+      const sendReport = async countyName => {
+        const fips = countyName ? await countyFips(context.state, countyName, signal) : null;
+        if (!fips) return 'no_county';
+        if (!(await store.claimReport(lead, context.state))) { report = 'already_sent'; return null; }
+        const utmCampaign = utmCampaigns(context.state)[context.segment] ?? `${context.state.toLowerCase()}-starter`;
+        const sent = await sendCountyReport({ state: context.state, countyFips: fips, email: lead, utmCampaign, fetchImpl, signal, feed });
+        // Intel may have sent it (it didn't answer in time): the claim stays, so a second "yes" doesn't send a second report.
+        if (!sent.sent && sent.uncertain) { report = 'unconfirmed'; return 'unconfirmed'; }
+        if (!sent.sent) { await store.releaseReport(lead, context.state).catch(() => false); return sent.why || 'failed'; }
+        report = 'sent';
+        return null;
       };
 
       const raw = emailText(thread.inbound);
+      // A plain "yes" to the county report gets it first, before anything below can leave the answer to the owner (a long or flagged
+      // message, the setting that lets the AI read customer text, the model or its budget): every "yes" went without its report
+      // while that setting was off, its default (Phase 1 review, November 28, 2026). The answer itself still follows the rules below.
+      // Only a bare yes: one that names another county or asks for more is read first, and its county honoured below.
+      if (plainYes(raw) && !context.reportSent && county) {
+        const failed = await sendReport(county);
+        if (failed === 'unconfirmed') {
+          return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
+        }
+        if (failed && failed !== 'no_county') {
+          return ownerNeeded('report_failed', `they asked for the county report, but Intel could not send it (${failed}), so neither the report nor an answer was sent. Send it from Intel and answer them.`);
+        }
+      }
       const words = latestWords(raw);
       if (words.length >= readChars) return ownerNeeded('too_long', 'the message is too long to answer safely.');
       if (screenIdentifiers(`${thread.inbound.subject ?? ''}\n${words}`).flagged) return ownerNeeded('phi', 'the message may contain patient or resident details, which the AI team never reads.');
@@ -245,7 +278,6 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       }
       let guideList = [];
       try { guideList = guideLinks(await guides?.top?.(text, { productSlug: product }) ?? []); } catch { guideList = []; }
-      const county = String(person?.payload?.county ?? context.target?.county ?? '').replace(/[^A-Za-z .'-]/g, '').trim().slice(0, 60) || null;
       const user = `${buildUserMessage({ product: 'CareMetric Intel', channel: 'email', stage: 'contacted', contacted: true, firstMessage: !thread.answeredBefore,
         words: wordLimits.email, links: replyLinks(product), guides: guideList, text, history })}\n\n<cold_email>\ncounty: ${county ? escapeMarkup(county) : 'unknown'}\ncounty_report: ${context.reportSent ? 'already_sent' : 'not_sent'}\n</cold_email>`;
       const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'medium';
@@ -270,26 +302,15 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       }
       if (reading.possiblePhi) return ownerNeeded('phi', 'the message may contain patient or resident details.');
 
-      // A "yes" gets its report first, even when the answer is left to the owner: Intel emails it once per address and state.
-      let report = null;
-      if (reading.wantsReport === true && !context.reportSent) {
-        const asked = String(reading.reportCounty ?? '').trim() || county;
-        const fips = asked ? await countyFips(context.state, asked, signal) : null;
-        if (!fips) return ownerNeeded('no_county', 'they asked for the county report, but their county could not be matched, so neither the report nor an answer was sent.');
-        if (!(await store.claimReport(lead, context.state))) {
-          report = 'already_sent';
-        } else {
-          const utmCampaign = utmCampaigns(context.state)[context.segment] ?? `${context.state.toLowerCase()}-starter`;
-          const sent = await sendCountyReport({ state: context.state, countyFips: fips, email: lead, utmCampaign, fetchImpl, signal, feed });
-          if (!sent.sent) {
-            await store.releaseReport(lead, context.state).catch(() => false);
-            return ownerNeeded('report_failed', `they asked for the county report, but Intel could not send it (${sent.why}), so neither the report nor an answer was sent. Send it from Intel and answer them.`);
-          }
-          report = 'sent';
-        }
+      // A "yes" gets its report first, even when the answer is left to the owner: Intel emails it once per address and state (a plain
+      // "yes" already asked above).
+      if (report === null && reading.wantsReport === true && !context.reportSent) {
+        const failed = await sendReport(String(reading.reportCounty ?? '').trim() || county);
+        if (failed === 'no_county') return ownerNeeded('no_county', 'they asked for the county report, but their county could not be matched, so neither the report nor an answer was sent.');
+        if (failed === 'unconfirmed') return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
+        if (failed) return ownerNeeded('report_failed', `they asked for the county report, but Intel could not send it (${failed}), so neither the report nor an answer was sent. Send it from Intel and answer them.`);
       }
-      const sentNote = report === 'sent' ? ' Intel did email them the free county report they asked for.' : '';
-      const leftToOwner = async (reason, why) => { const outcome = await ownerNeeded(reason, `${why}${sentNote}`); return { result: { ...outcome.result, report } }; };
+      const leftToOwner = async (reason, why) => { const outcome = await ownerNeeded(reason, why); return { result: { ...outcome.result, report } }; };
 
       if (reading.intent === 'support') return leftToOwner('support', 'it reads as a question about an existing account.');
       if (reading.needsOwner || !String(reading.reply ?? '').trim()) {
@@ -333,6 +354,13 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
     if (!instantly?.configured) throw fail('Instantly is not configured.', 'instantly_not_configured');
     const thread = readThread(await instantly.emails({ lead: input.to, campaignId: input.campaignId, signal }), input.emailId);
     if (thread?.answered) return { sent: false, reason: 'answered' };
+    // An answer can wait for the owner's approval while the prospect writes again ("remove me" included): it answered an email
+    // that is no longer their latest, so it is not sent, and nobody suppressed or on do-not-contact is emailed (Phase 1 review,
+    // November 28, 2026). Without the check deployed, nothing is sent.
+    if (thread?.newer) return { sent: false, reason: 'superseded' };
+    if (!hasFeature(outreachGuardsFeature)) return { sent: false, reason: 'guard_unavailable' };
+    const stopped = await store.emailStopped(input.to);
+    if (stopped) return { sent: false, reason: stopped };
     await instantly.reply({ eaccount: input.eaccount, replyTo: input.emailId, subject: input.subject, text: input.body, html: replyHtml(input.body), signal });
     log(JSON.stringify({ event: 'hub_outreach_reply_sent', action_id: execution.id ?? null }));
     return { sent: true };

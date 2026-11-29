@@ -5,7 +5,7 @@
  * fails a check is left out and only the name of the check is recorded.
  */
 import { markets } from '../marketing.mjs';
-import { factSheetText, productPage, productPages, products } from './facts.mjs';
+import { factSheetText, onFactsChange, productPage, productPages, products } from './facts.mjs';
 import { linkTags, taggedUrl, untaggedUrl, untagLinks } from '../links.mjs';
 import { catalogGuidance, catalogNumbers } from './features.mjs';
 import { markupProblems, normalizeTerms, textProblems } from './validate.mjs';
@@ -32,7 +32,7 @@ export const outreachProducts = (marketed = null) => ({
 
 export const outreachLimits = Object.freeze({ tagline: [20, 120], description: [200, 1200], subject: [10, 90], body: [200, 1400] });
 
-export const outreachSystemPrompt = `You draft outreach for CareMetric, a small company that makes software and offers consulting for healthcare and senior-care organizations. The company's owner reads every draft and sends the ones they like personally. Nothing you write is sent automatically.
+const buildOutreachSystemPrompt = () => `You draft outreach for CareMetric, a small company that makes software and offers consulting for healthcare and senior-care organizations. The company's owner reads every draft and sends the ones they like personally. Nothing you write is sent automatically.
 
 The owner is CareMetric's founder, so a partnership pitch is the founder's own letter: write it in the founder's first person ("I"), warm and plain, one operator writing to another. In a pitch about CareMetric Intel, you may tell the founder's story in one or two sentences, exactly as the fact sheet gives it and adding nothing. Listing descriptions are about the product, not the founder.
 
@@ -53,6 +53,9 @@ Answer with one JSON object and nothing else: listings (up to ${maxDrafts}) and 
 ${catalogGuidance}
 
 ${factSheetText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let outreachSystemPrompt = buildOutreachSystemPrompt();
+onFactsChange(() => { outreachSystemPrompt = buildOutreachSystemPrompt(); });
 
 export const outreachSchema = {
   type: 'object',

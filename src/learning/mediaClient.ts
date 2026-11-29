@@ -2,6 +2,7 @@ import { AdminApiError } from "../admin/transport";
 import { sendInParts } from "../lib/uploadParts";
 import { parseHubMediaOperation, projectMediaContextView, projectMediaIntent, projectMediaReceipt, projectMediaStage,
   type HubMediaOperation, type MediaContextView, type MediaIntent, type MediaReceipt, type MediaStage } from "./mediaProtocol";
+import { hubFetch } from '../lib/stepUp';
 async function responseJson(response: Response) {
   if (!response.ok) throw new AdminApiError(({ 400: "invalid_request", 401: "401", 403: "403", 404: "notfound", 409: "conflict", 413: "payload_too_large" } as Record<number,string>)[response.status] ?? "upstream");
   const reader = response.body?.getReader(); if (!reader) throw new AdminApiError("upstream");
@@ -15,7 +16,7 @@ async function responseJson(response: Response) {
 export async function runMedia(input: HubMediaOperation, signal: AbortSignal): Promise<MediaContextView | MediaIntent | MediaReceipt | null> {
   const op = parseHubMediaOperation(input);
   if (op.operation === "media.upload" || op.operation === "media.read") throw new AdminApiError("invalid_request");
-  const response = await fetch("/api/course-media", { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+  const response = await hubFetch("/api/course-media", { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(op), signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
   const value = await responseJson(response);
   if (op.operation === "media.context") return projectMediaContextView(value, op);

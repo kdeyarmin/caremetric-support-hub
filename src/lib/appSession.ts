@@ -1,4 +1,5 @@
 import { config } from './config';
+import { hubFetch } from './stepUp';
 
 const authEvent = 'caremetric:session';
 /** Raised whenever the sign-in may have changed (or lapsed) so the shell re-checks it. */
@@ -17,7 +18,7 @@ export function responseErrorMessage(data: unknown): string | null {
   return null;
 }
 export async function appRequest<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
+  const response = await hubFetch(`/api/${path}`, {
     method: body === undefined ? 'GET' : 'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
     headers: body === undefined ? {} : { 'Content-Type':'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body), signal,

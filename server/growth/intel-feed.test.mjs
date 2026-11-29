@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { intelCountyReportUrl, intelFeedFeature, intelFeedReader, intelFeedUrl } from './intel-feed.mjs';
+import { intelCountyReportUrl, intelFeedFeature, intelFeedReader, intelFeedUrl, routeSignature } from './intel-feed.mjs';
 import { leadSignature } from '../leads.mjs';
 
 const key = 'feed-secret-0123456789abcdef0123456789';
@@ -30,6 +30,9 @@ describe('Intel marketing feed reader', () => {
     expect(JSON.parse(init.body)).toEqual({ action: 'roster', states: ['PA'], limit: 500, include: ['contact', 'quality', 'volume'] });
     expect(init.headers['X-CareMetric-Timestamp']).toBe('1794225600');
     expect(init.headers['X-CareMetric-Signature']).toBe(leadSignature(key, '1794225600', init.body));
+    // Bound to the route it was sent to, so Intel refuses it on any other (owner decision, November 29, 2026).
+    expect(init.headers['X-CareMetric-Route-Signature']).toBe(routeSignature(key, '1794225600', '/api/hub/marketing-feed', init.body));
+    expect(routeSignature(key, '1794225600', '/api/hub/report-views', init.body)).not.toBe(init.headers['X-CareMetric-Route-Signature']);
     expect(result.items[0]).toMatchObject({ ccn: '391501', contact: { phone: '2155550199' } });
     expect(result.items[0]).not.toHaveProperty('future');
     expect(result.next_cursor).toBe('391501');
@@ -139,6 +142,7 @@ describe('state readiness', () => {
     expect(url).toBe('https://www.caremetricintel.com/api/hub/state-readiness');
     expect(init.body).toBe('{}');
     expect(init.headers['X-CareMetric-Signature']).toBe(leadSignature(key, init.headers['X-CareMetric-Timestamp'], '{}'));
+    expect(init.headers['X-CareMetric-Route-Signature']).toBe(routeSignature(key, init.headers['X-CareMetric-Timestamp'], '/api/hub/state-readiness', '{}'));
     expect(result).toMatchObject({ checkedAt: '2026-11-28T18:00:00.000Z', verified: 1, total: 2, unreadable: false });
     expect(result.states.CT).toEqual({ status: 'needs_review', gaps: ['Record passing application workflow checks on this data release.'], partial: 'residential care homes only',
       reviewDue: null, counties: 9, homes: 96, reviews: { licensing: false, coverage: true, workflows: false } });
@@ -157,10 +161,22 @@ describe('county report', () => {
     expect(url).toBe(intelCountyReportUrl);
     expect(JSON.parse(init.body)).toEqual({ state: 'OH', county_fips: '39061', email: 'jane@valley.org', attribution: ask.attribution });
     expect(init.headers['X-CareMetric-Signature']).toBe(leadSignature(key, init.headers['X-CareMetric-Timestamp'], init.body));
+    expect(init.headers['X-CareMetric-Route-Signature']).toBe(routeSignature(key, init.headers['X-CareMetric-Timestamp'], '/api/hub/county-report', init.body));
     expect(await reader(answer({ message: 'That address has been sent several reports this hour.', sent: false }, 429)).countyReport(ask))
       .toEqual({ sent: false, why: 'status_429' });
     expect(await reader(answer({ message: "We don't have data for that county yet.", sent: false }, 404)).countyReport(ask))
       .toEqual({ sent: false, why: 'status_404' });
+  });
+
+  // Cross-app contracts review of November 29, 2026, 5: an uncertain send read as "not sent", so the claim was given back and a
+  // later "yes" sent a second report, and a suppressed address read as a limit.
+  it('keeps a report that may be on its way, and names a suppressed address', async () => {
+    expect(await reader(answer({ ok: true, pending: true, sent: false, message: 'Your report may already be on its way.' }, 202)).countyReport(ask))
+      .toEqual({ sent: true, pending: true });
+    expect(await reader(vi.fn(async () => { throw new DOMException('The operation timed out.', 'TimeoutError'); })).countyReport(ask))
+      .toEqual({ sent: false, why: 'unconfirmed', uncertain: true });
+    expect(await reader(answer({ code: 'suppressed', message: "We can't email that address.", sent: false }, 409)).countyReport(ask))
+      .toEqual({ sent: false, why: 'suppressed' });
   });
 
   it('says the route is missing for an Intel release without it, or a feed not set up, so the caller uses the public form', async () => {

@@ -11,7 +11,7 @@
  * checked in code (compliance.mjs) before anything is rendered.
  */
 import { careSettingText, catalogGuidance } from '../content/features.mjs';
-import { factSheetText } from '../content/facts.mjs';
+import { factSheetText, onFactsChange } from '../content/facts.mjs';
 import { linkablePages, playbookFor, playbookText } from '../../growth/playbook.mjs';
 import { layouts, productNames } from './layouts.mjs';
 import { offerFor } from './offers.mjs';
@@ -117,7 +117,7 @@ ${craftExamples.map(item => `  To ${item.move}. Flat: "${item.flat}" Better: the
 - When the request has "data", the asset is a county snapshot: one Medicare or Census figure about one county, drawn with the stat layout. Code prints the figure, its label and its source exactly as "data" gives them, whatever the overlay says. Write the headline and the text around it for the one care setting the request's audience names (home health or hospice), never another: why that number matters to an agency of that kind serving the county, and that the free county report, emailed for any county, shows the hospitals its residents use and the providers of every kind located there. A figure about how few agencies serve most of the patients, or how many agencies compete for them, is the question "where does yours rank?": ask it, never answer it. Write no number, share, year or amount yourself (write "three", not "3"), never say the figure is about the reader's own agency, and never call it a ranking or a score.
 - Before you answer, write at least five headlines on different angles and keep the one that would stop a busy reader mid-scroll. Then reread every line as that reader: would they stop, and would they understand it at once? If a headline could open any software ad, or a line reads like a product manual, a feature list or a slogan, rewrite it.`;
 
-export const conceptSystem = `You are the Creative Director at CareMetric, a small company that makes software for healthcare and senior-care organizations. You write like a seasoned direct-response copywriter who knows these organizations' work from the inside. You turn a marketing brief into one ad concept and its final copy. CareMetric's owner approves every asset before it runs; code checks every word either way.
+const buildConceptSystem = () => `You are the Creative Director at CareMetric, a small company that makes software for healthcare and senior-care organizations. You write like a seasoned direct-response copywriter who knows these organizations' work from the inside. You turn a marketing brief into one ad concept and its final copy. CareMetric's owner approves every asset before it runs; code checks every word either way.
 
 Who sees the ads (the fact sheet's "who it is for"):
 - CareMetric CareBase: ${lowerFirst(audienceFor('carebase'))}.
@@ -132,8 +132,11 @@ Answer with one JSON object and nothing else: concept (bigIdea, the one insight 
 ${factSheetText()}
 
 ${playbookText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let conceptSystem = buildConceptSystem();
+onFactsChange(() => { conceptSystem = buildConceptSystem(); });
 
-export const variantsSystem = `You are a senior copywriter on CareMetric's creative team. You write more variants of an approved ad concept, each on a different hook, so the team can test them against each other. Each variant is a real alternative worth testing, a different way into the reader's week, never the hero reworded. CareMetric's owner approves every asset before it runs; code checks every word either way.
+const buildVariantsSystem = () => `You are a senior copywriter on CareMetric's creative team. You write more variants of an approved ad concept, each on a different hook, so the team can test them against each other. Each variant is a real alternative worth testing, a different way into the reader's week, never the hero reworded. CareMetric's owner approves every asset before it runs; code checks every word either way.
 
 ${craft}
 
@@ -144,6 +147,9 @@ Answer with one JSON object and nothing else: variants, each with hook (differen
 ${factSheetText()}
 
 ${playbookText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let variantsSystem = buildVariantsSystem();
+onFactsChange(() => { variantsSystem = buildVariantsSystem(); });
 
 const text = { type: 'string' };
 const overlaySchema = {

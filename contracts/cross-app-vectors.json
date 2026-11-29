@@ -31,5 +31,13 @@
     "secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "claims": { "ccn": "397001", "setting": "hha", "expires": 1800000000, "ref": "abc123" },
     "token": "eyJ2IjoxLCJjIjoiMzk3MDAxIiwicyI6ImhoYSIsImUiOjE4MDAwMDAwMDAsInIiOiJhYmMxMjMifQ.h66vqv89QWcLMaTDJI7xXQ"
+  },
+  "routeSignature": {
+    "use": "The Hub to Intel's signed routes (X-CareMetric-Route-Signature, sent beside X-CareMetric-Signature): the signature bound to the route it was sent to, so a request signed for one route is refused by another. v2= and the hex HMAC-SHA256 of <timestamp>.<route path>.<raw body>.",
+    "secret": "0123456789abcdef0123456789abcdef",
+    "timestamp": "1762171200",
+    "route": "/api/hub/state-readiness",
+    "body": "{}",
+    "signature": "v2=ba3d5e5694280333cfc5a031a8fa8bd95dbe6cbba5e72cd33f3ebb293c12a5b9"
   }
 }

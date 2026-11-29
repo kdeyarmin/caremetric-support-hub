@@ -190,7 +190,23 @@ describe('planning the Stripe changes', () => {
   it('moves the people on a price to a lower one, and keeps a higher one off them (the price lock)', () => {
     expect(migrationFor(34900, 29900)).toBe('no_proration');
     expect(migrationFor(34900, 39900)).toBe('grandfather');
-    expect(plan({ 'starter.month': 29900 }).changes).toMatchObject([{ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 29900, migrate: 'no_proration' }]);
+    // A cut reaches every subscriber, so it is applied once the owner reviewed that amount (review of November 29, 2026: a typo that
+    // lowered a price moved everyone onto it within 15 minutes, and putting it back up never moved them back).
+    const reviewed = { 'caremetric-intel': [{ entitlement_key: 'starter', interval: 'month', unit_amount: 29900 }] };
+    const { products, prices } = stripeObjects({ addons: true, described: true });
+    const catalog = parseAppCatalog(intelCatalog({ 'starter.month': 29900 }), 'caremetric-intel');
+    expect(planCatalogSync(catalog, products, prices, reviewed).changes)
+      .toMatchObject([{ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 29900, migrate: 'no_proration', reviewed: true }]);
+  });
+
+  it('holds a cut nobody reviewed, and applies a rise within the range on its own', () => {
+    const cut = plan({ 'starter.month': 29900 });
+    expect(cut.changes).toEqual([]);
+    expect(cut.held).toMatchObject([{ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 29900, cut: true }]);
+    expect(cut.held[0].reason).toMatch(/would move every subscriber/);
+    const rise = plan({ 'starter.month': 39900 });
+    expect(rise.held).toEqual([]);
+    expect(rise.changes).toMatchObject([{ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 39900, migrate: 'grandfather' }]);
   });
 
   it('applies a move outside the automatic range only when the owner reviewed that exact amount', () => {
@@ -534,6 +550,42 @@ describe('syncing Stripe from Intel\'s catalog', () => {
       // Only B is read; A's people stay where the earlier decision (or the finished move) left them.
       expect(t.subscriptionLists).toEqual(['price_starter_b']);
     }
+  });
+
+  // Phase 1 review, November 28, 2026 (H3): a drop reached only the price it replaced.
+  it('moves the people grandfathered on an older price still above the new one, and leaves those below it', async () => {
+    const objects = stripeObjects({ addons: true });
+    const current = objects.prices.find(price => price.id === STRIPE_PLANS.starter.month[0]);
+    const base = { ...structuredClone(current), active: false };
+    // $X+1000, kept when it rose to $X+5000, which then fell to $X; and $X-500 further back, below the new price.
+    objects.prices.push({ ...base, id: 'price_starter_lowest', unit_amount: current.unit_amount - 500, metadata: { ...current.metadata } });
+    objects.prices.push({ ...base, id: 'price_starter_kept', unit_amount: current.unit_amount + 1000, metadata: { ...current.metadata, hub_replaces: 'price_starter_lowest', hub_migrate: 'grandfather' } });
+    objects.prices.push({ ...base, id: 'price_starter_high', unit_amount: current.unit_amount + 5000, metadata: { ...current.metadata, hub_replaces: 'price_starter_kept', hub_migrate: 'grandfather' } });
+    Object.assign(current.metadata, { hub_replaces: 'price_starter_high', hub_migrate: 'no_proration' });
+    const item = (id, price) => ({ id: `sub_${id}`, object: 'subscription', status: 'active', customer: 'cus_1', livemode: false, metadata: { app: 'caremetric-intel' },
+      items: { object: 'list', has_more: false, data: [{ id: `si_${id}`, object: 'subscription_item', quantity: 1, price: objects.prices.find(p => p.id === price) }] } });
+    objects.subscriptions = [item('kept', 'price_starter_kept'), item('lowest', 'price_starter_lowest')];
+    const t = harness(objects);
+    // Two sources above the new price (the $X+5000 price it replaced and the $X+1000 one kept before it); one moved person.
+    expect((await t.sync()).moves).toEqual({ checked: 2, migrated: 1, failed: 0, pending: 0 });
+    expect(t.posts.filter(post => post.path.startsWith('/v1/subscription_items/')).map(post => [post.path, post.form.get('price'), post.form.get('proration_behavior')]))
+      .toEqual([['/v1/subscription_items/si_kept', current.id, 'none']]);
+    expect(current.metadata.hub_moved).toBe('done');
+  });
+
+  it('leaves the people an administrator kept on a price when it fell, even after a later drop', async () => {
+    const objects = stripeObjects({ addons: true });
+    const current = objects.prices.find(price => price.id === STRIPE_PLANS.starter.month[0]);
+    const base = { ...structuredClone(current), active: false };
+    // $X+3000 fell to $X+2000 with its people kept there (grandfathered on a drop), then $X+2000 fell to $X.
+    objects.prices.push({ ...base, id: 'price_starter_contract', unit_amount: current.unit_amount + 3000, metadata: { ...current.metadata } });
+    objects.prices.push({ ...base, id: 'price_starter_mid', unit_amount: current.unit_amount + 2000, metadata: { ...current.metadata, hub_replaces: 'price_starter_contract', hub_migrate: 'grandfather' } });
+    Object.assign(current.metadata, { hub_replaces: 'price_starter_mid', hub_migrate: 'no_proration' });
+    objects.subscriptions = [{ id: 'sub_contract', object: 'subscription', status: 'active', customer: 'cus_1', livemode: false, metadata: { app: 'caremetric-intel' },
+      items: { object: 'list', has_more: false, data: [{ id: 'si_contract', object: 'subscription_item', quantity: 1, price: objects.prices.find(p => p.id === 'price_starter_contract') }] } }];
+    const t = harness(objects);
+    expect((await t.sync()).moves).toEqual({ checked: 1, migrated: 0, failed: 0, pending: 0 });
+    expect(t.posts.some(post => post.path === '/v1/subscription_items/si_contract')).toBe(false);
   });
 
   it('never moves anyone onto a price that was meant to be grandfathered, or onto a higher one', async () => {

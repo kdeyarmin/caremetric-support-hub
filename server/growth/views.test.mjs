@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { intelFeedFeature, intelFeedReader, intelReportViewsUrl } from './intel-feed.mjs';
+import { intelFeedFeature, intelFeedReader, intelReportViewsUrl, routeSignature } from './intel-feed.mjs';
 import { growthReportViewsFeature, viewsHandlers } from './views.mjs';
 import { reportLinks } from './report-link.mjs';
 import { draftMessage } from './draft.mjs';
@@ -18,6 +18,7 @@ describe('reading report opens from Intel', () => {
     expect(url).toBe(intelReportViewsUrl);
     expect(JSON.parse(init.body)).toEqual({ after_id: 6, limit: 200 });
     expect(init.headers['X-CareMetric-Signature']).toMatch(/^v1=[0-9a-f]{64}$/);
+    expect(init.headers['X-CareMetric-Route-Signature']).toBe(routeSignature(key, '1794225600', '/api/hub/report-views', init.body));
     expect(answer).toEqual({ contract: 'caremetric.report-views.v1', views: [view(7)], next_after_id: 7 });
   });
 });

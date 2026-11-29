@@ -49,6 +49,7 @@
  */
 import { createHash } from 'node:crypto';
 import { renderEmail, themeFor } from '../../email-layout.mjs';
+import { intelFoundingOffered } from '../content/facts.mjs';
 
 export const lifecycleFeature = 'platform.agents.lifecycle.v1';
 export const lifecycleTemplates = Object.freeze(['card_reminder', 'welcome', 'setup_nudge', 'midtrial_nudge', 'value_followup', 'trial_checkin',
@@ -261,9 +262,12 @@ export const foundersWords = productName => `If you decide to keep ${productName
  */
 export const foundingWords = productName => `If you decide to keep ${productName}, founding member pricing applies: the plan price you start with, and the price of each additional marketer, never goes up for as long as you stay subscribed.`;
 
-/** The trial check-in's offer callout for a product: Intel's founding member pricing, the Founders Sale for the others. */
+/**
+ * The trial check-in's offer callout for a product: Intel's founding member pricing while its catalog offers it, the Founders Sale
+ * for the others; null for Intel once the catalog no longer offers the price lock (agents review of November 29, 2026, A2).
+ */
 export const offerCallout = (product, productName) => (product === 'caremetric-intel'
-  ? { type: 'callout', tone: 'success', title: 'Founding member pricing.', text: foundingWords(productName) }
+  ? (intelFoundingOffered() ? { type: 'callout', tone: 'success', title: 'Founding member pricing.', text: foundingWords(productName) } : null)
   : { type: 'callout', tone: 'success', title: 'The Founders Sale.', text: foundersWords(productName) });
 
 /**
@@ -364,7 +368,7 @@ export function lifecycleEmail({ template, tenantName, productName, product, hel
         // Owner decision 2026-11-08: the trial check-in names the Founders Sale, in its exact terms (docs/GTM_FACTS.md); Intel's
         // names founding member pricing instead (2026-11-28).
         offerCallout(product, productName),
-      ],
+      ].filter(Boolean),
       signature,
     };
   }

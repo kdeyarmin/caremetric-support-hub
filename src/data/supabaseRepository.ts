@@ -11,6 +11,7 @@ import type {
   UpdateCaseInput,
 } from "../domain";
 import { appRequest, hubClient, responseErrorMessage } from "../lib/appSession";
+import { hubFetch } from "../lib/stepUp";
 
 type JsonObject = Record<string, unknown>;
 
@@ -146,7 +147,7 @@ export class AiNotConfiguredError extends Error {
 }
 
 async function aiCaseRequest<T>(caseId: string, action: string, body?: unknown): Promise<T> {
-  const response = await fetch(`/api/ai/cases/${caseId}/${action}`, {
+  const response = await hubFetch(`/api/ai/cases/${caseId}/${action}`, {
     method: "POST",
     credentials: "same-origin",
     cache: "no-store",

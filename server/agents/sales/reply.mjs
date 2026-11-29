@@ -112,7 +112,8 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
   async function propose({ task, snapshot, route, body, template, intent, payload, sources = [] }) {
     const base = { communicationId: snapshot.id, reference: snapshot.reference, channel: snapshot.channel, route, basedOnMessageId: snapshot.headMessageId, body };
     // A checked draft going back by email or chat is an answer: exactly the fields the database admits for one.
-    const answer = answers && template === 'drafted' && (route === 'email' || route === 'chat') && sources.length >= 1;
+    // By email only to a verified sender (snapshot.senderVerified; agents review A3): anything else is a reply the owner sends.
+    const answer = answers && template === 'drafted' && (route === 'chat' || (route === 'email' && snapshot.senderVerified === true)) && sources.length >= 1;
     try {
       const proposal = await store.proposeAction(answer
         ? { taskId: task.id, kind: 'communication.answer', targetKind: 'communication', targetId: `CM-${snapshot.reference}`, preview: body,

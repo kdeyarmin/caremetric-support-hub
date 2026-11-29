@@ -40,6 +40,8 @@ export function learningReceipts({pool,issue,fetchImpl=fetch}) {
         const {rows}=await db.query(`select hub.${name}(${parameters.join(',')}) as result`,values);
         return rows[0].result;
       }).catch(error=>{
+        // A password session that hasn't confirmed a text code yet: passed on as is, so the page can ask for one.
+        if(error instanceof HttpError && error.code==='step_up_required') throw error;
         if(error instanceof HttpError) throw new GatewayError(error.status===401?'unauthenticated':error.status===403?'forbidden':'upstream');
         throw new GatewayError(({42501:'forbidden',28000:'unauthenticated',40001:'conflict',22023:'invalid_request'})[error.code]??'upstream');
       });

@@ -20,6 +20,24 @@ const fixture = ({ tasks = [], handlers = {}, waiting = [], claimable = {}, ...o
 };
 
 describe('agent scheduler', () => {
+  // Review of November 29, 2026 (AI team runtime 2): housekeeping settles a post cut off mid-flight as failed instead of running it again,
+  // and the owner is told to look before approving it again.
+  it('tells the owner about each social action housekeeping settled as unconfirmed', async () => {
+    const notifier = { send: vi.fn(async () => [{ delivery: 'sent' }]) };
+    const { scheduler, store } = fixture({ notifier });
+    store.maintenance.mockResolvedValueOnce({ unconfirmedActions: [
+      { id: 'a1', kind: 'social.post', agentKey: 'social_manager', taskId: 't9', platform: 'facebook' },
+      { id: 'a2', kind: 'social.campaign_create', agentKey: 'social_manager', taskId: 't9', platform: 'linkedin' },
+    ] });
+    await scheduler.tick();
+    expect(notifier.send).toHaveBeenCalledTimes(2);
+    expect(notifier.send.mock.calls[0][0]).toMatchObject({ severity: 'warning', dedupeKey: 'social:unconfirmed:a1', subject: 'Check Meta before trying a social action again' });
+    expect(notifier.send.mock.calls[1][0].body).toContain('a new campaign');
+    // A housekeeping answer from a database without the change says nothing.
+    await scheduler.tick();
+    expect(notifier.send).toHaveBeenCalledTimes(2);
+  });
+
   it('does nothing unless it is enabled with exactly true', async () => {
     for (const enabled of [false, undefined, 'true', 1]) {
       const { scheduler, store } = fixture({ enabled });

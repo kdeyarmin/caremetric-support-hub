@@ -264,7 +264,10 @@ describe('inbound webhooks', () => {
     await expect(service.emailWebhook(request(tampered, headers))).rejects.toMatchObject({ status: 403 });
     const stale = await signedEmail({ from: 'pat@agency.test', text: 'x' }, String(Math.floor(Date.now() / 1000) - 3600));
     await expect(service.emailWebhook(request(stale.payload, stale.headers))).rejects.toMatchObject({ status: 403 });
-    expect(calls).toHaveLength(1);
+    // The message, then whether its sender was verified (SPF passed for the From's domain): automatic answers go only to a verified
+    // sender (agents review A3, November 29, 2026).
+    expect(calls).toHaveLength(2);
+    expect(calls[1].values).toEqual(['<abc@mail.test>', true]);
     expect(communications({ pool, delegations: {}, sendgridInboundPublicKey: '!!!' }).emailWebhook).toBeTypeOf('function');
   });
   it('receives an email with large attachments, up to what SendGrid posts, and still stores none of them', async () => {
@@ -313,7 +316,9 @@ describe('inbound webhooks', () => {
     for (const result of pending) await expect(result).rejects.toMatchObject({ status: 403 });
     const { payload, headers } = await signedEmail({ from: 'pat@agency.test', to: 'support@caremetric.ai', subject: 'Hello', text: 'Still here.' });
     expect(await service.emailWebhook(request(payload, headers))).toEqual({ received: true, reference: 1001 });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    // No SPF or DKIM result: the sender is recorded as not verified.
+    expect(calls[1].values.at(-1)).toBe(false);
   });
   it('threads an HTML-only customer reply that quotes the Hub reply and stores only readable text', async () => {
     const { pool, calls } = fakePool();

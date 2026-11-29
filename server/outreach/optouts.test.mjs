@@ -73,14 +73,31 @@ describe('the five-minute sweep', () => {
     expect(notify.mock.calls[0][0].dedupeKey).toMatch(/^instantly-optout:[0-9a-f]{24}$/);
   });
 
-  it('ends the round when Instantly is down, limiting or refusing the key', async () => {
+  // Phase 1 review, November 28, 2026: an outage was counted as a refusal of the first opt-out in the round.
+  it('ends the round when Instantly is down, limiting or refusing the key, without counting it against the opt-out', async () => {
     for (const code of ['instantly_unavailable', 'instantly_limited', 'instantly_refused']) {
-      const { optOuts, instantly, notify } = harness({ entries: [{ kind: 'email', value: 'a@b.org' }, { kind: 'email', value: 'c@d.org' }],
+      const { optOuts, instantly, notify, done } = harness({ entries: [{ kind: 'email', value: 'a@b.org' }, { kind: 'email', value: 'c@d.org' }],
         block: async () => { throw Object.assign(new Error(code), { code }); } });
-      expect(await optOuts.tick()).toMatchObject({ failed: 1, stopped: code });
+      expect(await optOuts.tick()).toMatchObject({ failed: 0, stopped: code });
       expect(instantly.block).toHaveBeenCalledTimes(1);
+      expect(done).toEqual([]);
       expect(notify).not.toHaveBeenCalled();
     }
+  });
+
+  it('tells the owner once when Instantly stops three rounds in a row, and starts counting again after one goes through', async () => {
+    let down = true;
+    const { optOuts, notify } = harness({ entries: [{ kind: 'email', value: 'a@b.org' }],
+      block: async () => { if (down) throw Object.assign(new Error('down'), { code: 'instantly_unavailable' }); return { id: 'b' }; } });
+    for (let i = 0; i < 4; i++) await optOuts.tick();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0]).toMatchObject({ subject: 'Instantly is not taking opt-outs right now' });
+    expect(notify.mock.calls[0][0].body).not.toContain('a@b.org');
+    down = false;
+    await optOuts.tick();
+    down = true;
+    for (let i = 0; i < 3; i++) await optOuts.tick();
+    expect(notify).toHaveBeenCalledTimes(2);
   });
 
   it('does nothing before the migration, while the setting is off, or without Instantly', async () => {

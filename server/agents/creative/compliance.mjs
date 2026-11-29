@@ -118,6 +118,7 @@ const factSheetCodes = {
   contact_detail: 'carries an email address or phone number', personal_information: 'appears to carry personal information',
   trial_terms: 'says the Intel trial needs a credit card to start (it needs none; a card added before it ends keeps the plan)',
   public_data: 'calls Intel\'s data public (name the source instead: Medicare data, CMS ratings)',
+  retired_offer: 'offers CareMetric Intel the Founders Sale (Intel has founding member pricing instead)',
 };
 
 /**
@@ -184,7 +185,7 @@ function offerFindings({ product, raw, text, offerCode = null }) {
 }
 
 // The fact-sheet rules a change of price, offer or trial can turn after an asset was approved.
-const termCodes = new Set(['unlisted_price', 'unlisted_number', 'trial_terms']);
+const termCodes = new Set(['unlisted_price', 'unlisted_number', 'trial_terms', 'retired_offer']);
 
 /**
  * What an approved asset says that is no longer true of prices, offers or the trial: the asset was checked when it was made, and the

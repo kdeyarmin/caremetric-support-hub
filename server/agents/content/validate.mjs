@@ -19,7 +19,7 @@
 import { screenIdentifiers } from '../concierge/screen.mjs';
 import { phoneNumber } from '../concierge/redact.mjs';
 import {
-  allowedAmounts, allowedHost, allowedPercents, articleHomeUrl, articleUrl, factSheetText, factsRevision, legalDisclaimer, officialSources, productBySlug, productPage,
+  allowedAmounts, allowedHost, allowedPercents, articleHomeUrl, articleUrl, factSheetText, factsRevision, intelFoundingOffered, legalDisclaimer, officialSources, productBySlug, productPage,
   productPages, products, servedElsewhere,
 } from './facts.mjs';
 import { linkTags, tagLinks, untaggedUrl } from '../links.mjs';
@@ -289,6 +289,13 @@ const cardRequiredToStart = new RegExp([
   String.raw`${notNegated}\b${paymentCard}\s+up\s*front\b`,
 ].join('|'), 'i');
 const aboutIntel = /\b(?:caremetric\s+)?intel\b/i;
+// CareMetric Intel has no Founders Sale: founding member pricing replaced it on 2026-11-28 (Intel's src/lib/foundersSale.ts). Its 75% and
+// "first 12 months" are CareBase's terms on the same fact sheet, so the number checks passed them for Intel too (review of November 29,
+// 2026, AI agents 1: "On CareMetric Intel the Founders Sale gives 75% off your first 12 months" was a verified Sales reply). The same
+// wording growth email refuses at send time (server/growth/email-one.mjs quotesOldSale).
+const retiredIntelSale = /\bfounders(?:'|’)?\s+sale\b|\b(?:50|75)%\s*off\s+(?:your\s+first|the\s+first|eligible)/i;
+// Founding member pricing, once Intel's catalog no longer offers it (intelFoundingOffered).
+const intelPriceLock = /\bfounding[\s-]+member\s+pric|\bprice[\s-]+lock|\b(?:price|prices|pricing)\s+(?:is|are|stays?)\s+locked\b|\blocked[\s-]+in\s+(?:price|pricing|rate)\b|\bnever\s+goes?\s+up\b/i;
 
 /**
  * Whether words about CareMetric Intel call its data public, publicly available, free or open (owner direction 2026-11-17: everything
@@ -314,6 +321,8 @@ export function textProblems(value, { product = null, numbers = null, percents =
   if (forbiddenTerms.test(text)) reasons.add('vocabulary');
   if ((product === 'intel' || (product !== 'carebase' && aboutIntel.test(text))) && cardRequiredToStart.test(text)) reasons.add('trial_terms');
   if ((product === 'intel' || (product !== 'carebase' && aboutIntel.test(text))) && publicDataWords.test(text)) reasons.add('public_data');
+  if ((product === 'intel' || (product !== 'carebase' && aboutIntel.test(text)))
+    && (retiredIntelSale.test(text) || (!intelFoundingOffered() && intelPriceLock.test(text)))) reasons.add('retired_offer');
   if (screenIdentifiers(text).flagged || namedPerson.test(text)) reasons.add('personal_information');
   if ([...text.matchAll(honorificName)].some(match => match[0].split(/[\s.]+/).slice(1).filter(Boolean).some(word => !sheet().words.has(word)))) reasons.add('personal_information');
   if ((text.match(emailPattern) ?? []).some(address => !companyEmail.test(address)) || new RegExp(phoneNumber.source).test(text)) reasons.add('contact_detail');

@@ -5,7 +5,7 @@ import { billingCommandSchema, localBillingActions, entitlementRequestSchema, us
 import { customerBillingWorkspace } from '../src/billing/customerBillingProtocol.ts';
 import { stripeClient, StripeError, STRIPE_ACCOUNT_ID, verifyStripeSignature, eventTarget, retrievePaths, normalizers, withAllSubscriptionItems } from './stripe.mjs';
 import { customerBillingService } from './customer-billing.mjs';
-import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowProducts, foundersMetadata } from './founders-sale.mjs';
+import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowLoaded, foundersFollowProducts, foundersMetadata } from './founders-sale.mjs';
 import { FOR_PLAN_KEY, appCatalogSources, deterministicKey, parseAppCatalog, planCatalogSync } from './app-catalog-sync.mjs';
 import { useAppCatalogFacts } from './agents/content/facts.mjs';
 import { facilityEntitlementRequest, facilityEntitlementSnapshot } from '../src/billing/facilityEntitlements.ts';
@@ -80,6 +80,9 @@ export function billingAuditProblem(action, metadata) {
 
 /** A name as the billing audit can carry it: "Additional marketer (Local)" is "Additional-marketer-Local". */
 export const auditName = name => String(name ?? '').replace(/[^A-Za-z0-9_.:-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 255);
+
+/** What an application is told when Stripe took an add-on change and the Hub could not finish recording it (appAddons). */
+const unknownAddonOutcome = 'Stripe accepted the add-on change, but the Hub could not finish recording it. Check the subscription before changing it again; sending the same quantity again cannot charge twice.';
 
 function asHttpError(error) {
   if (error instanceof HttpError) return error;
@@ -170,8 +173,10 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
   /** Loads the latest state of an object from Stripe and mirrors it. */
   async function refresh(db, live, kind, id) {
     const [path, params] = retrievePaths[kind](id);
+    // Seen as of the moment it was asked for: a read that started later (a webhook's) is newer and wins (H4).
+    const seen = new Date(now());
     const object = await live.get(path, params);
-    await mirror(db, kind, object, new Date(now()), { live });
+    await mirror(db, kind, object, seen, { live });
     return object;
   }
 
@@ -195,7 +200,12 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       || !Number.isInteger(event.created) || !event.data?.object) throw new HttpError(400, 'Invalid event.');
     const live = client && (await verify()) ? client : null;
     try {
-      if (live && event.type === 'invoice.created' && event.data.object.subtotal > 0) await applyFoundersToInvoice(live, event.data.object.id);
+      if (live && event.type === 'invoice.created' && event.data.object.subtotal > 0) {
+        // The Founders prices that replacements keep are read before an invoice is judged: in the minutes after a start
+        // they weren't yet, and a renewal on a replacement price was held as if it had left the sale (review of November 28).
+        if (!foundersFollowLoaded()) await refreshFounders();
+        await applyFoundersToInvoice(live, event.data.object.id);
+      }
       const receipt = await transaction(pool, async db => {
         await db.query("select pg_advisory_xact_lock(hashtextextended('billing_event:'||$1,0))", [event.id]);
         if ((await one(db, 'select private.billing_event_seen($1) as seen', [event.id])).seen) return { received: true, duplicate: true };
@@ -595,26 +605,34 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         if (!context.stripe_customer_id) throw new HttpError(400, 'This tenant has no Stripe customer yet.');
         let synced = 0;
         await refresh(db, live, 'customer', context.stripe_customer_id); synced++;
+        // Each record is seen as of when its list was asked for, so a webhook that read it since is not overwritten (H4).
+        const listed = new Date(now());
         const subscriptions = await live.list('/v1/subscriptions', { customer: context.stripe_customer_id, status: 'all', expand: ['data.discounts'] }, 1000);
         const invoices = await live.list('/v1/invoices', { customer: context.stripe_customer_id }, 1000);
         if (subscriptions.truncated || invoices.truncated) {
           throw new HttpError(409, 'This customer has more billing records than one refresh can copy. Nothing was saved.');
         }
         for (const subscription of subscriptions) {
-          await mirror(db, 'subscription', subscription, new Date(now()), { live }); synced++;
+          await mirror(db, 'subscription', subscription, listed, { live }); synced++;
         }
         for (const invoice of invoices) {
-          await mirror(db, 'invoice', invoice, new Date(now()), { live }); synced++;
+          await mirror(db, 'invoice', invoice, listed, { live }); synced++;
         }
         await audit(db, actor, 'billing.customer.sync', request.tenant_id, null, { synced });
         return done({ synced });
       }
       case 'catalog.sync': {
         let synced = 0;
-        for (const product of await live.list('/v1/products', {}, 1000)) { await mirror(db, 'product', product, new Date(now()), { live }); synced++; }
-        for (const price of await live.list('/v1/prices', {}, 2000)) { await mirror(db, 'price', price, new Date(now()), { live }); synced++; }
-        for (const coupon of await live.list('/v1/coupons', { expand: ['data.applies_to'] }, 1000)) { await mirror(db, 'coupon', coupon, new Date(now()), { live }); synced++; }
-        for (const code of await live.list('/v1/promotion_codes', {}, 1000)) { await mirror(db, 'promotion_code', code, new Date(now()), { live }); synced++; }
+        // Each list is seen as of when it was asked for (H4).
+        const listed = async (path, params, cap) => ({ at: new Date(now()), rows: await live.list(path, params, cap) });
+        const products = await listed('/v1/products', {}, 1000);
+        for (const product of products.rows) { await mirror(db, 'product', product, products.at, { live }); synced++; }
+        const prices = await listed('/v1/prices', {}, 2000);
+        for (const price of prices.rows) { await mirror(db, 'price', price, prices.at, { live }); synced++; }
+        const coupons = await listed('/v1/coupons', { expand: ['data.applies_to'] }, 1000);
+        for (const coupon of coupons.rows) { await mirror(db, 'coupon', coupon, coupons.at, { live }); synced++; }
+        const codes = await listed('/v1/promotion_codes', {}, 1000);
+        for (const code of codes.rows) { await mirror(db, 'promotion_code', code, codes.at, { live }); synced++; }
         await audit(db, actor, 'billing.catalog.sync', null, null, { synced });
         return done({ synced });
       }
@@ -640,7 +658,8 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
   // `keyFor`). A move Stripe accepted counts as moved even if mirroring it fails: the webhook brings the mirror in.
   async function moveItems(live, { from, to, prorate, keyFor }) {
     let migrated = 0, failed = 0;
-    const subscriptions = await live.list('/v1/subscriptions', { price: from, status: 'all' }, 1000);
+    // Stripe's default list leaves canceled subscriptions out; with status 'all' they used up the pass's 1,000.
+    const subscriptions = await live.list('/v1/subscriptions', { price: from }, 1000);
     for (const listed of subscriptions) {
       if (['canceled', 'incomplete_expired'].includes(listed.status)) continue;
       // Stripe lists a subscription with its first ten items only; the old price may be further down.
@@ -686,15 +705,22 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         || price.type !== 'recurring' || !Number.isInteger(price.unit_amount)) continue;
       // The prices this one stands in for: the one it replaced and, while each link moved its people and the move into it was not
       // finished (`hub_moved`), the ones before it. A move from A to a lower B that kept failing until B was itself replaced by C
-      // left A's people on A for good (Codex review of #331): C now moves them. A link that grandfathered its people ends the chain,
-      // and each source's people move as the price that replaced it said (with or without proration).
+      // left A's people on A for good (Codex review of #331): C now moves them. Each source's people move as the price that replaced
+      // it said (with or without proration). A link that grandfathered a rise kept its people on the lower price before it: they
+      // move too once the current price is below what they pay, as the current price says (Phase 1 review, November 28, 2026, H3:
+      // people kept at $99 when the price rose to $129 paid $99 after it fell to $89). A link that grandfathered a drop, an
+      // administrator's choice, ends the chain.
       const sources = [];
       const seen = new Set([price.id]);
-      for (let link = price; moves(link.metadata?.hub_migrate) && sources.length < 10;) {
+      const own = price.metadata.hub_migrate === 'prorate';
+      for (let link = price; sources.length < 10;) {
+        const migrate = link.metadata?.hub_migrate;
         const from = byId.get(link.metadata?.hub_replaces);
         if (!from || from.active || seen.has(from.id)) break;
+        const keptRise = migrate === 'grandfather' && Number(link.unit_amount) > Number(from.unit_amount);
+        if (!moves(migrate) && !keptRise) break;
         seen.add(from.id);
-        sources.push({ from, prorate: link.metadata.hub_migrate === 'prorate' });
+        sources.push({ from, prorate: moves(migrate) ? migrate === 'prorate' : own });
         if (from.metadata?.hub_moved === 'done') break;
         link = from;
       }
@@ -895,7 +921,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
     const parsed = appAddonRequestSchema.safeParse(input);
     if (!parsed.success) throw new HttpError(400, 'Send the application account, the administrator, the add-on, its quantity and a request key.');
     const body = parsed.data;
-    let app = null, tenant = null;
+    let app = null, tenant = null, changed = false;
     const record = { account: body.account, actor: body.actor.id, addon: body.addon, quantity: body.quantity };
     try {
       const live = await stripe();
@@ -935,8 +961,12 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         Object.assign(record, { previous, subscription: current.id });
         // Already at the quantity: an earlier attempt may have changed Stripe and then lost its own mirror write (its
         // transaction rolled back after the Stripe call), so the subscription just read is mirrored before answering.
-        if (previous === body.quantity) {
-          await mirror(db, 'subscription', current, new Date(now()), { live });
+        // A dry run is a price quote, so it goes on to the quote below even at the quantity already held (Codex on #333).
+        if (previous === body.quantity && !body.dry_run) {
+          // Read again as the webhook reads it, discounts expanded: the subscription read above has them as bare ids, and
+          // mirroring it emptied the copy's discounts, so an invitation or Founders coupon vanished from the Hub (review of
+          // November 28, 2026).
+          await refresh(db, live, 'subscription', current.id);
           return { outcome: 'unchanged', addon: body.addon, quantity: body.quantity, previous };
         }
         let price = null;
@@ -957,11 +987,22 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
           price = prices[0].id;
           record.price = price;
         }
+        // A dry run says what the change would charge, and changes nothing: the price of the item already on the subscription (a
+        // founding member's locked seat price included), else the add-on's price for this plan and cycle (cross-app contracts
+        // review of November 29, 2026, 2: Intel quoted its catalog's price while the Hub charged the item's).
+        if (body.dry_run) {
+          const unit = item ? item.price?.unit_amount : workspace.catalog.find(entry => entry.id === price)?.amount;
+          return { outcome: 'quote', addon: body.addon, quantity: body.quantity, previous, unit_amount: Number.isInteger(unit) ? unit : null,
+            currency: plan.currency, interval };
+        }
         const increase = body.quantity > previous;
         const idempotencyKey = `hub-app-addon-${deterministicKey(app.slug, body.account, body.addon, body.request_key, String(body.quantity))}`;
         const charge = { proration_behavior: 'always_invoice', payment_behavior: 'error_if_incomplete' };
         try {
           if (!item) await live.post('/v1/subscription_items', { subscription: current.id, price, quantity: body.quantity, ...charge }, { idempotencyKey });
+          // A seat item is kept at 0, not removed: it holds the seat price the subscription started with, which a founding member keeps
+          // for good (cross-app contracts review of November 29, 2026, 2). Removed, the next seat took the price of the day.
+          else if (body.quantity === 0 && body.addon === 'extra_seat') await live.post(`/v1/subscription_items/${item.id}`, { quantity: 0, proration_behavior: 'none' }, { idempotencyKey });
           else if (body.quantity === 0) await live.del(`/v1/subscription_items/${item.id}`, { proration_behavior: 'none' });
           else await live.post(`/v1/subscription_items/${item.id}`, { quantity: body.quantity, ...(increase ? charge : { proration_behavior: 'none' }) }, { idempotencyKey });
         } catch (error) {
@@ -970,6 +1011,8 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
           }
           throw error;
         }
+        // Stripe has changed the subscription (and charged the card for an increase): from here on a failure is not a refusal.
+        changed = true;
         await refresh(db, live, 'subscription', current.id);
         Object.assign(record, { outcome: increase ? 'added' : 'lowered' });
         await audit(db, null, 'billing.addon.app', tenant, app.product_id, record);
@@ -981,9 +1024,16 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       }
       return result;
     } catch (error) {
-      const failure = asHttpError(error);
+      // After Stripe accepted the change, a failure to mirror or audit it (a Stripe 429 on the read back, a database error, the
+      // commit) used to answer 400 or 409, which the application reads as "nothing was added" while the card was charged (contracts
+      // review of November 29, 2026). It answers 502 outcome_unknown instead: the change may stand, and sending the same quantity
+      // again reads Stripe live and answers unchanged, never a second charge.
+      const failure = changed
+        ? Object.assign(new HttpError(502, unknownAddonOutcome, 'outcome_unknown'), { publicMessage: unknownAddonOutcome })
+        : asHttpError(error);
+      if (changed) log.warn(`An application add-on change reached Stripe but was not recorded: ${error?.message ?? error}`);
       if (app) {
-        await transaction(pool, db => audit(db, null, 'billing.addon.app', tenant, app.product_id, { ...record, outcome: 'refused', status: failure.status ?? 500 }))
+        await transaction(pool, db => audit(db, null, 'billing.addon.app', tenant, app.product_id, { ...record, outcome: changed ? 'unknown' : 'refused', status: failure.status ?? 500 }))
           .catch(() => log.warn('An application add-on request could not be recorded in the audit trail.'));
       }
       throw failure;
@@ -1236,28 +1286,36 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
     if (!(await verify())) return null;
     const live = client;
     let synced = 0, failed = 0;
-    const each = async (kind, rows) => {
+    // Each record is seen as of when its list was asked for: a list read minutes before it is mirrored must not overwrite
+    // what a webhook read since (Phase 1 review, November 28, 2026, H4).
+    const each = async (kind, path, params, cap, keep = () => true) => {
+      const at = new Date(now());
+      const rows = (await live.list(path, params, cap)).filter(keep);
       for (const row of rows) {
-        try { await transaction(pool, db => mirror(db, kind, row, new Date(now()), { live })); if (kind === 'subscription') await customerSelfService.reconcileSubscription(row); synced++; }
+        try { await transaction(pool, db => mirror(db, kind, row, at, { live })); if (kind === 'subscription') await customerSelfService.reconcileSubscription(row); synced++; }
         catch { failed++; }
       }
+      return rows;
     };
     try {
-      await each('product', await live.list('/v1/products', {}, 1000));
-      await each('price', await live.list('/v1/prices', {}, 2000));
-      await each('coupon', await live.list('/v1/coupons', { expand: ['data.applies_to'] }, 1000));
-      await each('promotion_code', await live.list('/v1/promotion_codes', {}, 1000));
+      await each('product', '/v1/products', {}, 1000);
+      await each('price', '/v1/prices', {}, 2000);
+      await each('coupon', '/v1/coupons', { expand: ['data.applies_to'] }, 1000);
+      await each('promotion_code', '/v1/promotion_codes', {}, 1000);
       // Only customers the Hub created or adopted carry a Hub tenant.
-      const customers = (await live.list('/v1/customers', {}, 5000)).filter(customer => normalizers.customer(customer).tenant_id);
-      await each('customer', customers);
+      const customers = await each('customer', '/v1/customers', {}, 5000, customer => Boolean(normalizers.customer(customer).tenant_id));
       for (const customer of customers) {
-        await each('subscription', await live.list('/v1/subscriptions', { customer: customer.id, status: 'all', expand: ['data.discounts'] }, 200));
-        await each('invoice', await live.list('/v1/invoices', { customer: customer.id }, 200));
+        await each('subscription', '/v1/subscriptions', { customer: customer.id, status: 'all', expand: ['data.discounts'] }, 200);
+        await each('invoice', '/v1/invoices', { customer: customer.id }, 200);
       }
       const checkouts = await customerSelfService.reconcileCheckouts();
       failed += checkouts.failed;
       failed += (await reconcileUsage()).failed;
-    } catch { log.warn('Platform billing could not finish refreshing from Stripe; the webhook and Sync from Stripe keep it current.'); }
+    } catch {
+      // Not done: a refresh that stopped part way is asked again on the next sweep, not kept as the process's one refresh.
+      log.warn('Platform billing could not finish refreshing from Stripe; it tries again on the next sweep, and the webhook keeps it current meanwhile.');
+      return null;
+    }
     if (failed) log.warn(`Platform billing skipped ${failed} Stripe records it could not mirror.`);
     return { synced, failed };
   }

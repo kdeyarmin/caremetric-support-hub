@@ -1,5 +1,6 @@
 import { config } from "../lib/config";
 import { generationMessage, generationOperationSchema, projectGenerationResult, type GenerationOperation, type GenerationResult } from "./generationProtocol";
+import { hubFetch } from "../lib/stepUp";
 
 const codes = ["unauthenticated", "forbidden", "conflict", "invalid_request", "timeout", "unconfigured", "provider_runtime_busy", "upstream"];
 export class GenerationError extends Error {
@@ -10,7 +11,7 @@ export class GenerationError extends Error {
 export async function runGeneration<O extends GenerationOperation>(operation: O, signal: AbortSignal): Promise<GenerationResult<O["operation"]>> {
   const op = generationOperationSchema.parse(operation) as O;
   if (config.demoMode) throw new GenerationError("unconfigured", null);
-  const response = await fetch("/api/admin/learning-generation", {
+  const response = await hubFetch("/api/admin/learning-generation", {
     method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(op),
     signal: AbortSignal.any([signal, AbortSignal.timeout(175_000)]), redirect: "error", cache: "no-store",
   }).catch(caught => { throw new GenerationError(caught instanceof DOMException && caught.name === "TimeoutError" ? "timeout" : "upstream", null); });

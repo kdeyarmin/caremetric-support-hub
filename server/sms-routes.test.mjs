@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { once } from 'node:events';
 import { appServer } from './http.mjs';
+import { deviceCookie } from './sms-auth.mjs';
 
 const origin = 'https://support-hub-web-production.up.railway.app';
 const auth = { start: vi.fn(async () => ({ id: 'challenge', browserToken: 'b'.repeat(43) })) };
@@ -19,7 +20,10 @@ describe('SMS sign-in rate-limit bucket', () => {
   // handful of requests lock the owner out. The bucket is the visitor address the edge appends last.
   it('rate-limits code requests by the visitor address, not the proxy connection', async () => {
     expect((await post('/api/auth/sms/start', { 'X-Forwarded-For': '198.51.100.7, 203.0.113.9' })).status).toBe(200);
-    expect(auth.start).toHaveBeenLastCalledWith('+12025550101', '203.0.113.9');
+    expect(auth.start).toHaveBeenLastCalledWith('+12025550101', '203.0.113.9', null);
+    // A browser that signed in before sends its device cookie, which keeps it to its own limits (review of November 29, 2026, G1).
+    expect((await post('/api/auth/sms/start', { 'X-Forwarded-For': '203.0.113.9', Cookie: `${deviceCookie}=${'d'.repeat(43)}` })).status).toBe(200);
+    expect(auth.start).toHaveBeenLastCalledWith('+12025550101', '203.0.113.9', 'd'.repeat(43));
     expect((await post('/api/auth/invitation/start', { 'X-Forwarded-For': '203.0.113.10' })).status).toBe(200);
     expect(registration.start).toHaveBeenLastCalledWith({ phone: '+12025550101' }, '203.0.113.10');
   });

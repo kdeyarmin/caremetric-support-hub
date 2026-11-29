@@ -3,6 +3,7 @@ import { config } from "../lib/config";
 import { sessionEvent, responseErrorMessage } from "../lib/appSession";
 import { leadPageSchema, leadSchema } from "./leadsProtocol";
 import type { Lead, LeadKind, LeadPage, LeadSource, LeadStatus } from "./leadsProtocol";
+import { hubFetch } from "../lib/stepUp";
 
 /**
  * A failed Leads request. The message is the server's reviewed text (for example "This lead changed. Refresh and try
@@ -20,7 +21,7 @@ export class LeadsApiError extends Error {
 
 async function post<S extends z.ZodType>(path: string, body: unknown, schema: S, signal?: AbortSignal): Promise<z.infer<S>> {
   if (config.demoMode) throw new LeadsApiError(503, "Leads are not available in the preview.");
-  const response = await fetch(`/api/${path}`, {
+  const response = await hubFetch(`/api/${path}`, {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),

@@ -22,7 +22,7 @@ import { nameParts } from '../growth/mailbox.mjs';
 import { ownerRank } from '../growth/people.mjs';
 import { titleRank } from '../growth/team.mjs';
 import { operatorHost } from '../growth/playbook.mjs';
-import { distinctiveWords, searchName } from '../growth/roster.mjs';
+import { distinctiveWords, searchName, stateNames } from '../growth/roster.mjs';
 import { firstNameOf, hostedSite } from '../growth/sequence-batches.mjs';
 import { userAgent } from './cms.mjs';
 
@@ -46,6 +46,29 @@ export function domainFits(name, domain, organization = null) {
   if (inDomain >= 0.5) return true;
   const filed = new Set(words(organization));
   return distinct.filter(word => filed.has(word)).length / distinct.length >= 0.67;
+}
+
+/**
+ * Where Hunter's company record places a domain: { country, state } as two-letter codes where it says, else null for each. Hunter
+ * writes a US state as its code or its name.
+ */
+export function hunterPlace(data) {
+  const country = String(data?.country ?? '').trim().toUpperCase();
+  const raw = String(data?.state ?? '').trim();
+  const byName = Object.entries(stateNames).find(([, full]) => full.toLowerCase() === raw.toLowerCase())?.[0] ?? null;
+  const state = /^[A-Za-z]{2}$/.test(raw) && stateNames[raw.toUpperCase()] ? raw.toUpperCase() : byName;
+  return { country: /^[A-Z]{2}$/.test(country) ? country : null, state };
+}
+
+/**
+ * Whether a facility's own domain can be the one Hunter found: a company Hunter places in another country or another US state is a
+ * business of the same name elsewhere (Phase 1 review, November 28, 2026: "Heritage Home Health" in Ohio took a Texas agency's
+ * domain, which would have had the Ohio facility's email and county report). Where Hunter says nothing, the name rule decides.
+ */
+export function placeFits(place, state) {
+  if (!place) return true;
+  if (place.country && place.country !== 'US') return false;
+  return !(place.state && /^[A-Z]{2}$/.test(state ?? '') && place.state !== state);
 }
 
 /** A Hunter address entry's email when it may be written to: see the module's rule. */
@@ -130,7 +153,8 @@ export function hunterSearch({ apiKey = '', fetchImpl = globalThis.fetch } = {})
       const emails = Array.isArray(body?.data?.emails) ? body.data.emails : [];
       const domain = String(body?.data?.domain ?? '').trim().toLowerCase().replace(/^www\./, '');
       if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(domain)) return { result: 'not_found', charged: emails.length ? 1 : 0 };
-      return { result: 'found', domain, organization: String(body?.data?.organization ?? '').slice(0, 200) || null, emails, charged: emails.length ? 1 : 0 };
+      return { result: 'found', domain, organization: String(body?.data?.organization ?? '').slice(0, 200) || null, place: hunterPlace(body?.data),
+        emails, charged: emails.length ? 1 : 0 };
     },
     async person({ name, domain, signal } = {}) {
       if (!key()) return { result: 'refused', charged: 0 };
@@ -212,6 +236,8 @@ export async function findPerson(target, { hunter, npi = null, owners = [], stat
     stop(answer); searches += answer.charged ?? 0;
     if (answer.result !== 'found') continue;
     if (!domainFits(attempt.name, answer.domain, answer.organization)) { note = 'domain_mismatch'; continue; }
+    // A chain's head office may be anywhere; a facility's own business is in its state.
+    if (!attempt.corporate && !placeFits(answer.place, state)) { note = 'domain_elsewhere'; continue; }
     const person = choosePerson(answer.emails, { domain: answer.domain, corporate: attempt.corporate });
     if (person) return found(answer.domain, person, 'hunter_domain', searches);
     note = 'no_person';

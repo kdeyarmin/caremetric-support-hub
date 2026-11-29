@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { once } from 'node:events';
 import { appServer } from './http.mjs';
-import { sessionCookie } from './sms-auth.mjs';
+import { deviceCookie, sessionCookie } from './sms-auth.mjs';
 
 const origin = 'https://hub.test';
 const value = 'p'.repeat(43), old = 's'.repeat(43);
@@ -18,10 +18,16 @@ const post = (path,headers={},body={username:'owner',password:'test-only passwor
 it('keeps passwords in the JSON body, rotates a secure cookie and passes the edge visitor bucket',async()=>{
   const response=await post('/api/auth/password/login',{'X-Forwarded-For':'198.51.100.1, 203.0.113.4',Cookie:`${sessionCookie}=${old}`});
   expect(response.status).toBe(200);
-  expect(password.login).toHaveBeenCalledWith({username:'owner',password:'test-only password'},'203.0.113.4',old);
+  // No device cookie yet: the sign-in is held to every limit (review of November 29, 2026, G1).
+  expect(password.login).toHaveBeenCalledWith({username:'owner',password:'test-only password'},'203.0.113.4',old,null);
   expect(await response.json()).toEqual({authenticated:true});
   expect(response.headers.getSetCookie()[0]).toBe(`${sessionCookie}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800`);
   expect(response.headers.get('Cache-Control')).toBe('no-store');
+});
+it('passes the browser\'s device cookie, which keeps a known browser to its own limits',async()=>{
+  const device='d'.repeat(43);
+  expect((await post('/api/auth/password/login',{'X-Forwarded-For':'203.0.113.4',Cookie:`${sessionCookie}=${old}; ${deviceCookie}=${device}`})).status).toBe(200);
+  expect(password.login).toHaveBeenCalledWith({username:'owner',password:'test-only password'},'203.0.113.4',old,device);
 });
 it('rejects cross-site login/setup and credentials in query strings without calling authentication',async()=>{
   for(const path of ['/api/auth/password/login','/api/auth/password/settings']) {

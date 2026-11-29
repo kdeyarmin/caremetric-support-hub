@@ -223,7 +223,7 @@ const team=agentTeam({failures,pool,growth,growthMail,postalAddress,sms:textSend
   lifecycle:{mail:customerMail,get postalAddress(){return postalAddress().trim();},saveEmails:setting('growth.save_emails')},
   // Offers from the owner's menu: platform billing (created below) makes them, so the call is deferred until an offer is approved.
   offerBilling:{agentOffer:input=>billing.agentOffer(input)}});
-const announcements=bulkEmail({pool,delegations:capabilities,publicOrigin:process.env.HUB_PUBLIC_ORIGIN||defaultPublicOrigin,postalAddress,
+const announcements=bulkEmail({pool,delegations:capabilities,publicOrigin:process.env.HUB_PUBLIC_ORIGIN||defaultPublicOrigin,postalAddress,features,
   mail:bulkSender({from:supportFrom,replyTo:supportReplyTo})});
 // Platform billing: the Hub is the only Stripe client for every application's subscriptions.
 const customerSelfService=selfService({pool,provider});
@@ -260,9 +260,11 @@ const syncCatalogs=async()=>{
     return result;
   }finally{catalogSyncRunning=false;}
 };
-// A sync that couldn't read the catalog, or left some products or prices behind, answers ok: false rather than throwing.
+// A sync that couldn't read the catalog, or left some products or prices behind, answers ok: false rather than throwing. A price cut in
+// Intel's catalog waits for review (server/app-catalog-sync.mjs) and is told the same way, so it never waits unseen.
 const syncCatalogsGuarded=()=>failures.guard('billing.catalog_sync','The Intel price catalog sync',syncCatalogs,
-  {failedWhen:result=>result&&result.ok===false?(result.reason??'catalog_incomplete'):null});
+  {failedWhen:result=>result&&result.ok===false?(result.reason??'catalog_incomplete'):result?.held?.some?.(held=>held.cut)?'price_cut_waiting_for_review':null,
+   hint:'if the last error is price_cut_waiting_for_review, Intel\'s catalog lowers a price: it reaches every subscriber, so it is applied only once the new amount is added to REVIEWED_PRICE_MOVES in server/app-catalog-sync.mjs. Otherwise check the Hub\'s logs on Railway.'});
 void billing.reconcileOnce().catch(()=>{}).then(()=>syncCatalogsGuarded());
 const catalogTimer=setInterval(()=>void syncCatalogsGuarded(),15*60*1000);catalogTimer.unref();
 let billingSweepRunning=false;
@@ -307,6 +309,8 @@ const cleanup=async()=>{
   cleanupRunning=true;
   try {
     await failures.guard('media.cleanup','Private media cleanup',()=>publicationService.cleanupExpired());
+    // Spent sign-in codes and used delegations, a day on (20261129134000_signin_cleanup.sql).
+    await failures.guard('signin.cleanup','Sign-in records cleanup',()=>pool.query('select private.signin_cleanup()'));
     // At most once every six hours, and only while support.leads.v1 is declared; it never throws.
     await leadRetentionJob.tick();
   } finally { cleanupRunning=false; }
@@ -339,7 +343,9 @@ const waitingTimer=setInterval(()=>void remindWaiting(),waitingEveryMs);waitingT
 const watchIntel=intelWatch();
 const checkIntel=()=>failures.guard('intel.uptime',"CareMetric Intel's website",()=>watchIntel.tick(),{hint:'check the Intel service and its database on Railway (Deployments, then Logs).'});
 const intelTimer=setInterval(()=>void checkIntel(),intelWatchEveryMs);intelTimer.unref();void checkIntel();
-const deliverEmail=()=>failures.guard('email.bulk_delivery','Bulk email delivery',()=>announcements.tick());
+// A delivery the email service refused outright reports `stopped` instead of throwing (server/bulk-email.mjs refusalStreak).
+const deliverEmail=()=>failures.guard('email.bulk_delivery','Bulk email delivery',()=>announcements.tick(),
+  {failedWhen:result=>result?.stopped?'email_service_refusing':null,hint:'check the email service in Settings → Email and its key on Railway; delivery resumes on its own once a message goes out.'});
 const emailTimer=setInterval(()=>void deliverEmail(),60*1000);emailTimer.unref();void deliverEmail();
 // Started: from here a stray rejection is logged and the Hub keeps running; an uncaught exception is logged and still stops it.
 guardProcess();

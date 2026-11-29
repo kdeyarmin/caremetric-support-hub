@@ -350,6 +350,10 @@ export function communications({ pool, delegations, publicOrigin = defaultPublic
       const product = productFromAddresses([...(Array.isArray(envelope.to) ? envelope.to : []), ...field('to').split(',')]);
       const result = await server('select private.ingest_inbound_communication($1,$2,$3,$4,$5,$6,$7,$8,$9,null) as result',
         ['email', messageId, messageId, reference, product, subject || null, text || '[Empty email]', sender.name, sender.address]);
+      // Whether the sender was who the From says (SPF or DKIM aligned): an automatic answer goes only to a verified sender
+      // (20261129136000_sender_verification.sql). The message is stored either way; a failure here leaves it unverified.
+      try { await server('select private.record_inbound_sender($1,$2) as result', [messageId, verified]); }
+      catch { log.warn?.('An inbound email\'s sender check could not be recorded; automatic answers to it wait for the owner.'); }
       return { received: true, reference: result.reference };
     },
     /** Public: whether website chat accepts new conversations. Off until the owner enables it. */

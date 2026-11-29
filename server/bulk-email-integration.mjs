@@ -182,6 +182,19 @@ try{
   const beforeCancelledTick=sent.length;await service.tick();assert.equal(sent.length,beforeCancelledTick);
   await assert.rejects(service.cancel(ownerToken,{id:second.id}),error=>error.status===409);
 
+  // A refused delivery hands back what it claimed (20261129121000_bulk_email_release.sql): to the queue while its campaign is sending,
+  // settled as cancelled, its address cleared, when the campaign was cancelled while the batch was out (SQL review of November 29, 2026).
+  const releasing=randomUUID(),stopped=randomUUID(),back=randomUUID(),dropped=randomUUID();
+  await admin.query("insert into private.email_campaigns(id,status,subject,body,recipient_count,created_by,queued_at) values($1,'sending','Release','Body',1,$2,now())",[releasing,owner]);campaigns.push(releasing);
+  await admin.query("insert into private.email_campaigns(id,status,subject,body,recipient_count,created_by,queued_at,completed_at) values($1,'cancelled','Stopped','Body',1,$2,now(),now())",[stopped,owner]);campaigns.push(stopped);
+  for(const [id,campaign,address,token] of [[back,releasing,`back@${domain}`,'2'.repeat(64)],[dropped,stopped,`dropped@${domain}`,'3'.repeat(64)]])
+    await admin.query("insert into private.email_recipients(id,campaign_id,email_hash,email,unsubscribe_token,unsubscribe_hash,applications,status,claimed_at) values($1,$2,$3,$4,$5,$6,'PennSync','sending',now())",
+      [id,campaign,hash(address),address,token,digest(token)]);
+  assert.equal((await pool.query('select private.release_email_recipients($1::uuid[]) as n',[[back,dropped]])).rows[0].n,1,'only the sending campaign\'s message goes back');
+  const handedBack=Object.fromEntries((await admin.query('select id,status,email,unsubscribe_token from private.email_recipients where id=any($1::uuid[])',[[back,dropped]])).rows.map(row=>[row.id,row]));
+  assert.equal(handedBack[back].status,'queued');
+  assert.deepEqual([handedBack[dropped].status,handedBack[dropped].email,handedBack[dropped].unsubscribe_token],['cancelled',null,null],'a cancelled campaign\'s message is settled, its address cleared');
+
   // Housekeeping: an abandoned claim becomes unknown; a draft untouched for a day is cancelled and its audience deleted.
   const third=await service.create(ownerToken,{productIds:[goId]});campaigns.push(third.id);
   await loadAll(third.id);

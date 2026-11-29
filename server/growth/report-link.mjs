@@ -60,7 +60,7 @@ const reportCheckTimeoutMs = 20_000;
  * evidence carries its Medicare roster record, or null (another product, no record, no secret). `checkedLinkFor(opportunity)` is the
  * same link only once Intel has answered it with the PDF: an agency Intel has no report for (one Medicare's directory doesn't list
  * yet) gets null, so its email offers Intel's free county report page instead of a link that opens "No report for this link". The answer is
- * kept per agency (`reportOpensMs`, `reportMissingMs`); a timeout or a refused request counts as no report.
+ * kept per agency (`reportOpensMs`, `reportMissingMs`); a timeout, a 429 or a 5xx counts as no report for that draft only.
  */
 export function reportLinks({ key = null, now = () => Date.now(), fetchImpl = globalThis.fetch } = {}) {
   const configured = typeof key === 'string' && key.length >= 32;
@@ -69,6 +69,10 @@ export function reportLinks({ key = null, now = () => Date.now(), fetchImpl = gl
     const known = opened.get(ccn);
     if (known && now() - known.at < (known.mode ? reportOpensMs : reportMissingMs)) return known.mode;
     let mode = null;
+    // Only Intel's own answer is kept: a report (200) or none for this agency (any other 2xx, 404, 410). A refusal to slow down (429),
+    // a failure on Intel's side (5xx) or no answer at all says nothing about the agency, so the next draft asks again; it was kept for
+    // an hour, and every email of that hour lost the agency's own report (Phase 1 review, November 28, 2026).
+    let definite = false;
     try {
       const timeout = AbortSignal.timeout(reportCheckTimeoutMs);
       const response = await fetchImpl(url, { method: 'GET', redirect: 'error', headers: { accept: 'application/pdf' },
@@ -77,12 +81,13 @@ export function reportLinks({ key = null, now = () => Date.now(), fetchImpl = gl
         const alternate = `<${new URL(url).pathname}/view>; rel="alternate"; type="text/html"`;
         mode = response.headers.get('link') === alternate ? 'web' : 'pdf';
       }
+      definite = (response.status >= 200 && response.status < 300) || response.status === 404 || response.status === 410;
       try { await response.body?.cancel(); } catch { /* The answer is already known. */ }
     } catch (error) {
       if (signal?.aborted) throw error;
       mode = null;
     }
-    opened.set(ccn, { mode, at: now() });
+    if (definite) opened.set(ccn, { mode, at: now() });
     return mode;
   }
   function linkFor(opportunity) {

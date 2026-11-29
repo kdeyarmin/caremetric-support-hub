@@ -3,6 +3,7 @@ import { config } from "../lib/config";
 import { sessionEvent, responseErrorMessage } from "../lib/appSession";
 import { activitySchemas, agentSchema, auditSchema, autonomyStepSchema, decisionSchema, externalEmailProposalSchema, marketingProductSchema, offerSchema, overviewSchema, scorecardSettingsSchema, taskResultSchema, waitingSchema } from "./teamProtocol";
 import type { ActivityKind, ActivityPage, AuditPage, AutonomyStep, Decision, ExternalEmailDraft, ExternalEmailProposal, MarketingProduct, MenuOffer, ScorecardSettings, TeamAgent, TeamOverview } from "./teamProtocol";
+import { hubFetch } from "../lib/stepUp";
 
 /**
  * A failed AI team request. The message is the server's reviewed text (for example "This agent
@@ -21,7 +22,7 @@ export class TeamApiError extends Error {
 
 async function post<S extends z.ZodType>(path: string, body: unknown, schema: S, signal?: AbortSignal): Promise<z.infer<S>> {
   if (config.demoMode) throw new TeamApiError(503, "The AI team is not available in the preview.");
-  const response = await fetch(`/api/${path}`, {
+  const response = await hubFetch(`/api/${path}`, {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),

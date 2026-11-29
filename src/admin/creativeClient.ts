@@ -5,10 +5,11 @@ import { brandKitSchema, briefSchema, studioSchema, uploadResultSchema } from ".
 import type { BrandKit, CreativeBrief, CreativePlatform, CreativeProduct, CreativeStatus, CreativeStudio, UploadResult } from "./creativeProtocol";
 import { TeamApiError, teamClient } from "./teamClient";
 import type { Decision } from "./teamProtocol";
+import { hubFetch } from "../lib/stepUp";
 
 async function post<S extends z.ZodType>(path: string, body: unknown, schema: S, signal?: AbortSignal): Promise<z.infer<S>> {
   if (config.demoMode) throw new TeamApiError(503, "The Creative Director is not available in the preview.");
-  const response = await fetch(`/api/admin/creative/${path}`, {
+  const response = await hubFetch(`/api/admin/creative/${path}`, {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
@@ -54,7 +55,7 @@ export const creativeClient: CreativeClient = {
   decide: input => teamClient.decide(input),
   uploadVideo: async ({ product, placements, label, attested, requestKey, file }) => {
     if (config.demoMode) throw new TeamApiError(503, "The Creative Director is not available in the preview.");
-    const response = await fetch("/api/admin/creative/video", {
+    const response = await hubFetch("/api/admin/creative/video", {
       method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
       headers: { "Content-Type": "video/mp4", "X-Creative-Product": product, "X-Creative-Placements": placements.join(","), "X-Creative-Label": encodeURIComponent(label),
         "X-Creative-Attested": attested ? "true" : "false", "X-Creative-Request": requestKey },

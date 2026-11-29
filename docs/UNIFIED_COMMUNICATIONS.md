@@ -65,12 +65,14 @@ tells visitors to keep the page open or return to Help in the same browser.
 
 ### Messages still waiting
 
-Every half hour from 7:00 to 21:00 Eastern the Hub counts the conversations, new or open, whose newest message is the
+Every half hour from 7:00 to 21:00 Eastern the Hub counts the conversations, not closed, whose newest message is the
 customer's, came in at least **Settings → Support → Remind me about unanswered messages after** hours ago (8 by default,
-1 to 72) and within the last 30 days, with no reply or note after it (`private.communications_waiting`,
-`server/communications-waiting.mjs`). While any wait you get one reminder a day, and another when a newer one joins them.
-It names each conversation by its reference, channel and waiting time only. Answering, adding a note (for mail that needs
-no answer) or closing a conversation takes it off. Nothing is sent to the customer.
+1 to 72) and within the last 30 days, with nothing after it that answers it (`private.communications_waiting`,
+`server/communications-waiting.mjs`). A note answers it, and so does a reply that was not refused. The AI team's fixed
+acknowledgment ("a member of our team will review it and reply here") does not. While any wait you get one reminder a
+day, and another when a newer one joins them. It names each conversation by its reference, channel and waiting time
+only. Answering, adding a note (for mail that needs no answer) or closing a conversation takes it off. Nothing is sent
+to the customer.
 
 ## Data boundary
 

@@ -4,7 +4,7 @@ import { stat } from 'node:fs/promises';
 import { resolve,extname } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { cookie,readCookie,sessionCookie,challengeCookie,HttpError } from './sms-auth.mjs';
+import { cookie,readCookie,sessionCookie,challengeCookie,deviceCookie,deviceCookieSeconds,rememberDevice,HttpError,STEP_UP_SQLSTATE,stepUpRequired } from './sms-auth.mjs';
 import { parseMediaUploadHeader } from './learning-media.mjs';
 import { parseUploadPart } from './upload-parts.mjs';
 import { parsePackageUploadHeader } from './learning-packages.mjs';
@@ -81,6 +81,13 @@ export const privateHubMessage='This Hub is private. Only its owner can sign in.
  * sign-ins for anyone else (invitation claims and application self-service) are closed.
  */
 export function appServer({auth,password,gateway,delegations,publications,aiCases,readiness,integrationSetup,settings=null,socialConnections=null,communications,bulkEmail,billing,selfService,agents,growth,leads,leadAdmin,mediaImport=null,health,owner,origins,helpCenter=null,publicArticles=null,creative=null,invitations=null,dist=resolve('dist')}) {
+  // After a sign-in the browser is (or stays) a known device of its account, held only to its own sign-in limits
+  // (sign-in review of November 29, 2026). A failure here never fails the sign-in.
+  const deviceCookies=async(req,value)=>{
+    if(typeof auth?.rememberDevice!=='function') return [];
+    try { const device=await auth.rememberDevice(value,readCookie(req.headers.cookie,deviceCookie)); return device?[cookie(deviceCookie,device,deviceCookieSeconds)]:[]; }
+    catch { return []; }
+  };
   return createServer(async(req,res) => {
     for (const [name,value] of Object.entries(securityHeaders)) res.setHeader(name,value);
     const json=(body,status=200,cookies=[]) => {
@@ -371,10 +378,10 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
           if(req.method!=='POST') throw new HttpError(405,'Method not allowed.');
           const input=await jsonBody(req,4096);
           const value=path.endsWith('/login')
-            ? await password.login(input,visitorAddress(req),session)
+            ? await password.login(input,visitorAddress(req),session,readCookie(req.headers.cookie,deviceCookie))
             : await password.save(session,input,visitorAddress(req));
           if(owner && !(await owner.allows(value))) { await auth.logout(value); throw new HttpError(403,privateHubMessage); }
-          return json({authenticated:true},200,[cookie(sessionCookie,value,28800),cookie(challengeCookie,'',0)]);
+          return json({authenticated:true},200,[cookie(sessionCookie,value,28800),cookie(challengeCookie,'',0),...await deviceCookies(req,value)]);
         }
         if(path==='/api/auth/invitation/start' && req.method==='POST') {
           if(url.search)throw new HttpError(400,'Invitation query parameters are not supported.');
@@ -390,14 +397,27 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
         if(path==='/api/auth/sms/start' && req.method==='POST') {
           const {phone}=await jsonBody(req,2048);
           // The same answer for every number: whether one is registered, or its text could be sent, is never revealed.
-          const result=await auth.start(phone,visitorAddress(req));
+          const result=await auth.start(phone,visitorAddress(req),readCookie(req.headers.cookie,deviceCookie));
           return json({challengeId:result.id,retryAfter:60},200,[cookie(challengeCookie,result.browserToken,300)]);
         }
         if(path==='/api/auth/sms/verify' && req.method==='POST') {
           const {challengeId,code}=await jsonBody(req,2048);
           const value=await auth.verify(challengeId,readCookie(req.headers.cookie,challengeCookie),code,session);
           if(owner && !(await owner.allows(value))) { await auth.logout(value); throw new HttpError(403,privateHubMessage); }
-          return json({authenticated:true},200,[cookie(sessionCookie,value,28800),cookie(challengeCookie,'',0)]);
+          return json({authenticated:true},200,[cookie(sessionCookie,value,28800),cookie(challengeCookie,'',0),...await deviceCookies(req,value)]);
+        }
+        // A password session confirms a text code once before its first owner command (owner decision, November 29, 2026).
+        if(path==='/api/auth/step-up/start' && req.method==='POST') {
+          if(url.search) throw new HttpError(400,'Authentication query parameters are not supported.');
+          await jsonBody(req,2048);
+          const result=await auth.stepUpStart(session,visitorAddress(req));
+          return json({challengeId:result.id,retryAfter:60,phoneEnding:result.phoneEnding},200,[cookie(challengeCookie,result.browserToken,300)]);
+        }
+        if(path==='/api/auth/step-up/verify' && req.method==='POST') {
+          if(url.search) throw new HttpError(400,'Authentication query parameters are not supported.');
+          const {challengeId,code}=await jsonBody(req,2048);
+          await auth.stepUpVerify(session,challengeId,readCookie(req.headers.cookie,challengeCookie),code);
+          return json({confirmed:true},200,[cookie(challengeCookie,'',0)]);
         }
         if(path==='/api/auth/logout' && req.method==='POST') {
           // The cookie's own session, even if the owner check could not answer: signing out must always end it on the server.
@@ -624,8 +644,10 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
       res.setHeader('Cache-Control',path.startsWith('/assets/')?'public,max-age=604800,immutable':path.startsWith('/email/')&&info?.isFile()?'public,max-age=86400':'no-store');
       if(req.method==='HEAD') return res.end();
       await pipeline(createReadStream(file),res);
-    } catch(error) {
+    } catch(caught) {
       if(res.headersSent) { res.destroy(); return; }
+      // A command refused for want of a text code, from a module that queried the database itself.
+      const error=caught?.code===STEP_UP_SQLSTATE?stepUpRequired():caught;
       const reviewed=reviewedDatabaseError(error);
       const status=error instanceof HttpError?error.status:reviewed?reviewed.status:error?.code==='28000'?401:error?.code==='42501'?403:500;
       const message=error instanceof HttpError?error.message:reviewed?reviewed.message:error?.code==='P0001'?'The action could not be completed. Check the form and try again.':status===401?'Sign in to continue.':status===403?'You do not have access to this action.':'The service is temporarily unavailable.';

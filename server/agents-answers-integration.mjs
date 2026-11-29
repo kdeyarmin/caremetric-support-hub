@@ -41,7 +41,7 @@ async function conversation({ channel = 'email', status = 'new' } = {}) {
     values ($1, $2, $3, (select id from hub.products where slug = 'carebase'), $4, 'A question', 'Pat Example', $5, $6) returning id, reference`,
   [channel, channel === 'chat' ? 'hub.chat' : 'hub.email', `answers-${run}-${counter}`, status, channel === 'chat' ? null : `pat-${run}@example.test`, channel === 'chat' ? digest(`answers-${run}-${counter}`) : null]);
   made.push(created.id);
-  const message = await row(`insert into private.communication_messages(communication_id, direction, body, delivery) values ($1, 'inbound', 'How do I export the roster?', 'received') returning id`, [created.id]);
+  const message = await row(`insert into private.communication_messages(communication_id, direction, body, delivery, sender_verified) values ($1, 'inbound', 'How do I export the roster?', 'received', true) returning id`, [created.id]);
   return { id: created.id, reference: Number(created.reference), head: message.id };
 }
 async function task() {
@@ -102,7 +102,7 @@ try {
   await admin.query("update private.communications set status = 'closed' where id = $1", [closing.id]);
   const moving = await conversation();
   const moved = await propose(moving);
-  await admin.query("insert into private.communication_messages(communication_id, direction, body, delivery, created_at) values ($1, 'inbound', 'Also, one more thing', 'received', now() + interval '1 second')", [moving.id]);
+  await admin.query("insert into private.communication_messages(communication_id, direction, body, delivery, created_at, sender_verified) values ($1, 'inbound', 'Also, one more thing', 'received', now() + interval '1 second', true)", [moving.id]);
   const routeless = await conversation();
   const noRoute = await propose(routeless, { route: 'chat' });
   await actions.executeReady();
@@ -110,6 +110,16 @@ try {
     assert.deepEqual(await result(id).then(r => [r.status, r.result.error]), ['failed', code]);
   }
   assert.equal(outbox.length, 1);
+
+  // An email whose sender couldn't be verified (a forged From, SPF and DKIM failing): an automatic answer waits for the owner
+  // (20261129136000_sender_verification.sql). The agents are told in the snapshot, and the database refuses the send.
+  const forged = await conversation();
+  await admin.query('update private.communication_messages set sender_verified = false where communication_id = $1', [forged.id]);
+  assert.equal((await store.communicationSnapshot({ id: forged.id, messages: 0, chars: 100 })).senderVerified, false);
+  const unverified = await propose(forged);
+  await actions.executeReady();
+  assert.deepEqual(await result(unverified.id).then(r => [r.status, r.result.error]), ['failed', 'sender_unverified']);
+  assert.equal(outbox.length, 1, 'nothing is emailed to an unverified sender');
 
   // Trust withdrawn after the answer was approved automatically: it is not sent.
   const withdrawn = await conversation();

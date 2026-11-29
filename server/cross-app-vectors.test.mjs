@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { APP_CATALOG_CONTRACT } from './app-catalog-sync.mjs';
-import { intelFeedContract } from './growth/intel-feed.mjs';
+import { intelFeedContract, routeSignature } from './growth/intel-feed.mjs';
 import { reportToken } from './growth/report-link.mjs';
 import { leadSignature } from './leads.mjs';
 import { probeSignature } from './agents/tasks/growth.mjs';
@@ -17,7 +17,7 @@ import { visitorMetricsSignature } from './agents/scorecard/visitors.mjs';
 const text = readFileSync(new URL('../contracts/cross-app-vectors.json', import.meta.url), 'utf8');
 const vectors = JSON.parse(text);
 /** The same hash is pinned in Intel's tests/crossAppVectors.test.ts: change both files and both pins together. */
-export const crossAppVectorsSha256 = '109d88754f9ede2111e8961611f4916293309545d8a690627aa83f27cbe045bc';
+export const crossAppVectorsSha256 = 'dca8b126f7ed5083bd5c6df7f53e0cd2983512f93e90fe46e44f125414cb052f';
 
 describe('the vectors the Support Hub and Intel share', () => {
   it('is the same file Intel holds', () => {
@@ -36,6 +36,11 @@ describe('the vectors the Support Hub and Intel share', () => {
   it('verifies a lead as Intel signs it, and signs its own requests to Intel the same way', () => {
     const v = vectors.leadSignature;
     expect(leadSignature(v.secret, v.timestamp, v.body)).toBe(v.signature);
+  });
+
+  it('binds each request to Intel to the route it is sent to, as Intel checks it', () => {
+    const v = vectors.routeSignature;
+    expect(routeSignature(v.secret, v.timestamp, v.route, v.body)).toBe(v.signature);
   });
 
   it('probes lead intake as Intel checks it', () => {

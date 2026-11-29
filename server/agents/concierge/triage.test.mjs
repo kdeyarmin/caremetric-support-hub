@@ -7,7 +7,7 @@ const canary = 'CANARY-7f3a91';
 const snapshotOf = (body, overrides = {}) => ({
   id: ids.communication, reference: 1042, channel: 'email', status: 'new', inquiryType: 'unclassified', productSlug: 'carebase',
   createdAt: '2026-11-02T11:50:00Z', updatedAt: '2026-11-02T11:55:00Z', canEmail: true, canText: false, subject: 'A question',
-  headMessageId: ids.message, latestInboundId: ids.message, answered: false,
+  headMessageId: ids.message, latestInboundId: ids.message, answered: false, senderVerified: true,
   messages: [{ id: ids.message, direction: 'inbound', at: '2026-11-02T11:55:00Z', body }], ...overrides,
 });
 const taskOf = (overrides = {}) => ({
@@ -443,6 +443,13 @@ describe('triaging with the model', () => {
     } });
     expect(harness.store.finishRun).toHaveBeenCalledWith('run-1', 'completed', {}, 'Triaged CM-1042 (email): general question; info alert (email:sent); drafted reply proposed.', null);
     expect(leaked(harness, outcome)).not.toMatch(/CANARY|pat@example|555-010/);
+  });
+
+  // Agents review A3, November 29, 2026: a forged From, or a website form's typed address, got an automatic answer.
+  it('proposes a reply for the owner, not an answer, to an email sender nobody verified', async () => {
+    const harness = withModel({ answers: true, snapshot: snapshotOf(`How do I export the staff roster by month? ${canary}`, { senderVerified: false }) });
+    await harness.run();
+    expect(proposals(harness)[0]).toMatchObject({ kind: 'communication.reply', input: { template: 'drafted', route: 'email' } });
   });
 
   it('files a checked, cited draft for an email or chat as an answer once the database has answers, and says when it was approved on its own', async () => {

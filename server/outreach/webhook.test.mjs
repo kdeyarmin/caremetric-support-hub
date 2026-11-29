@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyReply, keyMatches, ownWords, readEvent, replyKey, sendCountyReport, webhookKeyFor } from './webhook.mjs';
+import { classifyReply, keyMatches, ownWords, plainYes, readEvent, replyKey, sendCountyReport, webhookKeyFor } from './webhook.mjs';
 import { campaignBody, instantlyClient, leadFor } from './instantly.mjs';
 
 describe('what a reply says', () => {
@@ -17,10 +17,19 @@ describe('what a reply says', () => {
     expect(classifyReply('What does it cost?\n\nOn Mon Kevin wrote:\n> Not a fit? Reply "no thanks"')).toBe('other');
   });
 
+  // Codex on #333: "Yes, please send Franklin County instead" is a yes, but not to the county on file.
+  it('tells a bare yes from a yes that asks for something else', () => {
+    for (const text of ['Yes', 'yes please!', 'Sure, send it', 'Please send', 'ok', 'Yes please, send it.', 'Sure thing, thanks!', "Yes, I'd love the report. Thank you",
+      'Yes please\n\nOn Mon Kevin wrote:\n> Want the Franklin County report?']) expect(plainYes(text), text).toBe(true);
+    for (const text of ['Yes, please send Franklin County instead', 'Yes, I would like the Hamilton report', 'yes but for our other location',
+      'Sure, can you send it to my assistant?', 'No thanks', 'Who are you?', '']) expect(plainYes(text), text).toBe(false);
+  });
+
   it('reads Instantly\'s events the Hub acts on, and leaves the rest', () => {
     const campaign = '01a22025-ddd5-70e2-97ec-decc9bca9484';
     expect(readEvent({ event_type: 'reply_received', lead_email: 'Jane@Valley.org', campaign_id: campaign, reply_text: 'Yes please' }))
-      .toMatchObject({ kind: 'reply', email: 'jane@valley.org', campaign, answer: 'yes' });
+      .toMatchObject({ kind: 'reply', email: 'jane@valley.org', campaign, answer: 'yes', plainYes: true });
+    expect(readEvent({ event_type: 'reply_received', lead_email: 'jane@valley.org', reply_text: 'Yes, but send Franklin County' })).toMatchObject({ answer: 'yes', plainYes: false });
     expect(readEvent({ event_type: 'reply_received', lead_email: 'jane@valley.org', reply_text_snippet: 'no thanks' })).toMatchObject({ answer: 'no', campaign: null });
     expect(readEvent({ event_type: 'lead_unsubscribed', lead_email: 'jane@valley.org' })).toMatchObject({ kind: 'opted_out' });
     expect(readEvent({ event_type: 'lead_not_interested', lead_email: 'jane@valley.org' })).toMatchObject({ kind: 'opted_out' });

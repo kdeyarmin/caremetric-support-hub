@@ -36,6 +36,8 @@ import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webho
 import { outreachReplies } from './replies.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
+// The outreach guards (20261129110000_outreach_guards.sql), read where the launch needs them.
+const outreachGuardsFeature = 'platform.agents.outreach-guards.v1';
 /** Pausing and resuming a launched state's campaigns from the Hub (20261128220000_state_launch_controls.sql). */
 export const stateLaunchControlsFeature = 'platform.agents.state-launch-controls.v1';
 export const defaultHunterPerLaunch = 400;
@@ -63,6 +65,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   let notifier = null;
   let subscribed = false;
   let repliesReadAt = -Infinity;
+  // The Unibox replies found answered (waitingReplies), so each run reads the ones still open; at most a few thousand are kept.
+  const answeredReplies = new Set();
+  // And the ones read and found still waiting, with when they were read, so each run reads the threads read longest ago.
+  const waitingSeen = new Map();
+  // Webhook subscriptions that failed in a row: replies and opt-outs arrive only by webhook, so the owner is told at the third.
+  let subscribeFailures = 0;
   // The Sales Executive answers the replies while "Answer Instantly replies with the AI team" is on (replies.mjs).
   const replies = outreachReplies({ instantly, store, feed, features, enabled: aiReplies, fetchImpl });
 
@@ -90,8 +98,10 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   // Pennsylvania's campaigns, built by hand, are read like the rest.
   async function watchReplies(signal, task) {
     if (!instantly?.configured || typeof instantly.unibox !== 'function' || now() - repliesReadAt < watchEveryMs) return null;
+    if (answeredReplies.size > 5000) answeredReplies.clear();
+    const found = await waitingReplies({ instantly, now, sleep, signal, answered: answeredReplies, seen: waitingSeen });
+    // Marked read only once it was: a read that failed is tried again on the next run, not half an hour later.
     repliesReadAt = now();
-    const found = await waitingReplies({ instantly, now, sleep, signal });
     const reminder = waitingReminder(found.waiting, { now: now(), waitHours: number(waitHours, defaultWaitHours, 1, 72), more: found.more, aiAnswering: replies.on() });
     if (reminder) await tell(reminder, task);
     return { checked: found.checked, waiting: found.waiting.length, reminded: Boolean(reminder) };
@@ -193,6 +203,10 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     const skips = new Map();
     const skip = (person, reason) => { if (!skips.has(reason)) skips.set(reason, []); skips.get(reason).push(person.id); };
     const emails = new Set(); const domains = new Set(); const bySegment = new Map();
+    // "Find more people" keeps one person per business: the domains already in a campaign count (Phase 1 review, November 28, 2026).
+    if (has(outreachGuardsFeature) && typeof store.usedDomains === 'function') {
+      for (const domain of await store.usedDomains(launch.id) ?? []) if (typeof domain === 'string' && !free.test(domain)) domains.add(domain);
+    }
     for (const person of Array.isArray(people) ? people : []) {
       if (person.blocked) { skip(person, person.blocked); continue; }
       if (emails.has(person.email)) { skip(person, 'same_person'); continue; }
@@ -276,10 +290,20 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   async function run(task, { signal } = {}) {
     if (!declared()) return { result: { skipped: 'not_declared' } };
     if (task?.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
-    try { await subscribe(signal); } catch (error) { if (signal?.aborted) throw error; }
+    let subscribeError = null;
+    try { await subscribe(signal); subscribeFailures = 0; } catch (error) {
+      if (signal?.aborted) throw error;
+      subscribeFailures += 1;
+      subscribeError = String(error?.code ?? 'failed').slice(0, 60);
+      if (subscribeFailures === 3) {
+        await tell({ severity: 'warning', attention: 'update', subject: 'Instantly is not sending the Hub its replies',
+          body: `The Hub could not subscribe to Instantly's reply and opt-out events three times in a row (${subscribeError}). Until it can, a "yes" gets no county report and a "no thanks" is not recorded. Check INSTANTLY_API_KEY on the Hub service in Railway, and that Instantly is up.`,
+          dedupeKey: `state-launch:subscribe:${new Date(now()).toISOString().slice(0, 10)}` }, task).catch(() => {});
+      }
+    }
     let replies = null;
     try { replies = await watchReplies(signal, task); } catch (error) { if (signal?.aborted) throw error; replies = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
-    const seen = replies ? { replies } : {};
+    const seen = { ...(replies ? { replies } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) return { result: { idle: true, ...seen } };
     const step = launch.status === 'launching' ? activate : launch.stage === 'gather' ? gather : launch.stage === 'contacts' ? contacts : campaigns;
@@ -409,20 +433,25 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       return { accepted: 1, recorded: yes ? 'reply_yes' : 'reply' };
     }
     const who = `${target.personName ?? item.email} (${target.name}${target.county ? `, ${target.county} County` : ''})`;
-    if (item.kind === 'reply' && item.answer === 'yes' && !target.reportSent) {
+    // Only a bare yes sends the report on file: "yes, but for Franklin County" goes to the owner like any reply (Codex on #333).
+    if (item.kind === 'reply' && item.answer === 'yes' && item.plainYes && !target.reportSent) {
       if (!(await store.reportClaim(target.id))) return { accepted: 1, recorded: 'reply' };
       const segmentUtm = utmCampaigns(target.state)[target.segment] ?? `${target.state.toLowerCase()}-starter`;
       const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal, feed });
+      // A report that was not sent gives its claim back, so a later "yes" asks Intel again (it was dropped without a word). One Intel
+      // may have sent (it didn't answer in time) keeps it: a later "yes" would send a second report.
+      if (!report.sent && !report.uncertain && has(outreachGuardsFeature) && typeof store.reportRelease === 'function') await store.reportRelease(target.id).catch(() => {});
       await tell({ severity: report.sent ? 'info' : 'warning', attention: report.sent ? 'update' : 'now',
         subject: report.sent ? `${who} asked for the county report: sent` : `${who} asked for the county report`,
         body: report.sent ? `${who} replied yes in ${campaignWords}. Intel emailed the free ${target.county ?? ''} County report. A short thank-you in ${where} is welcome.`
-          : `${who} replied yes, but the report could not be sent (${report.why}). Send it from Intel and answer in ${where}.`,
+          : report.uncertain ? `${who} replied yes. Intel didn't answer in time, so the ${target.county ?? ''} County report may already be on its way. Check in Intel before sending it again, and answer in ${where}.`
+            : `${who} replied yes, but the report could not be sent (${report.why}). Send it from Intel and answer in ${where}.`,
         dedupeKey: `state-launch:report:${target.id}` });
-      return { accepted: 1, recorded: report.sent ? 'report_sent' : 'report_failed' };
+      return { accepted: 1, recorded: report.sent ? 'report_sent' : report.uncertain ? 'report_unconfirmed' : 'report_failed' };
     }
     // A second "yes" after the report went is already answered; anything else waits for the owner. Each reply is its own alert, so a
     // question asked after the owner's first answer is not lost. The reply's words stay in Instantly (agents/notify.mjs).
-    if (item.kind === 'reply' && item.answer === 'yes') return { accepted: 1, recorded: 'reply' };
+    if (item.kind === 'reply' && item.answer === 'yes' && item.plainYes) return { accepted: 1, recorded: 'reply' };
     await tell({ severity: 'info', attention: 'now', subject: `Reply from ${who}`,
       body: `${who} replied in ${campaignWords}. Answer in ${where}. The Hub reminds you every half hour while it waits for an answer.`,
       dedupeKey: `state-launch:reply:${key}` });
@@ -456,8 +485,20 @@ export function launchHandlers({ launches, notifier = null, store = null, model 
   };
 }
 
-/** Carries out an approved answer to an Instantly reply (replies.mjs). */
-export function launchExecutors({ launches }) {
+/**
+ * Carries out an approved answer to an Instantly reply (replies.mjs). One approved automatically is sent only while the Sales Executive
+ * still has replies handed over, read just before it goes (review of November 29, 2026, AI team runtime 1): pausing it, moving it off
+ * Act or taking the kind back used to leave answers already queued to go out. `store` is the agents store (agent_action_trusted).
+ */
+export function launchExecutors({ launches, store = null }) {
   if (!launches?.declared?.() || !launches.replies?.declared?.()) return {};
-  return { 'outreach.reply': execution => launches.replies.replyExecutor(execution) };
+  return {
+    'outreach.reply': async execution => {
+      if (execution?.autoApproved === true
+        && !(typeof store?.actionTrusted === 'function' && await store.actionTrusted(execution.id, execution.execution ?? null) === true)) {
+        throw Object.assign(new Error('The answer now waits for the owner\'s approval.'), { code: 'approval_required' });
+      }
+      return launches.replies.replyExecutor(execution);
+    },
+  };
 }

@@ -147,8 +147,10 @@ try {
   const full = await snapshot(rich.id, null, 10, 200);
   // `account` (20261117240000_support_truth.sql): whether the sender's billing account is trialing or paying, as flags only.
   // `senderProduct` (20261124151000_first_replies_concierge.sql): the sender's one product as a slug, only for a conversation with none.
-  assert.deepEqual(Object.keys(full).sort(), ['account', 'answered', 'canEmail', 'canText', 'channel', 'createdAt', 'headMessageId', 'id', 'inboundCount', 'inquiryType', 'latestInboundId', 'messages', 'outboundCount', 'ownReplyDelivery', 'productSlug', 'reference', 'sender', 'senderProduct', 'sourceSystem', 'status', 'subject', 'updatedAt']);
+  // `senderVerified` (20261129136000_sender_verification.sql): whether an automatic email may go to this address.
+  assert.deepEqual(Object.keys(full).sort(), ['account', 'answered', 'canEmail', 'canText', 'channel', 'createdAt', 'headMessageId', 'id', 'inboundCount', 'inquiryType', 'latestInboundId', 'messages', 'outboundCount', 'ownReplyDelivery', 'productSlug', 'reference', 'sender', 'senderProduct', 'senderVerified', 'sourceSystem', 'status', 'subject', 'updatedAt']);
   assert.equal(full.senderProduct, null, 'a conversation with its own product reads no other');
+  assert.equal(full.senderVerified, false, 'an address nobody verified is not one an automatic email may go to');
   const serialized = JSON.stringify(full);
   for (const secret of [secrets.name, secrets.email, secrets.phone, secrets.organization, secrets.note]) assert.ok(!serialized.includes(secret), `the snapshot never carries ${secret.slice(0, 8)}…`);
   assert.deepEqual([full.canEmail, full.canText, full.productSlug, full.subject, full.answered], [true, true, 'carebase', 'A question', false]);

@@ -18,6 +18,23 @@ describe('agency report links', () => {
       .toBe('eyJ2IjoxLCJjIjoiMzk3MDAxIiwicyI6ImhoYSIsImUiOjE4MDAwMDAwMDAsInIiOiJhYmMxMjMifQ.h66vqv89QWcLMaTDJI7xXQ');
   });
 
+  // Phase 1 review, November 28, 2026: a 429 or 5xx was kept as "no report" for an hour.
+  it('keeps only Intel\'s own answer: a refusal to slow down, a failure or no answer is asked again', async () => {
+    const statuses = ['429', '503', 'throw', '404'];
+    let n = 0;
+    const fetchImpl = vi.fn(async () => {
+      const status = statuses[n++] ?? '200';
+      if (status === 'throw') throw new TypeError('fetch failed');
+      return new Response(status === '200' ? '%PDF-1.3' : 'no', { status: Number(status), headers: { 'content-type': status === '200' ? 'application/pdf' : 'text/html' } });
+    });
+    const links = reportLinks({ key, now: () => Date.parse('2026-11-28T15:00:00Z'), fetchImpl });
+    const prospect = { id: 'o-1', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [roster('397001')] };
+    for (let i = 0; i < 4; i++) expect(await links.checkedLinkFor(prospect)).toBeNull();
+    // The 404 is Intel's answer, kept: nothing more is asked within the hour.
+    expect(await links.checkedLinkFor(prospect)).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
   it('offers a link only once Intel answers it with the PDF, and keeps that answer for a while', async () => {
     let now = Date.parse('2026-11-15T15:00:00Z');
     const answers = { '397001': { status: 200, type: 'application/pdf' }, '398405': { status: 404, type: 'text/html; charset=utf-8' } };

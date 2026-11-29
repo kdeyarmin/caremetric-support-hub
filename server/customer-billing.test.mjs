@@ -294,3 +294,61 @@ describe('application requests', () => {
     expect(test.events).not.toContain('reserved'); expect(test.events).not.toContain('provider_purchase');
   });
 });
+
+// Cross-app contracts review of November 29, 2026, 1 and 2: once Intel bought a marketer seat or an AI pack, the organization could
+// no longer change its plan, and the seat kept the old plan's price.
+describe('an application plan change with its counted add-ons', () => {
+  const flat = (id, key, amount) => ({ ...price(id, key, amount), model: 'flat', unit_label: '' });
+  const counted = (id, key, amount, product) => ({ ...price(id, key, amount, 'addon'), product, unit_label: key === 'extra_seat' ? 'seat' : 'pack' });
+  function intel({ plan = 'price_team', seat = 'price_seat_team', seats = 3, pack = true } = {}) {
+    const test = fixture();
+    Object.assign(test.workspace, { app: 'caremetric-intel', facilities: [], allocations: [],
+      catalog: [flat('price_local', 'starter', 9900), flat('price_team', 'growth', 19900),
+        counted('price_seat_local', 'extra_seat', 2900, 'prod_seat_local'), counted('price_seat_team', 'extra_seat', 3900, 'prod_seat_team'),
+        counted('price_aiplus', 'ai_plus', 2900, 'prod_aiplus')] });
+    const items = [{ id: 'si_plan', price: plan, quantity: 1 }, { id: 'si_seat', price: seat, quantity: seats }, ...(pack ? [{ id: 'si_pack', price: 'price_aiplus', quantity: 1 }] : [])];
+    test.workspace.subscription.items = items;
+    test.mutateSubscription({ metadata: { app: 'caremetric-intel' },
+      items: { data: items.map(item => ({ ...item, price: { id: item.price }, current_period_start: 1767225600, current_period_end: 1769904000 })) } });
+    const forPlan = { prod_seat_local: 'starter', prod_seat_team: 'growth' };
+    const get = test.live.get.getMockImplementation();
+    test.live.get.mockImplementation(async (path, params) => path.startsWith('/v1/products/')
+      ? { id: path.split('/').pop(), metadata: forPlan[path.split('/').pop()] ? { hub_for_plan: forPlan[path.split('/').pop()] } : {} }
+      : get(path, params));
+    return test;
+  }
+
+  it('offers the plan change with the seats and the pack on the subscription', async () => {
+    const workspace = await intel().service.handle('session', { action: 'workspace', connection_id: connection });
+    expect(workspace.allocations).toMatchObject([{ facility_id: 'organization', plan: 'price_team', addons: ['price_seat_team', 'price_aiplus'] }]);
+  });
+
+  it('moves the seats to the new plan\'s seat price, with their count, and ends the pack Intel left out at renewal', async () => {
+    const test = intel();
+    const quote = await test.preview(['price_seat_team'], 'price_local');
+    expect(quote).toMatchObject({ has_immediate_change: false, has_scheduled_change: true });
+    const { execution } = test.quotes.get(quote.id);
+    expect(execution.immediateLines).toEqual([{ price: 'price_aiplus', quantity: 1 }, { price: 'price_seat_team', quantity: 3 }, { price: 'price_team', quantity: 1 }]);
+    expect(execution.nextLines).toEqual([{ price: 'price_local', quantity: 1 }, { price: 'price_seat_local', quantity: 3 }]);
+    expect(quote.summary).toContainEqual({ name: 'extra_seat', quantity: 3, amount: 3 * 2900 });
+  });
+
+  it('on an upgrade charges the seats once, at the new plan\'s seat price', async () => {
+    const test = intel({ plan: 'price_local', seat: 'price_seat_local', seats: 2, pack: false });
+    // A plan whose features include the smaller one's is an upgrade, applied now.
+    test.workspace.catalog = test.workspace.catalog.map(entry => entry.id === 'price_local' ? { ...entry, features: ['intel'] }
+      : entry.id === 'price_team' ? { ...entry, features: ['intel', 'assistant'] } : entry);
+    const quote = await test.preview(['price_seat_local'], 'price_team');
+    expect(quote.has_immediate_change).toBe(true);
+    const { execution } = test.quotes.get(quote.id);
+    expect(execution.immediateLines).toEqual([{ price: 'price_seat_team', quantity: 2 }, { price: 'price_team', quantity: 1 }]);
+    expect(execution.purchaseItems).toEqual(expect.arrayContaining([{ id: 'si_seat', deleted: true }, { price: 'price_seat_team', quantity: 2 }]));
+  });
+
+  it('still refuses another application\'s quantity-based add-ons', async () => {
+    const test = intel();
+    test.workspace.app = 'carebase';
+    test.mutateSubscription({ metadata: { app: 'carebase' } });
+    await expect(test.preview(['price_seat_team'], 'price_local')).rejects.toMatchObject({ status: 409 });
+  });
+});

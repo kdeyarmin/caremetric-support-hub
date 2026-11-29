@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { coldEmailNote, emailText, greetingName, latestWords, outreachReplies, readThread, replyHtml, replySchema, replyText, repliesFeature, signatureFor } from './replies.mjs';
+import { coldEmailNote, emailText, greetingName, latestWords, outreachReplies, readThread, outreachGuardsFeature, replyHtml, replySchema, replyText, repliesFeature, signatureFor } from './replies.mjs';
 
 const campaignId = '57f2418a-c125-4fdb-b26d-a3fd04ff4f38';
 const inboundId = '0193aaaa-0000-7000-8000-000000000002';
@@ -11,7 +11,7 @@ const inbound = (text, extra = {}) => ({ id: inboundId, ue_type: 2, timestamp_em
   subject: 'Re: one nursing home administrator to another', is_auto_reply: 0,
   body: { text: `${text}\n\nOn Thu, Dec 12, 2026 at 9:00 AM Kevin Deyarmin <kevin@trycaremetricintel.com> wrote:\n> Want a free Blair County report?` }, ...extra });
 
-function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading = {}, reportOk = true, textOn = true, status = 'auto_approved', context = {} } = {}) {
+function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading = {}, reportOk = true, reportTimeout = false, textOn = true, status = 'auto_approved', context = {}, stopped = null, guard = true } = {}) {
   const claims = new Set();
   const store = {
     replyContext: vi.fn(async () => ({ launchId: 'l1', state: 'PA', segment: 'local', reportSent: false, target: null, ...context })),
@@ -19,6 +19,7 @@ function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading 
     releaseReport: vi.fn(async (email, state) => claims.delete(`${email}|${state}`)),
     event: vi.fn(async () => ({ target: null })),
     enqueueReply: vi.fn(async () => 'task-id'),
+    emailStopped: vi.fn(async () => stopped),
   };
   const instantly = {
     configured: true, sent: [],
@@ -28,12 +29,16 @@ function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading 
   };
   const feed = { configured: true, counties: vi.fn(async () => ({ counties: [{ county_fips: '42013', county_name: 'Blair', state: 'PA' }, { county_fips: '42021', county_name: 'Cambria', state: 'PA' }] })) };
   const calls = [];
-  const fetchImpl = vi.fn(async (url, init) => { calls.push([String(url), init]); return { ok: reportOk, status: reportOk ? 200 : 503, body: null }; });
+  const fetchImpl = vi.fn(async (url, init) => {
+    calls.push([String(url), init]);
+    if (reportTimeout && String(url).includes('county-report')) throw new DOMException('The operation timed out.', 'TimeoutError');
+    return { ok: reportOk, status: reportOk ? 200 : 503, body: null };
+  });
   const model = { configured: true, run: vi.fn(async () => ({ outcome: 'ok', output: { intent: 'interested', objection: 'none', possiblePhi: false, needsOwner: false, nextStep: 'answer_only',
     reply: 'The county report is on its way from CareMetric Intel. Let me know if any question comes up when you read it.', wantsReport: true, reportCounty: '', ...reading } })) };
   const agents = { proposeAction: vi.fn(async () => ({ id: 'a1', status, created: true })) };
   const notifier = { sent: [], send: vi.fn(async function (message) { this.sent.push(message); return [{ channel: 'email', delivery: 'sent' }]; }) };
-  const replies = outreachReplies({ instantly, store, feed, features: new Set([repliesFeature]), fetchImpl, log: () => {} });
+  const replies = outreachReplies({ instantly, store, feed, features: new Set(guard ? [repliesFeature, outreachGuardsFeature] : [repliesFeature]), fetchImpl, log: () => {} });
   const answer = replies.handler({ agents, notifier, model, customerTextToAi: textOn });
   const task = { id: 'task-1', agentKey: 'sales_executive', attempts: 1, payload: { lead, campaignId, emailId: inboundId, unibox: 'https://app.instantly.ai/app/unibox?thread=1' } };
   return { replies, answer: (over = {}) => answer({ ...task, ...over }), store, instantly, feed, calls, model, agents, notifier };
@@ -150,6 +155,68 @@ describe('sending an approved answer', () => {
     const { replies, instantly } = setup({ thread: [sentEmail, inbound('Yes'), { id: '0193aaaa-0000-7000-8000-000000000003', ue_type: 3, timestamp_email: '2026-12-12T16:00:00Z', body: { text: 'Sent.' } }] });
     expect(await replies.replyExecutor(execution('Hi,\n\nThanks.'))).toEqual({ sent: false, reason: 'answered' });
     await expect(replies.replyExecutor({ ...execution('Hi'), targetId: '0193aaaa-0000-7000-8000-000000000009' })).rejects.toMatchObject({ code: 'invalid_reply' });
+    expect(instantly.sent).toHaveLength(0);
+  });
+});
+
+// Phase 1 review, November 28, 2026: with "Let agents send customer messages to the AI" off (its default), a "yes" got no report.
+describe('a plain "yes" while the AI may not read the reply', () => {
+  it('gets the county report first, and the owner is told it went with the answer left to them', async () => {
+    const { answer, calls, notifier, model, store } = setup({ textOn: false, context: { target: { county: 'Blair', name: 'Cedarwood Rehabilitation' } } });
+    const { result } = await answer();
+    expect(result).toMatchObject({ outcome: 'owner', reason: 'off', report: 'sent' });
+    expect(calls.filter(([url]) => String(url).includes('county-report'))).toHaveLength(1);
+    expect(store.claimReport).toHaveBeenCalledWith(lead, 'PA');
+    expect(model.run).not.toHaveBeenCalled();
+    expect(notifier.sent.at(-1).body).toContain('Intel did email them the free county report they asked for.');
+  });
+
+  // Codex on #333: "Yes, please send Franklin County instead" got Blair's report first, and its claim kept Franklin's from going.
+  it('sends nothing first for a yes that names another county, and leaves it to be read', async () => {
+    const { answer, calls, store } = setup({ textOn: false, thread: [sentEmail, inbound('Yes, please send Franklin County instead')], context: { target: { county: 'Blair' } } });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'off' });
+    expect(calls.filter(([url]) => String(url).includes('county-report'))).toHaveLength(0);
+    expect(store.claimReport).not.toHaveBeenCalled();
+  });
+
+  // Cross-app contracts review of November 29, 2026, 5: Intel keeps working after the Hub stops waiting.
+  it('keeps the claim on a report Intel did not answer for in time, and tells the owner it may be on its way', async () => {
+    const { answer, store, notifier } = setup({ textOn: false, reportTimeout: true, context: { target: { county: 'Blair' } } });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'report_unconfirmed' });
+    expect(store.releaseReport).not.toHaveBeenCalled();
+    expect(notifier.sent.at(-1).body).toContain('may already be on its way');
+  });
+
+  it('leaves the report to the owner when Intel could not send it, and gives the claim back', async () => {
+    const { answer, store, notifier } = setup({ textOn: false, reportOk: false, context: { target: { county: 'Blair' } } });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'report_failed' });
+    expect(store.releaseReport).toHaveBeenCalledWith(lead, 'PA');
+    expect(notifier.sent.at(-1).body).toMatch(/Intel could not send it/);
+  });
+});
+
+// Phase 1 review, November 28, 2026: an answer approved after the prospect wrote "remove me" went out.
+describe('an approved answer to someone who wrote again or opted out', () => {
+  const execution = body => ({ id: 'a1', kind: 'outreach.reply', targetId: inboundId,
+    input: { emailId: inboundId, eaccount: 'kevin@trycaremetricintel.com', to: lead, subject: 'Re: one nursing home administrator to another', body, campaignId } });
+
+  it('is not sent when the prospect wrote again since the email it answers', async () => {
+    const later = { id: '0193aaaa-0000-7000-8000-000000000004', ue_type: 2, timestamp_email: '2026-12-12T17:00:00Z', is_auto_reply: 0, body: { text: 'Please remove me.' } };
+    const { replies, instantly, store } = setup({ thread: [sentEmail, inbound('What does it cost?'), later] });
+    expect(await replies.replyExecutor(execution('Hi,\n\nIt is free.'))).toEqual({ sent: false, reason: 'superseded' });
+    expect(instantly.sent).toHaveLength(0);
+    expect(store.emailStopped).not.toHaveBeenCalled();
+  });
+
+  it('is not sent to an address that is suppressed or on do-not-contact, nor without the check deployed', async () => {
+    for (const reason of ['suppressed', 'do_not_contact']) {
+      const { replies, instantly, store } = setup({ stopped: reason });
+      expect(await replies.replyExecutor(execution('Hi,\n\nIt is free.'))).toEqual({ sent: false, reason });
+      expect(store.emailStopped).toHaveBeenCalledWith(lead);
+      expect(instantly.sent).toHaveLength(0);
+    }
+    const { replies, instantly } = setup({ guard: false });
+    expect(await replies.replyExecutor(execution('Hi,\n\nIt is free.'))).toEqual({ sent: false, reason: 'guard_unavailable' });
     expect(instantly.sent).toHaveLength(0);
   });
 });

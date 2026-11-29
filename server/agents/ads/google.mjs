@@ -7,14 +7,14 @@
  */
 import { namesCompetitor, textProblems } from '../content/validate.mjs';
 import { readCredentials, signAssertion, tokenUrl } from '../seo/search-console.mjs';
-import { factSheetText } from '../content/facts.mjs';
+import { factSheetText, onFactsChange } from '../content/facts.mjs';
 import { playbookText } from '../../growth/playbook.mjs';
 
 export const googlePromptVersion = 'google-search.2';
 export const matchTypes = Object.freeze(['EXACT', 'PHRASE', 'BROAD']);
 const limits = { headline: 30, description: 90, keyword: 80, headlines: 15, descriptions: 4, keywords: 40, negatives: 40 };
 
-export const googleSystem = `You write one Google search campaign for a CareMetric product: the keywords people type when they look for what it does, negative keywords that keep away searches it cannot help, and one responsive search ad. CareMetric's owner approves the campaign before it exists; code checks every word.
+const buildGoogleSystem = () => `You write one Google search campaign for a CareMetric product: the keywords people type when they look for what it does, negative keywords that keep away searches it cannot help, and one responsive search ad. CareMetric's owner approves the campaign before it exists; code checks every word.
 
 Rules:
 - Headlines: 10 to 15, each at most 30 characters, each able to stand alone. Descriptions: 4, each at most 90 characters, complete sentences.
@@ -29,6 +29,9 @@ Answer with one JSON object: keywords, negatives, headlines, descriptions.
 ${factSheetText()}
 
 ${playbookText()}`;
+/** Built again whenever the facts change (onFactsChange), so the model quotes the prices the checks hold it to. */
+export let googleSystem = buildGoogleSystem();
+onFactsChange(() => { googleSystem = buildGoogleSystem(); });
 
 export const googleSchema = { type: 'object', additionalProperties: false, required: ['keywords', 'negatives', 'headlines', 'descriptions'], properties: {
   keywords: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['text', 'match'], properties: { text: { type: 'string' }, match: { type: 'string', enum: [...matchTypes] } } } },

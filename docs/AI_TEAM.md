@@ -827,7 +827,10 @@ drain sends it. `private.agent_answer_begin` (Hub server only) records it in the
 Assistant, under the action's request key, before it is sent, and checks again in the same transaction that it may go: for an
 answer nobody approved, the Concierge must still be active, on Act and trusted with answers (`answers_off`); the conversation
 must not be closed (`conversation_closed`); the customer must not have written again (`thread_changed`); the drafted route must
-still be available (`reply_refused`). A restart between recording and sending settles the recorded answer instead of sending a
+still be available (`reply_refused`); by email, the sender's latest email must have been verified, its SPF or DKIM result aligned
+with its From (`sender_unverified`; `20261129136000_sender_verification.sql`, owner decision of November 29, 2026: a forged
+From or a website form's typed address gets a reply the owner sends, and a form only the fixed acknowledgment); and a Sales
+Executive answer must not go to someone who opted out (`opted_out`). A restart between recording and sending settles the recorded answer instead of sending a
 second one. The email is the same as a staff reply's (fixed subject, "CareMetric Support" signature); the audit row's metadata
 says whether it was approved by the owner or automatically.
 

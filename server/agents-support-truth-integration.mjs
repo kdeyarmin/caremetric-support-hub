@@ -47,7 +47,7 @@ async function conversation(address = `pat-${run}-${counter + 1}@agency.example`
   const created = await row(`insert into private.communications(channel, source_system, source_key, status, subject, contact_name, contact_email)
     values ('email', 'hub.email', $1, 'new', 'A question', 'Pat Example', $2) returning id, reference`, [`truth-${run}-${counter}`, address]);
   made.push(created.id);
-  const message = await row("insert into private.communication_messages(communication_id, direction, body, delivery) values ($1, 'inbound', 'How do I export the roster?', 'received') returning id", [created.id]);
+  const message = await row("insert into private.communication_messages(communication_id, direction, body, delivery, sender_verified) values ($1, 'inbound', 'How do I export the roster?', 'received', true) returning id", [created.id]);
   return { id: created.id, reference: Number(created.reference), head: message.id };
 }
 async function task() {
@@ -87,7 +87,7 @@ try {
   const toMachine = await propose(machine);
   const moving = await conversation();
   const moved = await propose(moving);
-  await admin.query("insert into private.communication_messages(communication_id, direction, body, delivery, created_at) values ($1, 'inbound', 'One more thing', 'received', now() + interval '1 second')", [moving.id]);
+  await admin.query("insert into private.communication_messages(communication_id, direction, body, delivery, created_at, sender_verified) values ($1, 'inbound', 'One more thing', 'received', now() + interval '1 second', true)", [moving.id]);
   await actions.executeReady();
   assert.deepEqual(await result(toMachine.id).then(r => [r.status, r.result.error]), ['failed', 'not_a_person']);
   assert.deepEqual(await result(moved.id).then(r => [r.status, r.result.error]), ['failed', 'thread_changed']);

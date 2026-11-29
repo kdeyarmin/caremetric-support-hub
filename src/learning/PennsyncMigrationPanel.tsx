@@ -2,9 +2,10 @@ import {useState} from 'react';
 import {pennsyncMigrationResult} from '../imports/pennsyncLearningSource';
 import type {z} from 'zod';
 import {PennsyncCourseReviewPanel} from './PennsyncCourseReviewPanel';
+import { hubFetch } from '../lib/stepUp';
 type Result=z.infer<typeof pennsyncMigrationResult>;
 async function migrate(input:unknown):Promise<Result>{
-  const response=await fetch('/api/admin/pennsync-migration',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
+  const response=await hubFetch('/api/admin/pennsync-migration',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
   if(!response.ok)throw new Error(response.status===409?'The source changed. Inspect PennSync again before preserving.':'PennSync migration is unavailable. Check your administrator connection and try again.');
   return pennsyncMigrationResult.parse(await response.json());
 }
