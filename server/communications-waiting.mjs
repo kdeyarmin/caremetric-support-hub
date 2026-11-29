@@ -57,6 +57,9 @@ export function waitingReminder(answer, { now = Date.now(), waitHours = defaultW
       business_notice_review: 'business notice requires classification', channel_review: 'response channel needs authorization',
       untriaged: 'no completed triage', automatic_notice_review: 'automatic notice not verified as no-action',
       unresolved_exception: 'no safe substantive response recorded',
+      billing_authority: 'account review completed; authorized billing decision needed', billing_identity: 'account identity or billing authority could not be established',
+      incident_diagnostics: 'engineering check completed; case-specific diagnostics or remediation needed', vendor_action: 'business correspondence reviewed; specific vendor action needs authority',
+      specialist_review_failed: 'specialist review failed; check the agent task',
     };
     const owner = answer.ownerCount;
     const team = answer.workforceCount;
