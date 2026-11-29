@@ -92,8 +92,23 @@ export async function reconcileExistingFixedTrial(live, subscriptionId, entry, {
   if (sub.metadata?.app !== APP || sub.status !== 'trialing') return {state:'not_applicable'};
   const recorded = fixedSubscriptionOffer(sub);
   if (recorded) {
-    if (recorded.price !== rate.price || recorded.origin !== 'trial' || sub.items.data.length !== 1 ||
-      ref(sub.items.data[0].price)!==rate.price) throw fail('A marked Intel trial requires review.');
+    const base = sub.items.data.filter(i=>ref(i.price)===rate.price);
+    if (recorded.price !== rate.price || recorded.origin !== 'trial' || recorded.product !== rate.product ||
+      recorded.coupon !== rate.coupon || base.length !== 1 || base[0].quantity !== 1)
+      throw fail('A marked Intel trial requires review.');
+    // New marked trials may include recurring add-ons. Validate their provider
+    // identity without modifying any existing line, quantity or billing terms.
+    for (const item of sub.items.data) {
+      if (item===base[0]) continue;
+      const p = await live.get('/v1/prices/'+ref(item.price),{expand:['product']});
+      if (!p) throw fail('A marked Intel trial has an unknown add-on.');
+      const product = typeof p.product==='object' ? p.product : await live.get('/v1/products/'+ref(p.product));
+      const v = normalizers.product(product), price = normalizers.price(p);
+      if (v.app!==APP || v.kind!=='addon' || price.type!=='recurring' || price.tenant_id ||
+        price.currency!=='usd' || price.interval!==rate.interval || price.interval_count!==1 ||
+        !Number.isSafeInteger(item.quantity) || item.quantity<1)
+        throw fail('A marked Intel trial has an unexpected add-on.');
+    }
     return {state:'already_reconciled'};
   }
   // Existing historical discounts or cancellation agreements are not changed.
