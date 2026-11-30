@@ -452,7 +452,7 @@ describe("AI team screen", () => {
     fireEvent.click(within(discovery).getByText("Details and setup · 1 step"));
     expect(within(discovery).getByRole("list", { name: "Setup for Business discovery" }).textContent).toContain("Brave Search key");
     expect(discovery.textContent).toContain("Support Concierge (paused)");
-    expect(within(discovery).getByRole("link", { name: "Open integration setup" }).getAttribute("href")).toBe("/admin");
+    expect(within(discovery).getByRole("link", { name: "Open integration setup" }).getAttribute("href")).toBe("/admin/system");
     const search = within(panel).getByText("Search performance").closest("li") as HTMLElement;
     expect(within(search).getByText("Configured")).toBeTruthy();
     fireEvent.click(within(search).getByText("Details and setup"));

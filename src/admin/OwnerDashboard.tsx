@@ -19,6 +19,7 @@ export function OwnerDashboard({ cases }: { cases: SupportCase[] }) {
   const report = finance.status === "ready" ? finance.data.reports.at(-1) : undefined;
   const billing = growth.status === "ready" ? growth.data.billing : null;
   const traffic = growth.status === "ready" ? growth.data.visitors : [];
+  const verifiedTrials = growth.status === "ready" ? growth.data.current : null;
   const urgent = cases.filter(item => item.priority === "urgent" && item.status !== "closed" && item.status !== "resolved").length;
   const loadingLabel = (state: { status: string }, value: string) => state.status === "loading" ? "Loading…" : value;
   const approvals = team.status === "ready" ? team.data.team.approvalCount : null;
@@ -29,7 +30,7 @@ export function OwnerDashboard({ cases }: { cases: SupportCase[] }) {
     { label: "Operating surplus / loss", value: loadingLabel(finance, moneyLabel(report?.portfolio.operatingResult)), to: "/admin/analytics?view=finance", note: "Not a formal accounting statement" },
     { label: "Trialing subscriptions", value: loadingLabel(growth, numberLabel(billing ? sumKnown(billing.map(row => row.trialing)) : null)), to: "/admin/billing", note: "Current Stripe snapshot" },
     { label: "Active subscriptions", value: loadingLabel(growth, numberLabel(billing ? sumKnown(billing.map(row => row.active)) : null)), to: "/admin/billing", note: "Subscriptions, not unique customers" },
-    { label: "Verified trial starts", value: loadingLabel(growth, numberLabel(growth.status === "ready" ? sumKnown(["caremetric-intel", "carebase"].map(key => growth.data.current.products[key]?.verifiedTrialStarts)) : null)), to: "/admin/analytics", note: "Month to date · Intel and CareBase" },
+    { label: "Verified trial starts", value: loadingLabel(growth, numberLabel(verifiedTrials ? sumKnown(["caremetric-intel", "carebase"].map(key => verifiedTrials.products[key]?.verifiedTrialStarts)) : null)), to: "/admin/analytics", note: "Month to date · Intel and CareBase" },
   ];
   return <div className="owner-dashboard">
     <header className="page-heading"><div><p className="eyebrow">CareMetric · Owner workspace</p><h1>Business dashboard</h1><p>Your business performance, decisions and exceptions in one place.</p></div><button type="button" className="button button-secondary" onClick={() => setRevision(value => value + 1)}>Refresh</button></header>

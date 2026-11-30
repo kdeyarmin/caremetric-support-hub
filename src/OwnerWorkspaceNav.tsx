@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ownerSearch, ownerWorkspace, ownerWorkspaces } from "./ownerWorkspaces";
 import type { Product, SupportCase } from "./domain";
+import { isHubAdminApp } from "./hubScope";
 import "./ownerWorkspace.css";
 
 export function OwnerSidebar({ onNavigate }: { onNavigate: () => void }) {
@@ -22,7 +23,7 @@ export function OwnerWorkspaceTools({ products, cases }: { products: Product[]; 
   const term = query.trim().toLowerCase();
   const destinations = ownerSearch(query);
   const recordResults = term ? [
-    ...products.filter(product => product.status !== "retired" && (product.name + " " + product.slug).toLowerCase().includes(term)).map(product => ({ to: "/admin/apps?product=" + encodeURIComponent(product.slug), label: product.name, kind: "Application" })),
+    ...products.filter(product => product.status !== "retired" && isHubAdminApp(product.slug) && (product.name + " " + product.slug).toLowerCase().includes(term)).map(product => ({ to: "/admin/apps?product=" + encodeURIComponent(product.slug), label: product.name, kind: "Application" })),
     ...cases.filter(item => (item.subject + " " + item.caseNumber + " " + item.tenantName).toLowerCase().includes(term)).map(item => ({ to: "/cases?case=" + encodeURIComponent(item.id), label: "Case " + item.caseNumber + " · " + item.subject, kind: "Support case" })),
   ].slice(0, 10) : [];
   const exact = pathname + search + hash;
@@ -35,7 +36,7 @@ export function OwnerWorkspaceTools({ products, cases }: { products: Product[]; 
       {term && <div className="owner-search-results"><p className="muted" role="status">{destinations.length + recordResults.length} matching destinations or loaded records</p>
         <ul>{destinations.map(destination => <li key={destination.to}><Link to={destination.to} onClick={() => setQuery("")}>{destination.label}</Link></li>)}{recordResults.map(result => <li key={result.to}><Link to={result.to} onClick={() => setQuery("")}>{result.label} <small>· {result.kind}</small></Link></li>)}</ul>
         {!destinations.length && !recordResults.length && <p>No matches. Try a shorter term or search inside the relevant workspace.</p>}
-        <small>Searches navigation, applications and the support cases already loaded. Customer and campaign records are searchable in their own workspaces.</small>
+        <small>Searches navigation, applications and the support cases already loaded. For other records, open their relevant workspace.</small>
       </div>}
     </div>
     {active && active.destinations.length > 1 && <nav className="owner-workspace-tabs" aria-label={active.label + " workspace"}>

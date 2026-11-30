@@ -65,7 +65,8 @@ function ServicesPanel({ services, awaitingSession, waitingActions, busy, onRunW
 
 function ToolkitLink({ path }: { path: NonNullable<NonNullable<TeamServices["marketingTools"]>[number]["settingsPath"]> }) {
   const label = path === "/admin" ? "Open integration setup" : path === "/admin/growth" ? "Open customer growth" : path === "/admin/creative" ? "Open Creative" : "Open Settings";
-  return useInRouterContext() ? <Link to={path}>{label}</Link> : <a href={path}>{label}</a>;
+  const destination = path === "/admin" ? "/admin/system" : path;
+  return useInRouterContext() ? <Link to={destination}>{label}</Link> : <a href={destination}>{label}</a>;
 }
 
 function MarketingToolkit({ services, agents }: { services: TeamServices; agents: TeamAgent[] }) {

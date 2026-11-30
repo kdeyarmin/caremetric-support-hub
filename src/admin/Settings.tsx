@@ -102,6 +102,9 @@ export function Settings({ client = settingsClient }: { client?: SettingsClient 
   const { hash, search } = useLocation();
   const technical = isMaintenanceView(search, hash);
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const requestedGroup = hash.startsWith("#settings-") ? hash.slice("#settings-".length) : "";
+  const selectedGroup = requestedGroup || category;
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState("");
   const changing = useRef(false);
@@ -141,11 +144,17 @@ export function Settings({ client = settingsClient }: { client?: SettingsClient 
     {!shown && state.status === "loading" && <Loading label="Loading settings" app="Hub" />}
     {state.status === "error" && <ReadFailure error={state.error} retry={reload} />}
     {shown && <>
-      <div className="owner-settings-tools"><Link className="button button-secondary" to={technical ? "/admin/settings" : "/admin/settings?technical=1"} onClick={() => setQuery("")}>{technical ? "Back to business preferences" : "Technical maintenance"}</Link><Link className="button button-secondary" to="/admin/system">System health</Link><Link className="button button-secondary" to="/admin/settings#settings-social" onClick={() => setQuery("")}>Social connections</Link><label htmlFor="owner-settings-search">Find a setting</label><input id="owner-settings-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search settings in this view" /></div>
+      <div className="owner-settings-tools"><Link className="button button-secondary" to={technical ? "/admin/settings" : "/admin/settings?technical=1"} onClick={() => { setQuery(""); setCategory(""); }}>{technical ? "Back to business preferences" : "Technical maintenance"}</Link><Link className="button button-secondary" to="/admin/system">System health</Link><Link className="button button-secondary" to="/admin/settings#settings-social" onClick={() => setQuery("")}>Social connections</Link><label htmlFor="owner-settings-search">Find a setting</label><input id="owner-settings-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search settings in this view" />
+        {!requestedGroup && <><label htmlFor="owner-settings-category">Category</label><select id="owner-settings-category" value={category} onChange={event => { setCategory(event.target.value); setQuery(""); }}><option value="">{technical ? "Choose a category" : "All business preferences"}</option>{shown.view.groups.filter(group => group.settings.some(setting => !guidedSocialSettings.has(setting.key) && (technical ? !isEssentialSetting(setting.key) : isEssentialSetting(setting.key))) || technical && group.id === "social").map(group => <option key={group.id} value={group.id}>{group.label}</option>)}</select></>}
+        {requestedGroup && <Link to={technical ? "/admin/settings?technical=1" : "/admin/settings"} onClick={() => { setCategory(""); setQuery(""); }}>All {technical ? "maintenance categories" : "business preferences"}</Link>}
+      </div>
       <p className="admin-read-time">Loaded {timeLabel(shown.at)}.</p>
       {!shown.view.editable && <p className="admin-explanation settings-readonly" role="status">Read-only for now: settings storage is not ready. {technical ? "Apply the settings migration and its contract." : "Open Technical maintenance for setup details."}</p>}
+      {technical && !selectedGroup && !query.trim() && <p className="admin-explanation">Choose a maintenance category or search for a specific setting. Normal operation does not require changing these values.</p>}
       {shown.view.groups.map(group => {
         const term = query.trim().toLowerCase();
+        if (selectedGroup && !term && group.id !== selectedGroup) return null;
+        if (technical && !selectedGroup && !term) return null;
         const rows = group.settings.filter(setting => !guidedSocialSettings.has(setting.key) && (technical ? !isEssentialSetting(setting.key) : isEssentialSetting(setting.key)) && (!term || (group.label + " " + setting.label + " " + setting.help + (technical ? " " + setting.key : "")).toLowerCase().includes(term)));
         const connections = technical && group.id === "social" && (!term || /meta|linkedin|facebook|instagram|social|connection/.test(term));
         if (!rows.length && !connections) return null;

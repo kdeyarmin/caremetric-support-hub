@@ -42,6 +42,7 @@ describe("the Settings page", () => {
     expect(screen.queryByLabelText("AI answer quality")).toBeNull();
     expect(screen.queryByLabelText("Approved brand images")).toBeNull();
     fireEvent.click(screen.getByRole("link", { name: "Technical maintenance" }));
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "support" } });
     expect((screen.getByLabelText("AI answer quality") as HTMLSelectElement).value).toBe("draft");
     // A choice still on its default has nothing to save.
     const tierRow = screen.getByLabelText("AI answer quality").closest("li")!;
@@ -67,6 +68,7 @@ describe("the Settings page", () => {
     await waitFor(() => expect(client.save).toHaveBeenCalledWith({ key: "agents.owner_email", value: "owner@caremetric.test", expectedChangedAt: version }));
     expect(await screen.findByText("Your email for alerts and the daily summary is saved. It applies within a minute.")).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "Technical maintenance" }));
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "social" } });
     const list = screen.getByLabelText("Approved brand images").closest("li")!;
     fireEvent.click(within(list).getByRole("button", { name: /^Use default/ }));
     await waitFor(() => expect(client.save).toHaveBeenLastCalledWith({ key: "social.image_urls", value: null, expectedChangedAt: version }));
@@ -84,7 +86,7 @@ describe("the Settings page", () => {
   it("is read-only until the settings migration is applied", async () => {
     const client = fakeClient(view(false, { "support.chat": { source: "railway", changedAt: null, variableSet: true } }));
     show(client);
-    expect(await screen.findByText(/Read-only for now: apply the settings migration/)).toBeTruthy();
+    expect(await screen.findByText(/Read-only for now: settings storage is not ready/)).toBeTruthy();
     expect((screen.getByRole("switch", { name: "Website chat" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText("Your email for alerts and the daily summary") as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByText(/HUB_CHAT_ENABLED/)).toBeNull();
