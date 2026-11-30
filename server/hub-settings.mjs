@@ -251,6 +251,8 @@ export const settingsCatalog = Object.freeze([
     label: 'Keep Stripe in step with Intel\'s prices', help: 'Every 15 minutes the Hub reads Intel\'s plan prices and updates Stripe, keeping current subscribers on their price.' },
   { key: 'billing.intel_catalog_url', group: 'billing', kind: 'text', input: 'text', default: null, env: 'INTEL_CATALOG_URL', fromEnv: fromText, valid: isCatalogAddress,
     label: 'Intel price catalog address', help: 'Leave empty: the Hub reads Intel\'s live prices from https://www.caremetricintel.com/api/billing/catalog. Only a staging Hub sets another Intel\'s https address ending in /api/billing/catalog, because the prices it publishes are written into this Hub\'s Stripe.' },
+  { key: 'billing.intel_first_year_rates', group: 'billing', kind: 'flag', input: 'toggle', default: false, env: 'INTEL_FIXED_INTRO_ENABLED', fromEnv: fromFlag,
+    label: 'Intel first-year introductory rates', help: 'New Intel sign-ups pay the introductory rate Intel publishes for their first 12 paid months after the 30-day free trial, then the regular rate. Turning it on activates the staged regular prices in Stripe once. Trials and subscriptions that began before then keep their price. Leave it off until Intel publishes its first-year catalog.' },
   { key: 'billing.portal_configuration', group: 'billing', kind: 'text', input: 'text', default: null, env: 'STRIPE_PORTAL_CONFIGURATION_ID', fromEnv: fromText, valid: matches(/^bpc_[A-Za-z0-9]{1,200}$/),
     label: 'Stripe customer portal configuration', help: 'The portal configuration customers see (bpc_…). Empty: the Stripe account\'s default.' },
   // Customer invitations (Billing → Invite a customer, docs/CUSTOMER_INVITATIONS.md): where an invited customer creates their sign-in.

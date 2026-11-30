@@ -55,6 +55,7 @@ does nothing. A setting you saved, or cleared back to its default, is never over
 | Billing | Customers can buy subscriptions | `HUB_CUSTOMER_PURCHASING_ENABLED` |
 | Billing | Keep Stripe in step with Intel's prices | `HUB_APP_CATALOG_SYNC` (`off` meant switched off) |
 | Billing | Intel price catalog address (empty: Intel's live prices; staging only) | `INTEL_CATALOG_URL` |
+| Billing | Intel first-year introductory rates (off until the owner turns it on; turning it on syncs the catalog at once) | `INTEL_FIXED_INTRO_ENABLED` |
 | Billing | Stripe customer portal configuration | `STRIPE_PORTAL_CONFIGURATION_ID` |
 | Social media | Facebook Page id | `HUB_META_PAGE_ID` |
 | Social media | Instagram account id | `HUB_META_INSTAGRAM_ID` |
