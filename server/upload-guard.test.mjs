@@ -31,7 +31,7 @@ function upload(path, total) {
 
 describe('uploads without a signed-in session', () => {
   it('are refused before the body is read', async () => {
-    for (const path of ['/api/admin/creative/video', '/api/admin/creative/brandFile', '/api/admin/learning-media-import', '/api/admin/packages']) {
+    for (const path of ['/api/admin/creative/replacementDrafts', '/api/admin/creative/video', '/api/admin/creative/brandFile', '/api/admin/learning-media-import', '/api/admin/packages']) {
       const result = await upload(path, 8 * 1024 * 1024);
       expect(result.status, path).toBe(401);
       expect(JSON.parse(result.body), path).toEqual({ error: 'Sign in to continue.' });
