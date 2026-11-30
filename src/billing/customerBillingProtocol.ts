@@ -33,6 +33,8 @@ export type FacilityAllocation = z.infer<typeof allocation>;
 export const customerBillingWorkspace = z.object({ connection_id: z.uuid().nullable(), tenant_id: z.uuid(), app: z.string(), role: z.string(),
   mode: z.enum(['legacy', 'facility']), can_activate: z.boolean(), configuration_version: z.number().int(),
   purchasing_enabled: z.boolean().default(false),
+  trial_plan_changes: z.boolean().optional(),
+  billing_interval_changes: z.boolean().optional(),
   founders_sale_price_ids: z.array(z.string()).optional(),
   fixed_intro_prices: z.array(z.object({price:z.string(),introductory_cents:z.number().int().positive(),regular_cents:z.number().int().positive(),months:z.literal(12)})).optional(),
   billing_revision: z.number().int().nonnegative().default(0),
@@ -52,5 +54,7 @@ export const customerQuoteSchema = z.object({ id: z.uuid(), facility_name: z.str
   kind: z.enum(['change', 'checkout']).default('change'),
   effective_at: z.string().nullable(), expires_at: z.string(), has_immediate_change: z.boolean(), has_scheduled_change: z.boolean(),
   cancels_scheduled_change: z.boolean().default(false),
+  trial_ends_at: z.string().nullable().optional(),
+  ends_introductory_offer: z.boolean().optional(),
   summary: z.array(z.object({ name: z.string(), quantity: z.number().int(), amount: z.number().int() })) });
 export type CustomerQuote = z.infer<typeof customerQuoteSchema>;
