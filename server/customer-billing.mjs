@@ -344,7 +344,9 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
   }
   async function scheduleChange(live, quote, subscription) {
     const execution = quote.execution;
-    if (subscription.status !== 'active' || subscription.pause_collection || subscription.cancel_at_period_end || subscription.cancel_at || subscription.pending_update) throw new HttpError(409, 'The subscription changed after the preview. Refresh billing before confirming.');
+    const trialCancellation = subscription.status === 'trialing' && !execution.hasImmediate && !execution.nextLines.length
+      && subscription.trial_end === Math.floor(Date.parse(execution.renewal) / 1000);
+    if (!(subscription.status === 'active' || trialCancellation) || subscription.pause_collection || subscription.cancel_at_period_end || subscription.cancel_at || subscription.pending_update) throw new HttpError(409, 'The subscription changed after the preview. Refresh billing before confirming.');
     const key = `hub-customer-${quote.id}`;
     // Replaying creation recovers our schedule after a lost response. Never adopt
     // a schedule attached by somebody else between preview and confirmation.
@@ -364,6 +366,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
       const future = schedule.phases.filter(item => item.start_date >= phase.end_date);
       if (!execution.cancelSchedule && schedule.metadata?.hub_self_service_quote === quote.id
         && sameBillingLines(phaseLines(phase), execution.immediateLines)
+        && (!trialCancellation || phase.trial_end === subscription.trial_end)
         && future.length === (execution.nextLines.length ? 1 : 0)
         && (!future.length || future[0].start_date === phase.end_date && sameBillingLines(phaseLines(future[0]), execution.nextLines))
         && schedule.end_behavior === (execution.nextLines.length ? 'release' : 'cancel')) {
@@ -376,7 +379,8 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
       await settle(quote.id, 'applied', subscription.id); return { state: 'applied' };
     }
     const settings = phaseSettings(phase);
-    const phases = [{ ...settings, start_date: phase.start_date, end_date: phase.end_date, items: execution.immediateLines, proration_behavior: 'none' }];
+    const phases = [{ ...settings, start_date: phase.start_date, end_date: phase.end_date, items: execution.immediateLines, proration_behavior: 'none',
+      ...(trialCancellation ? { trial_end: subscription.trial_end } : {}) }];
     if (execution.nextLines.length) phases.push({ ...settings, start_date: phase.end_date, duration: { interval: execution.interval, interval_count: 1 }, items: execution.nextLines, proration_behavior: 'none', metadata: execution.nextMetadata ?? { ...subscription.metadata },
       ...(execution.nextDiscounts ? { discounts: execution.nextDiscounts } : {}) });
     schedule = await live.post(`/v1/subscription_schedules/${schedule.id}`, { metadata: { hub_self_service: 'true', hub_self_service_quote: quote.id }, proration_behavior: 'none',
@@ -502,6 +506,10 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     let retry = null;
     for (const quote of quotes) {
       if (quote.execution.kind === 'checkout') continue;
+      // A webhook can read the unchanged subscription after the quote was reserved and before the trial update
+      // reaches Stripe. Keep that operation in progress; the confirmation or a later webhook will settle it.
+      if (quote.execution.trialChange === true && latest.status === 'trialing' && latest.trial_end === quote.execution.trialEnd
+        && sameBillingLines(rows(latest), quote.execution.originalLines)) continue;
       try { await finish(live, quote, latest); }
       catch (error) {
         if (!(error instanceof HttpError && error.status === 409)) { retry ??= error; continue; }

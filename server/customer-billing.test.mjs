@@ -381,6 +381,45 @@ describe('an application plan change with its counted add-ons', () => {
     expect(await test.service.handle('session',request)).toEqual(result);
     expect(test.live.post.mock.calls.filter(([path])=>path==='/v1/subscriptions/sub_test')).toHaveLength(1);
   });
+  it('keeps an unchanged trial pending when a webhook races the reserved confirmation', async () => {
+    const test = intel(), trialEnd = 1769904000;
+    test.workspace.subscription.status = 'trialing';
+    test.mutateSubscription({ status: 'trialing', trial_end: trialEnd });
+    const quote = await test.preview(['price_seat_team'], 'price_local');
+    const post = test.live.post.getMockImplementation();
+    test.live.post.mockImplementation(async (path, params, options) => {
+      if (path === '/v1/subscriptions/sub_test') {
+        expect(test.quotes.get(quote.id).state).toBe('confirming');
+        await test.service.reconcileSubscription({ id: 'sub_test', metadata: { app: 'caremetric-intel' } });
+        expect(test.quotes.get(quote.id).state).toBe('confirming');
+        expect(test.events).not.toContain('failed');
+      }
+      return post(path, params, options);
+    });
+    const request = { action: 'confirm', quote_id: quote.id, confirmed: true };
+    const result = await test.service.handle('session', request);
+    expect(result).toEqual({ state: 'applied', trial_ends_at: '2026-02-01T00:00:00.000Z' });
+    expect(test.quotes.get(quote.id).state).toBe('applied');
+    await expect(test.service.handle('session', request)).resolves.toEqual(result);
+    expect(test.events.filter(event => event === 'provider_purchase')).toHaveLength(1);
+  });
+  it('confirms cancellation at the trial boundary without shortening the free trial', async () => {
+    const test = intel(), trialEnd = 1769904000;
+    test.workspace.subscription.status = 'trialing';
+    test.mutateSubscription({ status: 'trialing', trial_end: trialEnd });
+    const quote = await test.preview([], null);
+    expect(quote).toMatchObject({ due_now: 0, has_immediate_change: false, has_scheduled_change: true,
+      effective_at: '2026-02-01T00:00:00.000Z', recurring_subtotal: 0 });
+    await expect(test.service.handle('session', { action: 'confirm', quote_id: quote.id, confirmed: true }))
+      .resolves.toMatchObject({ state: 'scheduled', effective_at: quote.effective_at });
+    const update = test.live.post.mock.calls.find(([path]) => path === '/v1/subscription_schedules/sub_sched')[1];
+    expect(update.end_behavior).toBe('cancel');
+    expect(update.phases).toHaveLength(1);
+    expect(update.phases[0]).toMatchObject({ end_date: trialEnd, trial_end: trialEnd, proration_behavior: 'none' });
+    expect((await test.live.get('/v1/subscriptions/sub_test')).status).toBe('trialing');
+    expect(test.events).not.toContain('provider_purchase');
+    expect(test.live.post.mock.calls.some(([path]) => path === '/v1/invoices/create_preview')).toBe(false);
+  });
   it('refuses a trial that ended between preview and confirmation before a provider mutation', async () => {
     const test=intel(); test.workspace.subscription.status='trialing'; test.mutateSubscription({status:'trialing',trial_end:1769904000});
     const quote=await test.preview(['price_seat_team'],'price_local');
