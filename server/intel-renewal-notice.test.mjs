@@ -175,6 +175,10 @@ describe('a round of notices', () => {
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('sub_renewalTest1: schedule'));
     const noAddress = setup({ begin: { state: 'no_address' } });
     expect(await noAddress.job.tick()).toMatchObject({ review: 1, sent: 0 });
+    // Five refusals to one address: reported every round, never cleared by an empty one (Codex review of #358).
+    const gaveUp = setup({ begin: { state: 'gave_up' } });
+    expect(await gaveUp.job.tick()).toMatchObject({ review: 1, sent: 0 });
+    expect(gaveUp.log.warn).toHaveBeenCalledWith(expect.stringContaining('sub_renewalTest1: gave_up'));
   });
 
   it('carries on past a subscription Stripe could not read', async () => {

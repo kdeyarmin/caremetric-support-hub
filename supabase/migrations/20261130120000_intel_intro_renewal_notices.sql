@@ -15,7 +15,8 @@
 --
 -- private.intel_intro_renewal_notices is the send ledger: one row per subscription (one introductory period per organization),
 -- written before the email is handed to the provider, so a server that stops mid-send never sends twice. An outcome the provider
--- could not confirm ('unknown') is never sent again; a refused one ('failed') is tried again on a later round, at most 5 times. The
+-- could not confirm ('unknown') is never sent again; a refused one ('failed') is tried again on a later round, at most 5 times to one
+-- address, and then reported for review every round until the billing contact's address changes or the regular rate starts. The
 -- address is kept only as its SHA-256 hash (private.email_hash); the body is never kept. Every outcome is audited
 -- (billing.intel.intro_renewal_notice: the state, the regular rate's day and how many days before it the email went).
 --
@@ -75,7 +76,7 @@ begin
         and coalesce(s.trial_end, s.stripe_created) <= now() - interval '1 year' + make_interval(days => p_window_days + 2)
         and not exists (
           select 1 from private.intel_intro_renewal_notices n
-          where n.stripe_subscription_id = s.stripe_subscription_id and (n.status <> 'failed' or n.attempts >= 5))
+          where n.stripe_subscription_id = s.stripe_subscription_id and n.status <> 'failed')
         and (p_after_began is null or (coalesce(s.trial_end, s.stripe_created), s.stripe_subscription_id) > (p_after_began, p_after_subscription))
       order by 3, 1
       limit p_limit
@@ -83,8 +84,11 @@ begin
 end; $$;
 
 -- Record one send before it goes out, and say where it goes. 'ready' carries the address; 'recorded' means a send for this
--- subscription is already sent, under way or of unknown outcome (nothing is sent); 'gave_up' means 5 refused attempts; 'no_address'
--- means the billing contact has no usable email; 'not_found' means the mirror holds no live Intel subscription by that id.
+-- subscription is already sent, under way or of unknown outcome (nothing is sent); 'gave_up' means 5 refused attempts to the same
+-- address; 'no_address' means the billing contact has no usable email; 'not_found' means the mirror holds no live Intel subscription
+-- by that id. A subscription that gave up stays on the shortlist and is reported for review every round (so its failure is never
+-- cleared by an empty round; Codex review of #358) until its billing contact's address changes in Stripe, which starts its attempts
+-- again, or its regular rate starts and the coupon comes off.
 create or replace function private.intel_intro_renewal_begin(p_subscription text, p_intro_end timestamptz) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -120,12 +124,12 @@ begin
     if v_row.status <> 'failed' then
       return jsonb_build_object('state', 'recorded', 'status', v_row.status);
     end if;
-    if v_row.attempts >= 5 then
+    if v_row.attempts >= 5 and v_row.email_hash = private.email_hash(v_email) then
       return jsonb_build_object('state', 'gave_up');
     end if;
     update private.intel_intro_renewal_notices
-    set status = 'sending', attempts = attempts + 1, intro_end = p_intro_end, email_hash = private.email_hash(v_email),
-        provider_message_id = null, finished_at = null
+    set status = 'sending', attempts = case when email_hash = private.email_hash(v_email) then attempts + 1 else 1 end,
+        intro_end = p_intro_end, email_hash = private.email_hash(v_email), provider_message_id = null, finished_at = null
     where stripe_subscription_id = p_subscription;
   else
     insert into private.intel_intro_renewal_notices (stripe_subscription_id, tenant_id, intro_end, email_hash)

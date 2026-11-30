@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(21);
 
 -- The email that tells an Intel customer its introductory rate ends (20261130120000_intel_intro_renewal_notices.sql).
 select ok((hub.get_backend_contract() -> 'features') ? 'billing.intel-intro-renewal-notices.v1', 'The Intel introductory rate notice is declared');
@@ -85,7 +85,15 @@ do $$ begin
 end $$;
 select is(private.intel_intro_renewal_begin('sub_renewal8', now() + interval '34 days') ->> 'state', 'ready', 'A refused send is tried again');
 update private.intel_intro_renewal_notices set status = 'failed', attempts = 5, finished_at = now() where stripe_subscription_id = 'sub_renewal8';
-select is(private.intel_intro_renewal_begin('sub_renewal8', now() + interval '33 days') ->> 'state', 'gave_up', 'After five refused attempts it stops');
+select is(private.intel_intro_renewal_begin('sub_renewal8', now() + interval '33 days') ->> 'state', 'gave_up', 'After five refused attempts to one address it stops');
+-- It stays on the shortlist, so each round reports it for review instead of an empty round clearing the failure (Codex review of #358).
+select ok(exists (select 1 from jsonb_array_elements(private.intel_intro_renewal_due(40, 50, null, null)) x where x ->> 'subscription' = 'sub_renewal8'),
+  'A subscription that gave up stays on the shortlist');
+update private.billing_customers set email = 'corrected8@example.test' where stripe_customer_id = 'cus_renewal8';
+select is(private.intel_intro_renewal_begin('sub_renewal8', now() + interval '33 days') ->> 'state', 'ready',
+  'A corrected billing address is tried again');
+select ok((select attempts = 1 and email_hash = private.email_hash('corrected8@example.test') from private.intel_intro_renewal_notices
+  where stripe_subscription_id = 'sub_renewal8'), 'and its attempts start again');
 
 select * from finish();
 rollback;

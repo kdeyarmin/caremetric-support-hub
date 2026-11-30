@@ -8,7 +8,8 @@
  * introductory coupon and began about a year ago, reads each one's recorded agreement from Stripe and, from 40 days before the
  * regular rate applies, emails the billing contact (the Stripe customer's email) once: the plan, today's rate, the regular rate and
  * the day it starts, and that add-ons keep their prices. The ten days between 40 and 30 leave room for a provider that refuses a
- * send (tried again on later rounds, at most 5 times) or a Hub that is down for a while.
+ * send (tried again on later rounds, at most 5 times to one address, then reported for review every round until the billing
+ * contact's address is corrected in Stripe) or a Hub that is down for a while.
  *
  * Anything that does not match the agreement exactly (a plan or price changed, a schedule, the coupon gone or still on after the
  * anniversary) is not emailed: it counts as `review`, which keeps the round failing, so the owner is told through the background
