@@ -2,13 +2,12 @@
 // release gate is enabled. Reuse those exact provider objects (and their coupons)
 // instead of creating duplicate prices through ordinary catalog synchronization.
 import { normalizers, withAllSubscriptionItems } from './stripe.mjs';
-import { fixedCouponId, verifyFixedCoupon, fixedHistoryEligible, fixedOfferMetadata, fixedSubscriptionOffer } from './intel-fixed-intro.mjs';
+import { fixedCouponId, verifyFixedCoupon, fixedSubscriptionOffer } from './intel-fixed-intro.mjs';
 import { HttpError } from './sms-auth.mjs';
 
 const APP = 'caremetric-intel';
 const fail = message => new HttpError(409, message);
 const ref = value => typeof value === 'string' ? value : value?.id;
-const discounts = object => object.discounts ?? (object.discount ? [object.discount] : []);
 const stage = p => p.metadata?.app === APP && p.metadata?.hub_intel_intro === 'v1' &&
   ['pending_billing_verification','verified_active'].includes(p.metadata?.release_stage);
 
@@ -82,10 +81,14 @@ export async function activateFixedRollout(live, plan, onPrice = async () => {})
   }
 }
 
-/** Existing app-created no-card trials only. Keep original term, plan cadence,
- * quantity and missing-card cancellation. Do not attach a discount during the
- * free trial: the invoice.created handler starts it at the first paid period. */
-export async function reconcileExistingFixedTrial(live, subscriptionId, entry, {nowSeconds=Math.floor(Date.now()/1000),dryRun=false}={}) {
+/** The release never changes an existing trial (owner decision, November 30, 2026):
+ * - one that began before activation, on the predecessor price, keeps the price and terms it started on, with no
+ *   introductory period and no renewal increase;
+ * - one on the released price without the enrollment marker is a trial the Hub started at the regular price for an
+ *   organization the introductory rate does not apply to (earlier paid history or another agreement). It is correct
+ *   as it is and must not hold the release, which would refuse every new Intel trial while held;
+ * - a marked trial is validated, never rewritten. */
+export async function reconcileExistingFixedTrial(live, subscriptionId, entry) {
   const {rate,old} = entry;
   if (!old) return {state:'not_applicable'};
   const sub = await withAllSubscriptionItems(live,await live.get('/v1/subscriptions/'+subscriptionId,{expand:['discounts']}));
@@ -111,41 +114,15 @@ export async function reconcileExistingFixedTrial(live, subscriptionId, entry, {
     }
     return {state:'already_reconciled'};
   }
-  // Existing historical discounts or cancellation agreements are not changed.
-  if (sub.metadata?.hub_founders_sale || discounts(sub).length) return {state:'protected_legacy'};
-  if (sub.metadata?.hub_source !== 'app_trial' || !sub.metadata?.hub_tenant_id || !sub.trial_end ||
-    sub.trial_end <= nowSeconds + 600 || sub.schedule || sub.cancel_at_period_end || sub.pause_collection || sub.pending_update ||
-    sub.collection_method !== 'charge_automatically' || sub.trial_settings?.end_behavior?.missing_payment_method !== 'cancel' ||
-    sub.items.data.length !== 1 || ref(sub.items.data[0].price) !== old.id || sub.items.data[0].quantity !== 1)
-    throw fail('An Intel trial has changed or requires manual billing review.');
-  if (!await fixedHistoryEligible(live,ref(sub.customer),{tenant:sub.metadata.hub_tenant_id,ownSubscription:sub.id}))
-    return {state:'protected_history'};
-  await verifyFixedCoupon(live,rate);
-  if (dryRun) return {state:'eligible'};
-  const previousInvoice=ref(sub.latest_invoice);
-  const updated=await live.post('/v1/subscriptions/'+sub.id,{
-    items:[{id:sub.items.data[0].id,price:rate.price,quantity:1}],
-    proration_behavior:'none',
-    metadata:fixedOfferMetadata(rate,'trial'),
-  },{idempotencyKey:'hub-intel-fixed-trial-'+sub.id+'-'+rate.price});
-  const next=await withAllSubscriptionItems(live,await live.get('/v1/subscriptions/'+updated.id,{expand:['discounts']}));
-  if (next.id!==sub.id || next.status!=='trialing' || next.trial_end!==sub.trial_end || next.trial_start!==sub.trial_start ||
-    ref(next.customer)!==ref(sub.customer) || next.trial_settings?.end_behavior?.missing_payment_method!=='cancel' ||
-    discounts(next).length || next.items.data.length!==1 || ref(next.items.data[0].price)!==rate.price ||
-    fixedSubscriptionOffer(next)?.coupon!==rate.coupon) throw fail('Intel trial changed unexpectedly; stop rollout and reconcile.');
-  if (ref(next.latest_invoice) && ref(next.latest_invoice)!==previousInvoice) {
-    const invoice=await live.get('/v1/invoices/'+ref(next.latest_invoice));
-    if (invoice.amount_due!==0 || invoice.total!==0) throw fail('Intel trial generated a nonzero invoice; stop rollout.');
-  }
-  return {state:'reconciled',subscription:next};
+  if (sub.items.data.some(i=>ref(i.price)===old.id)) return {state:'protected_existing'};
+  return {state:'regular_price'};
 }
 
 export async function reconcileFixedRolloutTrials(live, plan, options={}, onSubscription=async()=>{}) {
-  const counts={eligible:0,reconciled:0,already_reconciled:0,protected_legacy:0,protected_history:0,not_applicable:0};
+  const counts={already_reconciled:0,protected_existing:0,regular_price:0,not_applicable:0};
   for (const entry of plan) {
     if (!entry.old) continue;
-    // Include both prices for retry safety, including a trial whose Stripe
-    // update succeeded but whose mirror was not yet refreshed.
+    // Both prices: trials that began before activation (the predecessor) and after it (the released price).
     const seen=new Set();
     for (const price of [entry.old.id,entry.rate.price]) {
       const list=await live.list('/v1/subscriptions',{price,status:'trialing'},1000);
@@ -153,12 +130,10 @@ export async function reconcileFixedRolloutTrials(live, plan, options={}, onSubs
       for (const listed of list) {
         if (seen.has(listed.id)) continue;
         seen.add(listed.id);
-        // A new trial on the approved rate already has the enrollment marker;
-        // an unmarked one must be held for review, not silently accepted.
-        const result=await reconcileExistingFixedTrial(live,listed.id,entry,options);
+        // Every trial is classified and left as it is; only a marked trial that fails validation holds the release.
+        const result=await reconcileExistingFixedTrial(live,listed.id,entry);
         counts[result.state]++;
-        if(result.subscription) await onSubscription(result.subscription);
-        else if (result.state==='already_reconciled' && !options.dryRun)
+        if (result.state==='already_reconciled' && !options.dryRun)
           await onSubscription(await live.get('/v1/subscriptions/'+listed.id,{expand:['discounts']}));
       }
     }

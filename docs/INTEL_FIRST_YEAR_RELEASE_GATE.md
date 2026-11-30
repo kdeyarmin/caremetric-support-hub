@@ -42,3 +42,18 @@ All six existing Sandbox test clocks were advanced one billing period at a time 
 **Anniversary finding.** Five of the six renewal drafts were created still discounted: Team monthly at $199, Multi-state monthly at $499, and the three annual plans at $990, $1,990 and $4,990. Their coupons were attached 23 to 60 seconds after the trial ended, so each discount ends just after the renewal invoice is created. Only Local monthly, whose coupon started at the exact trial end, renewed at the regular price on its own. In all five, the reconciliation removed the discount from the subscription and the draft before payment. In production every coupon is attached when the first paid invoice is reconciled, a little after the trial ends, so **the anniversary `invoice.created` reconciliation is required for every renewal**. Without it each customer gets a thirteenth discounted month or a second discounted year.
 
 Still outstanding before `INTEL_FIXED_INTRO_ENABLED` is set: application signup, authenticated checkout, card attachment, delivery of `invoice.created` to the deployed webhook (these receipts were reconciled from the verification session, not by the webhook), the billing mirror, entitlements and the renewal notice in a test deployment. Delete the Sandbox restricted key once it is no longer needed.
+
+## Application acceptance and activation decisions — November 30, 2026
+The isolated application run (`accept1129fa3d28`; evidence on #337 and draft #351) covered what was outstanding above:
+- deployed Intel sign-up and card attachment on Stripe's hosted page;
+- conversion and no-card cancellation;
+- signed `invoice.created` delivery and reconciliation by the deployed webhook, including both anniversaries;
+- duplicate deliveries, the billing mirror, entitlements and tenant scope;
+- add-on exclusion.
+
+It found two defects: Intel #648 now reads a just-started trial afresh, and #354 holds an anniversary draft when Stripe refuses the expiry. After conversion, no notice tells a paying customer when their introductory year ends. That decision is the owner's, and the first anniversary falls in December 2027 at the earliest.
+
+**Owner decision:** existing trials keep the price they started on. The release no longer moves trials onto the renewal price.
+- A trial on the predecessor price when the gate is enabled is counted `protected_existing` and left exactly as it is: no introductory period and no renewal increase. This covers the six Team monthly trials above, which stay at $199/month.
+- A trial on the released price without the enrollment marker is one the Hub started at the regular price for an organization the offer does not apply to. It is counted `regular_price` and never holds the release. Before this, such a trial held the release, and every new Intel trial was refused while the release was held.
+- Only a marked trial that no longer matches its agreement holds the release for review.
