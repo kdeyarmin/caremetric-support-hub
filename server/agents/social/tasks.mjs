@@ -36,7 +36,8 @@ import { validTagValue, sameAdDestination } from '../links.mjs';
 import { live } from '../../live.mjs';
 import { failingPlatforms } from '../ads/index.mjs';
 import { termsHold } from '../creative/compliance.mjs';
-import { readyRecentArticles } from './article-ready.mjs';
+import { intelArticleDestinations, readyRecentArticles } from './article-ready.mjs';
+import { intelProduct, nativeArticleProof, readIntelInventory, recentIntelInventory } from './intel-inventory.mjs';
 
 /**
  * A post's own utm_content (team review 2026-11-17, stage 6), so a lead can be traced to the post that brought it: the approved creative's
@@ -195,22 +196,39 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     }
   }
 
-  // Articles the team published lately, linkable from that product's posts by id "article-<slug>".
-  async function recentArticles(offered, signal) {
+  // Hub approval records and Intel's deployed native inventory are separate authorities.
+  async function recentArticles(offered, signal, moment) {
     const byProduct = {};
-    if (typeof store.socialRecentArticles !== 'function') return byProduct;
-    try {
-      const candidates = [];
-      for (const item of (await store.socialRecentArticles(45)) ?? []) {
-        if (!offered.includes(item.product) || !/^[a-z0-9-]{1,120}$/.test(item.slug ?? '')) continue;
-        candidates.push({ product: item.product, id: `article-${item.slug}`, label: String(item.title ?? '').slice(0, 200), url: articleHomeUrl(item.product, item.slug) });
+    const hub = [];
+    if (typeof store.socialRecentArticles === 'function') {
+      try {
+        for (const item of (await store.socialRecentArticles(45)) ?? []) {
+          if (!offered.includes(item.product) || !/^[a-z0-9-]{1,120}$/.test(item.slug ?? '')) continue;
+          hub.push({ product: item.product, id: `article-${item.slug}`, label: String(item.title ?? '').slice(0, 200), url: articleHomeUrl(item.product, item.slug) });
+        }
+      } catch (error) {
+        if (signal?.aborted || error?.transient) throw error;
+        log(JSON.stringify({ event: 'hub_social_article_destinations_unread' }));
       }
-      for (const { product, ...article } of await readyRecentArticles(candidates, { fetchImpl, signal })) {
-        (byProduct[product] ??= []).push(article);
+    }
+    const inventory = offered.includes(intelProduct) ? await readIntelInventory({ fetchImpl, signal, now: moment }) : [];
+    if (inventory === null) log(JSON.stringify({ event: 'hub_social_intel_inventory_unread' }));
+    const collisions = new Set((inventory ?? []).filter(item => hub.some(other => other.url === item.url)).map(item => item.url));
+    if (collisions.size) log(JSON.stringify({ event: 'hub_social_intel_inventory_collision', count: collisions.size }));
+    const native = recentIntelInventory((inventory ?? []).filter(item => !collisions.has(item.url)), moment)
+      .map(item => ({ product: item.product, id: `article-${item.slug}`, label: item.title, url: item.url, revision: item.revision }));
+    const verify = async (items, maxProbes, event) => {
+      try { return await readyRecentArticles(items, { fetchImpl, signal, maxProbes }); }
+      catch (error) {
+        if (signal?.aborted || error?.transient) throw error;
+        log(JSON.stringify({ event }));
+        return [];
       }
-    } catch (error) {
-      if (signal?.aborted || error?.transient) throw error;
-      log(JSON.stringify({ event: 'hub_social_article_destinations_unread' }));
+    };
+    const readyHub = await verify(hub.filter(item => !collisions.has(item.url)), 12, 'hub_social_article_destinations_unread');
+    const readyNative = await verify(native, 24, 'hub_social_intel_inventory_unread');
+    for (const { product, ...article } of [...readyHub, ...readyNative]) {
+      (byProduct[product] ??= []).push(article);
     }
     return byProduct;
   }
@@ -289,9 +307,13 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
           .map(post => ({ platform: post.platform, pillar: post.pillar ?? null, leads: Number(post.leads), text: String(post.firstLine ?? '').slice(0, 160) }));
       } catch (error) { if (error?.transient) throw error; }
     }
-    const articles = await recentArticles(offered, signal);
+    const articles = await recentArticles(offered, signal, moment);
     const linkable = product => [...socialLinks(product), ...(articles[product] ?? [])];
     const articleUrls = product => (articles[product] ?? []).map(item => item.url);
+    const articleProof = input => {
+      const proof = nativeArticleProof(intelArticleDestinations(input), articles[input.product] ?? []);
+      return proof.length ? { intelArticleProof: proof } : {};
+    };
     const links = Object.fromEntries(offered.map(product => [product, linkable(product).map(({ id, label }) => ({ id, label }))]));
     const events = await upcomingEvents(signal);
     const user = JSON.stringify({
@@ -322,8 +344,8 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
         const founderPage = draft.linkId ? linkable(draft.product).find(link => link.id === draft.linkId) : null;
         if (draft.linkId && !founderPage) { rejected.link = (rejected.link ?? 0) + 1; continue; }
         const founderContent = reach ? postContent({ week, platform: 'founder', index: founderPosts + 1 }) : 'post';
-        const founderLink = tagSocialLink(founderPage?.url ?? null, { platform: 'linkedin', product: draft.product, content: founderContent });
-        const founderText = tagSocialText(withHashtags(founderLink ? `${draft.text.trim()}\n\n${founderLink}` : draft.text, draft.hashtags), { platform: 'linkedin', product: draft.product, content: founderContent });
+        const founderLink = tagSocialLink(founderPage?.url ?? null, { platform: 'linkedin', product: draft.product, content: founderContent, extraLinks: articleUrls(draft.product) });
+        const founderText = tagSocialText(withHashtags(founderLink ? `${draft.text.trim()}\n\n${founderLink}` : draft.text, draft.hashtags), { platform: 'linkedin', product: draft.product, content: founderContent, extraLinks: articleUrls(draft.product) });
         const founderChecked = checkSocialText(founderText, { surface: 'linkedin', product: draft.product, extraLinks: articleUrls(draft.product) });
         if (!founderChecked.ok) { rejected[founderChecked.reason] = (rejected[founderChecked.reason] ?? 0) + 1; continue; }
         founderPosts += 1;
@@ -334,7 +356,8 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
         if (targets.has(`social.founder_post:${founderTarget}`)) continue;
         const founderProposal = await propose(task, { kind: 'social.founder_post', targetKind: 'social_item', targetId: founderTarget,
           preview: `Post for your own LinkedIn profile (${productNames[draft.product]}), to publish ${when(founderSlot)} ${founderOnItsOwn ? 'on its own (you handed founder posts over)' : 'once you approve it'}:\n\n${founderChecked.text}`,
-          input: { product: draft.product, pillar: draft.pillar, message: founderChecked.text, scheduledFor: founderSlot, ...(reach ? { utmContent: founderContent } : {}) } });
+          input: { product: draft.product, pillar: draft.pillar, message: founderChecked.text, scheduledFor: founderSlot,
+            ...articleProof({ product: draft.product, message: founderChecked.text }), ...(reach ? { utmContent: founderContent } : {}) } });
         if (!founderProposal) break;
         if (founderProposal.created !== false) { await store.socialSchedule(founderProposal.id, null); proposed += 1; }
         continue;
@@ -357,9 +380,9 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
         ?? (pictured ? availableAssets.find(asset => asset.kind === 'static') ?? null : null);
       // The page's address with campaign tags for this platform (links.mjs): social-<product>, and with reach the post's own utm_content.
       const content = reach ? postContent({ week, platform: draft.platform, index: used[draft.platform] + 1, assetId: approvedAsset?.id ?? null }) : 'post';
-      const link = draft.platform === 'instagram' ? null : tagSocialLink(page?.url ?? null, { platform: draft.platform, product: draft.product, content });
+      const link = draft.platform === 'instagram' ? null : tagSocialLink(page?.url ?? null, { platform: draft.platform, product: draft.product, content, extraLinks: articleUrls(draft.product) });
       // A product link the model wrote into the text gets the same tags as the one beside it.
-      const text = tagSocialText(withHashtags(pasted && link ? `${draft.text.trim()}\n\n${link}` : draft.text, draft.hashtags), { platform: draft.platform, product: draft.product, content });
+      const text = tagSocialText(withHashtags(pasted && link ? `${draft.text.trim()}\n\n${link}` : draft.text, draft.hashtags), { platform: draft.platform, product: draft.product, content, extraLinks: articleUrls(draft.product) });
       const checked = checkSocialText(text, { surface: draft.platform, product: draft.product, extraLinks: articleUrls(draft.product) });
       if (!checked.ok) { rejected[checked.reason] = (rejected[checked.reason] ?? 0) + 1; continue; }
       used[draft.platform] += 1;
@@ -381,7 +404,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
         preview: `${labels[draft.platform]} post about ${productNames[draft.product]} (${draft.pillar}), to publish ${when(scheduledFor)}:\n\n${message}${link ? `\n\nLink: ${link}` : ''}${imageUrl ? `\n\nImage: ${approvedAsset ? `approved creative ${approvedAsset.id} (${imageUrl})` : imageUrl}` : ''}${videoUrl ? `\n\nVideo: approved creative ${approvedAsset.id} (${videoUrl})` : ''}`,
         input: { platform: draft.platform, product: draft.product, pillar: draft.pillar, message, link, imageUrl, scheduledFor, ...(videoUrl ? { videoUrl } : {}),
           ...(draft.platform === 'linkedin' && link ? { linkLabel: page.label } : {}), ...(approvedAsset ? { creativeAssetId: approvedAsset.id } : {}),
-          ...(reach ? { utmContent: content } : {}) },
+          ...articleProof({ product: draft.product, link, message }), ...(reach ? { utmContent: content } : {}) },
       });
       if (!proposal) break;
       if (approvedAsset) creativeImages[assetKey] = availableAssets.filter(asset => asset.id !== approvedAsset.id);

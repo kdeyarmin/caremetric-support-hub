@@ -34,7 +34,8 @@ const harness = ({ meta = metaOf(), linkedin = null, model = null, customerTextT
     startRun: vi.fn(async () => 'r'), finishRun: vi.fn(async () => undefined),
   };
   const notifier = { send: vi.fn(async input => { sent.push(input); return [{ channel: 'email', delivery: 'sent' }]; }) };
-  const handlers = socialHandlers({ store, notifier, model, meta, linkedin, settings, imageUrls, customerTextToAi, publicOrigin: 'https://help.caremetric.ai', marketed, log: () => {}, creative });
+  const handlers = socialHandlers({ store, notifier, model, meta, linkedin, settings, imageUrls, customerTextToAi, publicOrigin: 'https://help.caremetric.ai', marketed, log: () => {}, creative,
+    fetchImpl: async () => new Response('Not found', { status: 404 }) });
   return { store, notifier, sent, meta, linkedin, handlers };
 };
 const modelReturning = output => ({ configured: true, run: vi.fn(async () => ({ outcome: 'completed', output })) });
@@ -740,7 +741,29 @@ describe('event posts, article links and stories', () => {
     await h.handlers['social.plan'](task('social.plan'), { now });
     expect(JSON.parse(h.model.run.mock.calls[0][1].user).links['caremetric-intel']).toContainEqual({ id: 'article-county-market-basics', label: 'County market basics' });
     const post = h.store.proposeAction.mock.calls.find(([item]) => item.input.pillar === 'resource')[0];
-    expect(post.input.link).toBe('https://www.caremetricintel.com/resources/county-market-basics');
+    expect(post.input.link).toBe('https://www.caremetricintel.com/resources/county-market-basics?utm_source=facebook&utm_medium=social&utm_campaign=social-intel&utm_content=post');
+  });
+
+  it('discovers an Intel-native article with no Hub publication and preserves its attribution and revision', async () => {
+    const url = 'https://www.caremetricintel.com/resources/county-market-basics';
+    const revision = 'a'.repeat(64);
+    const inventory = { schemaVersion: 1, source: 'intel-native-insights', product: 'caremetric-intel', articles: [
+      { slug: 'county-market-basics', title: 'County market basics', url, published: '2026-11-08', modified: '2026-11-08', revision }] };
+    const fetchImpl = vi.fn(async address => {
+      if (address.endsWith('/insights-inventory.json')) return Response.json(inventory);
+      const html = await readyArticleResponse(address).text();
+      return new Response(html.replace('<head>', `<head><meta name="caremetric-insights-revision" content="${revision}">`), { headers: { 'content-type': 'text/html' } });
+    });
+    const post = { platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', day: 2, text: 'A guide to county markets.', linkId: 'article-county-market-basics', hashtags: [] };
+    const ready = setup({ posts: [post], articles: [], stories: [], fetchImpl });
+    await ready.handlers['social.plan'](task('social.plan'), { now });
+    expect(ready.store.proposeAction).toHaveBeenCalledTimes(1);
+    expect(ready.store.proposeAction.mock.calls[0][0]).toMatchObject({ kind: 'social.post', input: {
+      link: `${url}?utm_source=facebook&utm_medium=social&utm_campaign=social-intel&utm_content=post`, intelArticleProof: [{ url, revision }] } });
+    expect(ready.store.socialSchedule).toHaveBeenCalledWith('a1', null);
+    const conflict = setup({ posts: [post], articles: [{ slug: 'county-market-basics', product: 'caremetric-intel', title: 'Hub title' }], stories: [], fetchImpl });
+    await conflict.handlers['social.plan'](task('social.plan'), { now });
+    expect(conflict.store.proposeAction).not.toHaveBeenCalled();
   });
 
   it('omits a Hub article until its Intel canonical page is deployed', async () => {
@@ -748,7 +771,7 @@ describe('event posts, article links and stories', () => {
     const fetchImpl = vi.fn(async () => new Response('Not found', { status: 404 }));
     const h = setup({ articles, fetchImpl, posts: [{ platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', day: 2, text: 'A guide to county markets.', linkId: 'article-county-market-basics', hashtags: [] }] });
     await h.handlers['social.plan'](task('social.plan'), { now });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2); // inventory plus the existing Hub page probe
     expect(JSON.parse(h.model.run.mock.calls[0][1].user).links['caremetric-intel']).not.toContainEqual({ id: 'article-county-market-basics', label: 'County market basics' });
     expect(h.store.proposeAction.mock.calls.some(([item]) => item.input.pillar === 'resource')).toBe(false);
   });
