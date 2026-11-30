@@ -20,6 +20,7 @@ import { linkedinComment, linkedinPost } from './linkedin.mjs';
 import { publishApprovedVideo } from './video.mjs';
 import { termsHold } from '../creative/compliance.mjs';
 import { intelArticleDestinations, intelArticleReady } from './article-ready.mjs';
+import { readIntelInventory, validNativeArticleProof } from './intel-inventory.mjs';
 
 const failure = code => Object.assign(new Error('The social action was not carried out.'), { code });
 /**
@@ -83,8 +84,18 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
     if (asset && !termsHold(asset)) throw failure('post_creative_outdated');
   };
   const currentArticle = async input => {
-    for (const url of intelArticleDestinations(input)) {
-      if (!await intelArticleReady(url, { fetchImpl })) throw failure('post_article_not_ready');
+    const destinations = new Set(intelArticleDestinations(input));
+    const proof = input.intelArticleProof;
+    if (proof !== undefined) {
+      const inventory = await readIntelInventory({ fetchImpl, now: now() });
+      const actualArticles = intelArticleDestinations(input, { includeKnown: true });
+      if (!validNativeArticleProof(proof, actualArticles, inventory)) throw failure('post_article_not_ready');
+      // Static catalog entries keep their legacy behavior unless a native revision was approved.
+      for (const item of proof) destinations.add(item.url);
+    }
+    for (const url of destinations) {
+      const revision = proof?.find(item => item.url === url)?.revision ?? null;
+      if (!await intelArticleReady(url, { fetchImpl, revision })) throw failure('post_article_not_ready');
     }
   };
   const ready = part => { if (!meta?.configured?.[part]) throw failure('meta_not_configured'); };
@@ -160,7 +171,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       if (!li.configured?.member || typeof li.publishMemberPost !== 'function') throw failure('linkedin_not_configured');
       const due = Date.parse(input.scheduledFor ?? '');
       if (Number.isFinite(due) && due - now().getTime() > 2 * 60_000) throw deferred();
-      const extraLinks = String(input.message ?? '').match(/https:\/\/[^\s]+/g) ?? [];
+      const extraLinks = [...(String(input.message ?? '').match(/https:\/\/[^\s]+/g) ?? []), ...intelArticleDestinations(input)];
       const checked = checkSocialText(input.message, { surface: 'linkedin', product: input.product ?? null, extraLinks });
       if (!checked.ok || checked.text !== input.message) throw checkFailure('post', checked);
       // Paused, moved off Act or "Keep approving" since it was approved: it no longer goes out on its own.

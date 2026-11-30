@@ -317,6 +317,36 @@ describe('stories and article links', () => {
     await expect(run('social.post', { ...input, link: 'https://www.caremetricintel.com/elsewhere/county-market-basics' }).promise).rejects.toMatchObject({ code: 'post_check_link' });
     await expect(run('social.post', { ...input, product: 'carebase' }).promise).rejects.toMatchObject({ code: 'post_check_link' });
   });
+
+  it.each(['county-market-basics', 'targeted-healthcare-marketing-framework'])('rechecks approved native revision for %s before publishing an attributed link', async slug => {
+    const url = `https://www.caremetricintel.com/resources/${slug}`;
+    const revision = 'a'.repeat(64);
+    const input = { platform: 'facebook', product: 'caremetric-intel', message: 'A guide to county markets.',
+      link: `${url}?utm_source=facebook&utm_medium=social&utm_campaign=social-intel&utm_content=post`,
+      intelArticleProof: [{ url, revision }], scheduledFor: now().toISOString() };
+    const fetchFor = (listed, served = revision) => async address => {
+      if (address.endsWith('/insights-inventory.json')) return Response.json({ schemaVersion: 1, source: 'intel-native-insights', product: 'caremetric-intel', articles: listed ? [{
+        slug, title: 'County market basics', url, published: '2026-11-08', modified: '2026-11-08', revision: listed }] : [] });
+      expect(address).toBe(url);
+      const html = await readyArticleResponse(address).text();
+      return new Response(html.replace('<head>', `<head><meta name="caremetric-insights-revision" content="${served}">`), { headers: { 'content-type': 'text/html' } });
+    };
+    const ready = run('social.post', input, { fetchImpl: fetchFor(revision) });
+    expect(await ready.promise).toMatchObject({ published: true });
+    expect(ready.meta.publishPost).toHaveBeenCalledWith(expect.objectContaining({ link: input.link }));
+    for (const fetchImpl of [fetchFor(null), fetchFor('b'.repeat(64)), fetchFor(revision, 'b'.repeat(64))]) {
+      const held = run('social.post', input, { fetchImpl });
+      await expect(held.promise).rejects.toMatchObject({ code: 'post_article_not_ready' });
+      expect(held.meta.publishPost).not.toHaveBeenCalled();
+    }
+    if (slug === 'targeted-healthcare-marketing-framework') {
+      const { intelArticleProof, ...legacyInput } = input;
+      const fetchImpl = vi.fn(async () => new Response('Not found', { status: 404 }));
+      const legacy = run('social.post', legacyInput, { fetchImpl });
+      expect(await legacy.promise).toMatchObject({ published: true });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    }
+  });
 });
 
 describe('the founder\'s own posts', () => {

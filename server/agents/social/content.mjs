@@ -190,7 +190,8 @@ export function checkSocialText(value, { surface, product = null, theirText = ''
   const text = terms.text;
   if (!text) return { ok: false, reason: 'empty' };
   // Checked as written with every well-formed tagged product link read as its page; the text that passes keeps its tags.
-  const plain = untagLinks(text);
+  const articleLinks = extraLinks.filter(url => ownArticleUrl(product, url));
+  const plain = untagLinks(text, product === 'caremetric-intel' ? articleLinks : []);
   if (plain.length > limits[surface]) return { ok: false, reason: 'too_long' };
   if (markup.test(plain)) return { ok: false, reason: 'markup' };
   const links = (plain.match(linkPattern) ?? []).map(url => url.replace(trailing, ''));
@@ -226,7 +227,9 @@ export function checkSocialText(value, { surface, product = null, theirText = ''
 }
 
 /** `text` with its product links tagged for `platform` (a post, a reply or an ad; `paid` for an ad). */
-export const tagSocialText = (text, { platform, product, content, paid = false }) => tagLinks(text, linkTags.social(platform, product, content, { paid }));
+export const tagSocialText = (text, { platform, product, content, paid = false, extraLinks = [] }) =>
+  tagLinks(text, linkTags.social(platform, product, content, { paid }),
+    !paid && product === 'caremetric-intel' ? extraLinks.filter(url => ownArticleUrl(product, url)) : []);
 /** A product link tagged for a post or an ad on `platform`; any other address is returned as it is. */
 export const tagSocialLink = (url, options) => (url ? tagSocialText(url, options) : url);
 

@@ -38,10 +38,11 @@ export function tagValue(...parts) {
 /**
  * `url` with utm_source, utm_medium, utm_campaign and (when given) utm_content added, when `url` is exactly one of the product pages;
  * any other address is returned as it is. Source, medium and campaign are required; a value that is not a valid tag throws.
+ * A caller may provide an explicit, already validated article allowlist; default callers are unchanged.
  */
-export function taggedUrl(url, { source, medium, campaign, content = null } = {}) {
+export function taggedUrl(url, { source, medium, campaign, content = null } = {}, extraUrls = []) {
   const value = String(url ?? '');
-  if (!pageUrls.has(value)) return value;
+  if (!pageUrls.has(value) && !extraUrls.includes(value)) return value;
   const tags = { source, medium, campaign, ...(content == null ? {} : { content }) };
   for (const key of ['source', 'medium', 'campaign']) if (tags[key] == null) throw new TypeError(`A tagged link needs utm_${key}.`);
   for (const [key, tag] of Object.entries(tags)) if (!validTagValue(tag)) throw new TypeError(`utm_${key} must be short, lowercase letters, digits, "-" or "_".`);
@@ -53,9 +54,9 @@ export function taggedUrl(url, { source, medium, campaign, content = null } = {}
 /**
  * The product page a tagged link points to, or null when `url` is not a well-formed tagged product link: a query of anything but
  * utm_source, utm_medium, utm_campaign and utm_content (each at most once, each a valid tag value, source, medium and campaign present),
- * or an address that without its tags is not exactly a product page, is never read as one.
+ * or an address that without its tags is not exactly an allowed product page or explicitly allowed article, is never read as one.
  */
-export function untaggedUrl(url) {
+export function untaggedUrl(url, extraUrls = []) {
   const match = taggedPattern.exec(String(url ?? ''));
   if (!match) return null;
   const [, base, query, hash = ''] = match;
@@ -71,7 +72,7 @@ export function untaggedUrl(url) {
   }
   if (!['source', 'medium', 'campaign'].every(key => seen.has(key))) return null;
   const page = `${base}${hash}`;
-  return pageUrls.has(page) ? page : null;
+  return pageUrls.has(page) || extraUrls.includes(page) ? page : null;
 }
 
 // Addresses in plain text or Markdown; the end of a sentence (and a closing bracket) is not part of the address.
@@ -82,18 +83,18 @@ const trailing = /[.,;:!?]+$/;
  * `text` with every product-page address in it tagged (`taggedUrl`); a page that already carries well-formed tags gets these tags
  * instead. Every other address, and every other word, is left exactly as written.
  */
-export function tagLinks(text, tags) {
+export function tagLinks(text, tags, extraUrls = []) {
   return String(text ?? '').replace(addressPattern, match => {
     const address = match.replace(trailing, '');
-    return `${taggedUrl(untaggedUrl(address) ?? address, tags)}${match.slice(address.length)}`;
+    return `${taggedUrl(untaggedUrl(address, extraUrls) ?? address, tags, extraUrls)}${match.slice(address.length)}`;
   });
 }
 
 /** `text` with every well-formed tagged product link turned back into the page's own address, for a link check; nothing else changes. */
-export function untagLinks(text) {
+export function untagLinks(text, extraUrls = []) {
   return String(text ?? '').replace(addressPattern, match => {
     const address = match.replace(trailing, '');
-    return `${untaggedUrl(address) ?? address}${match.slice(address.length)}`;
+    return `${untaggedUrl(address, extraUrls) ?? address}${match.slice(address.length)}`;
   });
 }
 
