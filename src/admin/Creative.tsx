@@ -325,6 +325,7 @@ function TeamLink() {
 function ReplacementImport({client,busy,change}:{client:CreativeClient;busy:string;change:Change}) {
   const [file,setFile]=useState<File|null>(null);
   const [attested,setAttested]=useState(false);
+  const fileInput=useRef<HTMLInputElement>(null);
   if (!client.importReplacementDrafts) return null;
   const submit=async()=>{
     if (!file || !attested || busy) return;
@@ -334,12 +335,12 @@ function ReplacementImport({client,busy,change}:{client:CreativeClient;busy:stri
       if(!data || typeof data!=="object" || !("assets" in data)) throw new TeamApiError(400,"Invalid replacement package.");
       await client.importReplacementDrafts!({assets:data.assets,attested:true});
     },"Replacement artwork staged for manual review. Nothing has been approved or published.");
-    if(ok){setFile(null);setAttested(false);}
+    if(ok){setFile(null);setAttested(false);if(fileInput.current)fileInput.current.value="";}
   };
   return <section className="panel" aria-labelledby="replacement-import-title">
     <h2 id="replacement-import-title">Import finished replacement ads</h2>
     <p>Choose the prepared Intel replacement JSON package. The artwork is preserved and sent for manual review; original ads are not changed.</p>
-    <label>Replacement package <input key={file?"selected":"empty"} type="file" accept=".json,application/json" disabled={Boolean(busy)} onChange={e=>setFile(e.target.files?.[0]??null)} /></label>
+    <label>Replacement package <input ref={fileInput} type="file" accept=".json,application/json" disabled={Boolean(busy)} onChange={e=>setFile(e.target.files?.[0]??null)} /></label>
     <label><input type="checkbox" checked={attested} disabled={Boolean(busy)} onChange={e=>setAttested(e.target.checked)} /> I confirm the artwork contains no patient, resident or personal information.</label>
     <button type="button" className="button button-secondary" disabled={!file||!attested||Boolean(busy)} onClick={()=>void submit()}>{busy==="replacement-import"?"Staging…":"Stage for review"}</button>
   </section>;
