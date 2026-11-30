@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 const repo = vi.hoisted(() => ({
@@ -242,5 +242,57 @@ describe("the tab title", () => {
     render(<MemoryRouter initialEntries={["/help/articles/account.invite-user"]}><App /></MemoryRouter>);
     await screen.findByRole("heading", { name: "Invite a team member" });
     await waitFor(() => expect(document.title).toBe("Invite a team member | CareMetric Help Center"));
+  });
+});
+
+
+describe("owner workspace access", () => {
+  it.each(["support_manager", "platform_admin"])("preserves mounted inbox state when %s reselects the same route", async (role) => {
+    repo.getActorContext.mockResolvedValue({ ...owner, role });
+    render(<MemoryRouter initialEntries={["/communications"]}><App /><WhereAmI /></MemoryRouter>);
+    const input = await screen.findByPlaceholderText("Name, email, phone, organization or CM-1001") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Unsubmitted inbox search" } });
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(nav).getByRole("link", { name: "Communications" }));
+    await waitFor(() => expect(path()).toBe("/communications"));
+    const current = screen.getByPlaceholderText("Name, email, phone, organization or CM-1001") as HTMLInputElement;
+    expect(current).toBe(input);
+    expect(current.value).toBe("Unsubmitted inbox search");
+  });
+
+  it("applies a distinct owner search to the inbox on the same URL", async () => {
+    repo.getActorContext.mockResolvedValue({ ...owner, role: "platform_admin" });
+    render(<MemoryRouter initialEntries={["/communications?status=all"]}><App /></MemoryRouter>);
+    const original = await screen.findByPlaceholderText("Name, email, phone, organization or CM-1001");
+    const search = screen.getByRole("searchbox", { name: "Find in the Hub" });
+    fireEvent.change(search, { target: { value: "Maple Care" } });
+    fireEvent.click(screen.getByRole("link", { name: "Search communications for “Maple Care”" }));
+    await waitFor(() => {
+      const input = screen.getByPlaceholderText("Name, email, phone, organization or CM-1001") as HTMLInputElement;
+      expect(input).not.toBe(original);
+      expect(input.value).toBe("Maple Care");
+    });
+  });
+  it("shows eight main destinations to a signed-in platform administrator and closes mobile navigation after choosing a workspace", async () => {
+    repo.getActorContext.mockResolvedValue({ ...owner, role: "platform_admin" });
+    render(<MemoryRouter initialEntries={["/overview"]}><App /><WhereAmI /></MemoryRouter>);
+    const navigation = await screen.findByRole("navigation", { name: "Main navigation" });
+    expect(within(navigation).getAllByRole("link")).toHaveLength(8);
+    expect(within(navigation).getByRole("link", { name: "AI Workforce" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    expect(document.getElementById("primary-sidebar")?.classList.contains("sidebar-open")).toBe(true);
+    fireEvent.click(within(navigation).getByRole("link", { name: "Communications" }));
+    await waitFor(() => expect(path()).toBe("/communications"));
+    expect(document.getElementById("primary-sidebar")?.classList.contains("sidebar-open")).toBe(false);
+    expect(await screen.findByRole("navigation", { name: "Communications workspace" })).toBeTruthy();
+  });
+
+  it("keeps the owner workspace and system diagnostics out of a support staff session", async () => {
+    render(<MemoryRouter initialEntries={["/admin/system"]}><App /><WhereAmI /></MemoryRouter>);
+    await waitFor(() => expect(path()).toBe("/overview"));
+    const navigation = await screen.findByRole("navigation", { name: "Main navigation" });
+    expect(within(navigation).queryByRole("link", { name: "AI Workforce" })).toBeNull();
+    expect(within(navigation).getByRole("link", { name: "Support cases" })).toBeTruthy();
+    expect(screen.queryByRole("searchbox", { name: "Find in the Hub" })).toBeNull();
   });
 });

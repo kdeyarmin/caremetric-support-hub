@@ -9,6 +9,9 @@ import { timeLabel } from "./readState";
 import { useAdminRead } from "./useAdminRead";
 import { SocialConnections } from "./SocialConnections";
 import { guidedSocialSettings } from "./socialConnectionsClient";
+import { isEssentialSetting, isMaintenanceView } from "./ownerSettings";
+import { ownerSearchText } from "../ownerWorkspaces";
+import "../ownerWorkspace.css";
 import "./admin.css";
 
 type Notice = { ok: boolean; text: string } | null;
@@ -37,13 +40,13 @@ function sourceWords(setting: HubSetting, editable: boolean): string {
 
 const fieldId = (setting: HubSetting) => `setting-${setting.key.replace(".", "-")}`;
 
-function SettingRow({ setting, editable, busy, onSave }: { setting: HubSetting; editable: boolean; busy: boolean; onSave: (setting: HubSetting, value: SettingValue) => void }) {
-  const [draft, setDraft] = useState(() => fieldText(setting, setting.value ?? (setting.input === "choice" ? setting.effective : null)));
+function SettingRow({ setting, editable, busy, technical, onSave }: { setting: HubSetting; editable: boolean; busy: boolean; technical: boolean; onSave: (setting: HubSetting, value: SettingValue) => void }) {
+  const [draft, setDraft] = useState(() => fieldText(setting, setting.effective));
   const id = fieldId(setting);
   const text = <div className="settings-text">
     {setting.input === "toggle" ? <span id={`${id}-label`} className="settings-label">{setting.label}</span> : <label htmlFor={id} className="settings-label">{setting.label}</label>}
     <span className="muted" id={`${id}-help`}>{setting.help}</span>
-    <small className="settings-source">{sourceWords(setting, editable)}</small>
+    {technical ? <small className="settings-source">{sourceWords(setting, editable)}</small> : setting.input !== "toggle" && <small className="settings-source">Current: {valueWords(setting, setting.effective)}{setting.source === "default" ? " (default)" : ""}</small>}
   </div>;
   if (setting.input === "toggle") {
     const on = setting.effective === true;
@@ -51,7 +54,7 @@ function SettingRow({ setting, editable, busy, onSave }: { setting: HubSetting; 
       {text}
       <div className="settings-field settings-field-switch">
         <button type="button" role="switch" aria-checked={on} aria-labelledby={`${id}-label`} aria-describedby={`${id}-help`}
-          className={`settings-switch${on ? " is-on" : ""}`} disabled={!editable || busy} onClick={() => onSave(setting, !on)}>
+          className={`settings-switch${on ? " is-on" : ""}`} disabled={!editable || busy} onClick={() => { if (setting.key === "billing.intel_first_year_rates" && !on && !window.confirm("Enable the reviewed first-year Intel rates for new sign-ups? This activates staged regular Stripe prices. Confirm Intel has published its first-year catalog before continuing.")) return; onSave(setting, !on); }}>
           <span className="settings-switch-track" aria-hidden="true"><span className="settings-switch-knob" /></span>
           <span className="settings-switch-text">{on ? "On" : "Off"}</span>
         </button>
@@ -59,9 +62,8 @@ function SettingRow({ setting, editable, busy, onSave }: { setting: HubSetting; 
     </li>;
   }
   const value = fieldValue(setting, draft);
-  // A choice shows its default when nothing is saved, so it has changed only when it differs from what applies now.
-  const current = setting.input === "choice" ? setting.effective : setting.value;
-  const changed = value !== undefined && JSON.stringify(value) !== JSON.stringify(current);
+  // Compare to the active value, not the nullable override. Clearing a saved value still restores its default.
+  const changed = value !== undefined && (value === null ? setting.value !== null : JSON.stringify(value) !== JSON.stringify(setting.effective));
   const common = { id, "aria-describedby": `${id}-help`, disabled: !editable || busy, value: draft };
   const field = setting.input === "choice"
     ? <select {...common} onChange={event => setDraft(event.target.value)}>{setting.choices?.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select>
@@ -97,7 +99,12 @@ function SettingRow({ setting, editable, busy, onSave }: { setting: HubSetting; 
  * within a minute, without a restart. Until the settings migration is applied the page shows what the Railway variables say, read-only.
  */
 export function Settings({ client = settingsClient }: { client?: SettingsClient }) {
-  const { hash } = useLocation();
+  const { hash, search, state: navigationState } = useLocation();
+  const technical = isMaintenanceView(search, hash);
+  const [query, setQuery] = useState(() => ownerSearchText(navigationState));
+  const [category, setCategory] = useState("");
+  const requestedGroup = hash.startsWith("#settings-") ? hash.slice("#settings-".length) : "";
+  const selectedGroup = requestedGroup || category;
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState("");
   const changing = useRef(false);
@@ -109,9 +116,17 @@ export function Settings({ client = settingsClient }: { client?: SettingsClient 
   const state = useAdminRead(reader);
   const shown = saved ?? (state.status === "ready" ? { view: state.data, at: state.receivedAt } : null);
   const loaded = Boolean(shown);
+  const term = query.trim().toLowerCase();
+  const matches = shown?.view.groups.flatMap(group => {
+    if (selectedGroup && !term && group.id !== selectedGroup) return [];
+    if (technical && !selectedGroup && !term) return [];
+    const rows = group.settings.filter(setting => !guidedSocialSettings.has(setting.key) && (technical ? !isEssentialSetting(setting.key) : isEssentialSetting(setting.key)) && (!term || (group.label + " " + setting.label + " " + setting.help + (technical ? " " + setting.key : "")).toLowerCase().includes(term)));
+    const connections = technical && group.id === "social" && (!term || /meta|linkedin|facebook|instagram|social|connection/.test(term));
+    return rows.length || connections ? [{ group, rows, connections }] : [];
+  }) ?? [];
   useEffect(() => {
-    if (loaded && hash === "#settings-social") document.getElementById("settings-social")?.scrollIntoView?.({ block: "start" });
-  }, [hash, loaded]);
+    if (loaded && hash.startsWith("#settings-")) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
+  }, [hash, loaded, technical]);
 
   const onSave = async (setting: HubSetting, value: SettingValue) => {
     if (changing.current || !setting.changedAt) return;
@@ -130,21 +145,28 @@ export function Settings({ client = settingsClient }: { client?: SettingsClient 
   };
 
   return <div className="settings">
-    <div className="page-heading"><div><span className="eyebrow">CareMetric Admin</span><h1><SlidersHorizontal size={22} aria-hidden="true" /> Settings</h1>
-      <p>Turn features on and off, and set the addresses, accounts and limits the Hub uses. Connect Meta and LinkedIn below in <a href="#settings-social">Social media</a>. Changes apply within a minute. <Link to="/admin">Integration setup</Link> shows the other services the Hub uses.</p></div>
+    <div className="page-heading"><div><span className="eyebrow">CareMetric Admin</span><h1><SlidersHorizontal size={22} aria-hidden="true" /> {technical ? "Technical maintenance" : "Business preferences"}</h1>
+      <p>{technical ? "Rarely changed configuration and connection repair. Existing values are preserved; change only what is necessary." : "The business controls you use most often. Changes apply within a minute."}</p></div>
       <button type="button" className="button button-secondary" onClick={reload} disabled={state.status === "loading" && !shown}><RefreshCw size={16} aria-hidden="true" /> Refresh</button></div>
     {notice && <p role={notice.ok ? "status" : "alert"} className={notice.ok ? "admin-explanation" : "form-message form-error"}>{notice.text}</p>}
     {!shown && state.status === "loading" && <Loading label="Loading settings" app="Hub" />}
     {state.status === "error" && <ReadFailure error={state.error} retry={reload} />}
     {shown && <>
+      <div className="owner-settings-tools"><Link className="button button-secondary" to={technical ? "/admin/settings" : "/admin/settings?technical=1"} onClick={() => { setQuery(""); setCategory(""); }}>{technical ? "Back to business preferences" : "Technical maintenance"}</Link><Link className="button button-secondary" to="/admin/system">System health</Link><Link className="button button-secondary" to="/admin/settings#settings-social" onClick={() => setQuery("")}>Social connections</Link><label htmlFor="owner-settings-search">Find a setting</label><input id="owner-settings-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search settings in this view" />
+        {!requestedGroup && <><label htmlFor="owner-settings-category">Category</label><select id="owner-settings-category" value={category} onChange={event => { setCategory(event.target.value); setQuery(""); }}><option value="">{technical ? "Choose a category" : "All business preferences"}</option>{shown.view.groups.filter(group => group.settings.some(setting => !guidedSocialSettings.has(setting.key) && (technical ? !isEssentialSetting(setting.key) : isEssentialSetting(setting.key))) || technical && group.id === "social").map(group => <option key={group.id} value={group.id}>{group.label}</option>)}</select></>}
+        {requestedGroup && <Link to={technical ? "/admin/settings?technical=1" : "/admin/settings"} onClick={() => { setCategory(""); setQuery(""); }}>All {technical ? "maintenance categories" : "business preferences"}</Link>}
+      </div>
       <p className="admin-read-time">Loaded {timeLabel(shown.at)}.</p>
-      {!shown.view.editable && <p className="admin-explanation settings-readonly" role="status">Read-only for now: apply the settings migration (supabase/migrations/20261109150000_hub_settings.sql) and its contract, and the Hub copies these values in from Railway. After that you change them here.</p>}
-      {shown.view.groups.map(group => <section key={group.id} className="panel settings-group" aria-labelledby={`settings-${group.id}`}>
-        <div className="admin-section-title"><div><h2 id={`settings-${group.id}`}>{group.label}</h2><p>{group.description}</p></div></div>
-        {group.id === "social" && <SocialConnections key={refresh} />}
-        <ul className="settings-list">{group.settings.filter(setting => !guidedSocialSettings.has(setting.key)).map(setting =>
-          <SettingRow key={`${setting.key}:${setting.changedAt ?? ""}:${JSON.stringify(setting.value)}`} setting={setting} editable={shown.view.editable} busy={Boolean(busy)} onSave={onSave} />)}</ul>
-      </section>)}
+      {!shown.view.editable && <p className="admin-explanation settings-readonly" role="status">Read-only for now: settings storage is not ready. {technical ? "Apply the settings migration and its contract." : "Open Technical maintenance for setup details."}</p>}
+      {technical && !selectedGroup && !query.trim() && <p className="admin-explanation">Choose a maintenance category or search for a specific setting. Normal operation does not require changing these values.</p>}
+      {term && !matches.length && <p role="status">No settings match this search. Try another term or switch between business preferences and technical maintenance.</p>}
+      {matches.map(({ group, rows, connections }) => {
+        return <section key={group.id} className="panel settings-group" aria-labelledby={`settings-${group.id}`}>
+          <div className="admin-section-title"><div><h2 id={`settings-${group.id}`}>{group.label}</h2>{technical && <p>{group.description}</p>}</div></div>
+          {connections && <SocialConnections key={refresh} />}
+          <ul className="settings-list">{rows.map(setting => <SettingRow key={`${setting.key}:${setting.changedAt ?? ""}:${JSON.stringify(setting.effective)}:${JSON.stringify(setting.value)}`} setting={setting} editable={shown.view.editable && Boolean(setting.changedAt)} technical={technical} busy={Boolean(busy)} onSave={onSave} />)}</ul>
+        </section>;
+      })}
     </>}
   </div>;
 }

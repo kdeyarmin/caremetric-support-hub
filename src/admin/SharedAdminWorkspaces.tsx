@@ -2,7 +2,7 @@ import {useId} from 'react';
 import {Link} from 'react-router-dom';
 
 const workspaces = [
-  {to:'/admin',label:'Control center: every app, channel and service'},
+  {to:'/admin/system',label:'Control center: every app, channel and service'},
   {to:'/admin/apps',label:'Applications: users, organizations, courses, training'},
   {to:'/phone-numbers',label:'Phone numbers and routing'},
   {to:'/phone',label:'AI phone inbox'},

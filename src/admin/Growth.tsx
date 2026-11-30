@@ -4,6 +4,7 @@ import { growthPost, growthMutation, workspaceSchema, detailSchema, rosterSchema
 import type { GrowthOpportunity, GrowthPolicy } from './growthClient';
 import type { z } from 'zod';
 import { OwnerSequencesPanel } from './OwnerSequences';
+import { WorkspaceFold } from './WorkspaceFold';
 import './admin.css';
 const names={carebase:'CareBase','caremetric-intel':'CareMetric Intel'};
 const stages=['identified','researched','qualified','contacted','engaged','demo','trial','activated','paying','retained','nurture','lost','churned','disqualified'];
@@ -199,11 +200,7 @@ export function Growth() {
  <button className="button" onClick={()=>setRevision(n=>n+1)}>Refresh</button>
  {data&&<><section className="panel"><h2>Readiness</h2><p>Sending: {data.services.sending?'enabled':'disabled'} · Research: {data.services.research?'ready':'not configured'} · Unsubscribe signing: {data.services.signing?'ready':'not configured'} · Sender address: {data.services.postalAddress?'ready':'needed'}</p><p>Sending also requires an active agent, a reviewed policy and an eligible verified contact.</p></section>
  {data.services.launches&&<section className="panel"><h2>State launches</h2><p>Choosing the next state, checking which states are ready to release, launching them and running their Instantly campaigns are on their own page.</p><Link className="button button-primary" to="/admin/launches">Open State launches</Link></section>}
- {data.services.sequences&&<OwnerSequencesPanel revision={revision}/>}
- {data.services.roster&&<RosterPanel revision={revision}/>}
- {data.services.people&&<PeoplePanel revision={revision} onSave={save}/>}
  {data.services.addressCheck&&<SendGuardPanel revision={revision} onSave={save}/>}
- {data.services.learning&&<LearningPanel revision={revision} onSave={save}/>}
  <fieldset disabled={busy} style={{border:0,padding:0}}>
  <details className="panel"><summary>Add a prospect or customer</summary><form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void save('create',{name:value(f,'name'),domain:value(f,'domain').toLowerCase(),product:value(f,'product'),email:value(f,'email'),contactName:value(f,'contactName'),role:value(f,'role'),goal:value(f,'goal'),...(value(f,'tenantId')?{tenantId:value(f,'tenantId')}:{}),internal:f.has('internal')});}}>
  <label>Organization<input name="name" maxLength={200} required/></label><label>Business domain<input name="domain" placeholder="example.org" required/></label>
@@ -228,12 +225,14 @@ export function Growth() {
  <h3>Verified activity</h3>{detail?.events.map((e,i)=><p key={i}>{e.kind} · {new Date(e.occurred_at).toLocaleString()}</p>)}
  </section>}
  <section className="panel"><h2>Customer success and follow-up</h2>{!data.work.length&&<p>No open follow-ups.</p>}{data.work.map(w=><details key={w.id}><summary>{w.name} · {w.kind} · due {new Date(w.due_at).toLocaleString()}</summary><p>{w.action}</p><p>Success: {w.success_criterion}</p><form onSubmit={e=>{e.preventDefault();void save('resolve',{id:w.id,outcome:value(new FormData(e.currentTarget),'outcome')});}}><label>Observed outcome<textarea name="outcome" required maxLength={2000}/></label><button>Record resolution</button></form></details>)}</section>
- {data.policies.map(p=><PolicyEditor key={`${p.product}:${p.version}`} policy={p} onSave={save}/>)}
  </fieldset>
- <section className="panel"><h2>Search and content proposals</h2><p>Review briefs in Team, then use the approved brief in the existing publishing workflow. Search results do not establish search volume.</p>{data.content.map(c=><details key={c.id}><summary>{c.campaign} · {c.status}</summary><p style={{whiteSpace:'pre-wrap'}}>{c.preview}</p></details>)}</section>
- <section className="panel" tabIndex={0} aria-labelledby="growth-outcomes-title"><h2 id="growth-outcomes-title">Outcomes by product and cohort</h2><p>Retention counts include only customers old enough to measure. Provider acceptance is separate from delivery.</p>
+ {data.services.sequences&&<WorkspaceFold title="Email sequences"><OwnerSequencesPanel revision={revision}/></WorkspaceFold>}
+ {(data.services.roster||data.services.people)&&<WorkspaceFold title="Prospect research and contact review">{data.services.roster&&<RosterPanel revision={revision}/>}{data.services.people&&<PeoplePanel revision={revision} onSave={save}/>}</WorkspaceFold>}
+ {data.policies.length>0&&<WorkspaceFold title="Campaign policies"><fieldset disabled={busy} style={{border:0,padding:0}}>{data.policies.map(p=><PolicyEditor key={`${p.product}:${p.version}`} policy={p} onSave={save}/>)}</fieldset></WorkspaceFold>}
+ {(data.services.learning||data.content.length>0)&&<WorkspaceFold title="Content proposals and learning">{data.services.learning&&<LearningPanel revision={revision} onSave={save}/>}<section className="panel"><h2>Search and content proposals</h2><p>Review briefs in Team, then use the approved brief in the existing publishing workflow. Search results do not establish search volume.</p>{data.content.map(c=><details key={c.id}><summary>{c.campaign} · {c.status}</summary><p style={{whiteSpace:'pre-wrap'}}>{c.preview}</p></details>)}</section></WorkspaceFold>}
+ <WorkspaceFold title="Performance details"><section className="panel" tabIndex={0} aria-labelledby="growth-outcomes-title"><h2 id="growth-outcomes-title">Outcomes by product and cohort</h2><p>Retention counts include only customers old enough to measure. Provider acceptance is separate from delivery.</p>
  <table><thead><tr><th>Product / cohort / source / stage</th><th>Accounts</th><th>Replies / meetings / trials</th><th>Activated / paid</th><th>Overdue</th><th>30 / 60 / 90 day retention</th></tr></thead><tbody>{data.metrics.map((m,i)=><tr key={i}><td>{m.product} / {m.cohort.slice(0,7)} / {m.source} / {m.stage}</td><td>{m.accounts}</td><td>{m.positive_replies} / {m.meetings} / {m.trials}</td><td>{m.activated} / {m.paid}</td><td>{m.overdue}</td><td>{m.retained_30d}/{m.eligible_30d} · {m.retained_60d}/{m.eligible_60d} · {m.retained_90d}/{m.eligible_90d}</td></tr>)}</tbody></table>
- <ul>{data.deliveries.map((d,i)=><li key={i}>{d.product} · {d.variant} · {d.status}: {d.count}</li>)}</ul></section>
+ <ul>{data.deliveries.map((d,i)=><li key={i}>{d.product} · {d.variant} · {d.status}: {d.count}</li>)}</ul></section></WorkspaceFold>
  </>}
  </div>;
 }

@@ -5,6 +5,11 @@ export type ActorRole =
   | "support_manager"
   | "platform_admin";
 
+/** Canonical support reference displayed throughout the Hub. */
+export function caseCode(value: number): string {
+  return `CM-${String(value).padStart(6, "0")}`;
+}
+
 export type CaseStatus = "open" | "in_progress" | "waiting_on_customer" | "resolved" | "closed";
 export type CasePriority = "low" | "normal" | "high" | "urgent";
 export type CaseCategory =
