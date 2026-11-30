@@ -1,7 +1,8 @@
 import { FoundersSaleNotice } from './FoundersSaleNotice';
 import { InvitationsTab } from './Invitations';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { ownerSearchText } from '../ownerWorkspaces';
 import { RefreshCw } from 'lucide-react';
 import { config } from '../lib/config';
 import { billingClient, type BillingClient } from './billingClient';
@@ -20,6 +21,8 @@ const tabs: Array<[Tab, string]> = [['subscriptions', 'Subscriptions'], ['custom
 /** The super administrator's Billing workspace: every application's products, prices, subscriptions and discounts. */
 export function BillingWorkspace({ client = billingClient, demo = config.demoMode }: { client?: BillingClient; demo?: boolean }) {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const initialSearch = ownerSearchText(location.state);
   const tab = (tabs.find(([id]) => id === params.get('tab'))?.[0] ?? 'subscriptions') as Tab;
   const [data, setData] = useState<Workspace | null>(null);
   const [error, setError] = useState('');
@@ -45,7 +48,7 @@ export function BillingWorkspace({ client = billingClient, demo = config.demoMod
       <nav className="billing-tabs" aria-label="Billing sections">{tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => choose(id)}>{label}</button>)}</nav>
       {!data && !error && <p role="status">Loading billing…</p>}
       {data && tab === 'subscriptions' && <SubscriptionsTab data={data} />}
-      {data && tab === 'customers' && <CustomersTab data={data} client={client} refresh={refresh} />}
+      {data && tab === 'customers' && <CustomersTab key={initialSearch ? location.key : 'customers'} data={data} client={client} refresh={refresh} initialSearch={initialSearch} />}
       {data && tab === 'invitations' && <InvitationsTab data={data} />}
       {data && tab === 'catalog' && <CatalogTab data={data} client={client} refresh={refresh} />}
       {data && tab === 'discounts' && <DiscountsTab data={data} client={client} refresh={refresh} />}
@@ -102,8 +105,8 @@ function SubscriptionsTab({ data }: { data: Workspace }) {
 }
 
 // ---------------------------------------------------------------------------
-function CustomersTab({ data, client, refresh }: { data: Workspace; client: BillingClient; refresh: (message?: string) => void }) {
-  const [search, setSearch] = useState('');
+function CustomersTab({ data, client, refresh, initialSearch = '' }: { data: Workspace; client: BillingClient; refresh: (message?: string) => void; initialSearch?: string }) {
+  const [search, setSearch] = useState(initialSearch);
   const [creating, setCreating] = useState(false);
   const query = search.trim().toLowerCase();
   const shown = data.tenants.filter(tenant => !query || [tenant.name, tenant.slug, tenant.customer?.email ?? '', tenant.customer?.id ?? ''].some(value => value.toLowerCase().includes(query)));

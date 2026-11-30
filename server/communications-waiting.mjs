@@ -59,7 +59,7 @@ export function waitingReminder(answer, { now = Date.now(), waitHours = defaultW
       untriaged: 'no completed triage', automatic_notice_review: 'automatic notice not verified as no-action',
       unresolved_exception: 'no safe substantive response recorded',
       billing_authority: 'account review completed; authorized billing decision needed', billing_identity: 'account identity or billing authority could not be established',
-      incident_diagnostics: 'engineering check completed; case-specific diagnostics or remediation needed', vendor_action: 'business correspondence reviewed; specific vendor action needs authority',
+      incident_diagnostics: 'engineering check completed; case-specific diagnostics or remediation needed', vendor_action: 'business correspondence reviewed; specific vendor action needs authority', vendor_finance_source: 'vendor financial notice; authoritative expense/payment evidence needed',
       specialist_review_failed: 'specialist review failed; check the agent task',
       staff_note_review: 'prior staff note requires disposition review; do not repeat contact',
       ack_sender_unverified: 'acknowledgment sent; historical sender verification missing',

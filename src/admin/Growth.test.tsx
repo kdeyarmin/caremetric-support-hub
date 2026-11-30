@@ -125,6 +125,8 @@ it('shows the Medicare roster once its migration is live: what is missing, the r
   services:{feed:{declared:true,enabled:true,signing:false},states:['PA'],daily:25,research:true}};
  const request=vi.fn(async(_url:unknown,init:RequestInit)=>new Response(JSON.stringify(JSON.parse(String(init.body)).operation==='roster'?roster:{...empty,services:{...empty.services,roster:true}})));
  vi.stubGlobal('fetch',request);render(<MemoryRouter><Growth/></MemoryRouter>);
+ expect(screen.queryByText(/Medicare roster · 2 agencies/)).toBeNull();
+ fireEvent.click(await screen.findByRole('button',{name:'Prospect research and contact review'}));
  expect(await screen.findByText(/Medicare roster · 2 agencies/)).toBeTruthy();
  expect(screen.getByText(/set HUB_INTEL_FEED_SECRET/)).toBeTruthy();
  expect(screen.getByText(/In the pipeline: 1/)).toBeTruthy();
@@ -156,6 +158,7 @@ it('lists found people for the owner to permit, once the people migration is liv
   services:{finder:true,mode:'verify',mailServer:'unreachable'}};
  const request=vi.fn(async(_url:unknown,init:RequestInit)=>{const op=JSON.parse(String(init.body)).operation;if(op==='import')return new Response(JSON.stringify({error:'Import rejected.'}),{status:503});return new Response(JSON.stringify(op==='people'?people:op==='peopleDecide'?{decided:1}:{...empty,policies:[{product:'carebase',enabled:true,auto_send:false,experiment_enabled:false,daily_limit:10,min_gap_hours:72,max_touches:2,booking_url:'https://caremetric.ai/book',approved_claim:'Approved benefit',version:3}],services:{...empty.services,people:true}}));});
  vi.stubGlobal('fetch',request);render(<MemoryRouter><Growth/></MemoryRouter>);
+ fireEvent.click(await screen.findByRole('button',{name:'Prospect research and contact review'}));
  expect(await screen.findByText(/Decision-makers to review · 2/)).toBeTruthy();
  expect(screen.getByText(/3 of 10 checks used today/)).toBeTruthy();
  expect(screen.getByRole('link',{name:'Published on its website'}).getAttribute('href')).toBe('https://valleyhospice.org/team');
@@ -172,6 +175,7 @@ it('lists found people for the owner to permit, once the people migration is liv
  fireEvent.click(screen.getByRole('button',{name:'Import 1 prospects'}));
  await waitFor(()=>expect(screen.getByRole('alert').textContent).toBe('Import rejected.'));
  expect(csvInput.value).toBe('name,domain\nValley Hospice,valleyhospice.org');
+ fireEvent.click(screen.getByRole('button',{name:'Campaign policies'}));
  fireEvent.click(screen.getByRole('button',{name:'Save policy'}));
  await waitFor(()=>expect(request.mock.calls.some(([,init])=>JSON.parse(String(init.body)).operation==='policy')).toBe(true));
  const policyCall=request.mock.calls.map(([,init])=>JSON.parse(String(init.body))).find(body=>body.operation==='policy');
@@ -181,6 +185,7 @@ it('shows the weekly memos and uses one only when the owner chooses it, once the
  const learning={memos:[{id:'m1',product:'caremetric-intel',version:2,memo:'What the last 90 days show.\n- The owner turned down recent drafts with these notes: "Too long".',status:'proposed',createdAt:'2026-11-16T12:00:00Z',stats:{sent:40,replied:5}}],services:{enabled:false}};
  const request=vi.fn(async(_url:unknown,init:RequestInit)=>{const op=JSON.parse(String(init.body)).operation;return new Response(JSON.stringify(op==='learning'?learning:op==='learningDecide'?{status:'active',version:2}:{...empty,services:{...empty.services,learning:true}}));});
  vi.stubGlobal('fetch',request);render(<MemoryRouter><Growth/></MemoryRouter>);
+ fireEvent.click(await screen.findByRole('button',{name:'Content proposals and learning'}));
  expect(await screen.findByText(/CareMetric Intel · memo 2 · Waiting for you/)).toBeTruthy();
  expect(screen.getByText(/from 40 emails and 5 replies/)).toBeTruthy();
  expect(screen.getByText(/turn on Settings → Customer growth → Write from what is working/)).toBeTruthy();
@@ -188,4 +193,18 @@ it('shows the weekly memos and uses one only when the owner chooses it, once the
  await waitFor(()=>expect(request.mock.calls.some(([,init])=>JSON.parse(String(init.body)).operation==='learningDecide')).toBe(true));
  const decided=request.mock.calls.map(([,init])=>JSON.parse(String(init.body))).find(body=>body.operation==='learningDecide');
  expect(decided.data).toEqual({id:'m1',decision:'activate'});
+});
+
+it('keeps research reads deferred until the owner opens the work area',async()=>{
+ const request=vi.fn(async(_url:unknown,init:RequestInit)=>{
+  const op=JSON.parse(String(init.body)).operation;
+  if(op==='roster')return new Response(JSON.stringify({sync:{period:null,states:[],complete:false,syncedAt:null,rows:0},counts:{},total:0,items:[],services:{feed:{declared:true,enabled:false,signing:false},states:[],daily:0,research:false}}));
+  return new Response(JSON.stringify({...empty,services:{...empty.services,roster:true}}));
+ });
+ vi.stubGlobal('fetch',request);render(<MemoryRouter><Growth/></MemoryRouter>);
+ const button=await screen.findByRole('button',{name:'Prospect research and contact review'});
+ expect(button.getAttribute('aria-expanded')).toBe('false');
+ expect(request.mock.calls.map(([,init])=>JSON.parse(String(init.body)).operation)).toEqual(['workspace']);
+ fireEvent.click(button);
+ await waitFor(()=>expect(request.mock.calls.some(([,init])=>JSON.parse(String(init.body)).operation==='roster')).toBe(true));
 });

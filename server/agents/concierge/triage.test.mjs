@@ -1147,3 +1147,31 @@ it('resumes a persisted acknowledgment follow-up approval alert without drafting
   expect(await h.run({ ...task, id: 'wrong' })).toMatchObject({ result: { reason: 'followup_no_longer_eligible' } });
   expect(h.notifier.send).toHaveBeenCalledTimes(2);
 });
+
+describe('verified notice disposition', () => {
+  const acting = () => taskOf({ agent: { autonomy: 'act', config: {} } });
+  it('uses an audited closure receipt without proposing or notifying', async () => {
+    const h = fixture({ snapshot: snapshotOf('G2 Seller Digest. Your G2 Digest.', { subject: 'Your G2 Bi-Weekly Digest - November, 2026', sender: { machine: true } }), resolutionFirst: true, extra: { noticeDisposition: true } });
+    h.store.communicationNoticeDisposition = vi.fn(async () => 'marketing_digest');
+    expect((await h.run(acting())).result).toMatchObject({ outcome: 'closed', resolution: 'no_action', reason: 'marketing_digest' });
+    expect(h.store.communicationNoticeDisposition).toHaveBeenCalledWith({ id: ids.communication, messageId: ids.message, taskId: 't1', attempt: 1 });
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(h.notifier.send).not.toHaveBeenCalled();
+  });
+  it('does not call the archive operation for unverified, sensitive or security notices', async () => {
+    for (const [body, over] of [['G2 Seller Digest.', {senderVerified:null}], ['SSN 000-12-3456.', {}], ['A notice.', {subject:'Secondary Auth Token Created for Your Twilio Account'}]]) {
+      const h = fixture({snapshot:snapshotOf(body,over),resolutionFirst:true,extra:{noticeDisposition:true}});
+      h.store.communicationNoticeDisposition = vi.fn(async()=> 'marketing_digest');
+      await h.run(acting());
+      expect(h.store.communicationNoticeDisposition).not.toHaveBeenCalled();
+    }
+  });
+  it('routes a verified vendor invoice to Account Manager', async () => {
+    const h = fixture({snapshot:snapshotOf('Your invoice is ready.',{subject:'You have a new invoice from SendGrid (INV123)',sender:{machine:true}}),resolutionFirst:true,extra:{noticeDisposition:true}});
+    h.store.communicationNoticeDisposition = vi.fn(async()=> 'vendor_finance');
+    h.store.communicationReviewHandoff = vi.fn(async()=>true);
+    expect((await h.run(acting())).result).toMatchObject({resolution:'queued',agent:'account_manager',reviewCategory:'billing'});
+    expect(h.store.communicationReviewHandoff).toHaveBeenCalledWith({id:ids.communication,messageId:ids.message,agentKey:'account_manager',category:'billing'});
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+  });
+});

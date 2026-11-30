@@ -49,6 +49,7 @@ async function publishedBillingGuide(guides, productSlug) {
 
 export function communicationReviewHandlers({ store, notifier, features = null, targets = [], fetchImpl = fetch, guides = null, log = line => console.warn(line) }) {
   if (!(features?.has?.(feature) || (Array.isArray(features) && features.includes(feature)))) return {};
+  const notices = features?.has?.('platform.agents.communications-notices.v1') || (Array.isArray(features) && features.includes('platform.agents.communications-notices.v1'));
   const read = async task => {
     const payload = task.payload ?? {};
     if (!uuid.test(payload.communicationId ?? '') || !uuid.test(payload.messageId ?? '')) throw permanent('invalid_payload');
@@ -79,6 +80,11 @@ export function communicationReviewHandlers({ store, notifier, features = null, 
     if (inbound.body.length >= 4000 || screenIdentifiers(`${snapshot.subject ?? ''}\n${inbound.body}`).flagged)
       return exception(task, snapshot, 'sensitive_review', 'The specialist stopped because the message may contain private identifiers or was truncated. No external response or account change was made.');
     if (category === 'billing' || category === 'cancellation') {
+      if (category === 'billing' && notices && snapshot.senderVerified === true && typeof store.communicationNoticeDisposition === 'function'
+          && await store.communicationNoticeDisposition({ id: snapshot.id, messageId: inbound.id, taskId: null }) === 'vendor_finance') {
+        return exception(task, snapshot, 'vendor_finance_source',
+          'The Account Manager identified an authenticated vendor financial notice. Reconcile against the authorized vendor ledger or finance feed. No expense, payment, refund or paid status was recorded from the email alone.', 'update');
+      }
       if (category === 'billing' && billingNavigation(snapshot, inbound) && await publishedBillingGuide(guides, snapshot.productSlug)) {
         interrupted(signal);
         // The Account Manager does not acquire communication.answer permission. Only the already-authorized
