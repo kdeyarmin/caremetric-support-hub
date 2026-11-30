@@ -26,3 +26,17 @@
 .owner-more>div{display:flex;flex-wrap:wrap;gap:.2rem;padding:.25rem 0}
 .owner-more>div a{white-space:normal}
 @media(max-width:600px){.owner-workspace-tabs a,.owner-more summary{font-size:.8rem;padding:.45rem .5rem}.owner-more>div{flex-direction:column}}
+
+/* Task-oriented disclosures do not mount secondary readers until requested. */
+.owner-fold{min-width:0;padding:0;overflow-wrap:anywhere}
+.owner-fold-heading{margin:0!important;font-size:1rem}
+.owner-fold-button{display:flex;align-items:center;justify-content:space-between;gap:1rem;width:100%;padding:1rem;color:inherit;background:transparent;border:0;font:inherit;font-weight:650;text-align:left;cursor:pointer}
+.owner-fold-button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.owner-fold-body{padding:0 1rem 1rem;min-width:0}
+.owner-fold-body[hidden]{display:none!important}
+.owner-fold-body>.panel{margin-top:.65rem}
+.owner-workforce-summary{padding:.75rem 1rem;margin-bottom:.75rem}
+.owner-campaign-search{display:grid;gap:.35rem;max-width:30rem;margin:.6rem 0 1rem}
+.owner-campaign-search input{width:100%;min-width:0;padding:.55rem .7rem;border:1px solid var(--border,#cbd5e1);border-radius:.4rem;background:inherit;color:inherit}
+.owner-campaign-table{overflow-x:auto;max-width:100%}
+@media(max-width:600px){.owner-fold-button{padding:.8rem}.owner-fold-body{padding:0 .65rem .65rem}}

@@ -38,7 +38,7 @@ export function OwnerWorkspaceTools({ products, cases }: { products: Product[]; 
         <ul>{destinations.map(destination => <li key={destination.to}><Link to={destination.to} onClick={() => setQuery("")}>{destination.label}</Link></li>)}{recordResults.map(result => <li key={result.to}><Link to={result.to} onClick={() => setQuery("")}>{result.label} <small>· {result.kind}</small></Link></li>)}</ul>
         {!destinations.length && !recordResults.length && <p>No matches. Try a shorter term or search inside the relevant workspace.</p>}
         <p className="muted">Search records in a workspace</p>
-        <ul>{[{to:"/admin/billing?tab=customers",label:"Customer accounts"},{to:"/communications?status=all",label:"Communications"},{to:"/admin/settings",label:"Business preferences"},{to:"/admin/settings?technical=1",label:"Technical settings"}].map(item => <li key={item.to}><Link to={item.to} state={{ownerSearch:submittedTerm}} onClick={()=>setQuery("")}>Search {item.label.toLowerCase()} for “{submittedTerm}”</Link></li>)}</ul>
+        <ul>{[{to:"/admin/billing?tab=customers",label:"Customer accounts"},{to:"/communications?status=all",label:"Communications"},{to:"/admin/launches",label:"State campaigns"},{to:"/admin/settings",label:"Business preferences"},{to:"/admin/settings?technical=1",label:"Technical settings"}].map(item => <li key={item.to}><Link to={item.to} state={{ownerSearch:submittedTerm}} onClick={()=>setQuery("")}>Search {item.label.toLowerCase()} for “{submittedTerm}”</Link></li>)}</ul>
         <small>Navigation and loaded applications/cases match here. Record searches open the existing authorized workspace and do not query unrelated providers.</small>
       </div>}
     </div>

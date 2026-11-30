@@ -11,6 +11,7 @@ import {
   actionLabel, approvalTitle, autonomyHelp, autonomyLabels, cadenceLabel, centsLabel, errorLabel, externalEmailFailure, externalEmailRecipient, failedActionLabel, outcomeLabel, statusLabel, stepHelpText, targetLabel, taskLabel, tierLabels,
 } from "./teamProtocol";
 import type { ActivityKind, ActivityPage, AuditPage, AutonomyStep, ExternalEmailDraft, ExternalEmailProposal, MarketingProduct, MenuOffer, OfferCoupon, ScorecardSettings, TeamAgent, TeamApproval, TeamOverview, TeamServices } from "./teamProtocol";
+import { WorkspaceFold } from "./WorkspaceFold";
 import "./admin.css";
 
 type Notice = { ok: boolean; text: string } | null;
@@ -29,7 +30,7 @@ function Pill({ good, children }: { good: boolean; children: string }) {
   return <span className={`admin-status ${good ? "admin-status-connected" : "admin-status-muted"}`}>{children}</span>;
 }
 
-function ServicesPanel({ services, awaitingSession, waitingActions, busy, onRunWaiting }: { services: TeamServices; awaitingSession: number; waitingActions: number; busy: string; onRunWaiting: () => void }) {
+function ServicesPanel({ services }: { services: TeamServices }) {
   const handled = services.handlers.map(taskLabel);
   const rows: Array<{ name: string; good: boolean; state: string; detail: string }> = [
     { name: "Scheduler", good: services.enabled, state: services.enabled ? "On" : "Off",
@@ -52,6 +53,14 @@ function ServicesPanel({ services, awaitingSession, waitingActions, busy, onRunW
     <ul className="team-service-list">
       {rows.map(row => <li key={row.name}><span className="team-service-name">{row.name}</span><Pill good={row.good}>{row.state}</Pill><span className="muted">{row.detail}</span></li>)}
     </ul>
+  </section>;
+}
+
+
+function WaitingWork({ services, awaitingSession, waitingActions, busy, onRunWaiting }: { services: TeamServices; awaitingSession: number; waitingActions: number; busy: string; onRunWaiting: () => void }) {
+  if (awaitingSession === 0 && waitingActions === 0) return null;
+  return <section className="panel" aria-label="Work waiting for your sign-in">
+    <h2>Work waiting for your sign-in</h2>
     {(awaitingSession > 0 || waitingActions > 0) && <div className="team-waiting">
       <p className="admin-explanation" role="status">
         {awaitingSession > 0 && <>{awaitingSession === 1 ? "1 task is" : `${awaitingSession} tasks are`} waiting for you to be signed in, because reading another product needs your live session. </>}
@@ -615,7 +624,7 @@ export function Team({ client = teamClient }: { client?: TeamClient }) {
 
   return <div className="team">
     <div className="page-heading"><div><span className="eyebrow">CareMetric Admin</span><h1><Bot size={22} aria-hidden="true" /> AI team</h1>
-      <p>Your AI agents: what they can use, what waits for your approval, and what they have done. Every agent starts paused.</p></div>
+      <p>Review decisions and exceptions first. Open agent controls, activity or policies only when you need them.</p></div>
       <div className="button-row"><CreativeLink />
         <button type="button" className="button button-secondary" onClick={reload} disabled={state.status === "loading"}><RefreshCw size={16} aria-hidden="true" /> Refresh</button></div></div>
     {notice && <p role={notice.ok ? "status" : "alert"} className={notice.ok ? "admin-explanation" : "form-message form-error"}>{notice.text}</p>}
@@ -624,19 +633,24 @@ export function Team({ client = teamClient }: { client?: TeamClient }) {
     {state.status === "error" && shown && <ReadFailure error={state.error} retry={reload} />}
     {shown && <>
       <p className="admin-read-time">Loaded {timeLabel(shown.receivedAt)}.</p>
+      <div className="panel owner-workforce-summary"><strong>{shown.data.services.enabled ? "Workforce scheduler enabled" : "Workforce scheduler paused"}</strong><p>{shown.data.team.agents.filter(agent => agent.status === "active").length} active agents · {shown.data.team.agents.filter(agent => agent.status === "paused").length} paused · {shown.data.team.approvalCount} awaiting approval</p></div>
+      <WaitingWork services={shown.data.services} awaitingSession={shown.data.team.awaitingSessionCount} waitingActions={shown.data.waitingActions} busy={busy} onRunWaiting={onRunWaiting} />
       <ApprovalsPanel approvals={shown.data.team.approvals} count={shown.data.team.approvalCount} busy={busy} onDecide={onDecide} />
-      <ServicesPanel services={shown.data.services} awaitingSession={shown.data.team.awaitingSessionCount} waitingActions={shown.data.waitingActions} busy={busy} onRunWaiting={onRunWaiting} />
-      <MarketingToolkit services={shown.data.services} agents={shown.data.team.agents} />
+    </>}
+    <WorkspaceFold title="Compose a message">{shown && <EmailComposer client={client} ready={shown.data.services.externalEmail === true && shown.data.services.email} busy={busy} change={change} terminalDecisions={terminalEmailDecisions} />}</WorkspaceFold>
+    <WorkspaceFold title="Agent controls">{shown && <section aria-labelledby="team-agents-title"><h2 id="team-agents-title" className="team-section-heading">Agents</h2>
+      <div className="team-agent-grid">{shown.data.team.agents.map(agent => <AgentCard key={`${agent.key}:${agent.updatedAt}`} agent={agent} services={shown.data.services} busy={busy} onStatus={onStatus} onAutonomy={onAutonomy} onBudget={onBudget} onRun={onRun} />)}</div>
+    </section>}</WorkspaceFold>
+    <WorkspaceFold title="Activity and audit history">{shown && <ActivityPanel client={client} agents={shown.data.team.agents} refresh={refresh} />}</WorkspaceFold>
+    <WorkspaceFold title="Workforce policies">{shown && <>
       {shown.data.marketing && shown.data.marketing.length > 0 && <MarketingPanel products={shown.data.marketing} busy={busy} onMarketing={onMarketing} />}
       {shown.data.reports && <ReportsPanel settings={shown.data.reports} busy={busy} onReports={onReports} />}
       {shown.data.autonomy && shown.data.autonomy.length > 0 && <AutonomyPanel steps={shown.data.autonomy} busy={busy} onStep={onStep} />}
-      <EmailComposer client={client} ready={shown.data.services.externalEmail === true && shown.data.services.email} busy={busy} change={change} terminalDecisions={terminalEmailDecisions} />
       {shown.data.offers && <OffersPanel menu={shown.data.offers} busy={busy} onOffer={onOffer} onAdd={onAddOffer} />}
-      <section aria-labelledby="team-agents-title"><h2 id="team-agents-title" className="team-section-heading">Agents</h2>
-        <div className="team-agent-grid">
-          {shown.data.team.agents.map(agent => <AgentCard key={`${agent.key}:${agent.updatedAt}`} agent={agent} services={shown.data.services} busy={busy} onStatus={onStatus} onAutonomy={onAutonomy} onBudget={onBudget} onRun={onRun} />)}
-        </div></section>
-      <ActivityPanel client={client} agents={shown.data.team.agents} refresh={refresh} />
-    </>}
+    </>}</WorkspaceFold>
+    <WorkspaceFold title="Technical setup">{shown && <>
+      <ServicesPanel services={shown.data.services} />
+      <MarketingToolkit services={shown.data.services} agents={shown.data.team.agents} />
+    </>}</WorkspaceFold>
   </div>;
 }

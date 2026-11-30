@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { ownerSearchText } from '../ownerWorkspaces';
+import '../ownerWorkspace.css';
 import type { z } from 'zod';
 import { growthMutation, growthPost, launchDetailSchema, launchListSchema, type LaunchBoardRow } from './growthClient';
 
@@ -141,9 +143,9 @@ function Checks({ entry }: { entry: Entry }) {
   </section>;
 }
 
-function Campaigns({ entry, busy, act, onFacilities, open }: { entry: Entry; busy: boolean; act: (operation: string, input: unknown, done: string) => Promise<void>; onFacilities: (id: string) => void; open: string | null }) {
+function Campaigns({ entry, busy, act, onFacilities, open, search }: { entry: Entry; busy: boolean; act: (operation: string, input: unknown, done: string) => Promise<void>; onFacilities: (id: string) => void; open: string | null; search: string }) {
   const names = new Map(entry.states.map(x => [x.code, x.name]));
-  const current = entry.launches.filter(l => ['queued', 'building', 'ready', 'launching', 'launched'].includes(l.status));
+  const current = entry.launches.filter(l => ['queued', 'building', 'ready', 'launching', 'launched'].includes(l.status) && campaignMatches(l, names, search));
   const board = new Map(entry.board.map(row => [row.code, row]));
   function launch(l: Launch) {
     const name = names.get(l.state) ?? l.state;
@@ -153,7 +155,7 @@ function Campaigns({ entry, busy, act, onFacilities, open }: { entry: Entry; bus
     void act('launchApprove', { id: l.id }, `${name} is starting. The campaigns begin sending within five minutes, on weekdays from 8:00.`);
   }
   return <section className="panel" aria-labelledby="launch-campaigns-title"><h2 id="launch-campaigns-title">Campaigns</h2>
-    {!current.length && <p>No state is being built or sending. Choose one in the State checker below.</p>}
+    {!current.length && <p>{search.trim() ? 'No active or draft state campaigns match your search.' : 'No state is being built or sending. Choose one in the State checker below.'}</p>}
     {entry.reads.instantly !== 'ok' && entry.reads.instantly !== 'not_configured' && <p role="status">Instantly's figures could not be read just now; the counts below are the Hub's own.</p>}
     {current.map(l => {
       const name = names.get(l.state) ?? l.state;
@@ -163,7 +165,7 @@ function Campaigns({ entry, busy, act, onFacilities, open }: { entry: Entry; bus
       return <article key={l.id} className="launch-card" aria-labelledby={`launch-${l.id}`}>
         <h3 id={`launch-${l.id}`}>{name}</h3>
         <p>{stateOf(l)}{l.status === 'launched' ? ` · ${total.sent} emails sent · ${total.replies} people replied` : ''}</p>
-        {campaigns.length > 0 && <table><thead><tr><th>Campaign</th><th>Status</th><th>People</th><th>Contacted</th><th>Sent</th><th>Replied</th><th>Bounced</th><th>Unsubscribed</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
+        {campaigns.length > 0 && <div className="owner-campaign-table"><table><thead><tr><th>Campaign</th><th>Status</th><th>People</th><th>Contacted</th><th>Sent</th><th>Replied</th><th>Bounced</th><th>Unsubscribed</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
           {campaigns.map(([segment, c]) => {
             const live = c.live;
             const sending = live && [1, 4].includes(live.status ?? -100);
@@ -174,7 +176,7 @@ function Campaigns({ entry, busy, act, onFacilities, open }: { entry: Entry; bus
               <td>{entry.services.controls && l.status === 'launched' && sending && <button className="button" disabled={busy} onClick={() => void act('launchCampaign', { id: l.id, campaign: c.id, action: 'pause' }, `${c.name} is paused in Instantly.`)}>Pause</button>}
                 {entry.services.controls && l.status === 'launched' && paused && <button className="button" disabled={busy} onClick={() => void act('launchCampaign', { id: l.id, campaign: c.id, action: 'resume' }, `${c.name} is sending again.`)}>Resume</button>}</td></tr>;
           })}
-        </tbody></table>}
+        </tbody></table></div>}
         <p>
           {l.status === 'ready' && campaigns.length > 0 && <button className="button button-primary" disabled={busy} onClick={() => launch(l)}>Launch {name}</button>}
           {l.status === 'ready' && pendingLeft && <button className="button" disabled={busy} onClick={() => void act('launchMore', { id: l.id }, `Looking for more people in ${name}.`)}>Find more people</button>}
@@ -223,7 +225,14 @@ function Checker({ entry, busy, act }: { entry: Entry; busy: boolean; act: (oper
 }
 
 /** State launches: is everything ready, the campaigns and their figures, and every state with its next step. */
-export function StateLaunchesPanel({ revision }: { revision: number }) {
+function campaignMatches(launch: Launch, names: Map<string, string>, search: string) {
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const text = [launch.state, names.get(launch.state) ?? '', launch.status, ...Object.entries(launch.campaigns).flatMap(([segment, campaign]) => [segment, segmentWords[segment] ?? '', campaign.name])].join(' ').toLowerCase();
+  return terms.every(term => text.includes(term));
+}
+
+export function StateLaunchesPanel({ revision, initialSearch = '' }: { revision: number; initialSearch?: string }) {
+  const [search, setSearch] = useState(initialSearch);
   const [entry, setEntry] = useState<Entry | null>(null);
   const [reload, setReload] = useState(0); const [failure, setFailure] = useState(''); const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false); const [open, setOpen] = useState<string | null>(null);
@@ -239,15 +248,16 @@ export function StateLaunchesPanel({ revision }: { revision: number }) {
     catch (e) { setFailure(e instanceof Error ? e.message : 'Result unconfirmed. Refresh before retrying.'); } finally { setBusy(false); }
   }
   if (!entry) return <section className="panel"><h2>State launches</h2>{failure ? <p role="alert">{failure}</p> : <p role="status">Loading state launches…</p>}</section>;
-  const earlier = entry.launches.filter(l => ['failed', 'cancelled'].includes(l.status));
   const names = new Map(entry.states.map(x => [x.code, x.name]));
+  const earlier = entry.launches.filter(l => ['failed', 'cancelled'].includes(l.status) && campaignMatches(l, names, search));
   return <>
     {notice && <p role="status">{notice}</p>}{failure && <p role="alert">{failure}</p>}
     <Checks entry={entry} />
-    <Campaigns entry={entry} busy={busy} act={act} open={open} onFacilities={id => setOpen(open === id ? null : id)} />
+    <label className="owner-campaign-search">Find a state campaign<input type="search" maxLength={100} value={search} onChange={event => {setSearch(event.target.value);setOpen(null);}} placeholder="State, campaign name or status"/><small>Searches the state campaigns loaded by the Hub. A match shows the complete state campaign group.</small></label>
+    <Campaigns entry={entry} busy={busy} act={act} open={open} search={search} onFacilities={id => setOpen(open === id ? null : id)} />
     {open && <section className="panel" aria-label="Facilities"><LaunchDetail id={open} revision={revision + reload} /></section>}
     <Checker entry={entry} busy={busy} act={act} />
-    {earlier.length > 0 && <details className="panel"><summary>Earlier launches</summary><ul>{earlier.map(l => <li key={l.id}>{names.get(l.state) ?? l.state}: {stateOf(l)}
+    {earlier.length > 0 && <details className="panel" open={search.trim() ? true : undefined}><summary>Earlier launches</summary><ul>{earlier.map(l => <li key={l.id}>{names.get(l.state) ?? l.state}: {stateOf(l)}
       {l.status === 'failed' && <> <button className="button" disabled={busy} onClick={() => void act('launchCancel', { id: l.id }, `${names.get(l.state) ?? l.state} cancelled.`)}>Cancel</button></>}</li>)}</ul></details>}
   </>;
 }
@@ -255,10 +265,11 @@ export function StateLaunchesPanel({ revision }: { revision: number }) {
 /** State launches (/admin/launches), its own page: choose a state, check it, launch it, and run its campaigns. */
 export function StateLaunches() {
   const [revision, setRevision] = useState(0);
+  const location = useLocation();
   return <div className="admin-workspace growth-workspace"><header className="admin-page-header"><h1>State launches</h1>
     <p>Choose a state, and the Marketing Manager builds its cold email in Instantly: its facilities, a decision-maker with a checked address at each, and your campaigns. Check it here, launch it with one click, and watch its campaigns. Nothing is sent until you click Launch. A "yes" gets its county report; a "no thanks" goes on the do-not-contact list; every other reply is emailed to you.</p>
     <Link to="/admin/growth">Customer growth</Link></header>
     <button className="button" onClick={() => setRevision(n => n + 1)}>Refresh</button>
-    <StateLaunchesPanel revision={revision} />
+    <StateLaunchesPanel key={location.key} revision={revision} initialSearch={ownerSearchText(location.state)} />
   </div>;
 }

@@ -76,14 +76,34 @@ const fillEmail = (panel: HTMLElement, draft = ownerDraft) => {
   fireEvent.change(within(panel).getByLabelText("Message"), { target: { value: draft.body } });
 };
 
+// Exercise the actual secondary-workspace disclosure controls in the legacy interaction tests.
+function renderExpanded(ui: Parameters<typeof render>[0]) {
+  const result = render(ui);
+  for (const name of ["Compose a message", "Agent controls", "Activity and audit history", "Workforce policies", "Technical setup"]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+  }
+  return result;
+}
 describe("AI team screen", () => {
+  it("opens on decisions and session-dependent work without mounting technical details or activity", async () => {
+    const client = fakeClient(overview({ awaitingSessionCount: 1 }));
+    render(<Team client={client} />);
+    expect(await screen.findByRole("region", { name: /Waiting for you/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Run what's waiting" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "What the team can use" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Agents" })).toBeNull();
+    expect(client.activity).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Activity and audit history" }));
+    expect(await screen.findByRole("region", { name: "What the team has done" })).toBeTruthy();
+    await waitFor(() => expect(client.activity).toHaveBeenCalledTimes(1));
+  });
   it("prepares an exact owner email for review without approving it or enabling an agent", async () => {
     let proposed = false;
     const client = fakeClient(overview(), {
       overview: vi.fn(async () => overview({ approvals: proposed ? [externalApproval()] : [], approvalCount: proposed ? 1 : 0 }, { enabled: false })),
       prepareEmail: vi.fn<TeamClient["prepareEmail"]>(async input => { proposed = true; return { id: ids.action, kind: "email.external", status: "proposed", created: true, requestKey: input.requestKey }; }),
     });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const composer = await screen.findByRole("region", { name: "Prepare an email" });
     fillEmail(composer);
     fireEvent.click(within(composer).getByRole("button", { name: "Prepare email for approval" }));
@@ -103,7 +123,7 @@ describe("AI team screen", () => {
   it("keeps an unchanged draft and request key through a lost response, refresh, and safe proposal retry", async () => {
     const prepare = vi.fn<TeamClient["prepareEmail"]>().mockRejectedValueOnce(new Error("connection lost")).mockImplementation(async input => ({ id: ids.action, kind: "email.external", status: "proposed", created: false, requestKey: input.requestKey }));
     const client = fakeClient(overview({ approvals: [], approvalCount: 0 }), { prepareEmail: prepare });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const composer = await screen.findByRole("region", { name: "Prepare an email" });
     fillEmail(composer);
     fireEvent.click(within(composer).getByRole("button", { name: "Prepare email for approval" }));
@@ -124,7 +144,7 @@ describe("AI team screen", () => {
       .mockImplementationOnce(async input => ({ id: ids.action, kind: "email.external", status, created: false, requestKey: input.requestKey }))
       .mockImplementation(async input => ({ id: ids.schedule2, kind: "email.external", status: "proposed", created: true, requestKey: input.requestKey }));
     const client = fakeClient(overview({ approvals: [], approvalCount: 0 }), { prepareEmail: prepare });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const composer = await screen.findByRole("region", { name: "Prepare an email" });
     fillEmail(composer);
     fireEvent.submit(composer.querySelector("form")!);
@@ -144,7 +164,7 @@ describe("AI team screen", () => {
     const client = fakeClient(overview({ approvals: [externalApproval()] }), {
       decide: vi.fn(async () => ({ id: ids.action, kind: "email.external", status: "rejected", decided: true })),
     });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const composer = await screen.findByRole("region", { name: "Prepare an email" });
     fillEmail(composer);
     fireEvent.submit(composer.querySelector("form")!);
@@ -163,7 +183,7 @@ describe("AI team screen", () => {
       .mockImplementationOnce(async input => ({ id: ids.action, kind: "email.external", status: "rejected", created: false, requestKey: input.requestKey }))
       .mockRejectedValueOnce(new Error("response lost after saving replacement"))
       .mockImplementation(async input => ({ id: ids.schedule2, kind: "email.external", status: "proposed", created: false, requestKey: input.requestKey }));
-    render(<Team client={fakeClient(overview(), { prepareEmail: prepare })} />);
+    renderExpanded(<Team client={fakeClient(overview(), { prepareEmail: prepare })} />);
     const composer = await screen.findByRole("region", { name: "Prepare an email" });
     fillEmail(composer);
     const form = composer.querySelector("form")!;
@@ -183,7 +203,7 @@ describe("AI team screen", () => {
 
   it.each(["proposed", "approved", "executing", "executed", "failed"] as const)("does not renew a %s request when Write another email repeats the same draft", async status => {
     const prepare = vi.fn<TeamClient["prepareEmail"]>(async input => ({ id: ids.action, kind: "email.external", status, created: false, requestKey: input.requestKey }));
-    render(<Team client={fakeClient(overview(), { prepareEmail: prepare })} />);
+    renderExpanded(<Team client={fakeClient(overview(), { prepareEmail: prepare })} />);
     const composer = await screen.findByRole("region", { name: "Prepare an email" });
     fillEmail(composer);
     fireEvent.submit(composer.querySelector("form")!);
@@ -201,7 +221,7 @@ describe("AI team screen", () => {
     let release: (value: ExternalEmailProposal) => void = () => undefined;
     const prepare = vi.fn<TeamClient["prepareEmail"]>().mockRejectedValueOnce(new TeamApiError(503, "Email proposals are not available yet."))
       .mockImplementation(() => new Promise(resolve => { release = resolve; }));
-    render(<Team client={fakeClient(overview(), { prepareEmail: prepare })} />);
+    renderExpanded(<Team client={fakeClient(overview(), { prepareEmail: prepare })} />);
     const composer = await screen.findByRole("region", { name: "Prepare an email" });
     fillEmail(composer);
     const form = composer.querySelector("form")!;
@@ -220,14 +240,14 @@ describe("AI team screen", () => {
 
   it("keeps composition disabled when readiness is absent, and refuses multiple recipients", async () => {
     const unavailable = fakeClient(overview({}, { externalEmail: undefined }));
-    const first = render(<Team client={unavailable} />);
+    const first = renderExpanded(<Team client={unavailable} />);
     let composer = await screen.findByRole("region", { name: "Prepare an email" });
     expect((within(composer).getByRole("button", { name: "Prepare email for approval" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.submit(composer.querySelector("form")!);
     expect(unavailable.prepareEmail).not.toHaveBeenCalled();
     first.unmount();
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     composer = await screen.findByRole("region", { name: "Prepare an email" });
     fillEmail(composer, { ...ownerDraft, to: "one@example.org,two@example.org" });
     fireEvent.submit(composer.querySelector("form")!);
@@ -237,7 +257,7 @@ describe("AI team screen", () => {
 
   it("preserves Unicode text while counting characters consistently with the server", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const composer = await screen.findByRole("region", { name: "Prepare an email" });
     const draft = { ...ownerDraft, subject: "😀".repeat(200), body: "😀".repeat(3000) };
     fillEmail(composer, draft);
@@ -247,7 +267,7 @@ describe("AI team screen", () => {
 
   it("describes an approved owner email as provider-accepted, without claiming recipient delivery", async () => {
     const client = fakeClient(overview({ approvals: [externalApproval()] }), { decide: vi.fn(async () => ({ id: ids.action, kind: "email.external", status: "executed", decided: true })) });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: /Approve and send: Email to support@example.org/ }));
     expect(await screen.findByText("Accepted by the email provider. Delivery to the recipient is not confirmed.")).toBeTruthy();
     expect(client.decide).toHaveBeenCalledTimes(1);
@@ -259,7 +279,7 @@ describe("AI team screen", () => {
       if (mode === "server") throw new TeamApiError(500, "The result could not be saved.");
       return { id: ids.action, kind: "email.external", status: mode === "approved" ? "approved" : "failed", decided: true, ...(mode === "unknown" ? { error: "external_email_unconfirmed" } : mode === "lookup" ? { error: "executor_error" } : {}) };
     });
-    render(<Team client={fakeClient(overview({ approvals: [externalApproval()] }), { decide })} />);
+    renderExpanded(<Team client={fakeClient(overview({ approvals: [externalApproval()] }), { decide })} />);
     fireEvent.click(await screen.findByRole("button", { name: /Approve and send: Email to support@example.org/ }));
     const notice = await screen.findByText(/Do not resend this email|Do not resend it/);
     expect(notice.textContent).not.toMatch(/Nothing was sent|has not been sent|Run what's waiting/);
@@ -272,7 +292,7 @@ describe("AI team screen", () => {
       { ...base, status: "executed", result: null },
       { ...base, id: ids.schedule2, preview: "Private preview unavailable", status: "failed", result: { error: "executor_error" } },
     ] } : emptyPage) as unknown as TeamClient["activity"];
-    render(<Team client={fakeClient(overview({ approvals: [], approvalCount: 0 }), { activity })} />);
+    renderExpanded(<Team client={fakeClient(overview({ approvals: [], approvalCount: 0 }), { activity })} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Proposed actions" }));
     expect(await screen.findByText("Accepted by email provider")).toBeTruthy();
     expect(screen.getByText("Outcome unknown")).toBeTruthy();
@@ -285,7 +305,7 @@ describe("AI team screen", () => {
 
   it("shows each kind of work the team may do on its own, and changes one with the version it was shown", async () => {
     const client = fakeClient({ ...overview(), autonomy: steps });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const panel = await screen.findByRole("region", { name: "Work the team does on its own" });
     expect(within(panel).getByText(/Supervised until/)).toBeTruthy();
     expect(within(panel).getByText(/On its own since/)).toBeTruthy();
@@ -304,7 +324,7 @@ describe("AI team screen", () => {
 
   it("shows the offer menu, switches an offer on with the version it was shown, changes its cap and adds a coupon offer switched off", async () => {
     const client = fakeClient({ ...overview(), offers: menu });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const panel = await screen.findByRole("region", { name: "Offers the Account Manager may make" });
     expect(within(panel).getByText(/2 of 10 used this month, 5 applied in all/)).toBeTruthy();
     fireEvent.click(within(panel).getByRole("button", { name: "Switch on 14 more trial days" }));
@@ -323,7 +343,7 @@ describe("AI team screen", () => {
 
   it("shows which products the team markets and switches one with the version it was shown", async () => {
     const client = fakeClient({ ...overview(), marketing });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const panel = await screen.findByRole("region", { name: "Products we market" });
     expect(within(panel).getByText("Marketed")).toBeTruthy();
     expect(within(panel).getByText("Not marketed")).toBeTruthy();
@@ -336,7 +356,7 @@ describe("AI team screen", () => {
 
   it("folds the weekly reports into the Monday scorecard until the owner asks for them as well", async () => {
     const client = fakeClient({ ...overview(), reports: { individualReports: false, changedAt: "2026-11-09T12:00:00.123456+00:00" } });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const panel = await screen.findByRole("region", { name: "Weekly reports" });
     expect(within(panel).getByText("In the scorecard only")).toBeTruthy();
     fireEvent.click(within(panel).getByRole("button", { name: "Send them as well" }));
@@ -345,25 +365,25 @@ describe("AI team screen", () => {
   });
 
   it("leaves the weekly reports setting out against a database without the Monday scorecard", async () => {
-    render(<Team client={fakeClient({ ...overview(), reports: null })} />);
+    renderExpanded(<Team client={fakeClient({ ...overview(), reports: null })} />);
     await screen.findByRole("region", { name: "What the team can use" });
     expect(screen.queryByRole("region", { name: "Weekly reports" })).toBeNull();
   });
 
   it("leaves the marketing switches out against a database that does not have them yet", async () => {
-    render(<Team client={fakeClient({ ...overview(), marketing: null })} />);
+    renderExpanded(<Team client={fakeClient({ ...overview(), marketing: null })} />);
     await screen.findByRole("region", { name: "What the team can use" });
     expect(screen.queryByRole("region", { name: "Products we market" })).toBeNull();
   });
 
   it("leaves the offer menu out against a database that does not have it yet", async () => {
-    render(<Team client={fakeClient({ ...overview(), offers: null })} />);
+    renderExpanded(<Team client={fakeClient({ ...overview(), offers: null })} />);
     await screen.findByRole("region", { name: "What the team can use" });
     expect(screen.queryByRole("region", { name: "Offers the Account Manager may make" })).toBeNull();
   });
 
   it("leaves the autonomy panel out against a database that has no steps yet", async () => {
-    render(<Team client={fakeClient({ ...overview(), autonomy: null })} />);
+    renderExpanded(<Team client={fakeClient({ ...overview(), autonomy: null })} />);
     await screen.findByRole("region", { name: "What the team can use" });
     expect(screen.queryByRole("region", { name: "Work the team does on its own" })).toBeNull();
   });
@@ -375,7 +395,7 @@ describe("AI team screen", () => {
       targetKind: "communication", targetId: `CM-${1000 + index}`, preview: `Proposal ${index}`,
       createdAt: "2026-11-02T11:30:00+00:00", expiresAt: "2026-11-09T11:30:00+00:00",
     }));
-    render(<Team client={fakeClient(overview({ approvals, approvalCount: 12 }))} />);
+    renderExpanded(<Team client={fakeClient(overview({ approvals, approvalCount: 12 }))} />);
     const waiting = await screen.findByRole("region", { name: /Waiting for you \(12\)/ });
     expect(within(waiting).getByText("Proposal 0")).toBeTruthy();
     expect(within(waiting).queryByText("Proposal 10")).toBeNull();
@@ -386,7 +406,7 @@ describe("AI team screen", () => {
   });
 
   it("shows what the team can use, what waits for you, and each agent", async () => {
-    render(<Team client={fakeClient()} />);
+    renderExpanded(<Team client={fakeClient()} />);
     const services = await screen.findByRole("region", { name: "What the team can use" });
     expect(within(services).getByText("Scheduler").parentElement?.textContent).toContain("On");
     expect(within(services).getByText(/Health check/)).toBeTruthy();
@@ -403,20 +423,20 @@ describe("AI team screen", () => {
   });
 
   it("says plainly when nothing is switched on, instead of looking broken", async () => {
-    render(<Team client={fakeClient(overview({ approvals: [], approvalCount: 0, awaitingSessionCount: 2 }, { enabled: false, handlers: [], sms: false, email: false, ownerEmail: false, ai: false, customerTextToAi: false }))} />);
+    renderExpanded(<Team client={fakeClient(overview({ approvals: [], approvalCount: 0, awaitingSessionCount: 2 }, { enabled: false, handlers: [], sms: false, email: false, ownerEmail: false, ai: false, customerTextToAi: false }))} />);
     const services = await screen.findByRole("region", { name: "What the team can use" });
     expect(within(services).getByText(/Switch on "Run the AI team" in Settings/)).toBeTruthy();
     expect(within(services).getByText(/Set ANTHROPIC_API_KEY on the Hub service/)).toBeTruthy();
     expect(within(services).getByText(/Nothing here is broken/)).toBeTruthy();
     expect(within(services).getByText(/Add your email in Settings/)).toBeTruthy();
     expect(within(services).getByText(/fall back to email/)).toBeTruthy();
-    expect(within(services).getByText(/2 tasks are waiting for you to be signed in/)).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Work waiting for your sign-in" })).getByText(/2 tasks are waiting for you to be signed in/)).toBeTruthy();
     expect(screen.getByText("Nothing is waiting for your approval.")).toBeTruthy();
     expect(screen.getAllByText("No code behind it yet").length).toBeGreaterThan(0);
   });
 
   it("shows the model key as configured without claiming provider access", async () => {
-    render(<Team client={fakeClient(overview())} />);
+    renderExpanded(<Team client={fakeClient(overview())} />);
     const services = await screen.findByRole("region", { name: "What the team can use" });
     const row = within(services).getByText("AI model").closest("li") as HTMLElement;
     expect(within(row).getByText("Key configured")).toBeTruthy();
@@ -425,12 +445,12 @@ describe("AI team screen", () => {
   });
 
   it("says customer messages stay in the Hub until the owner switches drafting on, and what goes to the model when it is on", async () => {
-    const off = render(<Team client={fakeClient(overview())} />);
+    const off = renderExpanded(<Team client={fakeClient(overview())} />);
     let row = (await within(await screen.findByRole("region", { name: "What the team can use" })).findByText("Customer text to AI")).closest("li") as HTMLElement;
     expect(within(row).getByText("Off")).toBeTruthy();
     expect(within(row).getByText(/Customer messages stay in the Hub\. Switch on "Let agents send customer messages to the AI" in Settings/)).toBeTruthy();
     off.unmount();
-    render(<Team client={fakeClient(overview({}, { customerTextToAi: true }))} />);
+    renderExpanded(<Team client={fakeClient(overview({}, { customerTextToAi: true }))} />);
     row = (await within(await screen.findByRole("region", { name: "What the team can use" })).findByText("Customer text to AI")).closest("li") as HTMLElement;
     expect(within(row).getByText("On")).toBeTruthy();
     expect(within(row).getByText(/Concierge and Sales Executive.*scrubbed text to the model to draft answers under your approval settings/)).toBeTruthy();
@@ -444,7 +464,7 @@ describe("AI team screen", () => {
       { key: "search", label: "Search performance", agents: ["platform_engineer"], configured: true,
         detail: "Read search clicks and impressions.", missing: [], settingsPath: "/admin/settings" },
     ] }));
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const panel = await screen.findByRole("region", { name: "Marketing toolkit" });
     const discovery = within(panel).getByText("Business discovery").closest("li") as HTMLElement;
     expect(within(discovery).getByText("Setup needed")).toBeTruthy();
@@ -470,7 +490,7 @@ describe("AI team screen", () => {
     const client = fakeClient(overview({}, { marketingTools: [tool] }));
     vi.mocked(client.overview).mockResolvedValueOnce(overview({}, { marketingTools: [tool] }))
       .mockResolvedValue(overview({ agents: [{ ...concierge, status: "active", autonomy: "observe" }] }, { marketingTools: [{ ...tool, configured: true, missing: [] }] }));
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     let panel = await screen.findByRole("region", { name: "Marketing toolkit" });
     expect(panel.textContent).toContain("Configure business research.");
     expect(panel.textContent).toContain("marketing manager (not available on this Hub)");
@@ -484,14 +504,14 @@ describe("AI team screen", () => {
   });
 
   it("keeps older Hubs usable without inventing marketing readiness", async () => {
-    render(<Team client={fakeClient()} />);
+    renderExpanded(<Team client={fakeClient()} />);
     const services = await screen.findByRole("region", { name: "What the team can use" });
     expect(within(services).getByText("1 registered")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Marketing toolkit" })).toBeNull();
   });
 
   it("distinguishes unavailable capabilities from missing setup and never calls contradictory setup configured", async () => {
-    render(<Team client={fakeClient(overview({}, { marketingTools: [
+    renderExpanded(<Team client={fakeClient(overview({}, { marketingTools: [
       { key: "analytics", label: "Visitor conversion analytics", agents: [], supported: false, configured: false,
         detail: "No analytics provider reader is implemented.", missing: ["Add an analytics integration to the Hub."] },
       { key: "discovery", label: "Business discovery", agents: [], configured: true,
@@ -508,8 +528,8 @@ describe("AI team screen", () => {
 
   it("runs the work that was waiting for the owner's sign-in, and says how much started", async () => {
     const client = fakeClient(overview({ awaitingSessionCount: 2 }));
-    render(<Team client={client} />);
-    const services = await screen.findByRole("region", { name: "What the team can use" });
+    renderExpanded(<Team client={client} />);
+    const services = await screen.findByRole("region", { name: "Work waiting for your sign-in" });
     expect(within(services).getByText(/Run them now while you are signed in/)).toBeTruthy();
     fireEvent.click(within(services).getByRole("button", { name: "Run what's waiting" }));
     expect(client.waiting).toHaveBeenCalledTimes(1);
@@ -520,50 +540,50 @@ describe("AI team screen", () => {
   it("says when nothing was waiting, shows no button when nothing is, and disables it while the team is off", async () => {
     const client = fakeClient(overview({ awaitingSessionCount: 1 }), {});
     (client.waiting as ReturnType<typeof vi.fn>).mockResolvedValue({ started: 0, actions: 0 });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: "Run what's waiting" }));
     expect(await screen.findByText("Nothing was waiting to run.")).toBeTruthy();
     cleanup();
-    render(<Team client={fakeClient(overview({ awaitingSessionCount: 0 }))} />);
+    renderExpanded(<Team client={fakeClient(overview({ awaitingSessionCount: 0 }))} />);
     await screen.findByRole("region", { name: "What the team can use" });
     expect(screen.queryByRole("button", { name: "Run what's waiting" })).toBeNull();
     cleanup();
-    render(<Team client={fakeClient(overview({ awaitingSessionCount: 1 }, { enabled: false }))} />);
+    renderExpanded(<Team client={fakeClient(overview({ awaitingSessionCount: 1 }, { enabled: false }))} />);
     expect((await screen.findByRole("button", { name: "Run what's waiting" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("checks and completes approved messages with the scheduler off, using the owner's session", async () => {
     const off = { enabled: false };
     const withReplies = fakeClient({ ...overview({ awaitingSessionCount: 1 }, off), waitingActions: 2 }, { waiting: vi.fn(async () => ({ started: 0, actions: 2 })) });
-    render(<Team client={withReplies} />);
+    renderExpanded(<Team client={withReplies} />);
     const button = await screen.findByRole("button", { name: "Run what's waiting" }) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     expect(await screen.findByText(/Checking 2 approved messages/)).toBeTruthy();
     cleanup();
     // Waiting tasks alone cannot run with the scheduler off, so the button stays disabled then.
-    render(<Team client={fakeClient({ ...overview({ awaitingSessionCount: 1 }, off), waitingActions: 0 })} />);
+    renderExpanded(<Team client={fakeClient({ ...overview({ awaitingSessionCount: 1 }, off), waitingActions: 0 })} />);
     expect((await screen.findByRole("button", { name: "Run what's waiting" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("shows the server's reason when the waiting work could not be started", async () => {
     const client = fakeClient(overview({ awaitingSessionCount: 1 }), { waiting: vi.fn(async () => { throw new TeamApiError(401, "Current administrator session required."); }) });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: "Run what's waiting" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Current administrator session required.");
   });
 
   it("describes combined message recovery counts without claiming the messages were unsent or sent again", async () => {
     const client = fakeClient({ ...overview({ awaitingSessionCount: 0 }), waitingActions: 2 }, { waiting: vi.fn(async () => ({ started: 0, actions: 2 })) });
-    render(<Team client={client} />);
-    const services = await screen.findByRole("region", { name: "What the team can use" });
+    renderExpanded(<Team client={client} />);
+    const services = await screen.findByRole("region", { name: "Work waiting for your sign-in" });
     expect(within(services).getByText(/2 approved messages need checking or completion/)).toBeTruthy();
     expect(within(services).queryByText(/not been sent yet/)).toBeNull();
     fireEvent.click(within(services).getByRole("button", { name: "Run what's waiting" }));
     expect(await screen.findByText(/Checking 2 approved messages\. Refresh in a minute/)).toBeTruthy();
     cleanup();
     const both = fakeClient({ ...overview({ awaitingSessionCount: 1 }), waitingActions: 1 }, { waiting: vi.fn(async () => ({ started: 1, actions: 1 })) });
-    render(<Team client={both} />);
+    renderExpanded(<Team client={both} />);
     expect(await screen.findByText(/1 task is waiting for you to be signed in/)).toBeTruthy();
     expect(screen.getByText(/1 approved message needs checking or completion/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Run what's waiting" }));
@@ -575,7 +595,7 @@ describe("AI team screen", () => {
       if (mode === "network") throw new Error("connection lost");
       throw new TeamApiError(mode === "lookup" ? 500 : 503, "Recovery status could not be read.");
     });
-    render(<Team client={fakeClient({ ...overview({}, { enabled: false }), waitingActions: 1 }, { waiting })} />);
+    renderExpanded(<Team client={fakeClient({ ...overview({}, { enabled: false }), waitingActions: 1 }, { waiting })} />);
     fireEvent.click(await screen.findByRole("button", { name: "Run what's waiting" }));
     const notice = (await screen.findByRole("alert")).textContent ?? "";
     expect(notice).toContain("Do not resend");
@@ -584,7 +604,7 @@ describe("AI team screen", () => {
   });
 
   it("links a proposed reply to its conversation in the inbox", async () => {
-    render(<Team client={fakeClient()} />);
+    renderExpanded(<Team client={fakeClient()} />);
     const waiting = await screen.findByRole("region", { name: /Waiting for you/ });
     const link = within(waiting).getByRole("link", { name: "Open CM-1001" });
     expect(link.getAttribute("href")).toBe("/communications?search=CM-1001&status=all");
@@ -595,7 +615,7 @@ describe("AI team screen", () => {
       targetId: "maple-grove", preview: "Subject: Welcome to CareMetric CareBase\n\nHello,\n\nThank you for starting a CareMetric CareBase trial for Maple Grove.",
       createdAt: "2026-11-02T11:30:00+00:00", expiresAt: "2026-11-09T11:30:00+00:00" };
     const client = fakeClient(overview({ approvals: [email] }), { decide: vi.fn(async () => ({ id: ids.action, kind: "email.send", status: "failed", decided: true, error: "suppressed" })) });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const waiting = await screen.findByRole("region", { name: /Waiting for you/ });
     expect(within(waiting).getByText(/proposes: Email to maple-grove: Welcome to CareMetric CareBase/)).toBeTruthy();
     expect(within(waiting).queryByRole("link")).toBeNull();
@@ -607,14 +627,14 @@ describe("AI team screen", () => {
 
   it("says why an approved reply could not be sent", async () => {
     const client = fakeClient(overview(), { decide: vi.fn(async () => ({ id: ids.action, kind: "communication.reply", status: "failed", decided: true, error: "thread_changed" })) });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: /Approve and send/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("The customer wrote again after this reply was written, so nothing was sent.");
   });
 
   it("resumes an agent, naming the version it saw, and refreshes", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: "Resume Support Concierge" }));
     expect(client.setStatus).toHaveBeenCalledWith({ key: "support_concierge", status: "active", expectedUpdatedAt: concierge.updatedAt });
     expect(await screen.findByText("Support Concierge is active.")).toBeTruthy();
@@ -623,14 +643,14 @@ describe("AI team screen", () => {
 
   it("pauses an active agent", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: "Pause Platform Engineer" }));
     expect(client.setStatus).toHaveBeenCalledWith({ key: "platform_engineer", status: "paused", expectedUpdatedAt: engineer.updatedAt });
   });
 
   it("changes autonomy", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.change(await screen.findByLabelText("Autonomy for Support Concierge"), { target: { value: "observe" } });
     await waitFor(() => expect(client.setAutonomy).toHaveBeenCalledWith({ key: "support_concierge", autonomy: "observe", expectedUpdatedAt: concierge.updatedAt }));
     expect(await screen.findByText("Support Concierge is set to Observe.")).toBeTruthy();
@@ -638,7 +658,7 @@ describe("AI team screen", () => {
 
   it("turns a budget in dollars into cents, and refuses one that makes no sense", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const input = await screen.findByLabelText("Daily budget for Support Concierge in dollars");
     const save = screen.getByRole("button", { name: "Save budget for Support Concierge" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
@@ -653,7 +673,7 @@ describe("AI team screen", () => {
 
   it("offers Run now only for work with code behind it, on an active agent", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const engineerCard = await screen.findByRole("article", { name: "Platform Engineer" });
     expect(within(engineerCard).getAllByRole("button", { name: /Run .* now/ })).toHaveLength(1);
     expect(within(engineerCard).getByText("No code behind it yet")).toBeTruthy();
@@ -664,13 +684,13 @@ describe("AI team screen", () => {
 
   it("disables Run now while the agent is paused", async () => {
     const paused = { ...engineer, status: "paused" as const };
-    render(<Team client={fakeClient(overview({ agents: [paused] }))} />);
+    renderExpanded(<Team client={fakeClient(overview({ agents: [paused] }))} />);
     expect((await screen.findByRole("button", { name: "Run Health check now" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("approves a proposal with the owner's note, and says what it did", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const waiting = await screen.findByRole("region", { name: /Waiting for you/ });
     fireEvent.change(within(waiting).getByLabelText("Note (optional)"), { target: { value: "Looks right" } });
     fireEvent.click(within(waiting).getByRole("button", { name: "Approve and send: Reply to a customer from Support Concierge" }));
@@ -680,7 +700,7 @@ describe("AI team screen", () => {
 
   it("rejects a proposal without a note", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: "Reject: Reply to a customer from Support Concierge" }));
     expect(client.decide).toHaveBeenCalledWith({ actionId: ids.action, decision: "reject", note: undefined });
     expect(await screen.findByText("Rejected.")).toBeTruthy();
@@ -688,25 +708,25 @@ describe("AI team screen", () => {
 
   it("does not claim an approval that someone else already decided, or one that could not be carried out", async () => {
     const decided = fakeClient(overview(), { decide: vi.fn(async () => ({ id: ids.action, kind: "communication.reply", status: "approved", decided: false })) });
-    const { unmount } = render(<Team client={decided} />);
+    const { unmount } = renderExpanded(<Team client={decided} />);
     fireEvent.click(await screen.findByRole("button", { name: /Approve and send/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("already decided or has expired");
     unmount();
     const failed = fakeClient(overview(), { decide: vi.fn(async () => ({ id: ids.action, kind: "communication.reply", status: "failed", decided: true })) });
-    render(<Team client={failed} />);
+    renderExpanded(<Team client={failed} />);
     fireEvent.click(await screen.findByRole("button", { name: /Approve and send/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("could not be carried out");
   });
 
   it("shows the server's reason when a change is refused, and still refreshes", async () => {
     const client = fakeClient(overview(), { setStatus: vi.fn(async () => { throw new TeamApiError(409, "This agent changed. Refresh and review again."); }) });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: "Resume Support Concierge" }));
     expect((await screen.findByRole("alert")).textContent).toBe("This agent changed. Refresh and review again.");
     await waitFor(() => expect(client.overview).toHaveBeenCalledTimes(2));
     const unknown = fakeClient(overview(), { setStatus: vi.fn(async () => { throw new Error("socket hang up"); }) });
     cleanup();
-    render(<Team client={unknown} />);
+    renderExpanded(<Team client={unknown} />);
     fireEvent.click(await screen.findByRole("button", { name: "Resume Support Concierge" }));
     const text = (await screen.findByRole("alert")).textContent ?? "";
     // A dropped connection or a timeout can come after the server has acted, so the screen never says nothing changed.
@@ -716,7 +736,7 @@ describe("AI team screen", () => {
 
   it("reloads the activity history when the page is refreshed or something changes, keeping its tab", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     await screen.findByRole("region", { name: "What the team has done" });
     await waitFor(() => expect(client.activity).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("tab", { name: "Proposed actions" }));
@@ -732,7 +752,7 @@ describe("AI team screen", () => {
 
   it("says an approved reply has not been sent yet only when the server confirmed it was waiting for the owner's session", async () => {
     const client = fakeClient(overview(), { decide: vi.fn(async () => ({ id: ids.action, kind: "communication.reply", status: "approved", decided: true, needsSession: true })) });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: /Approve and send/ }));
     expect(await screen.findByText("Approved. It has not been sent yet. Press Run what's waiting while you are signed in.")).toBeTruthy();
   });
@@ -740,7 +760,7 @@ describe("AI team screen", () => {
   it("does not say a reply was not sent when the approval came back without a confirmation either way", async () => {
     // The server also answers a bare "approved" when the reply went out and only its record was lost.
     const client = fakeClient(overview(), { decide: vi.fn(async () => ({ id: ids.action, kind: "communication.reply", status: "approved", decided: true })) });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: /Approve and send/ }));
     // Approving reloads the activity list, whose "Loading activity" indicator is also a status region: wait for the decision's own message.
     const text = (await screen.findByText(/could not confirm what happened next/)).textContent ?? "";
@@ -751,7 +771,7 @@ describe("AI team screen", () => {
 
   it("does not send the owner to Run what's waiting for a reply that failed because the sign-in lapsed", async () => {
     const client = fakeClient(overview(), { decide: vi.fn(async () => ({ id: ids.action, kind: "communication.reply", status: "failed", decided: true, error: "session_required" })) });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     fireEvent.click(await screen.findByRole("button", { name: /Approve and send/ }));
     const text = (await screen.findByRole("alert")).textContent ?? "";
     expect(text).toContain("nothing was sent");
@@ -763,7 +783,7 @@ describe("AI team screen", () => {
     const overviewCalls = vi.fn()
       .mockResolvedValueOnce(overview())
       .mockImplementationOnce(() => new Promise<TeamOverview>(resolve => { release = resolve; }));
-    render(<Team client={fakeClient(overview(), { overview: overviewCalls })} />);
+    renderExpanded(<Team client={fakeClient(overview(), { overview: overviewCalls })} />);
     fireEvent.click(await screen.findByRole("button", { name: "Resume Support Concierge" }));
     await waitFor(() => expect(overviewCalls).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("heading", { name: "Agents" })).toBeTruthy();
@@ -774,7 +794,7 @@ describe("AI team screen", () => {
 
   it("explains a failed read and tries again on request", async () => {
     const overviewCalls = vi.fn().mockRejectedValueOnce(new TeamApiError(401, "Sign in")).mockResolvedValueOnce(overview());
-    render(<Team client={fakeClient(overview(), { overview: overviewCalls })} />);
+    renderExpanded(<Team client={fakeClient(overview(), { overview: overviewCalls })} />);
     expect((await screen.findByRole("alert")).textContent).toContain("Sign-in required");
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     expect(await screen.findByRole("region", { name: "What the team can use" })).toBeTruthy();
@@ -785,7 +805,7 @@ describe("AI team screen", () => {
       rounds: 2, toolCalls: 1, inputTokens: 1200, outputTokens: 300, cacheReadTokens: 0, cacheWriteTokens: 0, costCents: 12.5, summary: `Run ${n}`, errorCode: null });
     const activity = vi.fn(async (input: { offset: number }) => ({ items: [run(input.offset === 0 ? 1 : 2)], total: 20, offset: input.offset, limit: 15 }));
     const client = fakeClient(overview(), { activity: activity as unknown as TeamClient["activity"] });
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     const panel = await screen.findByRole("tabpanel");
     expect(await within(panel).findByText("Run 1")).toBeTruthy();
     expect(within(panel).getByText("Showing 1–1 of 20")).toBeTruthy();
@@ -807,7 +827,7 @@ describe("AI team screen", () => {
     const activity = vi.fn(async (input: { kind: string }) => (input.kind === "actions"
       ? { items: [action(1, "failed", { error: "thread_changed" }), action(2, "failed", null), action(3, "proposed", null), action(4, "failed", { error: "session_required" })], total: 4, offset: 0, limit: 15 }
       : emptyPage)) as unknown as TeamClient["activity"];
-    render(<Team client={fakeClient(overview(), { activity })} />);
+    renderExpanded(<Team client={fakeClient(overview(), { activity })} />);
     await screen.findByRole("region", { name: "What the team has done" });
     fireEvent.click(screen.getByRole("tab", { name: "Proposed actions" }));
     const rows = await screen.findAllByRole("row");
@@ -832,7 +852,7 @@ describe("AI team screen", () => {
       decidedAt: null, executedAt: "2026-11-02T11:31:00+00:00", result: null,
     };
     const activity = vi.fn(async (input: { kind: string }) => (input.kind === "actions" ? { items: [incident], total: 1, offset: 0, limit: 15 } : emptyPage)) as unknown as TeamClient["activity"];
-    render(<Team client={fakeClient(overview(), { activity })} />);
+    renderExpanded(<Team client={fakeClient(overview(), { activity })} />);
     await screen.findByRole("region", { name: "What the team has done" });
     fireEvent.click(screen.getByRole("tab", { name: "Proposed actions" }));
     expect(await screen.findByText("CareBase lead form, incident 2")).toBeTruthy();
@@ -841,7 +861,7 @@ describe("AI team screen", () => {
 
   it("switches between kinds of activity and the audit log", async () => {
     const client = fakeClient();
-    render(<Team client={client} />);
+    renderExpanded(<Team client={client} />);
     await screen.findByRole("tabpanel");
     fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
     await waitFor(() => expect(client.activity).toHaveBeenLastCalledWith({ kind: "tasks", agentKey: null, offset: 0, limit: 15 }, expect.any(Object)));

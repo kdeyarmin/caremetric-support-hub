@@ -140,3 +140,24 @@ it('is its own page, linked back to Customer growth', async () => {
   expect(screen.getByRole('link', { name: 'Customer growth' }).getAttribute('href')).toBe('/admin/growth');
   expect(await screen.findByRole('region', { name: 'State checker' })).toBeTruthy();
 });
+
+it('filters loaded state campaign groups by state or campaign name without changing campaigns', async () => {
+ const calls=api({launches:entry()});
+ render(<StateLaunchesPanel revision={0}/>);
+ const input=await screen.findByRole('searchbox',{name:/Find a state campaign/});
+ const region=screen.getByRole('region',{name:'Campaigns'});
+ expect(within(region).getByText(pa.campaigns.agency.name)).toBeTruthy();
+ fireEvent.change(input,{target:{value:'Texas'}});
+ expect(within(region).queryByText(pa.campaigns.agency.name)).toBeNull();
+ expect(within(region).getByText(/No active or draft state campaigns match/)).toBeTruthy();
+ fireEvent.change(input,{target:{value:'hospice owners'}});
+ expect(within(region).getByText(pa.campaigns.agency.name)).toBeTruthy();
+ expect(calls.map(call=>call.operation)).toEqual(['launches']);
+});
+it('accepts the owner search handoff without a search term in the URL', async()=>{
+ api({launches:entry()});
+ render(<MemoryRouter initialEntries={[{pathname:'/admin/launches',state:{ownerSearch:'Texas'}}]}><StateLaunches/></MemoryRouter>);
+ const input=await screen.findByRole('searchbox',{name:/Find a state campaign/}) as HTMLInputElement;
+ expect(input.value).toBe('Texas');
+ expect(within(screen.getByRole('region',{name:'Campaigns'})).queryByText(pa.campaigns.agency.name)).toBeNull();
+});
