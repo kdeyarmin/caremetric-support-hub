@@ -24,6 +24,8 @@ import { linkTags, tagLinks, untagLinks } from '../links.mjs';
 // social-plan.9, social-ads.6 and social-reply.6 (2026-11-17, later): Intel's data is named by its source, never as public (`public_data`).
 // social-plan.10 and social-reply.7 (2026-11-19): Intel's call to action is its free county report, for every kind of organization; the
 // market review that asked for an agency's name or certification number was retired.
+// social-plan.11 (2026-11-29): Intel's readers are healthcare leaders across specialties, and the week's plan covers its five primary
+// marketing markets (home health, hospice, skilled nursing, personal care, assisted living) without a home-health default.
 export const planPromptVersion = 'social-plan.11';
 export const adPromptVersion = 'social-ads.7';
 export const replyPromptVersion = 'social-reply.7';
