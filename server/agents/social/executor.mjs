@@ -84,11 +84,14 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
     if (asset && !termsHold(asset)) throw failure('post_creative_outdated');
   };
   const currentArticle = async input => {
-    const destinations = intelArticleDestinations(input);
+    const destinations = new Set(intelArticleDestinations(input));
     const proof = input.intelArticleProof;
     if (proof !== undefined) {
       const inventory = await readIntelInventory({ fetchImpl, now: now() });
-      if (!validNativeArticleProof(proof, destinations, inventory)) throw failure('post_article_not_ready');
+      const actualArticles = intelArticleDestinations(input, { includeKnown: true });
+      if (!validNativeArticleProof(proof, actualArticles, inventory)) throw failure('post_article_not_ready');
+      // Static catalog entries keep their legacy behavior unless a native revision was approved.
+      for (const item of proof) destinations.add(item.url);
     }
     for (const url of destinations) {
       const revision = proof?.find(item => item.url === url)?.revision ?? null;

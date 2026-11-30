@@ -13,16 +13,16 @@ const product = 'caremetric-intel';
 const known = new Set(socialLinks(product).map(link => link.url));
 
 /** The independently published article destinations in a proposed post.
- * Existing reviewed product-page links retain their ordinary validation.
+ * Existing reviewed product-page links retain their ordinary validation unless explicitly included to bind native revisions.
  */
-export function intelArticleDestinations(input) {
+export function intelArticleDestinations(input, { includeKnown = false } = {}) {
   if (input?.product !== product) return [];
   const values = [input.link, ...(String(input.message ?? '').match(/\bhttps:\/\/[^\s<>"']+/g) ?? [])];
   return [...new Set(values.filter(value => typeof value === 'string').map(value => {
     const url = value.replace(/[.,;:!?)\]]+$/, '');
     const base = url.split('?')[0];
     return untaggedUrl(url, ownArticleUrl(product, base) ? [base] : []) ?? url;
-  }).filter(url => ownArticleUrl(product, url) && !known.has(url)))];
+  }).filter(url => ownArticleUrl(product, url) && (includeKnown || !known.has(url))))];
 }
 
 /** A 200 alone can be an SPA fallback. Require the canonical URL, visible

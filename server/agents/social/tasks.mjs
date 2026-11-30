@@ -311,7 +311,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     const linkable = product => [...socialLinks(product), ...(articles[product] ?? [])];
     const articleUrls = product => (articles[product] ?? []).map(item => item.url);
     const articleProof = input => {
-      const proof = nativeArticleProof(intelArticleDestinations(input), articles[input.product] ?? []);
+      const proof = nativeArticleProof(intelArticleDestinations(input, { includeKnown: true }), articles[input.product] ?? []);
       return proof.length ? { intelArticleProof: proof } : {};
     };
     const links = Object.fromEntries(offered.map(product => [product, linkable(product).map(({ id, label }) => ({ id, label }))]));
