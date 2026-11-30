@@ -411,6 +411,13 @@ an approved answer is not sent at all ([State launches](STATE_LAUNCHES.md)).
 Until it is declared, a bulk delivery that the email service refuses outright still stops claiming more and alerts the owner, but the
 messages it had already claimed are tried rather than put back ([Bulk email](BULK_EMAIL.md)).
 
+`20261130120100_intel_intro_renewal_notices_contract.sql` declares `billing.intel-intro-renewal-notices.v1` only after the send ledger
+`private.intel_intro_renewal_notices` has row level security and is closed to every role, and `private.intel_intro_renewal_due`,
+`private.intel_intro_renewal_begin` and `private.intel_intro_renewal_finish` are the Hub server's alone and require its connection, the
+first reads the billing mirror's subscriptions, the second the billing contact and the third audits each outcome. It fails closed. The Hub
+server emails an Intel customer that its introductory rate ends only when the feature is declared
+([Platform billing](PLATFORM_BILLING.md#intel-introductory-rate-notice)).
+
 `20261116120100_growth_report_views_contract.sql` declares `platform.agents.growth-report-views.v1` only after the settings, growth autonomy
 and roster features are declared, the `growth.report_views` setting exists, an activity event may be `report_viewed`, the read cursor has row
 level security and is closed to every role, `private.growth_report_views_cursor` and `private.growth_report_views_record` are executable by

@@ -523,7 +523,29 @@ customer is never billed twice. See [customer invitations](CUSTOMER_INVITATIONS.
 
 ## Current Founders Sale
 
-Eligible new paid CareBase and Train subscriptions automatically receive **75% off the first 12 paid months**, then regular renewal pricing. No code entry or assisted activation is needed. Checkout verifies the discount in its preview, session and receipt. Hub subscription creation applies it automatically; trial conversions apply it on the first paid invoice so the free trial does not consume the year. Eligibility, no stacking, one introductory year and exact public prices are checked server-side. See [pricing, exclusions and operational details](PRICING_RESEARCH_AND_FOUNDERS_SALE.md). Existing founding agreements retain their terms. Intel uses a separate fixed introductory offer, staged for release: monthly $99/$199/$499 then $129/$249/$599; annual $990/$1,990/$4,990 then $1,290/$2,490/$5,990. The introductory year begins at first paid service after the 30-day no-card trial. Existing agreements retain their original terms. Keep the release gate disabled until all provider and integration checks pass.
+Eligible new paid CareBase and Train subscriptions automatically receive **75% off the first 12 paid months**, then regular renewal pricing. No code entry or assisted activation is needed. Checkout verifies the discount in its preview, session and receipt. Hub subscription creation applies it automatically; trial conversions apply it on the first paid invoice so the free trial does not consume the year. Eligibility, no stacking, one introductory year and exact public prices are checked server-side. See [pricing, exclusions and operational details](PRICING_RESEARCH_AND_FOUNDERS_SALE.md). Existing founding agreements retain their terms. Intel uses a separate fixed introductory offer, released on 2026-11-30 (Settings → Billing → Intel first-year introductory rates): monthly $99/$199/$499 then $129/$249/$599; annual $990/$1,990/$4,990 then $1,290/$2,490/$5,990. The introductory year begins at first paid service after the 30-day no-card trial. Existing agreements retain their original terms; the six Team trials started before the release keep $199 a month. Each customer is emailed before the regular rate applies ([below](#intel-introductory-rate-notice)).
+
+## Intel introductory rate notice
+
+Intel's Terms promise: "We will tell you about a price increase at least 30 days before it applies." Since 2026-11-30 the Hub keeps it
+for the fixed introductory rate (`server/intel-renewal-notice.mjs`, `20261130120000_intel_intro_renewal_notices.sql`). Once an hour, from
+9:00 to 17:00 Eastern, it lists the live-mode Intel subscriptions, active or past due and not set to end, that still carry an introductory
+coupon (`cm_intel_intro_*`) and began about a year ago, and reads each one's recorded agreement (`hub_intel_intro_*` metadata) from Stripe.
+From 40 days before the regular rate applies (the agreement's end: the first paid service plus one year) it emails the subscription's
+billing contact, the Stripe customer's email, once. The email (Intel's look, from the support sender as "CareMetric Intel", replies to
+the support inbox) names the plan, the introductory rate, the regular rate and the day it starts, says additional marketers and add-ons
+keep their prices, and links Intel's Billing page to change or cancel the plan. It carries no unsubscribe link: it is a notice about the
+customer's own contract, sent even to an address that unsubscribed from lifecycle or marketing email, as an invitation is.
+
+`private.intel_intro_renewal_notices` records each send before it goes out, so a stopped server never sends twice. An outcome the
+provider could not confirm is never sent again; a refused one is tried again on later rounds, at most five times to one address. After
+that it is reported for review every round (below) until the billing contact's email is corrected in Stripe, which starts the attempts
+again, or the regular rate starts and the coupon comes off. While no email service is configured (Settings → Email) nothing is
+recorded against a customer: the round fails with `email_service_not_configured` instead. Every outcome is audited
+(`billing.intel.intro_renewal_notice`: the state, the regular rate's day and the days of notice given; never the address). A subscription
+whose plan, price, coupon or schedule no longer matches its agreement is not emailed: the round counts it for review, names it in the
+Hub's logs ("Intel renewal notices need review") and fails, so the owner is told after three rounds (background failure notices,
+`billing.intel_renewal_notices`). A notice sent with under 30 days left is counted `late` and logged. Nothing here is a setting.
 
 ## Intel trial signup
 
