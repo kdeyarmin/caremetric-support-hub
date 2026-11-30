@@ -269,10 +269,18 @@ export async function reconcileFixedIntroInvoice(live, invoiceId) {
     // Never remove another agreement's discount. A repeating coupon may expire
     // itself; explicit reconciliation prevents a delayed 13th discounted bill.
     if (invoice.status!=='draft' && applied) return hold(live,invoice,'Expired introductory coupon appears on a finalized renewal.');
-    if (active) await live.post('/v1/subscriptions/'+sub.id,{discounts:discounts(sub).filter(d=>couponOf(d)!==rate.coupon).map(d=>({discount:ref(d)})),
-      proration_behavior:'none'},{idempotencyKey:'hub-intel-intro-expire-sub-'+sub.id});
-    if (applied) await live.post('/v1/invoices/'+invoice.id,{discounts:discounts(invoice).filter(d=>couponOf(d)!==rate.coupon).map(d=>({discount:ref(d)}))},
-      {idempotencyKey:'hub-intel-intro-expire-invoice-'+invoice.id});
+    // A provider failure here must not leave the renewal draft free to finalize with the expired discount (Stripe
+    // finalizes a draft whose invoice.created never succeeded after 72 hours): hold it, as the conversion path does,
+    // and let the redelivered event remove the discount and release it. Seen in the isolated Sandbox acceptance run
+    // (November 30, 2026): both anniversary drafts kept the discount and auto-advance after a failed first attempt.
+    try {
+      if (active) await live.post('/v1/subscriptions/'+sub.id,{discounts:discounts(sub).filter(d=>couponOf(d)!==rate.coupon).map(d=>({discount:ref(d)})),
+        proration_behavior:'none'},{idempotencyKey:'hub-intel-intro-expire-sub-'+sub.id});
+      if (applied) await live.post('/v1/invoices/'+invoice.id,{discounts:discounts(invoice).filter(d=>couponOf(d)!==rate.coupon).map(d=>({discount:ref(d)}))},
+        {idempotencyKey:'hub-intel-intro-expire-invoice-'+invoice.id});
+    } catch {
+      return hold(live,invoice,'The expired introductory discount could not be removed before renewal.');
+    }
     invoice = await live.get('/v1/invoices/'+invoice.id,{expand:['discounts']});
     if (invoiceCoupon(invoice,rate)) return hold(live,invoice,'Introductory coupon did not expire.');
   }

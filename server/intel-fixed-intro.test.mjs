@@ -164,6 +164,25 @@ describe('Intel fixed introductory billing',()=>{
     expect(f.invoice.discounts).toEqual([{id:'di_other',coupon:'other'}]);
     expect(f.invoice.subtotal).toBe(24900);
   });
+  it('holds an anniversary draft when Stripe rejects the expiry, then removes the discount and releases it on retry',async()=>{
+    const f=fixture({start:end,periodEnd:seconds('2028-02-01T00:00:00Z'),applied:true}), original=f.live.post.getMockImplementation();
+    f.invoice.total=f.invoice.subtotal-5000;
+    f.live.post.mockImplementation(async(path,body,...args)=>{
+      if(path==='/v1/subscriptions/sub_test' && body.discounts)throw Error('provider failure');
+      return original(path,body,...args);
+    });
+    await expect(reconcileFixedIntroInvoice(f.live,f.invoice.id)).rejects.toThrow(/could not be removed before renewal/);
+    expect(f.invoice.auto_advance).toBe(false);
+    expect(f.invoice.metadata.hub_intel_intro_hold).toBe('held');
+    expect(f.invoice.discounts).toEqual([discount(f.rate)]);
+    f.live.post.mockImplementation(original);
+    await expect(reconcileFixedIntroInvoice(f.live,f.invoice.id)).resolves.toBe(true);
+    expect(f.sub.discounts).toEqual([]);
+    expect(f.invoice.discounts).toEqual([]);
+    expect(f.invoice.total).toBe(24900);
+    expect(f.invoice.auto_advance).toBe(true);
+    expect(f.invoice.metadata.hub_intel_intro_hold).toBe('');
+  });
   it('holds a draft that crosses the anniversary or bills an unexpected amount',async()=>{
     const f=fixture({start:seconds('2027-12-01T00:00:00Z'),periodEnd:seconds('2028-02-01T00:00:00Z'),applied:true});
     await expect(reconcileFixedIntroInvoice(f.live,f.invoice.id)).rejects.toThrow(/anniversary/);
