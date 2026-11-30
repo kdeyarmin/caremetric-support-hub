@@ -322,6 +322,30 @@ function TeamLink() {
   return useInRouterContext() ? <Link className="button button-secondary" to="/admin/team">AI team</Link> : <a className="button button-secondary" href="/admin/team">AI team</a>;
 }
 
+function ReplacementImport({client,busy,change}:{client:CreativeClient;busy:string;change:Change}) {
+  const [file,setFile]=useState<File|null>(null);
+  const [attested,setAttested]=useState(false);
+  const fileInput=useRef<HTMLInputElement>(null);
+  if (!client.importReplacementDrafts) return null;
+  const submit=async()=>{
+    if (!file || !attested || busy) return;
+    const ok=await change("replacement-import",async()=>{
+      if(file.size>8000000) throw new TeamApiError(400,"Choose a replacement package under 8 MB.");
+      const data:unknown=JSON.parse(await file.text());
+      if(!data || typeof data!=="object" || !("assets" in data)) throw new TeamApiError(400,"Invalid replacement package.");
+      await client.importReplacementDrafts!({assets:data.assets,attested:true});
+    },"Replacement artwork staged for manual review. Nothing has been approved or published.");
+    if(ok){setFile(null);setAttested(false);if(fileInput.current)fileInput.current.value="";}
+  };
+  return <section className="panel" aria-labelledby="replacement-import-title">
+    <h2 id="replacement-import-title">Import finished replacement ads</h2>
+    <p>Choose the prepared Intel replacement JSON package. The artwork is preserved and sent for manual review; original ads are not changed.</p>
+    <label>Replacement package <input ref={fileInput} type="file" accept=".json,application/json" disabled={Boolean(busy)} onChange={e=>setFile(e.target.files?.[0]??null)} /></label>
+    <label><input type="checkbox" checked={attested} disabled={Boolean(busy)} onChange={e=>setAttested(e.target.checked)} /> I confirm the artwork contains no patient, resident or personal information.</label>
+    <button type="button" className="button button-secondary" disabled={!file||!attested||Boolean(busy)} onClick={()=>void submit()}>{busy==="replacement-import"?"Staging…":"Stage for review"}</button>
+  </section>;
+}
+
 export function Creative({ client = creativeClient }: { client?: CreativeClient }) {
   const [filter, setFilter] = useState<StudioFilter>({ product: null, platform: null, status: null, offset: 0, limit: pageSize });
   const [refresh, setRefresh] = useState(0);
@@ -458,6 +482,7 @@ export function Creative({ client = creativeClient }: { client?: CreativeClient 
         <button type="button" className="button button-secondary button-small" disabled={filter.offset + pageSize >= shown.total} onClick={() => setFilter(previous => ({ ...previous, offset: previous.offset + pageSize }))}>Older</button>
       </div>}
       <BriefForm client={client} busy={busy} change={change} />
+      <ReplacementImport client={client} busy={busy} change={change} />
       <VideoUpload client={client} busy={busy} change={change} />
       <section className="panel" aria-labelledby="creative-learnings-title"><div className="admin-section-title"><div><h2 id="creative-learnings-title">What the results say</h2><p>From the weekly report: ad results and website leads joined to each asset by utm_content.</p></div></div><Learnings learnings={shown.learnings} /></section>
       <section className="panel" aria-labelledby="creative-briefs-title"><div className="admin-section-title"><div><h2 id="creative-briefs-title">Recent briefs</h2><p>From the weekly social plan, the Marketing Manager, your own briefs, refreshes of winners and your change requests.</p></div></div><Briefs briefs={shown.briefs} /></section>

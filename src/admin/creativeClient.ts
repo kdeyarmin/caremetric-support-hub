@@ -42,6 +42,8 @@ export interface CreativeClient {
   decide(input: { actionId: string; decision: "approve" | "reject"; note?: string }): Promise<Decision>;
   /** The owner's own finished video, sent as the raw MP4; it becomes approved creative for each chosen placement. */
   uploadVideo(input: { product: CreativeProduct; placements: string[]; label: string; attested: boolean; requestKey: string; file: File }): Promise<UploadResult>;
+  /** A finished replacement package, staged for separate manual review. */
+  importReplacementDrafts?(input: unknown): Promise<{assets: Array<{id:string; originalAssetId:string; already:boolean; status:string}>}>;
   /** A picked video's size and length, as the browser reads them (the server reads them again from the file). */
   videoInfo(file: File): Promise<{ width: number; height: number; durationSeconds: number }>;
 }
@@ -69,6 +71,7 @@ export const creativeClient: CreativeClient = {
     }
     return uploadResultSchema.parse(data);
   },
+  importReplacementDrafts: input => post("replacementDrafts",input,z.object({assets:z.array(z.object({id:z.string().uuid(),originalAssetId:z.string().uuid(),already:z.boolean(),status:z.string()}))})),
   videoInfo: file => new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement("video");

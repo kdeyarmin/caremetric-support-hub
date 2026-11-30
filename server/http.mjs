@@ -12,6 +12,7 @@ import { chatCookie } from './communications.mjs';
 import { bulkEmailActions } from './bulk-email.mjs';
 import { agentAdminActions } from './agents/admin.mjs';
 import { creativeAdminActions, videoUploadLimit } from './agents/creative/admin.mjs';
+import { replacementImportLimit } from './agents/creative/replacement-import.mjs';
 import { welcomePagePolicy, welcomePageReferrerPolicy } from './customer-invitations.mjs';
 import { EMAIL_IMAGE_ORIGIN } from './email-layout.mjs';
 
@@ -73,7 +74,7 @@ export function reviewedDatabaseError(error) {
   const message=error.message.split('\n')[0].trim().slice(0,500);
   return message?{status:databaseStatus[error.code],message}:null;
 }
-const largeUploads=new Set(['/api/admin/creative/video','/api/admin/learning-media-import','/api/admin/packages']);
+const largeUploads=new Set(['/api/admin/creative/replacementDrafts','/api/admin/creative/video','/api/admin/learning-media-import','/api/admin/packages']);
 export const privateHubMessage='This Hub is private. Only its owner can sign in.';
 /**
  * `owner.allows(sessionToken)` makes the Hub private to its owner: a session that fails it is
@@ -484,7 +485,7 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
           if(url.search) throw new HttpError(400,'Creative query parameters are not supported.');
           const action=path.slice('/api/admin/creative/'.length);
           if(!creativeAdminActions.has(action) || req.method!=='POST') throw new HttpError(404,'Creative resource unavailable.');
-          return json(await creative.admin[action](session,await jsonBody(req,action==='brandFile'?7_500_000:32768)));
+          return json(await creative.admin[action](session,await jsonBody(req,action==='replacementDrafts'?replacementImportLimit:action==='brandFile'?7_500_000:32768)));
         }
         // The owner's lead status change; the Leads screen reads through the RPC allowlist (list_leads).
         if(path.startsWith('/api/admin/leads/')) {

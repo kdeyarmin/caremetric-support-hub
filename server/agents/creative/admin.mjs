@@ -12,8 +12,9 @@ import { offerCodes } from './offers.mjs';
 import { mp4Info } from './mp4.mjs';
 import { placements as allPlacements, platforms, uploadPlacements, validateAsset } from './specs.mjs';
 import { themeSummaries } from './themes.mjs';
+import { validateReplacementImport } from './replacement-import.mjs';
 
-export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief']);
+export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts']);
 /** An uploaded video is stored in the database (private.creative_files), which keeps files of at most 60 MB. */
 export const videoUploadLimit = 62_914_560;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -134,6 +135,15 @@ export function creativeAdmin({ pool, kick = null, session = (token, work) => wi
         if (!checked.ok) throw new HttpError(400, checked.errors[0].message);
       }
       return query(token, 'hub.add_creative_video', [product, chosen, label, bytes, info.durationSeconds, info.width, info.height, true, input.requestKey]);
+    },
+
+    /** Import rendered replacements into the normal manual-review queue; never approve or regenerate. */
+    async replacementDrafts(token, input) {
+      // Authorize the gallery read first, then check copy against the current product kit.
+      const studio = await query(token, 'hub.get_creative_studio', [JSON.stringify({product:'caremetric-intel',limit:1})]);
+      const kit = studio.brandKits?.find(item => item.product === 'caremetric-intel') ?? {};
+      const rows = validateReplacementImport(input,kit);
+      return query(token,'hub.stage_creative_replacements',[JSON.stringify(rows),true]);
     },
 
     async removeBrandFile(token, input) {
