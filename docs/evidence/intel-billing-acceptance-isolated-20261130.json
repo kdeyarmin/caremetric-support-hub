@@ -1,0 +1,387 @@
+{
+ "run_id": "accept1129fa3d28",
+ "generated_at": "2026-11-30",
+ "sandbox_account": "acct_1UVIE766OwFQY1wC",
+ "livemode": false,
+ "builds": {
+  "intel": {
+   "commit": "b8739febcf9daeedb7bac7e4058dec2df09bd624",
+   "railway_deployment": "f5b7746d-85de-48f8-ba20-0c2b8ec9a247",
+   "origin": "https://intel-accept-billing-sandbox.up.railway.app"
+  },
+  "intel_local_supplementary": {
+   "commit": "6effd32df5d51f81230c7f5e696eec09c09240d2",
+   "note": "local development runtime, first no-card persona"
+  },
+  "hub_billing_code": "a307f0afdec8affa86a58678a87f0464840fc90b (merged #338; unchanged on main 9c544ab)",
+  "hub_harness": "caremetric-support-hub claude/caremetric-billing-pr-648-rivxn8 @ 0133763 (draft #351, test only)"
+ },
+ "webhook_endpoint": {
+  "id": "we_1UhHtf66OwFQY1wCA7fbldw1",
+  "url": "https://billing-webhook-relay-billing-sandbox.up.railway.app/api/webhooks/stripe",
+  "api_version": "2026-02-25.clover",
+  "events": 23
+ },
+ "deliveries": {
+  "stripe_signed_webhooks": 173,
+  "by_status": {
+   "400": 1,
+   "200": 167,
+   "409": 3,
+   "503": 2
+  },
+  "event_types": {
+   "invoice.created": 30,
+   "customer.created": 5,
+   "customer.updated": 8,
+   "customer.subscription.created": 5,
+   "invoice.finalized": 22,
+   "invoice.paid": 22,
+   "invoice.payment_succeeded": 22,
+   "customer.subscription.trial_will_end": 5,
+   "customer.subscription.deleted": 2,
+   "customer.subscription.updated": 20,
+   "invoice.updated": 27,
+   "customer.discount.created": 3,
+   "customer.discount.deleted": 2
+  },
+  "unsigned_or_forged_refused": 1,
+  "app_requests": {
+   "/api/apps/entitlements 200": 24,
+   "/api/apps/entitlements 401": 1,
+   "/api/apps/trials 200": 8,
+   "/api/apps/portal 400": 1,
+   "/api/apps/entitlements 400": 1,
+   "/api/apps/billing 200": 4,
+   "/api/apps/portal 200": 8,
+   "/api/apps/addons 200": 1
+  }
+ },
+ "duplicates": [
+  {
+   "event": "evt_1UhIVW66OwFQY1wCgKBfrBoo",
+   "deliveries": [
+    {
+     "at": "2026-11-30T00:31:53.794Z",
+     "status": 409,
+     "outcome": {
+      "error": "Introductory discount could not be reconciled before payment."
+     }
+    },
+    {
+     "at": "2026-11-30T00:34:51.948Z",
+     "status": 200,
+     "outcome": {
+      "received": true
+     }
+    },
+    {
+     "at": "2026-11-30T00:38:24.349Z",
+     "status": 200,
+     "outcome": {
+      "received": true,
+      "duplicate": true
+     }
+    }
+   ]
+  },
+  {
+   "event": "evt_1UhIVX66OwFQY1wCEqMk5DKF",
+   "deliveries": [
+    {
+     "at": "2026-11-30T00:31:54.647Z",
+     "status": 409,
+     "outcome": {
+      "error": "Introductory discount could not be reconciled before payment."
+     }
+    },
+    {
+     "at": "2026-11-30T00:34:52.180Z",
+     "status": 200,
+     "outcome": {
+      "received": true
+     }
+    },
+    {
+     "at": "2026-11-30T00:38:24.361Z",
+     "status": 200,
+     "outcome": {
+      "received": true,
+      "duplicate": true
+     }
+    }
+   ]
+  }
+ ],
+ "personas": {
+  "clockprobe2": {
+   "clock": "clock_1UhIFC66OwFQY1wCzslrvYcC",
+   "customer": "cus_Vijik1Tub1Y5IM",
+   "subscription": "sub_1UhIFE66OwFQY1wCEoIBKqtw",
+   "final_status": "active",
+   "invoices": [
+    {
+     "id": "in_1UhIFE66OwFQY1wC211o4PJ9",
+     "reason": "subscription_create",
+     "status": "paid",
+     "period_start": "2026-11-30T00:14:58.000Z",
+     "subtotal": 0,
+     "discount": 0,
+     "total": 0,
+     "paid": 0
+    },
+    {
+     "id": "in_1UhIVU66OwFQY1wCPzre9h8x",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2026-12-30T00:14:58.000Z",
+     "subtotal": 12900,
+     "discount": 3000,
+     "total": 9900,
+     "paid": 9900
+    }
+   ],
+   "intel_final": {
+    "status": "active",
+    "plan_code": "starter",
+    "subscription_status": "active",
+    "current_period_end": "2027-01-30T00:14:58.000Z"
+   }
+  },
+  "clockteamm": {
+   "clock": "clock_1UhISN66OwFQY1wC6p8A6P0R",
+   "customer": "cus_VijwzdnPdG4hCW",
+   "subscription": "sub_1UhISP66OwFQY1wCo9URny9R",
+   "final_status": "active",
+   "invoices": [
+    {
+     "id": "in_1UhISP66OwFQY1wCc16PByU2",
+     "reason": "subscription_create",
+     "status": "paid",
+     "period_start": "2026-11-30T00:28:35.000Z",
+     "subtotal": 0,
+     "discount": 0,
+     "total": 0,
+     "paid": 0
+    },
+    {
+     "id": "in_1UhIVV66OwFQY1wCr08LQaxb",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2026-12-30T00:28:35.000Z",
+     "subtotal": 24900,
+     "discount": 5000,
+     "total": 19900,
+     "paid": 19900
+    },
+    {
+     "id": "in_1UhIeO66OwFQY1wCmeXQdOo8",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-01-30T00:28:35.000Z",
+     "subtotal": 24900,
+     "discount": 5000,
+     "total": 19900,
+     "paid": 19900
+    },
+    {
+     "id": "in_1UhIek66OwFQY1wCPE3p0A5y",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-02-28T00:28:35.000Z",
+     "subtotal": 24900,
+     "discount": 5000,
+     "total": 19900,
+     "paid": 19900
+    },
+    {
+     "id": "in_1UhIew66OwFQY1wCWl867jb2",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-03-30T00:28:35.000Z",
+     "subtotal": 24900,
+     "discount": 5000,
+     "total": 19900,
+     "paid": 19900
+    },
+    {
+     "id": "in_1UhIfP66OwFQY1wCxfer9AN3",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-04-30T00:28:35.000Z",
+     "subtotal": 24900,
+     "discount": 5000,
+     "total": 19900,
+     "paid": 19900
+    },
+    {
+     "id": "in_1UhIfd66OwFQY1wC1wQVL2vk",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-05-30T00:28:35.000Z",
+     "subtotal": 24900,
+     "discount": 5000,
+     "total": 19900,
+     "paid": 19900
+    },
+    {
+     "id": "in_1UhIg466OwFQY1wCyZJi84W0",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-06-30T00:28:35.000Z",
+     "subtotal": 24900,
+     "discount": 5000,
+     "total": 19900,
+     "paid": 19900
+    },
+    {
+     "id": "in_1UhIgF66OwFQY1wCbUCcCrQQ",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-07-30T00:28:35.000Z",
+     "subtotal": 24900,
+     "discount": 5000,
+     "total": 19900,
+     "paid": 19900
+    },
+    {
+     "id": "in_1UhIgc66OwFQY1wCmryk3bqO",
+     "reason": "subscription_update",
+     "status": "paid",
+     "period_start": "2027-08-07T02:28:35.000Z",
+     "subtotal": 2144,
+     "discount": 0,
+     "total": 2144,
+     "paid": 2144
+    },
+    {
+     "id": "in_1UhIhG66OwFQY1wCTzl2ITQc",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-08-30T00:28:35.000Z",
+     "subtotal": 27800,
+     "discount": 5000,
+     "total": 22800,
+     "paid": 22800
+    },
+    {
+     "id": "in_1UhIhT66OwFQY1wCQBAuuhUO",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-09-30T00:28:35.000Z",
+     "subtotal": 27800,
+     "discount": 5000,
+     "total": 22800,
+     "paid": 22800
+    },
+    {
+     "id": "in_1UhIhv66OwFQY1wC9ILNCdUv",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-10-30T00:28:35.000Z",
+     "subtotal": 27800,
+     "discount": 5000,
+     "total": 22800,
+     "paid": 22800
+    },
+    {
+     "id": "in_1UhIiK66OwFQY1wCxtvNSfwb",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-11-30T00:28:35.000Z",
+     "subtotal": 27800,
+     "discount": 5000,
+     "total": 22800,
+     "paid": 22800
+    },
+    {
+     "id": "in_1UhIik66OwFQY1wCOqeEdp62",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-12-30T00:28:35.000Z",
+     "subtotal": 27800,
+     "discount": 0,
+     "total": 27800,
+     "paid": 27800
+    }
+   ],
+   "intel_final": {
+    "status": "active",
+    "plan_code": "growth",
+    "subscription_status": "active",
+    "current_period_end": "2027-08-30T00:28:35.000Z"
+   }
+  },
+  "clockproannual": {
+   "clock": "clock_1UhISl66OwFQY1wChqCsn5fi",
+   "customer": "cus_VijwYaGg5sjsTv",
+   "subscription": "sub_1UhISm66OwFQY1wCn2Mb3H8E",
+   "final_status": "active",
+   "invoices": [
+    {
+     "id": "in_1UhISn66OwFQY1wC4LQTeFY0",
+     "reason": "subscription_create",
+     "status": "paid",
+     "period_start": "2026-11-30T00:28:59.000Z",
+     "subtotal": 0,
+     "discount": 0,
+     "total": 0,
+     "paid": 0
+    },
+    {
+     "id": "in_1UhIVW66OwFQY1wClUDdtWpl",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2026-12-30T00:28:59.000Z",
+     "subtotal": 599000,
+     "discount": 100000,
+     "total": 499000,
+     "paid": 499000
+    },
+    {
+     "id": "in_1UhIdk66OwFQY1wCrBQE1hj0",
+     "reason": "subscription_cycle",
+     "status": "paid",
+     "period_start": "2027-12-30T00:28:59.000Z",
+     "subtotal": 599000,
+     "discount": 0,
+     "total": 599000,
+     "paid": 599000
+    }
+   ],
+   "intel_final": {
+    "status": "active",
+    "plan_code": "pro",
+    "subscription_status": "active",
+    "current_period_end": "2027-12-30T00:28:59.000Z"
+   }
+  },
+  "clocknocard": {
+   "clock": "clock_1UhISZ66OwFQY1wCz4CXoklz",
+   "customer": "cus_VijwT5gM25vRlE",
+   "subscription": "sub_1UhISb66OwFQY1wCKew96vgE",
+   "final_status": "canceled",
+   "invoices": [
+    {
+     "id": "in_1UhISb66OwFQY1wCTrm6yCzB",
+     "reason": "subscription_create",
+     "status": "paid",
+     "period_start": "2026-11-30T00:28:47.000Z",
+     "subtotal": 0,
+     "discount": 0,
+     "total": 0,
+     "paid": 0
+    }
+   ],
+   "intel_final": {
+    "status": "canceled",
+    "plan_code": "trial",
+    "subscription_status": "none",
+    "current_period_end": null
+   }
+  },
+  "clockteam": {
+   "clock": "clock_1UhHvy66OwFQY1wCCcUfKxYd"
+  }
+ }
+}
