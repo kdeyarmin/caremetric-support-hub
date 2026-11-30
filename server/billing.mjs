@@ -106,7 +106,7 @@ function asHttpError(error) {
 export function platformBilling({ pool, secretKey, webhookSecrets = [], accountId = STRIPE_ACCOUNT_ID, portalConfiguration,
   publicOrigin, fetchImpl = fetch, apiBase, now = () => Date.now(), log = console, authorizeCustomerBilling, customerPurchasingEnabled = false, features = new Set(),
   // A Checkout session an owner's invitation started (customer-invitations.mjs): its events record the paid plan on the invitation.
-  onInvitationCheckout = null, intelFixedIntroEnabled = () => process.env.INTEL_FIXED_INTRO_ENABLED === 'true' }) {
+  onInvitationCheckout = null, intelFixedIntroEnabled = () => false }) {
   // The customer portal configuration (Settings → Billing); `portalConfiguration` may be a function, read on each use.
   const portal = () => { const value = live(portalConfiguration); return typeof value === 'string' && /^bpc_[A-Za-z0-9]+$/.test(value) ? value : undefined; };
   const client = stripeClient({ secretKey, fetchImpl, ...(apiBase ? { apiBase } : {}) });
