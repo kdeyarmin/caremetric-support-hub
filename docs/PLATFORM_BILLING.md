@@ -540,7 +540,8 @@ customer's own contract, sent even to an address that unsubscribed from lifecycl
 `private.intel_intro_renewal_notices` records each send before it goes out, so a stopped server never sends twice. An outcome the
 provider could not confirm is never sent again; a refused one is tried again on later rounds, at most five times to one address. After
 that it is reported for review every round (below) until the billing contact's email is corrected in Stripe, which starts the attempts
-again, or the regular rate starts and the coupon comes off. Every outcome is audited
+again, or the regular rate starts and the coupon comes off. While no email service is configured (Settings → Email) nothing is
+recorded against a customer: the round fails with `email_service_not_configured` instead. Every outcome is audited
 (`billing.intel.intro_renewal_notice`: the state, the regular rate's day and the days of notice given; never the address). A subscription
 whose plan, price, coupon or schedule no longer matches its agreement is not emailed: the round counts it for review, names it in the
 Hub's logs ("Intel renewal notices need review") and fails, so the owner is told after three rounds (background failure notices,

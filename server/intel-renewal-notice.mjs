@@ -140,7 +140,7 @@ export function intelRenewalNotices({ store, stripe, mail, features = null, now 
       if (skip) return { skipped: skip };
       const at = now();
       running = true;
-      const counts = { due: 0, sent: 0, failed: 0, unknown: 0, late: 0, review: 0, wait: 0, skip: 0, recorded: 0, errors: 0 };
+      const counts = { due: 0, sent: 0, failed: 0, unknown: 0, late: 0, review: 0, wait: 0, skip: 0, recorded: 0, errors: 0, unconfigured: 0 };
       const reviews = [];
       try {
         const due = [];
@@ -165,6 +165,9 @@ export function intelRenewalNotices({ store, stripe, mail, features = null, now 
               if (decision.result === 'review') reviews.push(`${subscription}: ${decision.reason}`);
               continue;
             }
+            // With no email service configured the sender answers `failed` without asking any: recording that would spend the
+            // customer's attempts on the Hub's own setup (Codex review of #358). Nothing is recorded; the round fails instead.
+            if (mail.configured === false) { counts.unconfigured++; reviews.push(`${subscription}: email_not_configured`); continue; }
             const begun = await store.begin(subscription, decision.offer.end);
             if (begun?.state === 'recorded') { counts.recorded++; continue; }
             if (begun?.state !== 'ready') { counts.review++; reviews.push(`${subscription}: ${begun?.state ?? 'not_recorded'}`); continue; }

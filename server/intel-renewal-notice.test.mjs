@@ -161,6 +161,14 @@ describe('a round of notices', () => {
     expect(threw.log.warn).toHaveBeenCalledWith(expect.stringContaining('could not confirm delivery'));
   });
 
+  it('spends no customer attempt while no email service is configured, and fails the round instead', async () => {
+    const { job, store, mail } = setup();
+    Object.defineProperty(mail, 'configured', { value: false });
+    expect(await job.tick()).toMatchObject({ unconfigured: 1, sent: 0, failed: 0 });
+    expect(store.begin).not.toHaveBeenCalled();
+    expect(mail.send).not.toHaveBeenCalled();
+  });
+
   it('counts a notice sent with under 30 days left as late, and logs it', async () => {
     const { job, log } = setup({ now: (end - 20 * DAY) * 1000 });
     expect(await job.tick()).toMatchObject({ sent: 1, late: 1 });
