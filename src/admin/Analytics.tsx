@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity, Download, RefreshCw } from "lucide-react";
 import { Loading, ReadFailure } from "./AdminReads";
+import { FinancialAnalytics } from "./FinancialAnalytics";
 import { useAdminRead } from "./useAdminRead";
 import { timeLabel } from "./readState";
 import { loadAnalytics, type AnalyticsData, type AnalyticsPeriod, type AnalyticsProduct } from "./analyticsClient";
@@ -106,6 +107,10 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
   </>;
 }
 export function Analytics() {
+  const [tab, setTab] = useState<"growth" | "finance">("growth");
+  return <><div className="panel analytics-filters" role="group" aria-label="Analytics view"><button type="button" className="button button-secondary" aria-pressed={tab === "growth"} onClick={() => setTab("growth")}>Growth &amp; operations</button><button type="button" className="button button-secondary" aria-pressed={tab === "finance"} onClick={() => setTab("finance")}>Financial performance</button></div>{tab === "finance" ? <FinancialAnalytics /> : <GrowthAnalytics />}</>;
+}
+function GrowthAnalytics() {
   const [period, setPeriod] = useState<AnalyticsPeriod>("month");
   const [scope, setScope] = useState<ProductScope>("all");
   const [revision, setRevision] = useState(0);
