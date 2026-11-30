@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {allocate,monthlyReport,defaultProducts,requiredFamilies} from './model.mjs';
+import {allocate,monthlyReport,defaultProducts,requiredFamilies,yearToDate} from './model.mjs';
 import {financialDashboard,financeMonths} from './index.mjs';
 import {stripeLedgerControls} from './stripe-ledger.mjs';
 import {agentAdmin} from '../admin.mjs';
@@ -45,6 +45,8 @@ describe('monthly owner finance',()=>{
     const result=report(all([row('a','collection',1000)],[row('b','expense',400,{shared:1})]));
     expect(result.portfolio.operatingResult).toBe(600);
     expect(result.products['caremetric-intel'].operatingResult).toBeNull();
+    expect(result.products['caremetric-intel'].netCollected).toBe(1000);
+    expect(result.products['caremetric-intel'].operatingExpenses).toBeNull();
     expect(result.products.shared.observed.expense).toBe(400);
   });
   it('excludes affirmatively verified unrelated expenses without omitting them from invoice controls',()=>{
@@ -79,6 +81,23 @@ describe('monthly owner finance',()=>{
     query.mockRejectedValueOnce(Object.assign(new Error('forbidden'),{code:'42501'}));
     await expect(admin.financialAnalytics('token',{month:'2026-10',count:1})).rejects.toBeTruthy();
     expect(financialAnalytics).toHaveBeenCalledTimes(1);
+  });
+  it('withholds YTD for omitted months and weights margins by revenue',()=>{
+    const monthly=(month,revenue,expense)=>({month,portfolio:{netCollected:revenue,operatingExpenses:expense},products:{}});
+    const reports=[monthly('2026-01',100,80),monthly('2026-02',900,180)];
+    expect(yearToDate(reports,'2026-02').portfolio).toMatchObject({netCollected:1000,operatingExpenses:260,operatingResult:740,operatingMarginPct:74});
+    expect(yearToDate(reports.slice(1),'2026-02').portfolio.netCollected).toBeNull();
+    expect(yearToDate([reports[0],monthly('2026-02',900,null)],'2026-02').portfolio.operatingMarginPct).toBeNull();
+  });
+  it('requires actual Stripe controls when live audit is selected, with no fallback on mismatch',async()=>{
+    const livePolicy={...policy,sources:policy.sources.map(s=>s.family==='stripe'?{...s,verification:'live_ledger'}:s)};
+    const ledgerControls={'usd:charge':{count:1,gross:100,fee:0,net:100}};
+    const stripe={...receipt('stripe',[row('a','collection',100)]),ledgerControls,ledgerControlReceipt:'independent-stripe'};
+    const read=async()=>({policy:livePolicy,receipts:[stripe,...all().filter(s=>s.source!=='stripe')]});
+    const audit=vi.fn(async()=>({account:stripe.account,start:w.start,end:w.end,complete:true,controls:ledgerControls}));
+    expect((await financialDashboard({read,now,audit})('2026-10',1)).reports[0].portfolio.netCollected).toBe(100);
+    expect((await financialDashboard({read,now,audit:null,stripeKey:null})('2026-10',1)).reports[0].portfolio.netCollected).toBeNull();
+    expect((await financialDashboard({read,now,audit:async()=>({account:stripe.account,start:w.start,end:w.end,complete:true,controls:{}})})('2026-10',1)).reports[0].portfolio.netCollected).toBeNull();
   });
   it('reads Stripe with GET only, no payout/customer details returned; refuses general and wrong-account keys',async()=>{
     const fetchImpl=vi.fn(async url=>({ok:true,json:async()=>url.pathname==='/v1/account'?{id:'acct_1SinLKB06O2UFlNz'}:{object:'list',has_more:false,data:[{id:'txn_abc',created:Date.parse(w.start)/1000,amount:1000,fee:30,net:970,currency:'usd',reporting_category:'charge',source:'private_customer'}]}}));

@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { appServer } from './http.mjs';
 
 const origin = 'https://support-hub-web-production.up.railway.app';
-const agents = Object.fromEntries(['overview', 'status', 'autonomy', 'budget', 'decide', 'run', 'cancel', 'waiting', 'step', 'email', 'offer', 'addOffer'].map(name => [name, vi.fn(async () => ({ ok: name }))]));
+const agents = Object.fromEntries(['overview', 'status', 'autonomy', 'budget', 'decide', 'run', 'cancel', 'waiting', 'step', 'email', 'offer', 'addOffer', 'financialAnalytics'].map(name => [name, vi.fn(async () => ({ ok: name }))]));
 const health = vi.fn(async () => undefined);
 const sessionToken = 'a'.repeat(43);
 let server, base;
@@ -56,6 +56,15 @@ describe('AI team routes', () => {
     expect(agents.status).toHaveBeenCalledWith(sessionToken, { key: 'platform_engineer', status: 'active', expectedUpdatedAt: '2026-11-02T12:00:00.123456+00:00' });
   });
 
+  it('serves the financial read only through the same-origin POST route with no-store',async()=>{
+    const body={month:'2026-10',count:12};
+    const response=await post('/api/admin/team/financialAnalytics',body,{Cookie:`__Host-caremetric_session=${sessionToken}`});
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(agents.financialAnalytics).toHaveBeenCalledWith(sessionToken,body);
+    expect((await fetch(base+'/api/admin/team/financialAnalytics')).status).toBe(404);
+    expect((await post('/api/admin/team/financialAnalytics',body,{Origin:'https://attacker.test'})).status).toBe(403);
+  });
   it('serves each allowlisted action and no other', async () => {
     for (const name of Object.keys(agents)) expect((await post(`/api/admin/team/${name}`)).status, name).toBe(200);
     for (const path of ['/api/admin/team/delete', '/api/admin/team/', '/api/admin/team/overview/extra', '/api/admin/team/__proto__']) expect((await post(path)).status, path).toBe(404);

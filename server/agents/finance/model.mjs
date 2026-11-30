@@ -12,8 +12,9 @@ const validProduct = key => typeof key === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)
 const validProducts = list => Array.isArray(list) && list.length > 0 && list.length <= 100 && list.every(validProduct) && new Set(list).size === list.length;
 export function allocate(minor, weights, products) {
   money(minor);
-  if (!weights || Object.keys(weights).length === 0) return {unallocated:minor};
+  if (weights == null) return {unallocated:minor};
   if (typeof weights !== 'object' || Array.isArray(weights)) throw Error('invalid_allocation');
+  if (Object.keys(weights).length === 0) return {unallocated:minor};
   const entries=Object.entries(weights);
   if (!entries.every(([key,value])=>[...products,...buckets].includes(key)&&Number.isSafeInteger(value)&&value>0)) throw Error('invalid_allocation');
   const total=entries.reduce((a,[,v])=>a+BigInt(v),0n);
@@ -92,14 +93,34 @@ export function monthlyReport({window,policy:given,receipts=[]}) {
   const approved=configured&&policy.approved===true&&id(policy.approvalReceipt);
   const complete=domain=>!window.empty&&approved&&!unknown&&coverage.some(c=>(c.domain===domain||c.domain==='both')&&c.state==='verified')&&coverage.filter(c=>c.domain===domain||c.domain==='both').every(c=>['verified','not_applicable'].includes(c.state));
   const revenueComplete=complete('revenue'),expenseComplete=complete('expense');
-  const allocationComplete=!Array.from(candidates.values()).some(r=>Object.entries(r.allocation).some(([k,v])=>buckets.includes(k)&&v!==0));
+  const unassigned=r=>Object.entries(r.allocation).some(([k,v])=>buckets.includes(k)&&v!==0);
+  const revenueAllocated=!Array.from(candidates.values()).some(r=>r.kind!=='expense'&&unassigned(r));
+  const expensesAllocated=!Array.from(candidates.values()).some(r=>r.kind==='expense'&&unassigned(r));
+  const allocationComplete=revenueAllocated&&expensesAllocated;
   for(const kind of kinds)if(keys.reduce((a,k)=>add(a,byProduct[k][kind]),0)!==totals[kind])throw Error('allocation_invariant');
   for(const cat of categories)if(keys.reduce((a,k)=>add(a,byProduct[k].byCategory[cat]),0)!==totals.byCategory[cat])throw Error('allocation_invariant');
-  const observed=candidates.size>0;
-  const summary=(row,allocated)=>{
+  const assigned=new Set(Array.from(candidates.values()).flatMap(r=>Object.keys(r.allocation)));
+  const summary=(row,allocatedRevenue,allocatedExpenses,observed)=>{
     const net=add(add(row.collection,-row.customer_return),-row.tax),result=add(net,-row.expense);
-    const ready=revenueComplete&&expenseComplete&&allocated;
-    return {observed:observed?{...row,netCollected:net,operatingResult:result}:null,netCollected:revenueComplete&&allocated?net:null,operatingExpenses:expenseComplete&&allocated?row.expense:null,operatingResult:ready?result:null,operatingMarginPct:ready&&net>0?result/net*100:null,burn:ready?Math.max(0,-result):null};
+    const revenueReady=revenueComplete&&allocatedRevenue,expenseReady=expenseComplete&&allocatedExpenses;
+    const ready=revenueReady&&expenseReady;
+    return {observed:observed?{...row,netCollected:net,operatingResult:result}:null,netCollected:revenueReady?net:null,operatingExpenses:expenseReady?row.expense:null,operatingResult:ready?result:null,operatingMarginPct:ready&&net>0?result/net*100:null,burn:ready?Math.max(0,-result):null};
   };
-  return {...window,currency:'USD',policyVersion:policy.version,policyApproved:approved,coverage,revenueComplete,expenseComplete,allocationComplete,portfolio:summary(totals,true),products:Object.fromEntries(keys.map(k=>[k,summary(byProduct[k],allocationComplete&&!buckets.includes(k))]))};
+  return {...window,currency:'USD',policyVersion:policy.version,policyApproved:approved,coverage,revenueComplete,expenseComplete,allocationComplete,portfolio:summary(totals,true,true,candidates.size>0),products:Object.fromEntries(keys.map(k=>[k,summary(byProduct[k],revenueAllocated&&!buckets.includes(k),expensesAllocated&&!buckets.includes(k),assigned.has(k))]))};
+}
+
+// Year-to-date uses calendar months January through the selected month, never a rolling year or mean of margins.
+export function yearToDate(reports,month){
+  const year=month.slice(0,4), expected=Number(month.slice(5,7));
+  const selected=reports.filter(r=>r.month.startsWith(year+'-')&&r.month<=month);
+  const whole=selected.length===expected&&selected.every((r,i)=>r.month===year+'-'+String(i+1).padStart(2,'0'));
+  const keys=[...new Set(selected.flatMap(r=>Object.keys(r.products)))];
+  const aggregate=key=>{
+    const rows=selected.map(r=>key==='portfolio'?r.portfolio:r.products[key]);
+    const sum=field=>whole&&rows.every(r=>Number.isSafeInteger(r?.[field]))?rows.reduce((n,r)=>add(n,r[field]),0):null;
+    const netCollected=sum('netCollected'),operatingExpenses=sum('operatingExpenses');
+    const operatingResult=netCollected===null||operatingExpenses===null?null:add(netCollected,-operatingExpenses);
+    return {netCollected,operatingExpenses,operatingResult,operatingMarginPct:operatingResult!==null&&netCollected>0?operatingResult/netCollected*100:null,burn:operatingResult===null?null:Math.max(0,-operatingResult)};
+  };
+  return {startMonth:year+'-01',endMonth:month,months:expected,portfolio:aggregate('portfolio'),products:Object.fromEntries(keys.map(k=>[k,aggregate(k)]))};
 }
