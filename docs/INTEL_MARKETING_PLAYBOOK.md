@@ -178,7 +178,7 @@ honestly offer today.
 
 **Positioning:** For healthcare teams that win referrals in the field (home health agencies, hospices, hospitals, nursing homes,
 personal care and assisted living homes and others; owner direction 2026-11-19: Intel is not just for home health agencies, and no
-message promotes one kind of organization over another), CareMetric Intel is one workspace that shows who to
+general product message implies that only one setting is supported; the owner clarified November 29 that home health, hospice, skilled nursing, personal care and assisted living are the five primary marketing markets), CareMetric Intel is one workspace that shows who to
 call on, keeps every relationship moving, and connects the team's work to the referrals it records. It was custom built by someone who
 uses it every day. Its data is clearly sourced from Medicare, CMS, NPPES, Census and other named sources, its prices are on the website, and the trial is free.
 
