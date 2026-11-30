@@ -219,8 +219,11 @@ Founders Sale below for new offers. Do not advertise lifetime pricing as part of
 
 ## CareMetric Intel
 
-- **For:** CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living and personal care homes, home health agencies, hospice agencies, diagnostics, dialysis, DME and other healthcare organizations. No single industry defines the product. Site: https://www.caremetricintel.com.
+- **For:** CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living facilities and personal care homes, home health agencies, hospice agencies, diagnostics, dialysis, DME and other healthcare organizations. No single industry defines the product. Site: https://www.caremetricintel.com.
 - **Positioning:** In platform-level descriptions, always communicate the full healthcare audience; home health and hospice are examples, not the product's scope. Tailor sector-specific material to the reader without implying exclusivity. This product positioning does not expand approved prospecting eligibility, targeted campaign audiences, spending or outreach permissions.
+
+- **Primary marketing markets (owner direction, November 29, 2026):** Owner-directed marketing priorities: home health agencies, hospice agencies, skilled nursing facilities (SNFs), personal care homes (PCHs), and assisted living facilities (ALFs) are Intel's five primary marketing markets. Prioritize all five across campaign planning, advertising, lead generation, prospecting, social media and educational content; rotate coverage so none is neglected and do not default to home health. Hospitals, health systems and other healthcare specialties are secondary marketing markets, not excluded product users. General platform descriptions must reflect the broad healthcare audience and general campaigns should represent the primary markets together. Tailor sector-specific messages to their intended audience without implying exclusivity or equal specialized data coverage. This knowledge rule does not itself authorize new prospecting eligibility, changes to approved audiences, spending, publishing or sending.
+
 - **Prospect discovery** (`discoveryGrid` in `server/growth/playbook.mjs`) searches for home health and hospice agencies and, since
   2026-11-16 (owner decision), nursing homes. An agency's own market report covers home health and hospice agencies only, so a prospect
   whose own name or research shows it is a nursing home gets emails written for a nursing home instead (its hospital sources, the homes
@@ -360,7 +363,7 @@ plan's count of lines. It does not refresh the saved feature inventory or verify
 - Research coverage varies by dataset, geography and reporting period. State-licensed residential coverage depends on which state files are loaded. Feature access also depends on the plan, role and configured services.
 - Provider and market data from CMS and the Census Bureau supports research and planning; it does not establish confirmed referral relationships. Referral and admission results come from what the organization records or imports.
 - For each audience, lead with its relevant features and main purpose below, within these conditions. This guidance does not change prospecting eligibility, campaign audiences or outreach permissions.
-- Existing targeted outreach and advertising priorities remain unchanged unless separately approved. General product descriptions and educational content must represent healthcare organizations across specialties, including physician practices, behavioral health, rehabilitation and therapy, diagnostics, dialysis and DME suppliers. Do not treat a campaign audience as a product eligibility rule.
+- Do not treat a campaign audience as a product eligibility rule. General product descriptions must represent healthcare organizations across specialties, including physician practices, behavioral health, rehabilitation and therapy, diagnostics, dialysis and DME suppliers.
 
 | Industry | Most useful features, in priority order | Main purpose |
 | --- | --- | --- |
@@ -1168,15 +1171,16 @@ The site's own figures about its data (owner approval 2026-11-16): the only figu
 
 #### How the focus changes by care setting
 
-The first five are Intel’s primary audience. The other five, which Intel’s site also describes, are secondary markets (“Secondary markets” above, owner decision 2026-11-16): describe them only to answer a reader from one, and aim no outreach, content or ads at them until the primary audience has been thoroughly marketed to.
+The primary marketing markets are home health, hospice, skilled nursing, personal care and assisted living. Hospitals and the other specialties below are secondary marketing markets. All remain eligible product audiences, subject to documented feature and data coverage. Campaign and outreach authorization is separate.
 
 | Care setting | Relevant use |
 | --- | --- |
 | Home health agencies | See which physicians certify the most Medicare home health patients, which hospitals your county’s residents use and how much post-discharge spending goes to home health. Rank competing agencies by Medicare share, and track the referrals and admissions each source sends. |
 | Hospice agencies | Find physicians by hospice care-plan oversight, hospitals by where residents are admitted, and counties with high need and few hospices. See each hospice’s Hospice Care Index and CMS spending-variation index, and keep every relationship and recorded referral together. |
-| Hospitals | Map where your county’s residents are hospitalized and where their post-discharge Medicare spending goes. Research the physician practices, post-acute partners and community organizations around you, see which hospitals are in CMS’s TEAM model, and plan physician outreach by territory. |
+| Hospitals (secondary market) | Map where your county’s residents are hospitalized and where their post-discharge Medicare spending goes. Research the physician practices, post-acute partners and community organizations around you, see which hospitals are in CMS’s TEAM model, and plan physician outreach by territory. |
 | Nursing homes | Analyze the hospitals that serve your area, skilled nursing use and supply, and every competing nursing home’s star ratings, staffing, inspections and ownership. Focus outreach on the hospitals and physicians that matter and keep relationship history and recorded referrals together. |
 | Personal care homes | Find the counties and ZIP areas with the most residents 75 and over, older adults living alone and the fewest licensed beds, using the Site finder and state licensing files where loaded. Research nearby hospitals, physicians and senior-care organizations and organize community outreach. |
+| Assisted living facilities | Research older-adult demographics, local demand, licensed facilities and bed supply where state files are loaded; evaluate expansion locations and community partners. |
 | Physician practices & clinics (secondary market) | Find referring clinicians and practices by specialty and location. Build an outreach list, assign relationship owners, prepare visits, and track the referrals your team records. |
 | Behavioral health (secondary market) | Research primary care practices, hospitals, and community providers. Coordinate relationship development, follow-ups, and referral tracking around your services and territory. |
 | Rehabilitation & therapy (secondary market) | Identify physician practices, hospitals, and other potential referral partners. Keep contacts, visits, follow-ups, and recorded referrals together across your locations. |
