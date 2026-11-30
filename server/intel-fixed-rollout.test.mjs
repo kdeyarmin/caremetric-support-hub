@@ -1,6 +1,6 @@
 import {describe,it,expect,vi} from 'vitest';
 import {planFixedRollout,activateFixedRollout,reconcileExistingFixedTrial,reconcileFixedRolloutTrials} from './intel-fixed-rollout.mjs';
-import {fixedCouponId} from './intel-fixed-intro.mjs';
+import {fixedCouponId,fixedOfferMetadata} from './intel-fixed-intro.mjs';
 const app='caremetric-intel',tenant='c1b3bfe9-b62e-4986-bda5-89e6db2d5e30';
 const version='0123456789abcdef';
 const rates=[['starter',9900,12900],['growth',19900,24900],['pro',49900,59900]].flatMap(([plan,i,r])=>['month','year'].map(interval=>({plan,interval,introductory_cents:i*(interval==='year'?10:1),regular_cents:r*(interval==='year'?10:1)})));
@@ -81,55 +81,61 @@ describe('staged Intel renewal release',()=>{
     expect(f.live.post).toHaveBeenCalledTimes(12);
     expect(f.prices).toHaveLength(12);
   });
-  it('previews and reconciles only the free trial, keeps dates and zero invoice, and replays safely',async()=>{
+  it('leaves a trial that began before activation on its own price and terms, without a provider write',async()=>{
     const f=fixture();
-    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now,dryRun:true})).toMatchObject({state:'eligible'});
-    expect(f.live.post).not.toHaveBeenCalled();
+    const before=structuredClone(f.sub);
+    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry)).toEqual({state:'protected_existing'});
     await activateFixedRollout(f.live,f.plan);
+    const preview=await reconcileFixedRolloutTrials(f.live,f.plan,{dryRun:true,nowSeconds:now});
     const result=await reconcileFixedRolloutTrials(f.live,f.plan,{nowSeconds:now});
-    expect(result.reconciled).toBe(1);
-    expect(result.already_reconciled).toBe(0);
-    expect(f.sub.trial_end).toBe(trialEnd);
-    expect(f.sub.trial_start).toBe(trialEnd-30*86400);
-    expect(f.sub.discounts).toEqual([]);
-    expect(f.sub.metadata.hub_intel_intro).toBe('v1');
-    expect(f.sub.items.data[0].price.id).toBe(f.entry.rate.price);
+    expect(preview).toEqual(result);
+    expect(result).toEqual({already_reconciled:0,protected_existing:1,regular_price:0,not_applicable:0});
+    expect(f.sub).toEqual(before);
+    expect(f.sub.items.data[0].price.id).toBe(f.entry.old.id);
+    expect(f.sub.metadata.hub_intel_intro).toBeUndefined();
     const replay=await reconcileFixedRolloutTrials(f.live,planFixedRollout(catalog,products,f.prices),{nowSeconds:now});
-    expect(replay.already_reconciled).toBe(1);
-    expect(replay.reconciled).toBe(0);
-    expect(f.live.post.mock.calls.filter(([path])=>path.startsWith('/v1/subscriptions/'))).toHaveLength(1);
+    expect(replay.protected_existing).toBe(1);
+    expect(f.live.post.mock.calls.filter(([path])=>path.startsWith('/v1/subscriptions/'))).toHaveLength(0);
   });
   it('accepts an already-enrolled trial with valid add-ons without writing or changing its terms',async()=>{
     const f=fixture();
     await activateFixedRollout(f.live,f.plan);
-    await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now});
+    // A trial the Hub started after activation: enrolled at creation on the released price.
+    Object.assign(f.sub.metadata,fixedOfferMetadata(f.entry.rate,'trial'));
+    f.sub.items.data[0].price={id:f.entry.rate.price};
     const addOn={id:'price_extra',active:true,product:{id:'prod_extra',active:true,metadata:{app,kind:'addon',entitlement:'extra_seat'}},
       currency:'usd',type:'recurring',recurring:{interval:'month',interval_count:1},unit_amount:3900};
     f.prices.push(addOn);
     f.sub.items.data.unshift({id:'si_extra',price:{id:addOn.id},quantity:2});
     const before=structuredClone(f.sub);
     f.live.post.mockClear();
-    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).toEqual({state:'already_reconciled'});
+    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry)).toEqual({state:'already_reconciled'});
     expect(f.sub).toEqual(before);
     expect(f.live.post).not.toHaveBeenCalled();
     addOn.recurring.interval='year';
-    await expect(reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).rejects.toThrow(/add-on/);
+    await expect(reconcileExistingFixedTrial(f.live,f.sub.id,f.entry)).rejects.toThrow(/add-on/);
     addOn.recurring.interval='month';
     addOn.product.metadata.kind='plan';
-    await expect(reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).rejects.toThrow(/add-on/);
+    await expect(reconcileExistingFixedTrial(f.live,f.sub.id,f.entry)).rejects.toThrow(/add-on/);
     expect(f.live.post).not.toHaveBeenCalled();
   });
-  it('preserves historical agreements, refuses unsafe near-expiry trials and nonstandard changes',async()=>{
+  it('keeps historical agreements as they are and never holds the release for a regular-price trial',async()=>{
     const f=fixture();
     f.sub.metadata.hub_founders_sale='legacy';
-    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).toMatchObject({state:'protected_legacy'});
-    delete f.sub.metadata.hub_founders_sale;
-    f.paid.push({id:'in_paid',total:100,subtotal:100,subscription:f.sub.id});
-    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).toMatchObject({state:'protected_history'});
-    f.paid.length=0;
-    await expect(reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:trialEnd-60})).rejects.toThrow(/review/);
-    f.sub.items.data[0].quantity=2;
-    await expect(reconcileExistingFixedTrial(f.live,f.sub.id,f.entry,{nowSeconds:now})).rejects.toThrow(/review/);
-    expect(f.live.post).not.toHaveBeenCalled();
+    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry)).toEqual({state:'protected_existing'});
+    f.sub.trial_end=now+60; f.sub.items.data[0].quantity=2;
+    expect(await reconcileExistingFixedTrial(f.live,f.sub.id,f.entry)).toEqual({state:'protected_existing'});
+    await activateFixedRollout(f.live,f.plan);
+    // An organization the introductory rate does not apply to: the Hub started its trial on the released price, unmarked.
+    const g=fixture();
+    await activateFixedRollout(g.live,g.plan);
+    g.sub.items.data[0].price={id:g.entry.rate.price};
+    expect(await reconcileFixedRolloutTrials(g.live,g.plan,{nowSeconds:now})).toEqual({already_reconciled:0,protected_existing:0,regular_price:1,not_applicable:0});
+    // A marked trial that no longer matches its agreement still holds the release for review.
+    Object.assign(g.sub.metadata,fixedOfferMetadata(g.entry.rate,'trial'));
+    g.sub.items.data[0].quantity=2;
+    await expect(reconcileFixedRolloutTrials(g.live,g.plan,{nowSeconds:now})).rejects.toThrow(/review/);
+    expect(f.live.post.mock.calls.filter(([path])=>path.startsWith('/v1/subscriptions/'))).toHaveLength(0);
+    expect(g.live.post.mock.calls.filter(([path])=>path.startsWith('/v1/subscriptions/'))).toHaveLength(0);
   });
 });
