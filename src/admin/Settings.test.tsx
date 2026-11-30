@@ -16,6 +16,7 @@ const agents: HubSetting = { ...base, key: "agents.enabled", label: "Run the AI 
 const owner: HubSetting = { ...base, key: "agents.owner_email", label: "Your email for alerts and the daily summary", help: "Where the AI team emails alerts.", input: "email", variable: "HUB_OWNER_EMAIL" };
 const tier: HubSetting = { ...base, key: "support.ai_draft_tier", label: "AI answer quality", help: "Which model drafts answers.", input: "choice", default: "draft", effective: "draft", variable: "HUB_AI_DRAFT_TIER",
   choices: [{ value: "draft", label: "Standard (faster, lower cost)" }, { value: "quality", label: "Best quality (slower, higher cost)" }] };
+const rollout: HubSetting = { ...base, key: "billing.intel_first_year_rates", label: "Intel first-year introductory rates", help: "Activates staged regular Stripe prices for new sign-ups.", input: "toggle", default: false, effective: false, variable: "INTEL_FIXED_INTRO_ENABLED" };
 const budget: HubSetting = { ...base, key: "social.max_daily_budget_cents", label: "Most any ad may spend per day", help: "The cap.", input: "cents", min: 1, max: 10000000, variable: "HUB_SOCIAL_AD_MAX_DAILY_BUDGET_CENTS" };
 const images: HubSetting = { ...base, key: "social.image_urls", label: "Approved brand images", help: "One per line.", input: "lines", default: [], effective: ["https://a.test/1.png"], value: ["https://a.test/1.png"], source: "hub", variable: "HUB_SOCIAL_IMAGE_URLS" };
 const view = (editable = true, overrides: Partial<Record<string, Partial<HubSetting>>> = {}): SettingsView => settingsViewSchema.parse({
@@ -24,6 +25,7 @@ const view = (editable = true, overrides: Partial<Record<string, Partial<HubSett
     { id: "agents", label: "AI team", description: "Whether the AI team runs.", settings: [agents, owner].map(item => ({ ...item, ...overrides[item.key] })) },
     { id: "support", label: "Customer support", description: "Chat and AI help.", settings: [chat, tier].map(item => ({ ...item, ...overrides[item.key] })) },
     { id: "social", label: "Social media", description: "Pages and ads.", settings: [budget, images].map(item => ({ ...item, ...overrides[item.key] })) },
+    { id: "billing", label: "Billing", description: "Billing release settings.", settings: [rollout].map(item => ({ ...item, ...overrides[item.key] })) },
   ],
 });
 function fakeClient(first: SettingsView = view()) {
@@ -33,6 +35,42 @@ function fakeClient(first: SettingsView = view()) {
 const show = (client: SettingsClient, technical = false) => render(<MemoryRouter initialEntries={[technical ? "/admin/settings?technical=1" : "/admin/settings"]}><Settings client={client} /></MemoryRouter>);
 
 describe("the Settings page", () => {
+  it("shows the effective default amount without inviting a redundant save", async () => {
+    const client = fakeClient(view(true, { "social.max_daily_budget_cents": { default: 5000, effective: 5000 } }));
+    show(client);
+    const input = await screen.findByLabelText("Most any ad may spend per day") as HTMLInputElement;
+    expect(input.value).toBe("50");
+    const row = within(input.closest("li")!);
+    expect(row.getByText("Current: $50.00 (default)")).toBeTruthy();
+    expect((row.getByRole("button", { name: /^Save/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Intel release switch accessible only in maintenance and requires explicit confirmation before enabling", async () => {
+    const client = fakeClient();
+    show(client);
+    await screen.findByRole("heading", { name: "AI team" });
+    expect(screen.queryByRole("switch", { name: rollout.label })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Technical maintenance" }));
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "billing" } });
+    const control = screen.getByRole("switch", { name: rollout.label });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      fireEvent.click(control);
+      expect(client.save).not.toHaveBeenCalled();
+      fireEvent.click(control);
+      await waitFor(() => expect(client.save).toHaveBeenCalledWith({ key: rollout.key, value: true, expectedChangedAt: version }));
+    } finally { confirm.mockRestore(); }
+  });
+
+  it("provides an explicit no-match state without changing settings", async () => {
+    const client = fakeClient();
+    show(client);
+    const input = await screen.findByRole("searchbox", { name: "Find a setting" });
+    fireEvent.change(input, { target: { value: "no setting matches this phrase" } });
+    expect(screen.getByText(/No settings match this search/)).toBeTruthy();
+    expect(client.save).not.toHaveBeenCalled();
+  });
   it("shows essential settings without exposing technical metadata or rarely changed controls", async () => {
     show(fakeClient());
     expect(await screen.findByRole("heading", { name: "AI team" })).toBeTruthy();

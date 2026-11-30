@@ -41,12 +41,12 @@ function sourceWords(setting: HubSetting, editable: boolean): string {
 const fieldId = (setting: HubSetting) => `setting-${setting.key.replace(".", "-")}`;
 
 function SettingRow({ setting, editable, busy, technical, onSave }: { setting: HubSetting; editable: boolean; busy: boolean; technical: boolean; onSave: (setting: HubSetting, value: SettingValue) => void }) {
-  const [draft, setDraft] = useState(() => fieldText(setting, setting.value ?? (setting.input === "choice" ? setting.effective : null)));
+  const [draft, setDraft] = useState(() => fieldText(setting, setting.effective));
   const id = fieldId(setting);
   const text = <div className="settings-text">
     {setting.input === "toggle" ? <span id={`${id}-label`} className="settings-label">{setting.label}</span> : <label htmlFor={id} className="settings-label">{setting.label}</label>}
     <span className="muted" id={`${id}-help`}>{setting.help}</span>
-    {technical && <small className="settings-source">{sourceWords(setting, editable)}</small>}
+    {technical ? <small className="settings-source">{sourceWords(setting, editable)}</small> : setting.input !== "toggle" && <small className="settings-source">Current: {valueWords(setting, setting.effective)}{setting.source === "default" ? " (default)" : ""}</small>}
   </div>;
   if (setting.input === "toggle") {
     const on = setting.effective === true;
@@ -54,7 +54,7 @@ function SettingRow({ setting, editable, busy, technical, onSave }: { setting: H
       {text}
       <div className="settings-field settings-field-switch">
         <button type="button" role="switch" aria-checked={on} aria-labelledby={`${id}-label`} aria-describedby={`${id}-help`}
-          className={`settings-switch${on ? " is-on" : ""}`} disabled={!editable || busy} onClick={() => onSave(setting, !on)}>
+          className={`settings-switch${on ? " is-on" : ""}`} disabled={!editable || busy} onClick={() => { if (setting.key === "billing.intel_first_year_rates" && !on && !window.confirm("Enable the reviewed first-year Intel rates for new sign-ups? This activates staged regular Stripe prices. Confirm Intel has published its first-year catalog before continuing.")) return; onSave(setting, !on); }}>
           <span className="settings-switch-track" aria-hidden="true"><span className="settings-switch-knob" /></span>
           <span className="settings-switch-text">{on ? "On" : "Off"}</span>
         </button>
@@ -62,9 +62,8 @@ function SettingRow({ setting, editable, busy, technical, onSave }: { setting: H
     </li>;
   }
   const value = fieldValue(setting, draft);
-  // A choice shows its default when nothing is saved, so it has changed only when it differs from what applies now.
-  const current = setting.input === "choice" ? setting.effective : setting.value;
-  const changed = value !== undefined && JSON.stringify(value) !== JSON.stringify(current);
+  // Compare to the active value, not the nullable override. Clearing a saved value still restores its default.
+  const changed = value !== undefined && (value === null ? setting.value !== null : JSON.stringify(value) !== JSON.stringify(setting.effective));
   const common = { id, "aria-describedby": `${id}-help`, disabled: !editable || busy, value: draft };
   const field = setting.input === "choice"
     ? <select {...common} onChange={event => setDraft(event.target.value)}>{setting.choices?.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select>
@@ -117,6 +116,14 @@ export function Settings({ client = settingsClient }: { client?: SettingsClient 
   const state = useAdminRead(reader);
   const shown = saved ?? (state.status === "ready" ? { view: state.data, at: state.receivedAt } : null);
   const loaded = Boolean(shown);
+  const term = query.trim().toLowerCase();
+  const matches = shown?.view.groups.flatMap(group => {
+    if (selectedGroup && !term && group.id !== selectedGroup) return [];
+    if (technical && !selectedGroup && !term) return [];
+    const rows = group.settings.filter(setting => !guidedSocialSettings.has(setting.key) && (technical ? !isEssentialSetting(setting.key) : isEssentialSetting(setting.key)) && (!term || (group.label + " " + setting.label + " " + setting.help + (technical ? " " + setting.key : "")).toLowerCase().includes(term)));
+    const connections = technical && group.id === "social" && (!term || /meta|linkedin|facebook|instagram|social|connection/.test(term));
+    return rows.length || connections ? [{ group, rows, connections }] : [];
+  }) ?? [];
   useEffect(() => {
     if (loaded && hash.startsWith("#settings-")) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
   }, [hash, loaded, technical]);
@@ -152,17 +159,12 @@ export function Settings({ client = settingsClient }: { client?: SettingsClient 
       <p className="admin-read-time">Loaded {timeLabel(shown.at)}.</p>
       {!shown.view.editable && <p className="admin-explanation settings-readonly" role="status">Read-only for now: settings storage is not ready. {technical ? "Apply the settings migration and its contract." : "Open Technical maintenance for setup details."}</p>}
       {technical && !selectedGroup && !query.trim() && <p className="admin-explanation">Choose a maintenance category or search for a specific setting. Normal operation does not require changing these values.</p>}
-      {shown.view.groups.map(group => {
-        const term = query.trim().toLowerCase();
-        if (selectedGroup && !term && group.id !== selectedGroup) return null;
-        if (technical && !selectedGroup && !term) return null;
-        const rows = group.settings.filter(setting => !guidedSocialSettings.has(setting.key) && (technical ? !isEssentialSetting(setting.key) : isEssentialSetting(setting.key)) && (!term || (group.label + " " + setting.label + " " + setting.help + (technical ? " " + setting.key : "")).toLowerCase().includes(term)));
-        const connections = technical && group.id === "social" && (!term || /meta|linkedin|facebook|instagram|social|connection/.test(term));
-        if (!rows.length && !connections) return null;
+      {term && !matches.length && <p role="status">No settings match this search. Try another term or switch between business preferences and technical maintenance.</p>}
+      {matches.map(({ group, rows, connections }) => {
         return <section key={group.id} className="panel settings-group" aria-labelledby={`settings-${group.id}`}>
           <div className="admin-section-title"><div><h2 id={`settings-${group.id}`}>{group.label}</h2>{technical && <p>{group.description}</p>}</div></div>
           {connections && <SocialConnections key={refresh} />}
-          <ul className="settings-list">{rows.map(setting => <SettingRow key={`${setting.key}:${setting.changedAt ?? ""}:${JSON.stringify(setting.value)}`} setting={setting} editable={shown.view.editable && Boolean(setting.changedAt)} technical={technical} busy={Boolean(busy)} onSave={onSave} />)}</ul>
+          <ul className="settings-list">{rows.map(setting => <SettingRow key={`${setting.key}:${setting.changedAt ?? ""}:${JSON.stringify(setting.effective)}:${JSON.stringify(setting.value)}`} setting={setting} editable={shown.view.editable && Boolean(setting.changedAt)} technical={technical} busy={Boolean(busy)} onSave={onSave} />)}</ul>
         </section>;
       })}
     </>}

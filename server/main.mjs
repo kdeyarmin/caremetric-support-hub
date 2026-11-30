@@ -230,7 +230,7 @@ const customerSelfService=selfService({pool,provider});
 // Customer invitations (Billing → Invite a customer, docs/CUSTOMER_INVITATIONS.md), created below with billing's Stripe access; a Checkout
 // an invitation started is recorded from billing's webhook.
 let invitations=null;
-const billing=platformBilling({onInvitationCheckout:sessionId=>invitations?.reconcileCheckout(sessionId),pool,features,secretKey:process.env.STRIPE_SECRET_KEY,authorizeCustomerBilling:customerSelfService.authorizeBilling,customerPurchasingEnabled:setting('billing.customer_purchasing'),
+const billing=platformBilling({onInvitationCheckout:sessionId=>invitations?.reconcileCheckout(sessionId),pool,features,secretKey:process.env.STRIPE_SECRET_KEY,authorizeCustomerBilling:customerSelfService.authorizeBilling,customerPurchasingEnabled:setting('billing.customer_purchasing'),intelFixedIntroEnabled:setting('billing.intel_first_year_rates'),
   webhookSecrets:(process.env.STRIPE_WEBHOOK_SECRET||'').split(',').map(value=>value.trim()).filter(Boolean),
   portalConfiguration:setting('billing.portal_configuration'),
   publicOrigin:process.env.HUB_PUBLIC_ORIGIN||defaultPublicOrigin});
@@ -267,6 +267,19 @@ const syncCatalogsGuarded=()=>failures.guard('billing.catalog_sync','The Intel p
    hint:'if the last error is price_cut_waiting_for_review, Intel\'s catalog lowers a price: it reaches every subscriber, so it is applied only once the new amount is added to REVIEWED_PRICE_MOVES in server/app-catalog-sync.mjs. Otherwise check the Hub\'s logs on Railway.'});
 void billing.reconcileOnce().catch(()=>{}).then(()=>syncCatalogsGuarded());
 const catalogTimer=setInterval(()=>void syncCatalogsGuarded(),15*60*1000);catalogTimer.unref();
+// Turning on "Intel first-year introductory rates" (Settings → Billing) syncs the catalog at once. Until a sync has activated and bound
+// the six rates, a new Intel trial is refused rather than started without its agreement, so the next 15-minute tick is too long to wait.
+// A sync already running read the switch before it changed, so this waits for it to finish and then starts its own. Only a sync that
+// answered ok counts: one that failed or was held is tried again a minute later (not every 10 seconds) until one succeeds. After a
+// start with the switch already on, it confirms one successful sync too, once the start's own sync has finished.
+let firstYearRatesSynced=false,firstYearRatesTriedAt=0;
+const firstYearRatesTimer=setInterval(async()=>{
+  if(settings.get('billing.intel_first_year_rates')!==true){firstYearRatesSynced=false;return;}
+  if(firstYearRatesSynced||catalogSyncRunning||Date.now()-firstYearRatesTriedAt<60_000)return;
+  firstYearRatesTriedAt=Date.now();
+  const result=await syncCatalogsGuarded().catch(()=>undefined);
+  if(result?.ok===true)firstYearRatesSynced=true;
+},10*1000);firstYearRatesTimer.unref();
 let billingSweepRunning=false;
 const billingTimer=setInterval(()=>{
   if(billingSweepRunning)return;

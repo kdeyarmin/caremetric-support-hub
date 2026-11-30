@@ -40,3 +40,8 @@
 .owner-campaign-search input{width:100%;min-width:0;padding:.55rem .7rem;border:1px solid var(--border,#cbd5e1);border-radius:.4rem;background:inherit;color:inherit}
 .owner-campaign-table{overflow-x:auto;max-width:100%}
 @media(max-width:600px){.owner-fold-button{padding:.8rem}.owner-fold-body{padding:0 .65rem .65rem}}
+
+.owner-settings-tools select{max-width:100%;min-width:0}
+.owner-dashboard .owner-attention strong{flex-shrink:0;text-align:right}
+.owner-dashboard .owner-attention small{display:block;font-weight:400}
+@media(max-width:360px){.owner-dashboard .owner-metrics{grid-template-columns:minmax(0,1fr)}}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 const repo = vi.hoisted(() => ({
@@ -242,5 +242,31 @@ describe("the tab title", () => {
     render(<MemoryRouter initialEntries={["/help/articles/account.invite-user"]}><App /></MemoryRouter>);
     await screen.findByRole("heading", { name: "Invite a team member" });
     await waitFor(() => expect(document.title).toBe("Invite a team member | CareMetric Help Center"));
+  });
+});
+
+
+describe("owner workspace access", () => {
+  it("shows eight main destinations to a signed-in platform administrator and closes mobile navigation after choosing a workspace", async () => {
+    repo.getActorContext.mockResolvedValue({ ...owner, role: "platform_admin" });
+    render(<MemoryRouter initialEntries={["/overview"]}><App /><WhereAmI /></MemoryRouter>);
+    const navigation = await screen.findByRole("navigation", { name: "Main navigation" });
+    expect(within(navigation).getAllByRole("link")).toHaveLength(8);
+    expect(within(navigation).getByRole("link", { name: "AI Workforce" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    expect(document.getElementById("primary-sidebar")?.classList.contains("sidebar-open")).toBe(true);
+    fireEvent.click(within(navigation).getByRole("link", { name: "Communications" }));
+    await waitFor(() => expect(path()).toBe("/communications"));
+    expect(document.getElementById("primary-sidebar")?.classList.contains("sidebar-open")).toBe(false);
+    expect(await screen.findByRole("navigation", { name: "Communications workspace" })).toBeTruthy();
+  });
+
+  it("keeps the owner workspace and system diagnostics out of a support staff session", async () => {
+    render(<MemoryRouter initialEntries={["/admin/system"]}><App /><WhereAmI /></MemoryRouter>);
+    await waitFor(() => expect(path()).toBe("/overview"));
+    const navigation = await screen.findByRole("navigation", { name: "Main navigation" });
+    expect(within(navigation).queryByRole("link", { name: "AI Workforce" })).toBeNull();
+    expect(within(navigation).getByRole("link", { name: "Support cases" })).toBeTruthy();
+    expect(screen.queryByRole("searchbox", { name: "Find in the Hub" })).toBeNull();
   });
 });

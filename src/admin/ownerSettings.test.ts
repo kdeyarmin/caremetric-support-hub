@@ -6,7 +6,7 @@ describe("business settings presentation", () => {
     for (const key of ["agents.enabled", "growth.send", "ads.monthly_budget_cents", "growth.owner_sequence_batch_approve"]) expect(isEssentialSetting(key), key).toBe(true);
   });
   it("defaults infrastructure and newly introduced settings to maintenance", () => {
-    for (const key of ["email.ses_region", "social.linkedin_api_version", "billing.intel_catalog_url", "analytics.google_intel_property", "future.unknown"]) expect(isEssentialSetting(key), key).toBe(false);
+    for (const key of ["email.ses_region", "social.linkedin_api_version", "billing.intel_catalog_url", "billing.intel_first_year_rates", "analytics.google_intel_property", "future.unknown"]) expect(isEssentialSetting(key), key).toBe(false);
   });
   it("preserves guided connection and analytics deep links", () => {
     expect(isMaintenanceView("", "")).toBe(false);

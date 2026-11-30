@@ -121,6 +121,9 @@ describe('reading the old Railway variables', () => {
     expect(settingFromEnv(entry('support.ai_follow_up_hours'), { HUB_AI_FOLLOW_UP_DELAY_HOURS: 'soon' })).toBeUndefined();
     expect(settingFromEnv(entry('billing.intel_price_sync'), { HUB_APP_CATALOG_SYNC: 'off' })).toBe(false);
     expect(settingFromEnv(entry('billing.intel_price_sync'), {})).toBeUndefined();
+    expect(settingFromEnv(entry('billing.intel_first_year_rates'), { INTEL_FIXED_INTRO_ENABLED: 'true' })).toBe(true);
+    expect(settingFromEnv(entry('billing.intel_first_year_rates'), {})).toBeUndefined();
+    expect(entry('billing.intel_first_year_rates').default).toBe(false);
     expect(settingFromEnv(entry('social.image_urls'), { HUB_SOCIAL_IMAGE_URLS: 'https://a.test/1.png, https://a.test/2.png' })).toEqual(['https://a.test/1.png', 'https://a.test/2.png']);
     expect(settingFromEnv(entry('seo.search_console_sites'), { HUB_SEARCH_CONSOLE_SITES: 'sc-domain:cmcarebase.com https://www.caremetricintel.com/' }))
       .toEqual(['sc-domain:cmcarebase.com', 'https://www.caremetricintel.com/']);
