@@ -114,7 +114,8 @@ describe('the Social Media Manager prompts', () => {
   it('send Intel\'s readers to its free county report, for every kind of organization (owner direction 2026-11-19)', () => {
     expect(planSystem).toContain('For CareMetric Intel the next step is its free county report (link id intel-county-report), never the trial first');
     expect(replySystem).toContain('for CareMetric Intel usually its free county report');
-    expect(planSystem).toMatch(/- CareMetric Intel: owners, administrators and business development or marketing leaders of home health agencies, hospices, hospitals, nursing homes, personal care and assisted living homes and other organizations that depend on referrals\./);
+    // Owner direction 2026-11-29: the five primary marketing markets come first, across the week, without a home-health default.
+    expect(planSystem).toContain('- CareMetric Intel: healthcare executives, administrators and marketing or business development leaders across healthcare specialties. Prioritize home health, hospice, skilled nursing, personal care homes and assisted living facilities across the week\'s planned content. Do not default to home health;');
     for (const prompt of [planSystem, adSystem, replySystem]) expect(prompt).not.toMatch(/intel-market-review|market-review|free market report for (?:the reader's|their) own agency|market review anyone/);
     expect(socialLinks('caremetric-intel').map(link => link.id)).toContain('intel-county-report');
     expect(socialLinks('caremetric-intel').some(link => /market-review/.test(`${link.id} ${link.url}`))).toBe(false);

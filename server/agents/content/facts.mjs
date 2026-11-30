@@ -32,7 +32,11 @@
  * may now be said, and saying a card is required to start is refused instead (validate.mjs `trial_terms`).
  */
 
-export const factsVersion = '2026-11-29.1';
+export const factsVersion = '2026-11-29.2';
+
+/** Owner-directed default marketing segments; never use these as a product-access or sending authorization rule. */
+export const intelPrimaryMarketingSegments = Object.freeze(['home health agencies', 'hospice agencies', 'nursing homes', 'personal care homes', 'assisted living facilities']);
+export const intelMarketingPriority = "Owner-directed marketing priorities: home health agencies, hospice agencies, skilled nursing facilities (SNFs), personal care homes (PCHs), and assisted living facilities (ALFs) are Intel's five primary marketing markets. Prioritize all five across campaign planning, advertising, lead generation, prospecting, social media and educational content; rotate coverage so none is neglected and do not default to home health. Hospitals, health systems and other healthcare specialties are secondary marketing markets, not excluded product users. General platform descriptions must reflect the broad healthcare audience and general campaigns should represent the primary markets together. Tailor sector-specific messages to their intended audience without implying exclusivity or equal specialized data coverage. This knowledge rule does not itself authorize new prospecting eligibility, changes to approved audiences, spending, publishing or sending.";
 
 /**
  * Where public help articles live. An article's help-center address is `${helpCenterOrigin}/help/articles/<slug>`; that is its
@@ -220,7 +224,7 @@ export const products = deepFreeze({
     slug: 'caremetric-intel', name: 'CareMetric Intel', site: 'https://www.caremetricintel.com',
     source: 'kdeyarmin/intel@f50b3eb src/lib/planCatalog.ts, read live from https://www.caremetricintel.com/api/billing/catalog (reviewed copy: intelReviewedFacts)',
     // Owner direction 2026-11-29: product scope is broader than existing approved targeted campaigns.
-    forWhom: 'CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living and personal care homes, home health agencies, hospice agencies, diagnostics, dialysis, DME and other healthcare organizations. No single industry defines the product.',
+    forWhom: 'CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living facilities and personal care homes, home health agencies, hospice agencies, diagnostics, dialysis, DME and other healthcare organizations. No single industry defines the product.',
     does: 'Targeted marketing, marketing analysis and territory analysis from Medicare, Census and other healthcare data, plus a marketing CRM that keeps outreach, follow-up and the referrals the organization records in one place.',
     // Owner direction 2026-11-12 (docs/GTM_FACTS.md, "CareMetric Intel: the bigger picture"): every agent sees the whole product, and
     // email is never the point of it. Written from Intel's own published /features page and home page (intel-features.json), in words
@@ -250,13 +254,14 @@ export const products = deepFreeze({
     // joined the competitor rankings and alerts on 2026-11-17 (kdeyarmin/intel@0236062 and its live features page). Keep the
     // matching table and conditions in docs/GTM_FACTS.md together.
     industryGuidance: [
+      intelMarketingPriority,
       'These industries are examples of product fit, not a ranking of who the product is for. The feature priorities describe likely uses, not measured customer usage or proven demand.',
       'Standard plans offer CRM workflows for every healthcare service line, within each plan\'s allowance of service lines the organization chooses; Enterprise covers every line.',
       'Every care setting can use market and territory research within the subscribed territory. Datasets and specialized analyses cover particular settings and geographies, so research depth varies by industry: specialized Medicare share rankings and competitor alerts cover home health agencies, hospices and nursing homes.',
       'Research coverage varies by dataset, geography and reporting period. State-licensed residential coverage depends on which state files are loaded. Feature access also depends on the plan, role and configured services.',
       'Provider and market data from CMS and the Census Bureau supports research and planning; it does not establish confirmed referral relationships. Referral and admission results come from what the organization records or imports.',
       'For each audience, lead with its relevant features and main purpose below, within these conditions. This guidance does not change prospecting eligibility, campaign audiences or outreach permissions.',
-      'Existing targeted outreach and advertising priorities remain unchanged unless separately approved. General product descriptions and educational content must represent healthcare organizations across specialties, including physician practices, behavioral health, rehabilitation and therapy, diagnostics, dialysis and DME suppliers. Do not treat a campaign audience as a product eligibility rule.',
+      'Do not treat a campaign audience as a product eligibility rule. General product descriptions must represent healthcare organizations across specialties, including physician practices, behavioral health, rehabilitation and therapy, diagnostics, dialysis and DME suppliers.',
     ],
     industryUseCases: [
       {
@@ -647,7 +652,7 @@ export function factSheetText() {
     if (product.capabilities?.length) lines.push('Everything it does, by area (from its own published features page; a plan in brackets is needed for that part):', ...product.capabilities.map(line => `- ${line}`));
     if (product.whoUses?.length) lines.push('Who uses it, and for what:', ...product.whoUses.map(line => `- ${line}`));
     if (product.industryGuidance?.length) lines.push('Industry fit and access conditions:', ...product.industryGuidance.map(line => `- ${line}`));
-    if (product.industryUseCases?.length) lines.push('Priority industries and their most useful features, in fit order:',
+    if (product.industryUseCases?.length) lines.push('Industry use cases and their most useful features (marketing priorities are stated above):',
       ...product.industryUseCases.map(item => `- ${item.industry}: ${item.priorityFeatures} Main purpose: ${item.purpose}`));
     if (product.present) lines.push(`How to present it: ${product.present}`);
     if (product.leadWith?.length) lines.push('What to lead with, one at a time (rotate them across your work; email and expenses never lead):', ...product.leadWith.map(line => `- ${line}`));

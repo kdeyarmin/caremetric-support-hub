@@ -24,7 +24,9 @@ import { linkTags, tagLinks, untagLinks } from '../links.mjs';
 // social-plan.9, social-ads.6 and social-reply.6 (2026-11-17, later): Intel's data is named by its source, never as public (`public_data`).
 // social-plan.10 and social-reply.7 (2026-11-19): Intel's call to action is its free county report, for every kind of organization; the
 // market review that asked for an agency's name or certification number was retired.
-export const planPromptVersion = 'social-plan.10';
+// social-plan.11 (2026-11-29): Intel's readers are healthcare leaders across specialties, and the week's plan covers its five primary
+// marketing markets (home health, hospice, skilled nursing, personal care, assisted living) without a home-health default.
+export const planPromptVersion = 'social-plan.11';
 export const adPromptVersion = 'social-ads.7';
 export const replyPromptVersion = 'social-reply.7';
 
@@ -51,7 +53,7 @@ const buildPlanSystem = () => `You are the Social Media Manager at CareMetric, a
 
 Who reads them:
 - CareMetric CareBase: owners, administrators and training or compliance leads of Pennsylvania personal care homes and Assisted Living Facilities.
-- CareMetric Intel: owners, administrators and business development or marketing leaders of home health agencies, hospices, hospitals, nursing homes, personal care and assisted living homes and other organizations that depend on referrals.
+- CareMetric Intel: healthcare executives, administrators and marketing or business development leaders across healthcare specialties. Prioritize home health, hospice, skilled nursing, personal care homes and assisted living facilities across the week's planned content. Do not default to home health; general posts must preserve the broader healthcare platform positioning. Hospitals and other healthcare organizations remain secondary markets, and existing targeting and publishing approvals still apply.
 
 What makes a post work:
 - The first line is the hook: a specific question, a practical tip, or a plain fact from the fact sheet. People decide in one line whether to read on.

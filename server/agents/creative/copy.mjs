@@ -11,7 +11,7 @@
  * checked in code (compliance.mjs) before anything is rendered.
  */
 import { careSettingText, catalogGuidance } from '../content/features.mjs';
-import { factSheetText, onFactsChange } from '../content/facts.mjs';
+import { factSheetText, onFactsChange, intelPrimaryMarketingSegments, intelMarketingPriority } from '../content/facts.mjs';
 import { linkablePages, playbookFor, playbookText } from '../../growth/playbook.mjs';
 import { layouts, productNames } from './layouts.mjs';
 import { offerFor } from './offers.mjs';
@@ -19,8 +19,8 @@ import { placementsFor, videoLengths, videoPlacement } from './specs.mjs';
 import { themeFor } from './themes.mjs';
 
 // creative-concept.11 and creative-variants.11 (2026-11-19): a county snapshot sends the reader to Intel's free county report.
-export const conceptPromptVersion = 'creative-concept.11';
-export const variantsPromptVersion = 'creative-variants.11';
+export const conceptPromptVersion = 'creative-concept.12';
+export const variantsPromptVersion = 'creative-variants.12';
 export const hooks = Object.freeze(['problem', 'proof', 'offer', 'curiosity', 'demo']);
 const labels = ['A', 'B', 'C', 'D', 'E'];
 
@@ -39,11 +39,10 @@ const rules = `Rules for every word you write:
 
 /**
  * Who each product's ads are for, from the fact sheet's "who it is for" (content/facts.mjs), so creative never narrows a product to part of
- * its market: CareMetric Intel serves home health and hospice agencies, hospitals, nursing homes and personal care homes. A brief may aim
- * at one of them (`segments`) or speak to all; copy.test.mjs holds every segment to the fact sheet's wording.
+ * its market. The primary marketing segments drive default rotation; hospitals remain supported for explicitly targeted briefs.
  */
 export const segments = Object.freeze({
-  'caremetric-intel': Object.freeze(['home health agencies', 'hospice agencies', 'hospitals', 'nursing homes', 'personal care homes']),
+  'caremetric-intel': Object.freeze([...intelPrimaryMarketingSegments, 'hospitals']),
   carebase: Object.freeze(['Pennsylvania personal care homes and Assisted Living Facilities']),
 });
 const roles = {
@@ -54,11 +53,12 @@ const listed = items => (items.length > 1 ? `${items.slice(0, -1).join(', ')} an
 /** A brief's audience: the product's roles at one segment, or at every kind of organization the product is for. */
 export function audienceFor(product, segment = null) {
   const list = segments[product] ?? [];
-  return `${roles[product] ?? 'Owners and leaders'} at ${segment && list.includes(segment) ? segment : listed(list)}`;
+  const defaults = product === 'caremetric-intel' ? intelPrimaryMarketingSegments : list;
+  return `${roles[product] ?? 'Owners and leaders'} at ${segment && list.includes(segment) ? segment : listed(defaults)}`;
 }
 // Words that show a plan item is already about one of Intel's segments.
 const segmentWords = [[/\bhome health\b/i, 'home health agencies'], [/\bhospices?\b/i, 'hospice agencies'], [/\bhospitals?\b/i, 'hospitals'],
-  [/\b(nursing homes?|skilled nursing|SNFs?)\b/i, 'nursing homes'], [/\bpersonal care homes?\b/i, 'personal care homes']];
+  [/\b(nursing homes?|skilled nursing|SNFs?)\b/i, 'nursing homes'], [/\b(personal care homes?|PCHs?)\b/i, 'personal care homes'], [/\b(assisted living(?: facilities| homes| communities)?|ALFs?)\b/i, 'assisted living facilities']];
 /**
  * The Intel segment a planned brief aims at: the one its plan text names, else the next in turn (`turn`, a running count) that this plan
  * has not used yet (`used`), so the plans reach every kind of organization Intel is for. Products with one audience have no segment.
@@ -66,7 +66,7 @@ const segmentWords = [[/\bhome health\b/i, 'home health agencies'], [/\bhospices
 /** The Intel segment `text` already names, if any. */
 export const namedSegment = (product, text = '') => ((segments[product] ?? []).length > 1 ? segmentWords.find(([pattern]) => pattern.test(text))?.[1] ?? null : null);
 export function segmentFor(product, text = '', turn = 0, used = new Set()) {
-  const list = segments[product] ?? [];
+  const list = product === 'caremetric-intel' ? intelPrimaryMarketingSegments : segments[product] ?? [];
   if (list.length < 2) return null;
   const named = namedSegment(product, text);
   if (named) return named;
@@ -121,7 +121,7 @@ const buildConceptSystem = () => `You are the Creative Director at CareMetric, a
 
 Who sees the ads (the fact sheet's "who it is for"):
 - CareMetric CareBase: ${lowerFirst(audienceFor('carebase'))}.
-- CareMetric Intel: ${lowerFirst(audienceFor('caremetric-intel'))}. These are existing targeted creative segments, not the product's eligibility. CareMetric Intel is healthcare market intelligence, competitive analytics and referral CRM for healthcare organizations across specialties, not only home health and hospice. General product ads must communicate that broad scope: hospitals, physician practices, behavioral health, rehabilitation, therapy, senior care, diagnostics, dialysis, DME and other healthcare organizations. Keep sector-specific ads relevant to their approved audience and do not change targeting, spend or campaign eligibility. Write for the audience the brief names: when it names one kind of organization, speak to that one in its own words (an agency is home health or hospice; a hospital, a nursing home or a personal care home is not an agency); when it names several, speak to what they share (marketing to referral sources, planning territory and outreach, keeping recorded referrals in one place) and say "organization" or "team".
+- CareMetric Intel: ${lowerFirst(audienceFor('caremetric-intel'))}. These are existing targeted creative segments, not the product's eligibility. ${intelMarketingPriority} CareMetric Intel is healthcare market intelligence, competitive analytics and referral CRM for healthcare organizations across specialties, not only home health and hospice. General product ads must communicate that broad scope: hospitals, physician practices, behavioral health, rehabilitation, therapy, senior care, diagnostics, dialysis, DME and other healthcare organizations. Keep sector-specific ads relevant to their approved audience and do not change targeting, spend or campaign eligibility. Write for the audience the brief names: when it names one kind of organization, speak to that one in its own words (an agency is home health or hospice; a hospital, a nursing home or a personal care home is not an agency); when it names several, speak to what they share (marketing to referral sources, planning territory and outreach, keeping recorded referrals in one place) and say "organization" or "team".
 
 ${craft}
 
@@ -186,7 +186,7 @@ export function briefUserMessage(context, { screenshots = [] } = {}) {
     brandTheme: theme ? { name: theme.name, mode: theme.mode, tagline: theme.tagline } : null,
     product: productNames[brief.product], goal: brief.goal, audience: brief.audience, angle: brief.angle || null, platforms: brief.platforms, formats: brief.formats,
     // The site's own paragraph for the one kind of organization the brief aims at, if it names exactly one.
-    careSetting: (() => { const named = (segments[brief.product] ?? []).filter(segment => String(brief.audience ?? '').toLowerCase().includes(segment)); return named.length === 1 ? careSettingText(brief.product, named[0]) : null; })(),
+    careSetting: (() => { const named = (segments[brief.product] ?? []).filter(segment => String(brief.audience ?? '').toLowerCase().includes(segment)); return named.length === 1 ? (careSettingText(brief.product, named[0]) ?? (brief.product === 'caremetric-intel' && named[0] === 'assisted living facilities' ? 'Research older-adult demographics, licensed-home and bed supply where state files are loaded, local demand, expansion locations and community partners. Track outreach and recorded referrals in the CRM.' : null)) : null; })(),
     videoLengths: brief.formats.includes('video') ? brief.videoLengths : [], offer: offer ? { name: offer.name, terms: offer.terms } : null,
     planText: context.planText ?? null,
     // A county snapshot's figure (data.mjs): code prints it; the words around it are the model's.

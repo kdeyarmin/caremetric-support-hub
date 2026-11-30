@@ -98,7 +98,7 @@ generically, and the CareBase FAQ's demo and sales-call sentences are left out, 
 edits.
 
 **Audiences come from the fact sheet's "who it is for"**, so creative never narrows a product to part of its market. CareMetric Intel is
-for home health agencies, hospice agencies, hospitals, nursing homes and personal care homes; CareBase for Pennsylvania personal care homes
+for healthcare organizations across specialties. Default Intel creative rotation prioritizes home health agencies, hospice agencies, skilled nursing facilities, personal care homes and assisted living facilities. Hospitals and other specialties remain supported; explicitly targeted hospital briefs remain possible. CareBase is for Pennsylvania personal care homes
 and Assisted Living Facilities. The prompts say so, and tell the model to write for the audience the brief names (an "agency" is home
 health or hospice; a hospital, nursing home or personal care home is not) or, for several, for what they share. Briefs from the marketing
 plans aim each Intel brief at one kind of organization, taking turns across all five from week to week; a plan item that already names

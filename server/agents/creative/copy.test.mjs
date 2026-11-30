@@ -61,12 +61,15 @@ describe('creative copy', () => {
     expect(conceptSystem).toContain('not only home health and hospice');
     expect(conceptSystem).toContain('existing targeted creative segments, not the product\'s eligibility');
     expect(conceptSystem).toContain('physician practices, behavioral health, rehabilitation, therapy');
-    expect(audienceFor('caremetric-intel')).toMatch(/home health agencies, hospice agencies, hospitals, nursing homes and personal care homes$/);
+    expect(audienceFor('caremetric-intel')).toMatch(/home health agencies, hospice agencies, nursing homes, personal care homes and assisted living facilities$/);
     expect(audienceFor('caremetric-intel', 'nursing homes')).toMatch(/ at nursing homes$/);
     expect(audienceFor('caremetric-intel', 'not a segment')).toBe(audienceFor('caremetric-intel'));
     expect(audienceFor('carebase')).toMatch(/Pennsylvania personal care homes and Assisted Living Facilities$/);
     // Briefs take turns across the segments; a plan item that names one keeps it; CareBase has one audience.
-    expect([0, 1, 2, 3, 4].map(turn => segmentFor('caremetric-intel', 'Plan your week', turn))).toEqual(segments['caremetric-intel']);
+    expect([0, 1, 2, 3, 4].map(turn => segmentFor('caremetric-intel', 'Plan your week', turn))).toEqual(['home health agencies', 'hospice agencies', 'nursing homes', 'personal care homes', 'assisted living facilities']);
+    expect(segmentFor('caremetric-intel', 'ALF leaders', 0)).toBe('assisted living facilities');
+    expect(segmentFor('caremetric-intel', 'Hospital liaisons', 0)).toBe('hospitals');
+    expect(conceptSystem).toContain('five primary marketing markets');
     expect(segmentFor('caremetric-intel', 'Skilled nursing teams', 0)).toBe('nursing homes');
     expect(segmentFor('caremetric-intel', 'Plan your week', 0, new Set(['home health agencies']))).toBe('hospice agencies');
     expect(segmentFor('carebase', 'anything', 3)).toBeNull();

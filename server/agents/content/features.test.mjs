@@ -28,7 +28,8 @@ describe('CareMetric Intel\'s published feature catalog', () => {
   it('describes every care setting the fact sheet names, in the site\'s words', () => {
     // The currently configured creative segments are not the limits of product eligibility.
     const settings = intel.settings.map(setting => setting.name.toLowerCase());
-    expect(settings).toEqual(segments['caremetric-intel']);
+    expect(segments['caremetric-intel']).toEqual(expect.arrayContaining(settings));
+    expect(segments['caremetric-intel']).toContain('assisted living facilities');
     for (const setting of settings) expect(products.intel.forWhom.toLowerCase()).toContain(setting);
     expect(intel.otherSettings.map(setting => setting.name)).toEqual(expect.arrayContaining(['Physician practices & clinics', 'Behavioral health', 'Rehabilitation & therapy', 'Diagnostics, dialysis & DME']));
     expect(featuresText('caremetric-intel')).toMatch(/Additional healthcare settings \(full product audience; targeted campaign eligibility remains separate\):\n- Physician practices & clinics:/);
