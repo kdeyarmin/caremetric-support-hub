@@ -37,6 +37,7 @@ import { demoRepository, repository } from "./data";
 import { defaultIntegrationRollout, integrationRolloutBySlug } from "./data/integrationRollout";
 import {
   categoryLabels,
+  caseCode,
   isSupportStaff,
   priorityLabels,
   resolveProductSlug,
@@ -223,10 +224,6 @@ function takePendingHelpPath(): string | null {
   }
 }
 
-function caseCode(value: number): string {
-  return `CM-${String(value).padStart(6, "0")}`;
-}
-
 function productFor(products: Product[], id: string): Product | undefined {
   return products.find((product) => product.id === id);
 }
@@ -290,7 +287,9 @@ function CommunicationsRoute({ data, communications }: { data: HubData; communic
     ...(search ? { search } : {}),
     ...(product ? { productId: product.id } : {}),
   };
-  return <Communications key={`${data.actor.id}:${location.key}`} products={data.products} actor={data.actor} initialFilter={initialFilter} {...(communications ? { client: communications } : {})} />;
+  // Re-selecting the same effective inbox filters must not unmount the thread or discard an unsent draft.
+  const filterKey = JSON.stringify([initialFilter.status ?? "active", initialFilter.channel ?? "", initialFilter.productId ?? "", initialFilter.search ?? ""]);
+  return <Communications key={`${data.actor.id}:${filterKey}`} products={data.products} actor={data.actor} initialFilter={initialFilter} {...(communications ? { client: communications } : {})} />;
 }
 
 function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (mode: "staff" | "customer" | "admin") => void }) {

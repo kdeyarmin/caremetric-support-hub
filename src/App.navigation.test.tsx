@@ -247,6 +247,32 @@ describe("the tab title", () => {
 
 
 describe("owner workspace access", () => {
+  it.each(["support_manager", "platform_admin"])("preserves mounted inbox state when %s reselects the same route", async (role) => {
+    repo.getActorContext.mockResolvedValue({ ...owner, role });
+    render(<MemoryRouter initialEntries={["/communications"]}><App /><WhereAmI /></MemoryRouter>);
+    const input = await screen.findByPlaceholderText("Name, email, phone, organization or CM-1001") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Unsubmitted inbox search" } });
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(nav).getByRole("link", { name: "Communications" }));
+    await waitFor(() => expect(path()).toBe("/communications"));
+    const current = screen.getByPlaceholderText("Name, email, phone, organization or CM-1001") as HTMLInputElement;
+    expect(current).toBe(input);
+    expect(current.value).toBe("Unsubmitted inbox search");
+  });
+
+  it("applies a distinct owner search to the inbox on the same URL", async () => {
+    repo.getActorContext.mockResolvedValue({ ...owner, role: "platform_admin" });
+    render(<MemoryRouter initialEntries={["/communications?status=all"]}><App /></MemoryRouter>);
+    const original = await screen.findByPlaceholderText("Name, email, phone, organization or CM-1001");
+    const search = screen.getByRole("searchbox", { name: "Find in the Hub" });
+    fireEvent.change(search, { target: { value: "Maple Care" } });
+    fireEvent.click(screen.getByRole("link", { name: "Search communications for “Maple Care”" }));
+    await waitFor(() => {
+      const input = screen.getByPlaceholderText("Name, email, phone, organization or CM-1001") as HTMLInputElement;
+      expect(input).not.toBe(original);
+      expect(input.value).toBe("Maple Care");
+    });
+  });
   it("shows eight main destinations to a signed-in platform administrator and closes mobile navigation after choosing a workspace", async () => {
     repo.getActorContext.mockResolvedValue({ ...owner, role: "platform_admin" });
     render(<MemoryRouter initialEntries={["/overview"]}><App /><WhereAmI /></MemoryRouter>);

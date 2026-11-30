@@ -24,6 +24,8 @@ export const ratio = (numerator: number | null | undefined, denominator: number 
 export const percentLabel = (value: number | null) => value === null ? "Unavailable" : value.toFixed(1) + "%";
 export const inclusiveEnd = (exclusive: string) => new Date(Date.parse(exclusive + "T00:00:00Z") - 86_400_000).toISOString().slice(0, 10);
 export const dateRange = (start: string, end: string) => start + " – " + inclusiveEnd(end);
+/** A month request can return the previous completed month on the first Eastern day. Label the returned interval, not the requested filter. */
+export const dashboardAnalyticsPeriod = (data: Pick<AnalyticsData, "start" | "end" | "fallback">) => `${dateRange(data.start, data.end)} · ${data.fallback ? "Previous month (no completed days this month yet)" : "Completed Eastern days"}`;
 export const stateLabel = (state: string) => ({ read: "Connected", partial: "Partial data", unavailable: "Unavailable", not_configured: "Not connected" }[state] ?? state);
 
 export function trackedSpend(data: AnalyticsData, period: "current" | "previous") {

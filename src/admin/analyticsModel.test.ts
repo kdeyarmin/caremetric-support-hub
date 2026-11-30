@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { changeLabel, dateRange, moneyLabel, ratio, sumKnown, trackedSpend } from "./analyticsModel";
+import { changeLabel, dashboardAnalyticsPeriod, dateRange, moneyLabel, ratio, sumKnown, trackedSpend } from "./analyticsModel";
 import type { AnalyticsData } from "./analyticsClient";
 
 describe("analytics model", () => {
+  it("labels actual returned dates and distinguishes first-day fallback from current-month reporting", () => {
+    expect(dashboardAnalyticsPeriod({ start: "2026-11-01", end: "2026-12-01", fallback: true })).toBe("2026-11-01 – 2026-11-30 · Previous month (no completed days this month yet)");
+    expect(dashboardAnalyticsPeriod({ start: "2026-12-01", end: "2026-12-02", fallback: false })).toBe("2026-12-01 – 2026-12-01 · Completed Eastern days");
+  });
   it("does not present partial coverage as a complete sum", () => {
     expect(sumKnown([12, null])).toBeNull();
     expect(sumKnown([0, 0])).toBe(0);

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { SupportCase } from "../domain";
 import { repository } from "../data";
 import { loadAnalytics } from "./analyticsClient";
-import { moneyLabel, numberLabel, sumKnown } from "./analyticsModel";
+import { dashboardAnalyticsPeriod, moneyLabel, numberLabel, sumKnown } from "./analyticsModel";
 import { easternMonth, loadFinancialAnalytics } from "./FinancialAnalytics";
 import { teamClient } from "./teamClient";
 import { integrationSetupClient } from "./integrationSetupClient";
@@ -23,6 +23,7 @@ export function OwnerDashboard({ cases }: { cases: SupportCase[] }) {
   const billing = growth.status === "ready" ? growth.data.billing : null;
   const traffic = growth.status === "ready" ? growth.data.visitors : [];
   const verifiedTrials = growth.status === "ready" ? growth.data.current : null;
+  const growthPeriod = growth.status === "ready" ? dashboardAnalyticsPeriod(growth.data) : null;
   const urgent = (caseRead.status === "ready" ? caseRead.data : cases).filter(item => item.priority === "urgent" && item.status !== "closed" && item.status !== "resolved").length;
   const loadingLabel = (state: { status: string }, value: string) => state.status === "loading" ? "Loading…" : value;
   const approvals = team.status === "ready" ? team.data.team.approvalCount : null;
@@ -35,7 +36,7 @@ export function OwnerDashboard({ cases }: { cases: SupportCase[] }) {
     { label: "Operating surplus / loss", value: loadingLabel(finance, moneyLabel(report?.portfolio.operatingResult)), to: "/admin/analytics?view=finance", note: "Not a formal accounting statement" },
     { label: "Trialing subscriptions", value: loadingLabel(growth, numberLabel(billing ? sumKnown(billing.map(row => row.trialing)) : null)), to: "/admin/billing", note: "Current Stripe snapshot" },
     { label: "Active subscriptions", value: loadingLabel(growth, numberLabel(billing ? sumKnown(billing.map(row => row.active)) : null)), to: "/admin/billing", note: "Subscriptions, not unique customers" },
-    { label: "Verified trial starts", value: loadingLabel(growth, numberLabel(verifiedTrials ? sumKnown(["caremetric-intel", "carebase"].map(key => verifiedTrials.products[key]?.verifiedTrialStarts)) : null)), to: "/admin/analytics", note: "Month to date · Intel and CareBase" },
+    { label: "Verified trial starts", value: loadingLabel(growth, numberLabel(verifiedTrials ? sumKnown(["caremetric-intel", "carebase"].map(key => verifiedTrials.products[key]?.verifiedTrialStarts)) : null)), to: "/admin/analytics", note: growthPeriod ? `${growthPeriod} · Intel and CareBase` : "Reporting period unavailable · Intel and CareBase" },
   ];
   return <div className="owner-dashboard">
     <header className="page-heading"><div><p className="eyebrow">CareMetric · Owner workspace</p><h1>Business dashboard</h1><p>Your business performance, decisions and exceptions in one place.</p></div><button type="button" className="button button-secondary" onClick={() => setRevision(value => value + 1)}>Refresh</button></header>
@@ -50,6 +51,7 @@ export function OwnerDashboard({ cases }: { cases: SupportCase[] }) {
     <section aria-labelledby="owner-business-title"><div className="admin-section-title"><h2 id="owner-business-title">Business performance</h2><Link to="/admin/analytics">Full analytics</Link></div><div className="owner-metrics">{metrics.map(metric => <article className="panel owner-metric" key={metric.label}><span>{metric.label}</span><strong>{metric.value}</strong><small className="muted">{metric.note}</small><Link to={metric.to}>View details</Link></article>)}</div>
     <p className="muted">Unavailable values are not zero. Financial totals use the reviewed financial report and are never inferred from recurring revenue or partial spend.</p></section>
     <section className="panel" aria-labelledby="owner-traffic-title"><div className="admin-section-title"><h2 id="owner-traffic-title">Website traffic</h2><Link to="/admin/analytics">Traffic reports</Link></div>
+      {growthPeriod && <p className="muted">{growthPeriod}</p>}
       {growth.status !== "ready" ? <p>{loadingLabel(growth, "Unavailable")}</p> : traffic.length ? <ul className="owner-attention">{traffic.map(row => <li key={row.product}><Link to="/admin/analytics"><span>{row.product === "caremetric-intel" ? "Intel" : row.product === "carebase" ? "CareBase" : row.product} · {row.metric === "anonymous_sessions" ? "Browser-tab sessions" : row.metric === "active_users" ? "Active users" : "Traffic"}</span><strong>{numberLabel(row.current)}</strong></Link></li>)}</ul> : <p>Unavailable</p>}<p className="muted">Different website measurements are shown separately, never added together.</p>
     </section>
     <section className="panel" aria-labelledby="owner-workforce-title"><div className="admin-section-title"><h2 id="owner-workforce-title">AI workforce</h2><Link to="/admin/team">Activity and assignments</Link></div><p>{team.status === "ready" ? (team.data.services.enabled ? "Workforce scheduler enabled" : "Workforce scheduler paused") : loadingLabel(team, "Workforce status unavailable")} · {team.status === "ready" ? team.data.team.agents.length + " agents registered" : "Agent count unavailable"}</p></section>

@@ -161,3 +161,20 @@ it('accepts the owner search handoff without a search term in the URL', async()=
  expect(input.value).toBe('Texas');
  expect(within(screen.getByRole('region',{name:'Campaigns'})).queryByText(pa.campaigns.agency.name)).toBeNull();
 });
+
+
+it('matches displayed paused, started and draft campaign statuses instead of only the parent launch status', async () => {
+  const paused = {...pa, status:'launched', launchedAt:'2026-12-15T13:00:00Z', campaigns:{agency:{...pa.campaigns.agency,name:'PA owners',live:live(2,'Paused')}}};
+  const started = {...pa, id:'00000000-0000-4000-8000-000000000002', state:'OH', status:'launched', campaigns:{agency:{id:'started-id',name:'Ohio owners',leads:20,started:true}}};
+  const draft = {...pa, id:'00000000-0000-4000-8000-000000000003', state:'TX', status:'ready', campaigns:{agency:{id:'draft-id',name:'Texas owners',leads:20}}};
+  const calls=api({launches:entry({launches:[paused,started,draft]})});
+  render(<StateLaunchesPanel revision={0}/>);
+  const input=await screen.findByRole('searchbox',{name:/Find a state campaign/});
+  const region=within(screen.getByRole('region',{name:'Campaigns'}));
+  for(const [term,expected,other] of [['Paused','PA owners','Ohio owners'],['Started','Ohio owners','PA owners'],['Draft','Texas owners','PA owners']]){
+    fireEvent.change(input,{target:{value:term}});
+    expect(region.getByText(expected)).toBeTruthy();
+    expect(region.queryByText(other)).toBeNull();
+  }
+  expect(calls.map(call=>call.operation)).toEqual(['launches']);
+});

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ownerSearch, ownerWorkspace, ownerWorkspaces } from "./ownerWorkspaces";
-import type { Product, SupportCase } from "./domain";
+import { caseCode, type Product, type SupportCase } from "./domain";
 import { isHubAdminApp } from "./hubScope";
 import "./ownerWorkspace.css";
 
@@ -25,7 +25,7 @@ export function OwnerWorkspaceTools({ products, cases }: { products: Product[]; 
   const destinations = ownerSearch(query);
   const recordResults = term ? [
     ...products.filter(product => product.status !== "retired" && isHubAdminApp(product.slug) && (product.name + " " + product.slug).toLowerCase().includes(term)).map(product => ({ to: "/admin/apps?product=" + encodeURIComponent(product.slug), label: product.name, kind: "Application" })),
-    ...cases.filter(item => (item.subject + " " + item.caseNumber + " " + item.tenantName).toLowerCase().includes(term)).map(item => ({ to: "/cases?case=" + encodeURIComponent(item.id), label: "Case " + item.caseNumber + " · " + item.subject, kind: "Support case" })),
+    ...cases.filter(item => [item.subject, String(item.caseNumber), caseCode(item.caseNumber), item.tenantName].some(value => value.toLowerCase().includes(term))).map(item => ({ to: "/cases?case=" + encodeURIComponent(item.id), label: caseCode(item.caseNumber) + " · " + item.subject, kind: "Support case" })),
   ].slice(0, 10) : [];
   const exact = pathname + search + hash;
   const chosen = active?.destinations.find(destination => destination.to === exact)

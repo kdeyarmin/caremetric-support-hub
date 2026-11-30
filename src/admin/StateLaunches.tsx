@@ -171,7 +171,7 @@ function Campaigns({ entry, busy, act, onFacilities, open, search }: { entry: En
             const sending = live && [1, 4].includes(live.status ?? -100);
             const paused = live?.status === 2;
             return <tr key={segment}><td>{c.name}<br /><small>{segmentWords[segment] ?? segment}</small></td>
-              <td>{live?.words ?? (c.started ? 'Started' : 'Draft')}</td><td>{live?.leads ?? c.leads}</td><td>{live?.contacted ?? '—'}</td><td>{live?.sent ?? '—'}</td>
+              <td>{campaignStatus(c)}</td><td>{live?.leads ?? c.leads}</td><td>{live?.contacted ?? '—'}</td><td>{live?.sent ?? '—'}</td>
               <td>{live?.replies ?? '—'}</td><td>{live?.bounced ?? '—'}</td><td>{live?.unsubscribed ?? '—'}</td>
               <td>{entry.services.controls && l.status === 'launched' && sending && <button className="button" disabled={busy} onClick={() => void act('launchCampaign', { id: l.id, campaign: c.id, action: 'pause' }, `${c.name} is paused in Instantly.`)}>Pause</button>}
                 {entry.services.controls && l.status === 'launched' && paused && <button className="button" disabled={busy} onClick={() => void act('launchCampaign', { id: l.id, campaign: c.id, action: 'resume' }, `${c.name} is sending again.`)}>Resume</button>}</td></tr>;
@@ -225,9 +225,14 @@ function Checker({ entry, busy, act }: { entry: Entry; busy: boolean; act: (oper
 }
 
 /** State launches: is everything ready, the campaigns and their figures, and every state with its next step. */
+/** The same status label appears in both the table and its search index. */
+function campaignStatus(campaign: Launch["campaigns"][string]) {
+  return campaign.live?.words ?? (campaign.started ? "Started" : "Draft");
+}
+
 function campaignMatches(launch: Launch, names: Map<string, string>, search: string) {
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const text = [launch.state, names.get(launch.state) ?? '', launch.status, ...Object.entries(launch.campaigns).flatMap(([segment, campaign]) => [segment, segmentWords[segment] ?? '', campaign.name])].join(' ').toLowerCase();
+  const text = [launch.state, names.get(launch.state) ?? '', launch.status, ...Object.entries(launch.campaigns).flatMap(([segment, campaign]) => [segment, segmentWords[segment] ?? '', campaign.name, campaignStatus(campaign)])].join(' ').toLowerCase();
   return terms.every(term => text.includes(term));
 }
 
