@@ -57,6 +57,8 @@ describe('the Intel introductory rate notice', () => {
     expect(reason({ metadata: { app: 'caremetric-intel' } })).toBe('agreement_missing');
     expect(reason({ metadata: { ...subscription().metadata, hub_intel_intro_regular: '19900' } })).toBe('agreement_unreadable');
     expect(reason({ discounts: [] })).toBe('discount_changed');
+    // Another discount beside the agreed one changes what the customer pays (Codex review of #358).
+    expect(reason({ discounts: [...subscription().discounts, { id: 'di_other', object: 'discount', source: { type: 'coupon', coupon: 'cpn_extra' } }] })).toBe('discount_changed');
     expect(reason({ schedule: 'sub_sched_1' })).toBe('schedule');
     expect(reason({ items: { data: [{ id: 'si_2', quantity: 1, price: { id: 'price_other', unit_amount: 59900 } }] } })).toBe('plan_changed');
     expect(reason({ items: { data: [{ id: 'si_2', quantity: 1, price: { id: team.price, unit_amount: 25900, recurring: { interval: 'month' } } }] } })).toBe('price_changed');
@@ -101,17 +103,34 @@ describe('a round of notices', () => {
     return { store, live, stripe, mail, log, job: intelRenewalNotices({ store, stripe, mail, log, features, now: () => now }) };
   }
 
-  it('does nothing until the database declares it, or outside 9:00 to 17:00 Eastern', async () => {
-    expect(await setup({ features: new Set() }).job.tick()).toEqual({ skipped: 'not_declared' });
+  it('does nothing until the database declares it, or outside 9:00 to 17:00 Eastern, and says so before the guard runs', async () => {
+    const undeclared = setup({ features: new Set() });
+    expect(undeclared.job.ready()).toBe(false);
+    expect(await undeclared.job.tick()).toEqual({ skipped: 'not_declared' });
     const night = setup({ now: Date.parse('2027-11-09T06:00:00Z') });
+    expect(night.job.ready()).toBe(false);
     expect(await night.job.tick()).toEqual({ skipped: 'quiet_hours' });
     expect(night.store.due).not.toHaveBeenCalled();
+    expect(setup().job.ready()).toBe(true);
+  });
+
+  it('reads every page of the shortlist, so subscriptions held for review never hide later ones', async () => {
+    const rows = n => Array.from({ length: n }, (_, i) => ({ subscription: `sub_page${i}`, began: `2026-12-0${i + 1}T00:00:00+00:00` }));
+    const pages = [rows(2), [{ subscription: 'sub_renewalTest1', began: '2026-12-14T15:56:16+00:00' }]];
+    const { store, live, stripe, mail, log } = setup();
+    store.due = vi.fn(async () => pages.shift() ?? []);
+    live.get = vi.fn(async path => path.endsWith('sub_renewalTest1') ? subscription()
+      : subscription(team, { id: path.split('/').at(-1), schedule: 'sub_sched_1' }));
+    const job = intelRenewalNotices({ store, stripe, mail, log, features: new Set([renewalNoticeFeature]), now: () => at, limit: 2 });
+    expect(await job.tick()).toMatchObject({ due: 3, review: 2, sent: 1 });
+    expect(store.due).toHaveBeenNthCalledWith(1, 40, 2, null);
+    expect(store.due).toHaveBeenNthCalledWith(2, 40, 2, { began: '2026-12-02T00:00:00+00:00', subscription: 'sub_page1' });
   });
 
   it('asks Stripe nothing when no subscription is due', async () => {
     const { job, stripe, store } = setup({ due: [] });
     expect(await job.tick()).toMatchObject({ due: 0, sent: 0 });
-    expect(store.due).toHaveBeenCalledWith(40, 100);
+    expect(store.due).toHaveBeenCalledWith(40, 100, null);
     expect(stripe).not.toHaveBeenCalled();
   });
 

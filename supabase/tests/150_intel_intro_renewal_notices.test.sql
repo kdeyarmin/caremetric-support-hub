@@ -1,5 +1,5 @@
 begin;
-select plan(17);
+select plan(18);
 
 -- The email that tells an Intel customer its introductory rate ends (20261130120000_intel_intro_renewal_notices.sql).
 select ok((hub.get_backend_contract() -> 'features') ? 'billing.intel-intro-renewal-notices.v1', 'The Intel introductory rate notice is declared');
@@ -8,12 +8,12 @@ select ok((select relrowsecurity from pg_class where oid = 'private.intel_intro_
                   where has_table_privilege(x, 'private.intel_intro_renewal_notices', 'SELECT,INSERT,UPDATE,DELETE')),
   'The send ledger has row level security and no role can touch it');
 select ok(not exists (
-    select 1 from unnest(array['private.intel_intro_renewal_due(integer,integer)', 'private.intel_intro_renewal_begin(text,timestamp with time zone)',
+    select 1 from unnest(array['private.intel_intro_renewal_due(integer,integer,timestamp with time zone,text)', 'private.intel_intro_renewal_begin(text,timestamp with time zone)',
       'private.intel_intro_renewal_finish(text,text,text,integer)']) fn
     where not has_function_privilege('hub_app_server', fn, 'execute') or has_function_privilege('anon', fn, 'execute')
       or has_function_privilege('authenticated', fn, 'execute') or has_function_privilege('service_role', fn, 'execute')),
   'Only the Hub server lists, records and settles the notices');
-select throws_ok($$select private.intel_intro_renewal_due(40, 10)$$, '42501', null, 'The list is read only on the Hub server''s connection');
+select throws_ok($$select private.intel_intro_renewal_due(40, 10, null, null)$$, '42501', null, 'The list is read only on the Hub server''s connection');
 
 -- As the Hub server. Supabase's test admin is not a superuser and cannot change session authorization (as in 139).
 create or replace function private.require_hub_app_server() returns void
@@ -43,11 +43,16 @@ select 'sub_renewal' || n, ('97150000-0000-4000-8000-00000000000' || n)::uuid, '
 from generate_series(1, 8) n
 join hub.products p on p.slug = case n when 6 then 'carebase' else 'caremetric-intel' end;
 
-select is((select array_agg(x ->> 'subscription' order by x ->> 'subscription') from jsonb_array_elements(private.intel_intro_renewal_due(40, 50)) x
+select is((select array_agg(x ->> 'subscription' order by x ->> 'subscription') from jsonb_array_elements(private.intel_intro_renewal_due(40, 50, null, null)) x
            where x ->> 'subscription' like 'sub_renewal%'),
   array['sub_renewal1', 'sub_renewal7', 'sub_renewal8'],
   'Only live Intel subscriptions with the introductory coupon, about a year in and not set to end, are due');
-select throws_ok($$select private.intel_intro_renewal_due(10, 50)$$, '22023', null, 'The window is 30 to 60 days');
+select throws_ok($$select private.intel_intro_renewal_due(10, 50, null, null)$$, '22023', null, 'The window is 30 to 60 days');
+-- A page starts after the (began, subscription) it is given, so a round reads past the ones held for review (Codex review of #358).
+select is((select array_agg(x ->> 'subscription' order by x ->> 'subscription') from jsonb_array_elements(
+    private.intel_intro_renewal_due(40, 50, (select coalesce(trial_end, stripe_created) from private.billing_subscriptions where stripe_subscription_id = 'sub_renewal1'), 'sub_renewal1')) x
+  where x ->> 'subscription' like 'sub_renewal%'),
+  array['sub_renewal7', 'sub_renewal8'], 'The next page starts after the subscription it is given');
 select throws_ok($$select private.intel_intro_renewal_begin('sub_renewal1', now() + interval '90 days')$$, '22023', null,
   'A notice is recorded only when the regular rate starts within 61 days');
 
@@ -70,7 +75,7 @@ select ok(exists (select 1 from private.audit_events where action = 'billing.int
     and tenant_id = '97150000-0000-4000-8000-000000000001' and metadata ->> 'state' = 'sent' and (metadata ->> 'days_before')::int = 35
     and metadata ->> 'subscription' = 'sub_renewal1' and not (metadata::text like '%example.test%')),
   'Each outcome is audited, without the address');
-select ok(not exists (select 1 from jsonb_array_elements(private.intel_intro_renewal_due(40, 50)) x where x ->> 'subscription' = 'sub_renewal1'),
+select ok(not exists (select 1 from jsonb_array_elements(private.intel_intro_renewal_due(40, 50, null, null)) x where x ->> 'subscription' = 'sub_renewal1'),
   'A sent notice is not due again');
 
 -- A refused send is tried again on a later round, counting its attempts; after five it gives up.

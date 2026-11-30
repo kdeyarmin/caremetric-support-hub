@@ -43,8 +43,11 @@ comment on table private.intel_intro_renewal_notices is
 -- The subscriptions a round looks at: live-mode Intel subscriptions, active or past due and not set to end, that still carry an
 -- introductory coupon, began (trial end, else creation) no later than a year less p_window_days (and two days' slack) ago, and have no
 -- notice sent, being sent or of unknown outcome. Stripe's own record then decides: this list is only the shortlist. The Stripe mode
--- rule is the Account Manager's: live-mode records only, and none while the verified mode is test.
-create or replace function private.intel_intro_renewal_due(p_window_days integer, p_limit integer) returns jsonb
+-- rule is the Account Manager's: live-mode records only, and none while the verified mode is test. A page is read after the
+-- (began, subscription) it is given, so a round reads every page and subscriptions held for review never hide the ones after them
+-- (Codex review of #358).
+create or replace function private.intel_intro_renewal_due(p_window_days integer, p_limit integer, p_after_began timestamptz, p_after_subscription text)
+returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare v_live boolean;
 begin
@@ -55,9 +58,12 @@ begin
   if p_limit is null or p_limit < 1 or p_limit > 200 then
     raise exception 'List between 1 and 200 subscriptions.' using errcode = '22023';
   end if;
+  if (p_after_began is null) <> (p_after_subscription is null) then
+    raise exception 'A page starts after a subscription and the day it began.' using errcode = '22023';
+  end if;
   select livemode into v_live from private.billing_settings;
   return coalesce((
-    select jsonb_agg(jsonb_build_object('subscription', d.stripe_subscription_id, 'tenant', d.tenant_id) order by d.began, d.stripe_subscription_id)
+    select jsonb_agg(jsonb_build_object('subscription', d.stripe_subscription_id, 'tenant', d.tenant_id, 'began', d.began) order by d.began, d.stripe_subscription_id)
     from (
       select s.stripe_subscription_id, s.tenant_id, coalesce(s.trial_end, s.stripe_created) as began
       from private.billing_subscriptions s
@@ -70,6 +76,7 @@ begin
         and not exists (
           select 1 from private.intel_intro_renewal_notices n
           where n.stripe_subscription_id = s.stripe_subscription_id and (n.status <> 'failed' or n.attempts >= 5))
+        and (p_after_began is null or (coalesce(s.trial_end, s.stripe_created), s.stripe_subscription_id) > (p_after_began, p_after_subscription))
       order by 3, 1
       limit p_limit
     ) d), '[]'::jsonb);
@@ -152,7 +159,7 @@ begin
   return true;
 end; $$;
 
-revoke all on function private.intel_intro_renewal_due(integer, integer), private.intel_intro_renewal_begin(text, timestamptz),
+revoke all on function private.intel_intro_renewal_due(integer, integer, timestamptz, text), private.intel_intro_renewal_begin(text, timestamptz),
   private.intel_intro_renewal_finish(text, text, text, integer) from public, anon, authenticated, service_role;
-grant execute on function private.intel_intro_renewal_due(integer, integer), private.intel_intro_renewal_begin(text, timestamptz),
+grant execute on function private.intel_intro_renewal_due(integer, integer, timestamptz, text), private.intel_intro_renewal_begin(text, timestamptz),
   private.intel_intro_renewal_finish(text, text, text, integer) to hub_app_server;

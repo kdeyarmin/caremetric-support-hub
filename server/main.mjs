@@ -359,7 +359,8 @@ const waitingTimer=setInterval(()=>void remindWaiting(),waitingEveryMs);waitingT
 // is told rather than a customer quoted a wrong amount.
 const renewalNotices=intelRenewalNotices({store:renewalNoticeStore(pool),stripe:billing.invitationStripe.client,features,
   mail:bulkSender({from:supportFrom,replyTo:supportReplyTo,fromName:'CareMetric Intel',category:'hub-billing-notice'})});
-const sendRenewalNotices=()=>failures.guard('billing.intel_renewal_notices','The Intel introductory rate notices',()=>renewalNotices.tick(),
+// The guard runs only when a round would look at something: a round skipped for the night is no success (Codex review of #358).
+const sendRenewalNotices=()=>!renewalNotices.ready()?undefined:failures.guard('billing.intel_renewal_notices','The Intel introductory rate notices',()=>renewalNotices.tick(),
   {failedWhen:result=>(result?.review||result?.errors||result?.failed)?'renewal_notice_needs_review':null,
    hint:'the Hub\'s logs on Railway name each subscription and why ("Intel renewal notices need review"). Check it in Stripe: a plan, price or coupon that no longer matches its introductory agreement is not emailed until it does.'});
 const renewalNoticeTimer=setInterval(()=>void sendRenewalNotices(),renewalNoticeEveryMs);renewalNoticeTimer.unref();void sendRenewalNotices();

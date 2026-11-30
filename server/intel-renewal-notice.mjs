@@ -63,7 +63,9 @@ export function renewalDecision(sub, nowSeconds) {
   if (left <= 0) return { result: 'review', reason: 'anniversary_passed' };
   if (left > noticeOpensDays * DAY) return { result: 'wait', reason: 'not_yet' };
   if (!planNames[offer.plan]) return { result: 'review', reason: 'plan_unknown' };
-  if (introCoupon.length !== 1 || introCoupon[0] !== offer.coupon) return { result: 'review', reason: 'discount_changed' };
+  // Only the agreed coupon: another discount beside it changes what the customer pays, and the anniversary reconciliation holds such
+  // an invoice for review too (Codex review of #358).
+  if (coupons.length !== 1 || coupons[0] !== offer.coupon) return { result: 'review', reason: 'discount_changed' };
   if (sub.schedule) return { result: 'review', reason: 'schedule' };
   const base = (sub.items?.data ?? []).filter(item => ref(item.price) === offer.price);
   if (base.length !== 1 || (base[0].quantity ?? 1) !== 1) return { result: 'review', reason: 'plan_changed' };
@@ -106,7 +108,8 @@ export function renewalNoticeEmail(offer) {
 export function renewalNoticeStore(pool) {
   const call = (sql, values) => transaction(pool, db => db.query(sql, values).then(result => result.rows[0].result));
   return {
-    due: (windowDays, limit) => call('select private.intel_intro_renewal_due($1, $2) as result', [windowDays, limit]),
+    due: (windowDays, limit, after = null) => call('select private.intel_intro_renewal_due($1, $2, $3, $4) as result',
+      [windowDays, limit, after?.began ?? null, after?.subscription ?? null]),
     begin: (subscription, introEnd) => call('select private.intel_intro_renewal_begin($1, $2) as result', [subscription, new Date(introEnd * 1000).toISOString()]),
     finish: (subscription, delivery, providerId, daysBefore) =>
       call('select private.intel_intro_renewal_finish($1, $2, $3, $4) as result', [subscription, delivery, providerId ?? null, daysBefore]),
@@ -115,22 +118,38 @@ export function renewalNoticeStore(pool) {
 
 /**
  * One round. `stripe` answers the verified Stripe client (it is asked only when a subscription is due), `mail.send` is the Hub's
- * customer email sender. Until the database declares the feature, or outside 9:00 to 17:00 Eastern, it does nothing.
+ * customer email sender. Until the database declares the feature, or outside 9:00 to 17:00 Eastern, it does nothing. A round reads
+ * the whole shortlist, a page of `limit` at a time (at most `maxPages`), so subscriptions held for review never hide later ones.
+ *
+ * `ready()` says whether a round would look at anything now. The Hub runs its background failure guard only then: a round skipped for
+ * the night is not a success, so it must not clear a failure streak or tell the owner the job works again (Codex review of #358).
  */
-export function intelRenewalNotices({ store, stripe, mail, features = null, now = () => Date.now(), log = console, limit = 100 }) {
+export function intelRenewalNotices({ store, stripe, mail, features = null, now = () => Date.now(), log = console, limit = 100, maxPages = 20 }) {
   let running = false;
+  const skipped = () => {
+    if (features && !features.has(renewalNoticeFeature)) return 'not_declared';
+    const hour = Number(easternHour.format(new Date(now())));
+    if (hour < sendingHours.from || hour >= sendingHours.until) return 'quiet_hours';
+    return running ? 'running' : null;
+  };
   return {
+    ready: () => skipped() === null,
     async tick() {
-      if (features && !features.has(renewalNoticeFeature)) return { skipped: 'not_declared' };
+      const skip = skipped();
+      if (skip) return { skipped: skip };
       const at = now();
-      const hour = Number(easternHour.format(new Date(at)));
-      if (hour < sendingHours.from || hour >= sendingHours.until) return { skipped: 'quiet_hours' };
-      if (running) return { skipped: 'running' };
       running = true;
       const counts = { due: 0, sent: 0, failed: 0, unknown: 0, late: 0, review: 0, wait: 0, skip: 0, recorded: 0, errors: 0 };
       const reviews = [];
       try {
-        const due = await store.due(noticeOpensDays, limit);
+        const due = [];
+        let after = null;
+        for (let page = 0; page < maxPages; page++) {
+          const rows = await store.due(noticeOpensDays, limit, after);
+          due.push(...rows);
+          if (rows.length < limit) break;
+          after = { began: rows.at(-1).began, subscription: rows.at(-1).subscription };
+        }
         counts.due = due.length;
         if (!due.length) return counts;
         const live = await stripe();

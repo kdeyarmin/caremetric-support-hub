@@ -5,7 +5,7 @@ do $$
 declare
   contract jsonb := hub.get_backend_contract();
   feature constant text := 'billing.intel-intro-renewal-notices.v1';
-  fns constant text[] := array['private.intel_intro_renewal_due(integer,integer)', 'private.intel_intro_renewal_begin(text,timestamp with time zone)',
+  fns constant text[] := array['private.intel_intro_renewal_due(integer,integer,timestamp with time zone,text)', 'private.intel_intro_renewal_begin(text,timestamp with time zone)',
     'private.intel_intro_renewal_finish(text,text,text,integer)'];
   fn text;
   d text;
