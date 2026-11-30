@@ -98,3 +98,13 @@ it('retries the billing-guide approval alert when a proposal already exists', as
   await handler(task('support_concierge',undefined));
   expect(h.notifier.send.mock.calls[0][0].dedupeKey).toBe(h.notifier.send.mock.calls[1][0].dedupeKey);
 });
+
+it('keeps vendor receipts separate from customer billing without recording a payment', async()=>{
+  const h=fixture(snapshot('Your invoice is ready.',{subject:'You have a new invoice from SendGrid (INV123)',sender:{machine:true}}));
+  h.store.communicationNoticeDisposition=vi.fn(async()=> 'vendor_finance');
+  const handlers=communicationReviewHandlers({store:h.store,notifier:h.notifier,guides:h.guides,features:new Set(['platform.agents.communications-resolution.v1','platform.agents.communications-notices.v1'])});
+  const result=await handlers['communication.review'](task('account_manager','billing'));
+  expect(result.result).toMatchObject({resolution:'exception',reason:'vendor_finance_source'});
+  expect(h.store.proposeAction).not.toHaveBeenCalled();
+  expect(h.store.enqueue).not.toHaveBeenCalled();
+});

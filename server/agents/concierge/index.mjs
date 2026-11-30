@@ -14,6 +14,7 @@ import { hasFirstReplies } from '../../growth/first-replies.mjs';
 import { live } from '../../live.mjs';
 
 export const resolutionFeature = 'platform.agents.communications-resolution.v1';
+export const noticesFeature = 'platform.agents.communications-notices.v1';
 export const conciergeFeature = 'platform.agents.concierge.v1';
 /** Support answers the Concierge may send without the owner's session (supabase/migrations/20261105120000_concierge_answers.sql). */
 export const answersFeature = 'platform.agents.concierge-autosend.v1';
@@ -47,7 +48,7 @@ export function conciergeHandlers({ store, notifier, features = null, log, model
       // The owner's switch (Settings → AI team → "Send the support acknowledgment on its own") is read for each message.
       truth: has(features, supportTruthFeature), acknowledge: () => has(features, supportTruthFeature) && live(autoAcknowledge) === true,
       // The product a message with none is about: the sender's, from the snapshot, or the one it names (platform.agents.first-replies.v1).
-      firstReplies: hasFirstReplies(features), resolutionFirst: has(features, resolutionFeature) }),
+      firstReplies: hasFirstReplies(features), resolutionFirst: has(features, resolutionFeature), noticeDisposition: has(features, noticesFeature) }),
   };
 }
 

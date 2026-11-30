@@ -86,7 +86,7 @@ function skipReason(snapshot, payload, settings, { alertTexts = false, resolutio
  * `drafting` is `{ model, guides }` when customer text may go to the model (the owner's explicit switch, a model key
  * and the guide library), and null otherwise, which keeps the handler exactly as it is without a model.
  */
-export function triageHandler({ store, notifier, drafting: draftingOption = null, answers = false, sales = false, truth = false, firstReplies = false, resolutionFirst = false, acknowledge = () => false, log = line => console.warn(line) }) {
+export function triageHandler({ store, notifier, drafting: draftingOption = null, answers = false, sales = false, truth = false, firstReplies = false, resolutionFirst = false, noticeDisposition = false, acknowledge = () => false, log = line => console.warn(line) }) {
   // `drafting` may be a function (the owner's switch in Settings), read once per message.
   // Whether this alert has been tried before in a channel: its key already has a row there. A refused try counts toward the caps like any
   // other, so a retry has to resume the alert under its own key and channels instead of being judged by the caps again, which would turn it
@@ -278,6 +278,18 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     // automatic reply, because its unread end could hold anything.
     const unread = inbound.body.length >= readChars;
     const actsForResolution = resolutionFirst && task.agent?.autonomy === 'act';
+    let vendorFinance = false;
+    if (actsForResolution && noticeDisposition && !followup && !screen.flagged && !unread && severity !== 'urgent'
+        && settings.channels.includes(snapshot.channel) && snapshot.channel === 'email' && snapshot.senderVerified === true) {
+      if (typeof store.communicationNoticeDisposition !== 'function') throw new Error('Communications notices declared but unavailable.');
+      if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
+      const disposition = await store.communicationNoticeDisposition({ id: snapshot.id, messageId: inbound.id, taskId: task.id, attempt: task.attempts });
+      if (['optional_promotion','marketing_digest','internal_demo_notice','internal_digest'].includes(disposition)) {
+        await recordRun({ store, log }, task, { promptVersion: 'communication.notice.1', summary: `CM-${snapshot.reference}: verified informational notice closed; no external response.` });
+        return { result: { outcome: 'closed', reference: snapshot.reference, resolution: 'no_action', reason: disposition } };
+      }
+      vendorFinance = disposition === 'vendor_finance';
+    }
     if (severity === null && !unread) {
       if (!actsForResolution) return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference } };
       if (routineNoAction({ snapshot, body: inbound.body, category: ruleCategory, reasons, flagged: screen.flagged, unread })) {
@@ -293,7 +305,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     // urgent and sensitive notices retain the existing immediate alert path.
     const specialist = actsForResolution && !followup && !screen.flagged && !unread && typeof store.communicationReviewHandoff === 'function'
       ? specialistFor({ category: ruleCategory, sender: senderKind(snapshot), channel: snapshot.channel,
-        channelEnabled: settings.channels.includes(snapshot.channel), route: replyRoute(snapshot) }) : null;
+        channelEnabled: settings.channels.includes(snapshot.channel), route: replyRoute(snapshot), vendorFinance }) : null;
     let delegated = false;
     if (specialist) {
       if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });

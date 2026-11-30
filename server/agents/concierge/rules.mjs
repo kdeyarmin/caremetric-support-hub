@@ -35,6 +35,7 @@ const businessKinds = new Set(['cancellation', 'billing']);
 
 const categories = [
   ['security', [
+    ['credential_change', /\b(?:auth(?:entication)? token|api key|access token)\b[^.\n]{0,45}\b(?:created|promoted|rotated|revoked|regenerated|changed)\b/i],
     ['hacked', /\b(?:hack(?:ed|er|ing)?|hijack(?:ed)?|compromised|data breach|breach(?:ed)?|phish(?:ing|ed)?|ransomware|malware|identity theft|stolen (?:password|credentials|account))\b/i],
     ['unauthorized', /\bunauthori[sz]ed\b/i],
     ['someone_in_account', /\b(?:someone|somebody|a stranger)\b[^.\n]{0,40}\b(?:logged|signed|accessed|got into|using my|using our)\b/i],
