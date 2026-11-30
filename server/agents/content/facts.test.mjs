@@ -150,6 +150,15 @@ describe('the fact sheet', () => {
     expect(textProblems(added, { product: 'carebase' })).toEqual([]);
   });
 
+  it('makes the owner-directed five primary marketing markets explicit to every fact-sheet consumer', () => {
+    expect(facts.intelPrimaryMarketingSegments).toEqual(['home health agencies', 'hospice agencies', 'nursing homes', 'personal care homes', 'assisted living facilities']);
+    expect(products.intel.industryGuidance).toContain(facts.intelMarketingPriority);
+    expect(factSheetText()).toContain(facts.intelMarketingPriority);
+    expect(doc).toContain(facts.intelMarketingPriority);
+    expect(facts.intelMarketingPriority).toContain('secondary marketing markets, not excluded product users');
+    expect(facts.intelMarketingPriority).toContain('does not itself authorize');
+  });
+
   it('delivers all priority industries and their access conditions to agents and keeps the human sheet aligned', () => {
     const text = factSheetText();
     const { industryUseCases, industryGuidance } = products.intel;
