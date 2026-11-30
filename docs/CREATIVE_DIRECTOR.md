@@ -333,6 +333,10 @@ with a transparent background, which fits every layout) and product screenshots
 change needs a current command session, is audited (`creative.brand_kit`, `creative.brand_file`, `creative.brief`), and is refused from a
 stale screen.
 
+### Import finished Intel replacement ads for manual review
+
+The reviewed JSON package maps finished PNG or captioned 15-second MP4 artwork to existing Intel Meta creative asset IDs. The owner selects it on Creative → Import finished replacement ads and attests that the artwork contains no personal information. The server validates exact file hashes, file dimensions, captions, copy, and allowed landing pages. The database checks the original placement, rejects competing replacements, assigns a new asset ID and UTM tags, and stores the unchanged file as ready with a mandatory manual-review warning. The existing Creative Director proposes it through `creative.asset_review`; no automatic approval, regeneration, publication, retirement, settings change or provider write occurs. Review labels, readability, exact claims, destination and attribution must be checked before approval.
+
 ### Your own finished videos (Creative → Add a finished video)
 
 A video made outside the Hub (a product intro, a commercial) joins the library the team uses. The owner picks an MP4 of at most 60 MB and
