@@ -8,7 +8,7 @@ import { checkCopy, checkText, verdictOf } from './compliance.mjs';
 export const replacementImportLimit = 8_000_000;
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
-const base64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const base64Pattern = /^[A-Za-z0-9+/]*={0,2}$/;
 const allowed = new Set(['meta.feed_portrait','meta.feed_square','meta.story','meta.video_portrait']);
 const required = ['originalAssetId','placement','headline','primaryText','description','cta','destination','altText','captions','sha256','data'];
 const fail = message => { throw new HttpError(400, message); };
@@ -32,10 +32,10 @@ export function validateReplacementImport(input, brandKit = {}) {
         typeof row.originalAssetId !== 'string' || !idPattern.test(row.originalAssetId) || seen.has(row.originalAssetId) ||
         !allowed.has(row.placement) || typeof row.sha256 !== 'string' || !hashPattern.test(row.sha256)) fail('Invalid or duplicate original asset in the package.');
     seen.add(row.originalAssetId);
-    if (typeof row.data !== 'string' || row.data.length > replacementImportLimit || !base64Pattern.test(row.data)) fail('Invalid replacement file.');
+    if (typeof row.data !== 'string' || row.data.length > replacementImportLimit || row.data.length % 4 !== 0 || !base64Pattern.test(row.data)) fail('Invalid replacement file.');
     const bytes = Buffer.from(row.data,'base64');
     total += bytes.length;
-    if (!bytes.length || total > 5_000_000 || createHash('sha256').update(bytes).digest('hex') !== row.sha256) fail('Replacement checksum or package size does not match.');
+    if (bytes.toString('base64') !== row.data || !bytes.length || total > 5_000_000 || createHash('sha256').update(bytes).digest('hex') !== row.sha256) fail('Replacement checksum or package size does not match.');
     const spec = placements[row.placement];
     const video = spec.kind === 'video';
     const info = video ? mp4Info(bytes) : pngDimensions(bytes);
