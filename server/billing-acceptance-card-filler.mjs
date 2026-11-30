@@ -27,10 +27,16 @@ const reply = (res, status, body) => { res.writeHead(status, { 'Content-Type': '
 async function fill(url) {
   const browser = await chromium.launch();
   const steps = [];
+  let shot = null;
   try {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-    await page.goto(url, { waitUntil: 'networkidle', timeout: 60_000 });
-    if (!/\bSandbox\b/.test(await page.locator('body').innerText())) throw new Error('not a Sandbox page');
+    await page.goto(url, { waitUntil: 'load', timeout: 60_000 });
+    await page.getByText(/Sandbox|Test mode/).first().waitFor({ timeout: 30_000 }).catch(() => {});
+    const text = await page.locator('body').innerText();
+    if (!/\b(Sandbox|Test mode)\b/.test(text)) {
+      shot = await page.screenshot({ type: 'jpeg', quality: 45 }).catch(() => null);
+      throw new Error('not a Sandbox page: ' + text.replace(/\s+/g, ' ').slice(0, 200));
+    }
     steps.push('opened_sandbox_portal');
     const deadline = Date.now() + 45_000, done = new Set();
     while (Date.now() < deadline && done.size < 3) {
@@ -54,7 +60,7 @@ async function fill(url) {
     steps.push('returned:' + back.pathname + '?' + [...back.searchParams.keys()].join(','));
     return { ok: true, steps, before_jpeg_b64: before.toString('base64') };
   } catch (error) {
-    return { ok: false, steps, error: String(error?.message ?? error).slice(0, 300) };
+    return { ok: false, steps, error: String(error?.message ?? error).slice(0, 300), ...(shot ? { before_jpeg_b64: shot.toString('base64') } : {}) };
   } finally { await browser.close(); }
 }
 
