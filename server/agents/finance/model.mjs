@@ -51,14 +51,14 @@ function checkedReceipt(spec,receipt,window,products,policyVersion) {
   }
   const matched=receipt.control && receipt.control.count===receipt.rows.length && kinds.every(k=>receipt.control[k]===control[k]);
   const verified=matched&&receipt.complete===true&&receipt.reconciled===true&&id(receipt.reconciliationReceipt)&&id(receipt.reviewReceipt);
-  return {rows,verified};
+  return {rows,identities:seen,verified};
 }
 export function monthlyReport({window,policy:given,receipts=[]}) {
   const configured=checkPolicy(given);
   const policy=configured?given:defaultPolicy();
   const products=policy.products, keys=[...products,...buckets];
   const totals=zero(), byProduct=Object.fromEntries(keys.map(k=>[k,zero()]));
-  const coverage=[], candidates=new Map(), conflicts=new Set();
+  const coverage=[], candidates=new Map(), identities=new Map(), conflictedSources=new Set();
   const inventory=Array.isArray(receipts)?receipts:[];
   const unknown=inventory.some(r=>!r||!policy.sources.some(s=>s.source===r.source));
   for(const spec of policy.sources){
@@ -74,13 +74,21 @@ export function monthlyReport({window,policy:given,receipts=[]}) {
     try{
       const result=checkedReceipt(spec,matches[0],window,products,policy.version);
       status.state=result.verified?'verified':'partial';status.reason=result.verified?null:'unreconciled';
-      for(const row of result.rows){
-        if(candidates.has(row.id)){conflicts.add(row.id);status.state='partial';status.reason='duplicate_economic_event';}
-        else candidates.set(row.id,{...row,source:spec.source});
+      // Check every validated identity, including excluded events, before aggregating platform rows.
+      for(const identity of result.identities){
+        if(identities.has(identity)){
+          conflictedSources.add(identities.get(identity));
+          conflictedSources.add(spec.source);
+        }else identities.set(identity,spec.source);
       }
+      for(const row of result.rows)candidates.set(row.id,{...row,source:spec.source});
     }catch{status.state='unavailable';status.reason='invalid_receipt';}
   }
-  for(const key of conflicts){const first=candidates.get(key);const c=coverage.find(v=>v.source===first.source);c.state='partial';c.reason='duplicate_economic_event';candidates.delete(key);}
+  // Conflicting ownership invalidates both receipts as evidence; retain only independent sources.
+  for(const status of coverage)if(conflictedSources.has(status.source)){
+    status.state='partial';status.reason='duplicate_economic_event';
+  }
+  for(const [key,row] of candidates)if(conflictedSources.has(row.source))candidates.delete(key);
   const apply=(target,row,minor)=>{
     target[row.kind]=add(target[row.kind],minor);
     if(row.kind==='expense')target.byCategory[row.category]=add(target.byCategory[row.category],minor);
