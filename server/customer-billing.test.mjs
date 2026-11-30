@@ -399,7 +399,7 @@ describe('an application plan change with its counted add-ons', () => {
     return {...rate,coupon:fixedCouponId(rate)};
   }
   it('preserves verified introductory pricing when a free trial changes plans', async () => {
-    const rate=fixedRate('price_local_year','starter','year',99000,49000), fixedIntro={select:vi.fn(async()=>rate)};
+    const rate=fixedRate('price_local_year','starter','year',99000,49000), fixedIntro={enabled:()=>true,select:vi.fn(async()=>rate)};
     const test=annual(intel({fixedIntro})),trialEnd=1769904000;
     test.workspace.subscription.status='trialing';
     test.mutateSubscription({status:'trialing',trial_end:trialEnd,metadata:{app:'caremetric-intel',hub_tenant_id:test.workspace.tenant_id,...fixedOfferMetadata(fixedRate(),'trial',trialEnd)}});
@@ -427,6 +427,13 @@ describe('an application plan change with its counted add-ons', () => {
     const result=await test.service.handleApp({product_id:'95000000-0000-4000-8000-000000000007',slug:'caremetric-intel'},
       {account:'organization-2',actor:{id:'owner-2'},scope:{facilities:[],plan_size:null},return_url:'https://intel.test/Billing',request:{action:'workspace'}});
     expect(result).toMatchObject({purchasing_enabled:true,trial_plan_changes:true,billing_interval_changes:true});
+  });
+
+  it('does not carry charges for seats and locations already included in Enterprise', async () => {
+    const test=intel(); test.workspace.catalog.push(flat('price_enterprise','enterprise',50000));
+    const quote=await test.preview(['price_seat_team','price_aiplus'],'price_enterprise');
+    expect(test.quotes.get(quote.id).execution.nextLines).toEqual([{price:'price_aiplus',quantity:1},{price:'price_enterprise',quantity:1}]);
+    expect(quote).toMatchObject({due_now:0,has_scheduled_change:true});
   });
 
 });

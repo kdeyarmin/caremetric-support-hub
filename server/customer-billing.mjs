@@ -212,6 +212,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     for (const id of input.addons) {
       const source = catalog.get(id);
       if (!source || source.kind !== 'addon' || !quantities.has(id)) throw new HttpError(400, 'Only existing add-ons can be carried to another billing interval.');
+    if (plan.key === 'enterprise' && ['extra_seat','extra_branch','extra_state'].includes(source.key)) continue;
       let candidates = workspace.catalog.filter(p => p.active && p.kind === 'addon' && p.key === source.key && p.model === source.model && p.interval === plan.interval && p.interval_count === 1 && p.currency === plan.currency);
       if (source.key === 'extra_seat') {
         const products = [];
@@ -251,7 +252,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
       trial_ends_at: trial ? renewal : null, ends_introductory_offer: endsIntro,
       summary: nextLines.map(line => ({ name: catalog.get(line.price).name, quantity: line.quantity, amount: catalog.get(line.price).amount*line.quantity })) };
     if (rate) Object.assign(quote, fixedQuote(rate,quote.recurring_subtotal));
-    const execution = { kind: trial ? 'trial_change' : 'change', mode: workspace.mode, app: workspace.app, customer: workspace.customer,
+    const execution = { kind: 'change', trialChange: trial, mode: workspace.mode, app: workspace.app, customer: workspace.customer,
       billing_revision: workspace.billing_revision, facility_id: null, intent: { plan: input.plan, addons: [...input.addons].sort() },
       originalLines: rows(sub), immediate: workspace.allocations, next, immediateLines: rows(sub), nextLines,
       purchaseItems: subscriptionItemPatch(sub,nextLines), renewal, interval: plan.interval, hasImmediate: false, hasScheduled: !trial,
@@ -269,7 +270,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     const fixed = fixedActive(sub,Math.floor(now()/1000));
     const target = workspace.catalog.find(p => p.id === input.plan);
     if (workspace.billing_interval_changes && input.facility_id === null && target &&
-        (sub.status === 'trialing' || target.interval !== workspace.subscription.interval || fixed && input.plan !== fixed.price)) {
+        (sub.status === 'trialing' || target.key === 'enterprise' || target.interval !== workspace.subscription.interval || fixed && input.plan !== fixed.price)) {
       return previewIntelChange(requester,input,workspace,live,sub,fixed);
     }
     if (fixed && input.plan && input.plan !== fixed.price) throw new HttpError(409,'Changing the base plan or billing interval during the introductory year requires billing support. Your current agreement stays in place.');
@@ -386,7 +387,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
   async function finish(live, quote, subscription) {
     const execution = quote.execution;
     verifyAccount(subscription, execution);
-    if (execution.kind === 'trial_change') {
+    if (execution.trialChange === true) {
       if (!sameBillingLines(rows(subscription),execution.nextLines)) throw new HttpError(409, 'The trial selection changed. Review a new price preview.');
       await settle(quote.id,'applied',subscription.id);
       return { state: 'applied', trial_ends_at: new Date(execution.trialEnd*1000).toISOString() };
@@ -427,7 +428,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     // This committed reservation survives a provider timeout; retries reuse exactly one provider idempotency key.
     let quote = await requester.claimQuote(input.quote_id, false);
     if (['applied', 'scheduled', 'failed', 'superseded'].includes(quote.state)) return { state: quote.state,
-      ...(quote.state === 'applied' && quote.execution.kind === 'trial_change' ? { trial_ends_at: new Date(quote.execution.trialEnd*1000).toISOString() } : {}) };
+      ...(quote.state === 'applied' && quote.execution.trialChange === true ? { trial_ends_at: new Date(quote.execution.trialEnd*1000).toISOString() } : {}) };
     const workspace = await context(requester, quote.connection_id);
     await verifyScope(requester, workspace, quote.execution.facility_id);
     quote = await requester.claimQuote(input.quote_id, true);
@@ -435,7 +436,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     const live = await stripe();
     let sub = await readSubscription(live, quote.subscription, { expand: ['latest_invoice', 'discounts'] });
     try { verifyAccount(sub, quote.execution); } catch (error) { await settle(quote.id, 'failed', sub.id); throw error; }
-    if (quote.execution.kind === 'trial_change') {
+    if (quote.execution.trialChange === true) {
         const execution = quote.execution;
         if (sub.status !== 'trialing' || sub.trial_end !== execution.trialEnd || sub.pause_collection || sub.cancel_at_period_end || sub.cancel_at || sub.pending_update || sub.schedule ||
             (!sameBillingLines(rows(sub),execution.originalLines) && !sameBillingLines(rows(sub),execution.nextLines))) {
