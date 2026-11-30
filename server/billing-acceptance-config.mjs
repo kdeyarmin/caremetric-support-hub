@@ -41,7 +41,7 @@ export function acceptanceConfig(env = process.env) {
   const intelOrigin = origin(env.BILLING_ACCEPTANCE_INTEL_ORIGIN, false);
   if (publicOrigin === intelOrigin) fail('distinct test applications required');
   return { mode, run, db, secretKey, webhookSecret, publicOrigin, intelOrigin,
-    catalogSync: env.BILLING_ACCEPTANCE_CATALOG_SYNC === 'true' };
+    catalogSync: env.BILLING_ACCEPTANCE_CATALOG_SYNC === 'true', testClocks: env.BILLING_ACCEPTANCE_TEST_CLOCKS === 'true' };
 }
 
 export function isSyntheticEmail(email, run) {

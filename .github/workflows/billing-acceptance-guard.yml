@@ -17,7 +17,9 @@ jobs:
           node-version: 24
       - run: node --check server/billing-acceptance-entry.mjs
       - run: node --check server/billing-acceptance-db.mjs
-      - run: node --test server/billing-acceptance-config.test.mjs
+      - run: node --check server/billing-acceptance-relay.mjs
+      - run: node --check server/billing-acceptance-tunnel.mjs
+      - run: node --test server/billing-acceptance-config.nodetest.mjs
   isolated-database:
     runs-on: ubicloud-standard-2
     timeout-minutes: 30
