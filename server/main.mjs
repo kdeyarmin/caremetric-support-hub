@@ -269,13 +269,16 @@ void billing.reconcileOnce().catch(()=>{}).then(()=>syncCatalogsGuarded());
 const catalogTimer=setInterval(()=>void syncCatalogsGuarded(),15*60*1000);catalogTimer.unref();
 // Turning on "Intel first-year introductory rates" (Settings → Billing) syncs the catalog at once. Until a sync has activated and bound
 // the six rates, a new Intel trial is refused rather than started without its agreement, so the next 15-minute tick is too long to wait.
-// A sync already running read the switch before it changed, so this waits for it to finish and then starts its own.
-let firstYearRatesSynced=settings.get('billing.intel_first_year_rates')===true;
-const firstYearRatesTimer=setInterval(()=>{
+// A sync already running read the switch before it changed, so this waits for it to finish and then starts its own. Only a sync that
+// answered ok counts: one that failed or was held is tried again a minute later (not every 10 seconds) until one succeeds. After a
+// start with the switch already on, it confirms one successful sync too, once the start's own sync has finished.
+let firstYearRatesSynced=false,firstYearRatesTriedAt=0;
+const firstYearRatesTimer=setInterval(async()=>{
   if(settings.get('billing.intel_first_year_rates')!==true){firstYearRatesSynced=false;return;}
-  if(firstYearRatesSynced||catalogSyncRunning)return;
-  firstYearRatesSynced=true;
-  void syncCatalogsGuarded();
+  if(firstYearRatesSynced||catalogSyncRunning||Date.now()-firstYearRatesTriedAt<60_000)return;
+  firstYearRatesTriedAt=Date.now();
+  const result=await syncCatalogsGuarded().catch(()=>undefined);
+  if(result?.ok===true)firstYearRatesSynced=true;
 },10*1000);firstYearRatesTimer.unref();
 let billingSweepRunning=false;
 const billingTimer=setInterval(()=>{
