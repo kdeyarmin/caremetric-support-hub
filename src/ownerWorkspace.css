@@ -18,3 +18,11 @@
 .owner-settings-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;margin-bottom:1rem}
 .owner-settings-tools input{width:min(100%,28rem);min-width:0;padding:.55rem .7rem;border:1px solid var(--border,#cbd5e1);border-radius:.4rem;background:inherit;color:inherit}
 @media(max-width:600px){.owner-dashboard .owner-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.owner-dashboard .owner-metric{padding:.7rem}.owner-search{max-width:100%}.owner-dashboard .owner-attention a{align-items:flex-start}.owner-workspace-tabs a{padding:.5rem .6rem}}
+
+.owner-workspace-tabs{flex-wrap:wrap;overflow:visible;align-items:flex-start}
+.owner-more{font-size:.86rem;max-width:100%;min-width:0}
+.owner-more summary{padding:.55rem .7rem;cursor:pointer;border:1px solid transparent;border-radius:.45rem;overflow-wrap:anywhere}
+.owner-more summary.owner-tab-current{border-color:currentColor;font-weight:650}
+.owner-more>div{display:flex;flex-wrap:wrap;gap:.2rem;padding:.25rem 0}
+.owner-more>div a{white-space:normal}
+@media(max-width:600px){.owner-workspace-tabs a,.owner-more summary{font-size:.8rem;padding:.45rem .5rem}.owner-more>div{flex-direction:column}}

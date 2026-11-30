@@ -10,6 +10,7 @@ import { useAdminRead } from "./useAdminRead";
 import { SocialConnections } from "./SocialConnections";
 import { guidedSocialSettings } from "./socialConnectionsClient";
 import { isEssentialSetting, isMaintenanceView } from "./ownerSettings";
+import { ownerSearchText } from "../ownerWorkspaces";
 import "../ownerWorkspace.css";
 import "./admin.css";
 
@@ -99,9 +100,9 @@ function SettingRow({ setting, editable, busy, technical, onSave }: { setting: H
  * within a minute, without a restart. Until the settings migration is applied the page shows what the Railway variables say, read-only.
  */
 export function Settings({ client = settingsClient }: { client?: SettingsClient }) {
-  const { hash, search } = useLocation();
+  const { hash, search, state: navigationState } = useLocation();
   const technical = isMaintenanceView(search, hash);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => ownerSearchText(navigationState));
   const [category, setCategory] = useState("");
   const requestedGroup = hash.startsWith("#settings-") ? hash.slice("#settings-".length) : "";
   const selectedGroup = requestedGroup || category;

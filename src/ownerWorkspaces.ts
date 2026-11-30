@@ -38,3 +38,9 @@ export function ownerSearch(query: string): OwnerDestination[] {
   return ownerWorkspaces.flatMap(workspace => workspace.destinations.filter(destination => terms.every(term =>
     (workspace.label + " " + destination.label + " " + (destination.keywords ?? "")).toLowerCase().includes(term))));
 }
+
+/** A submitted search is kept in router state, not added to query strings or sent to unrelated services. */
+export function ownerSearchText(state: unknown): string {
+  if (!state || typeof state !== "object" || !("ownerSearch" in state) || typeof state.ownerSearch !== "string") return "";
+  return state.ownerSearch.trim().slice(0, 100);
+}

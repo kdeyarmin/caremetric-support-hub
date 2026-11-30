@@ -21,6 +21,7 @@ export function OwnerWorkspaceTools({ products, cases }: { products: Product[]; 
   const active = ownerWorkspace(pathname, search, hash);
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
+  const submittedTerm = query.trim().slice(0, 100);
   const destinations = ownerSearch(query);
   const recordResults = term ? [
     ...products.filter(product => product.status !== "retired" && isHubAdminApp(product.slug) && (product.name + " " + product.slug).toLowerCase().includes(term)).map(product => ({ to: "/admin/apps?product=" + encodeURIComponent(product.slug), label: product.name, kind: "Application" })),
@@ -36,11 +37,14 @@ export function OwnerWorkspaceTools({ products, cases }: { products: Product[]; 
       {term && <div className="owner-search-results"><p className="muted" role="status">{destinations.length + recordResults.length} matching destinations or loaded records</p>
         <ul>{destinations.map(destination => <li key={destination.to}><Link to={destination.to} onClick={() => setQuery("")}>{destination.label}</Link></li>)}{recordResults.map(result => <li key={result.to}><Link to={result.to} onClick={() => setQuery("")}>{result.label} <small>· {result.kind}</small></Link></li>)}</ul>
         {!destinations.length && !recordResults.length && <p>No matches. Try a shorter term or search inside the relevant workspace.</p>}
-        <small>Searches navigation, applications and the support cases already loaded. For other records, open their relevant workspace.</small>
+        <p className="muted">Search records in a workspace</p>
+        <ul>{[{to:"/admin/billing?tab=customers",label:"Customer accounts"},{to:"/communications?status=all",label:"Communications"},{to:"/admin/settings",label:"Business preferences"},{to:"/admin/settings?technical=1",label:"Technical settings"}].map(item => <li key={item.to}><Link to={item.to} state={{ownerSearch:submittedTerm}} onClick={()=>setQuery("")}>Search {item.label.toLowerCase()} for “{submittedTerm}”</Link></li>)}</ul>
+        <small>Navigation and loaded applications/cases match here. Record searches open the existing authorized workspace and do not query unrelated providers.</small>
       </div>}
     </div>
     {active && active.destinations.length > 1 && <nav className="owner-workspace-tabs" aria-label={active.label + " workspace"}>
-      {active.destinations.map(destination => <Link key={destination.to} to={destination.to} aria-current={destination === chosen ? "page" : undefined} className={destination === chosen ? "owner-tab-current" : undefined}>{destination.label}</Link>)}
+      {active.destinations.slice(0,4).map(destination => <Link key={destination.to} to={destination.to} aria-current={destination === chosen ? "page" : undefined} className={destination === chosen ? "owner-tab-current" : undefined}>{destination.label}</Link>)}
+      {active.destinations.length > 4 && <details className="owner-more"><summary className={chosen && active.destinations.slice(4).includes(chosen) ? "owner-tab-current" : undefined}>{chosen && active.destinations.slice(4).includes(chosen) ? chosen.label + " · More" : "More"}</summary><div>{active.destinations.slice(4).map(destination => <Link key={destination.to} to={destination.to} aria-current={destination === chosen ? "page" : undefined} className={destination === chosen ? "owner-tab-current" : undefined}>{destination.label}</Link>)}</div></details>}
     </nav>}
   </div>;
 }

@@ -77,7 +77,7 @@ import { adminClient } from "./admin/client";
 import { safeLearningPath } from "./learning/model";
 import { currentPage, visibleNavSections } from "./navigation";
 import { OwnerSidebar, OwnerWorkspaceTools } from "./OwnerWorkspaceNav";
-import { ownerWorkspace } from "./ownerWorkspaces";
+import { ownerSearchText, ownerWorkspace } from "./ownerWorkspaces";
 import { config } from "./lib/config";
 import { appSession } from "./lib/appSession";
 import { PasswordSignIn } from "./auth/PasswordSignIn";
@@ -281,7 +281,7 @@ function AdminHome({ data }: { data: HubData }) {
 function CommunicationsRoute({ data, communications }: { data: HubData; communications?: CommunicationsClient }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
-  const channel = params.get("channel"), status = params.get("status"), requested = params.get("product"), search = params.get("search")?.trim().slice(0, 100);
+  const channel = params.get("channel"), status = params.get("status"), requested = params.get("product"), search = (data.actor.role === "platform_admin" ? ownerSearchText(location.state) : "") || params.get("search")?.trim().slice(0, 100);
   const product = requested ? data.products.find((item) => item.slug === resolveProductSlug(requested) || item.id === requested) : undefined;
   const initialFilter = {
     ...(channel && channels.includes(channel as Channel) ? { channel: channel as Channel } : {}),
@@ -290,7 +290,7 @@ function CommunicationsRoute({ data, communications }: { data: HubData; communic
     ...(search ? { search } : {}),
     ...(product ? { productId: product.id } : {}),
   };
-  return <Communications key={`${data.actor.id}:${location.search}`} products={data.products} actor={data.actor} initialFilter={initialFilter} {...(communications ? { client: communications } : {})} />;
+  return <Communications key={`${data.actor.id}:${location.key}`} products={data.products} actor={data.actor} initialFilter={initialFilter} {...(communications ? { client: communications } : {})} />;
 }
 
 function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (mode: "staff" | "customer" | "admin") => void }) {
@@ -424,7 +424,7 @@ function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (
             <Route path="/admin/launches" element={data.actor.role === "platform_admin" ? <StateLaunches key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/team" element={data.actor.role === "platform_admin" ? <Team key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/creative" element={data.actor.role === "platform_admin" ? <Creative key={data.actor.id} /> : <Navigate to="/overview" replace />} />
-            <Route path="/admin/settings" element={data.actor.role === "platform_admin" ? <Settings key={data.actor.id} /> : <Navigate to="/overview" replace />} />
+            <Route path="/admin/settings" element={data.actor.role === "platform_admin" ? <Settings key={ownerSearchText(location.state) ? `${data.actor.id}:${location.key}` : data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/leads" element={data.actor.role === "platform_admin" ? <Leads key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/communications" element={staff ? <CommunicationsRoute data={data} communications={demoCommunications} /> : <Navigate to="/overview" replace />} />
             <Route path="/overview" element={<OverviewPage data={data} />} />

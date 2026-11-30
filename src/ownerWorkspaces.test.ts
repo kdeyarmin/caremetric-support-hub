@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownerWorkspace, ownerWorkspaces, ownerSearch } from "./ownerWorkspaces";
+import { ownerWorkspace, ownerWorkspaces, ownerSearch, ownerSearchText } from "./ownerWorkspaces";
 import { visibleNavSections } from "./navigation";
 
 describe("owner workspace navigation", () => {
@@ -24,5 +24,14 @@ describe("owner workspace navigation", () => {
     expect(ownerSearch("profit").map(item => item.to)).toContain("/admin/analytics?view=finance");
     expect(ownerSearch("approvals").map(item => item.to)).toContain("/admin/team");
     expect(ownerSearch("   ")).toEqual([]);
+  });
+});
+
+describe("owner search handoff", () => {
+  it("accepts only bounded text in router state", () => {
+    expect(ownerSearchText({ ownerSearch: " Maple Care " })).toBe("Maple Care");
+    expect(ownerSearchText({ ownerSearch: "x".repeat(200) })).toHaveLength(100);
+    expect(ownerSearchText({ ownerSearch: 2 })).toBe("");
+    expect(ownerSearchText(null)).toBe("");
   });
 });

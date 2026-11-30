@@ -32,10 +32,15 @@ describe('current administration function navigation',()=>{
     expect(onNavigate).toHaveBeenCalledExactlyOnceWith('inquiries');
     cleanup();
     render(<MemoryRouter><AdminFunctionCatalog product="intel" capabilities={capabilities(['capabilities','overview','users.list'])} onNavigate={vi.fn()}/></MemoryRouter>);
+    expect(screen.queryByText('Consultation requests')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox',{name:'Show unavailable functions for troubleshooting'}));
     expect(within(screen.getByText('Consultation requests').closest('li')!).getByText('Healthcare Advisors only')).toBeTruthy();
   });
   it('distinguishes product scope from missing capabilities on a verified connection',()=>{
     render(<MemoryRouter><AdminFunctionCatalog product="breathe" capabilities={capabilities(['organizations.list'])} onNavigate={vi.fn()}/></MemoryRouter>);
+    expect(screen.queryByText('Job stop controls')).toBeNull();
+    expect(screen.queryByText('User directory')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox',{name:'Show unavailable functions for troubleshooting'}));
     const scoped=screen.getByText('Job stop controls').closest('li')!;
     expect(within(scoped).getByText('CareBase only')).toBeTruthy();
     expect(within(scoped).queryByText('Not connected for this app')).toBeNull();
@@ -43,13 +48,11 @@ describe('current administration function navigation',()=>{
     expect(within(unavailable).getByText('Not connected for this app')).toBeTruthy();
     expect(screen.getByRole('button',{name:'Open Organization directory'})).toBeTruthy();
   });
-  it('keeps shared routes usable without claiming an unavailable native connection',()=>{
+  it('offers system health instead of a long list of unusable functions when the connection is unverified',()=>{
     render(<MemoryRouter><AdminFunctionCatalog product="caremetric-emr" capabilities={null} onNavigate={vi.fn()}/></MemoryRouter>);
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByRole('link',{name:'Courses, creation and distribution'}).getAttribute('href')).toBe('/library');
-    expect(screen.getByRole('link',{name:'Support cases'}).getAttribute('href')).toBe('/cases');
-    expect(screen.getByRole('link',{name:'Phone numbers and routing'}).getAttribute('href')).toBe('/phone-numbers');
-    expect(screen.getByRole('link',{name:'AI phone inbox'}).getAttribute('href')).toBe('/phone');
+    expect(screen.getByRole('link',{name:'System health'}).getAttribute('href')).toBe('/admin/system');
+    expect(screen.queryByText('Organization directory')).toBeNull();
     expect(screen.getByRole('status').textContent).toContain('connection is not verified');
   });
   it('searches both names and descriptions and opens only the reviewed workspace',()=>{

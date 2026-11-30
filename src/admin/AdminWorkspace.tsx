@@ -6,7 +6,6 @@ import { centralHubPortfolioApps as portfolioProducts } from "../hubScope";
 import type { AdminDirectoryUser, AdminOrganization, PortfolioCapabilities, PortfolioOperationName, PortfolioProduct } from "../../supabase/functions/_shared/portfolioProtocol";
 import { AdminInventory } from "./AdminInventory";
 import { AdminFunctionCatalog } from "./AdminFunctionCatalog";
-import { adminFunctions } from "./functionCatalog";
 import { adminInventory } from "./inventory";
 import { CourseCatalog } from "./CareBaseCourses";
 import { TrainingLibrary } from "../learning/TrainingLibrary";
@@ -26,7 +25,6 @@ import { PagedRecords } from "./PagedRecords";
 import { AuditRecords } from "./OperationalRecords";
 import {OperationalWorkspace} from './OperationalWorkspace';
 import { TrainingWorkspace } from "./TrainingWorkspace";
-import { SharedAdminWorkspaces } from "./SharedAdminWorkspaces";
 import { ConsultationRequests } from "./ConsultationRequests";
 import { applicationLabel, overviewMetrics } from "./overviewMetrics";
 import "./admin.css";
@@ -47,6 +45,7 @@ const views = [
   { id: "jobs", name: "Jobs", icon: Activity }, { id: "releases", name: "Releases", icon: Flag }, { id: "audit", name: "Audit", icon: History },
 ] as const;
 const formatNumber = new Intl.NumberFormat();
+const technicalViews = new Set<View>(["jobs", "releases", "audit"]);
 
 export function AdminWorkspace({ client, actorId, portfolio = portfolioClient }: { client: AdminClient; actorId?: string; portfolio?: PortfolioClient }) {
   const [params, setParams] = useSearchParams();
@@ -56,7 +55,6 @@ export function AdminWorkspace({ client, actorId, portfolio = portfolioClient }:
   const [refresh, setRefresh] = useState(0);
   return <div className="admin-workspace">
     <div className="page-heading"><div><span className="eyebrow">CareMetric Admin</span><h1>Your apps, in one workspace</h1><p>Manage connected applications, facility training, courses and support with your Hub sign-in. Subscriptions and charges for every application are in Billing.</p></div><button className="button button-secondary" type="button" onClick={() => setRefresh(value => value + 1)}><RefreshCw size={15} aria-hidden="true" />Refresh connection</button></div>
-    <SharedAdminWorkspaces />
     <section className="panel portfolio-selector" aria-label="Application selection"><label><span>Application</span><select value={product} onChange={event => setParams({ product: event.target.value })}>{portfolioProducts.map(id => <option key={id} value={id}>{applicationLabel(id)}{adminRegistry[id].endpoint ? "" : " — connection pending"}</option>)}</select></label><p>Application controls below appear when the connected service supports them.</p></section>
     <ApplicationWorkspace key={`${product}:${refresh}`} product={product} actorId={actorId} client={client} portfolio={portfolio} />
   </div>;
@@ -83,8 +81,9 @@ function ApplicationWorkspace({ product, client, portfolio, actorId }: { product
   const allowStaffAccess = product === "breathe" && staffAccessCapabilities.every(operation => capabilities?.operations.includes(operation));
   return <>
     <div className="admin-section-title"><div><h2>{applicationLabel(product)}</h2><p>{app.userScope}</p></div><span className={`admin-status ${state.status === "ready" ? "admin-status-connected" : "admin-status-muted"}`}>{state.status === "ready" ? "Connection verified" : state.status === "loading" ? "Checking connection" : "Unavailable"}</span></div>
-    <nav className="admin-view-nav" aria-label="Administration workspace views">{views.filter(item => supports(item.id)).map(({ id, name, icon: Icon }) => <button key={id} type="button" className={view === id ? "active" : ""} aria-pressed={view === id} onClick={() => setView(id)}><Icon size={16} aria-hidden="true" />{name}</button>)}<button type="button" className={view === "inventory" ? "active" : ""} aria-pressed={view === "inventory"} onClick={() => setView("inventory")}><Layers3 size={16} aria-hidden="true" />All app functions <span>{adminFunctions.length}</span></button></nav>
-    {view === "inventory" ? <><AdminFunctionCatalog product={product} capabilities={capabilities} onNavigate={setView}/><details><summary>View the original audit of {adminInventory.length} source surfaces</summary><AdminInventory /></details></> : <>
+    <nav className="admin-view-nav" aria-label="Administration workspace views">{views.filter(item => !technicalViews.has(item.id) && supports(item.id)).map(({ id, name, icon: Icon }) => <button key={id} type="button" className={view === id ? "active" : ""} aria-pressed={view === id} onClick={() => setView(id)}><Icon size={16} aria-hidden="true" />{name}</button>)}{capabilities && <button type="button" className={view === "inventory" ? "active" : ""} aria-pressed={view === "inventory"} onClick={() => setView("inventory")}>Find a control</button>}</nav>
+    {views.some(item => technicalViews.has(item.id) && supports(item.id)) && <details className="portfolio-connection-details" open={technicalViews.has(view) || undefined}><summary>Technical controls</summary><nav className="admin-view-nav" aria-label="Technical application controls">{views.filter(item => technicalViews.has(item.id) && supports(item.id)).map(({id,name,icon:Icon}) => <button key={id} type="button" className={view===id?"active":""} aria-pressed={view===id} onClick={()=>setView(id)}><Icon size={16} aria-hidden="true" />{name}</button>)}</nav></details>}
+    {view === "inventory" ? <><AdminFunctionCatalog product={product} capabilities={capabilities} onNavigate={setView}/><details><summary>Technical reference: original function audit ({adminInventory.length} source surfaces)</summary><AdminInventory /></details></> : <>
       {state.status === "loading" && <Loading label={`Checking ${app.name} capabilities`} app={app.name} />}
       {state.status === "error" && <ReadFailure error={state.error} retry={retry} />}
       {capabilities && !supports(view) && <p className="admin-explanation">This connection does not currently provide this operation.</p>}
