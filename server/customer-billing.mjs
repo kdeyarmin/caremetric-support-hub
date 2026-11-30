@@ -7,7 +7,7 @@ import { assertPlanFits } from '../src/billing/planSize.ts';
 import { selfServiceApps } from '../src/self-service/protocol.ts';
 import { normalizers, StripeError, withAllSubscriptionItems } from './stripe.mjs';
 import { customerCheckoutService } from './customer-checkout.mjs';
-import { fixedActive, fixedQuote } from './intel-fixed-intro.mjs';
+import { fixedActive, fixedQuote, fixedOfferMetadata } from './intel-fixed-intro.mjs';
 import { FOUNDERS_COUPON, foundersAmounts, foundersEligibility, foundersPrice, foundersWindow } from './founders-sale.mjs';
 import { FOR_PLAN_KEY } from './app-catalog-sync.mjs';
 
@@ -107,6 +107,8 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
   // the facilities it bills and their plan-size facts, as its purchasing authority answer does for the Hub. Quotes
   // belong to that administrator; a pending Checkout belongs to the organization, as it does in the Hub.
   const appRequester = (app, { account, actor, scope, return_url }) => ({
+    // Intel customers manage subscriptions inside Intel; the Hub customer-center purchase switch stays independent.
+    selfServiceEnabled: app.slug === 'caremetric-intel',
     returnUrl: return_url,
     context: () => service('app_customer_billing_context', [app.product_id, account, JSON.stringify(scope.facilities)]),
     authorize: async (_connection, facility) => ({ authorized: true, facility_id: facility, capabilities: [],
@@ -144,6 +146,11 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
         workspace.allocations = [{ facility_id: 'organization', facility_name: 'Organization subscription', plan: plans[0].price,
           addons: items.filter(item => catalog.get(item.price)?.kind === 'addon').map(item => item.price), version: 0 }];
       }
+    }
+    const intelOrganization = workspace.app === 'caremetric-intel' && workspace.mode === 'legacy' && !workspace.facilities.length;
+    if (intelOrganization) {
+      workspace.trial_plan_changes = true;
+      workspace.billing_interval_changes = true;
     }
     return workspace;
   };
@@ -188,8 +195,70 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     if (!workspace.subscription) throw new HttpError(409, 'A current organization subscription is required before changing its plan.');
     const sub = await readSubscription(live, workspace.subscription.id, { expand: ['latest_invoice', 'discounts'] });
     if (reference(sub.customer) !== workspace.customer || sub.metadata?.app !== workspace.app) throw new HttpError(409, 'The subscription account changed. Refresh billing.');
-    if (!['active'].includes(sub.status) || sub.pause_collection || sub.cancel_at_period_end || sub.pending_update) throw new HttpError(409, 'Resolve the pending payment, cancellation, pause, or trial before changing this subscription.');
+    const trialChange = workspace.trial_plan_changes && sub.status === 'trialing';
+    if (!(sub.status === 'active' || trialChange) || sub.pause_collection || sub.cancel_at_period_end || sub.cancel_at || sub.pending_update) throw new HttpError(409, 'Resolve the pending payment or cancellation in the online billing portal before changing this subscription.');
     return sub;
+  }
+  // Intel changes preserve add-on quantities, trial time and verified introductory pricing.
+  async function intelSelection(live, workspace, sub, input) {
+    const catalog = new Map(workspace.catalog.map(price => [price.id, price]));
+    const plan = catalog.get(input.plan);
+    if (!plan?.active || plan.kind !== 'plan' || plan.model !== 'flat' || plan.interval_count !== 1 || plan.currency !== workspace.subscription.currency) throw new HttpError(400, 'Choose an available plan and billing interval.');
+    if (new Set(input.addons).size !== input.addons.length) throw new HttpError(400, 'Choose each add-on once.');
+    const quantities = new Map(rows(sub).map(line => [line.price, line.quantity]));
+    const current = workspace.allocations;
+    if (current.length !== 1 || !sameBillingLines(aggregateFacilityLines(current, catalog, quantities), rows(sub))) throw new HttpError(409, 'Refresh billing to confirm the subscription quantities before changing the plan.');
+    const addons = [], lines = [{ price: plan.id, quantity: 1 }];
+    for (const id of input.addons) {
+      const source = catalog.get(id);
+      if (!source || source.kind !== 'addon' || !quantities.has(id)) throw new HttpError(400, 'Only existing add-ons can be carried to another billing interval.');
+      let candidates = workspace.catalog.filter(p => p.active && p.kind === 'addon' && p.key === source.key && p.model === source.model && p.interval === plan.interval && p.interval_count === 1 && p.currency === plan.currency);
+      if (source.key === 'extra_seat') {
+        const products = [];
+        for (const productId of [...new Set(candidates.map(p => p.product))]) {
+          if ((await live.get(`/v1/products/${productId}`)).metadata?.[FOR_PLAN_KEY] === plan.key) products.push(productId);
+        }
+        candidates = candidates.filter(p => products.includes(p.product));
+      } else candidates = candidates.filter(p => p.product === source.product);
+      if (candidates.length !== 1) throw new HttpError(409, 'An add-on price is temporarily unavailable for that plan and billing interval. Choose another interval or retry.');
+      addons.push(candidates[0].id); lines.push({ price: candidates[0].id, quantity: quantities.get(id) });
+    }
+    return { plan, lines: lines.sort((a,b) => a.price.localeCompare(b.price)), next: [{ ...current[0], plan: plan.id, addons }] };
+  }
+  async function previewIntelChange(requester, input, workspace, live, sub, fixed) {
+    const { plan, lines: nextLines, next } = await intelSelection(live, workspace, sub, input);
+    if (sameBillingLines(rows(sub), nextLines)) throw new HttpError(400, 'That is already your plan and billing interval.');
+    const trial = sub.status === 'trialing';
+    const effective = trial ? sub.trial_end : renewalOf(sub);
+    if (!Number.isSafeInteger(effective) || effective <= now()/1000) throw new HttpError(409, 'Refresh billing to confirm the next billing date.');
+    if (trial && sub.schedule) throw new HttpError(409, 'Review the scheduled subscription change before changing the trial plan.');
+    let priorSchedule = null;
+    if (sub.schedule) {
+      priorSchedule = await live.get(`/v1/subscription_schedules/${reference(sub.schedule)}`);
+      if (priorSchedule.metadata?.hub_self_service !== 'true') throw new HttpError(409, 'This subscription has a separate billing schedule. Refresh billing to review it.');
+    }
+    let rate = null;
+    if (trial && fixed) {
+      rate = await fixedIntro?.select(live, { app: workspace.app, tenant: workspace.tenant_id, customer: workspace.customer, lines: nextLines, ownSubscription: sub.id, allowCustomContract: plan.key === 'enterprise' });
+      if (!rate && plan.key !== 'enterprise') throw new HttpError(503, 'The introductory price could not be verified for that plan. Retry the price preview.');
+    }
+    const endsIntro = !!fixed && (!trial || !rate);
+    const renewal = new Date(effective*1000).toISOString();
+    const catalog = new Map(workspace.catalog.map(p => [p.id,p]));
+    const quote = { id: randomUUID(), kind: 'change', facility_name: 'Organization subscription', due_now: 0, currency: plan.currency,
+      recurring_subtotal: nextLines.reduce((sum,line) => sum + catalog.get(line.price).amount*line.quantity,0),
+      effective_at: renewal, expires_at: new Date(now()+300000).toISOString(), has_immediate_change: false, has_scheduled_change: true,
+      trial_ends_at: trial ? renewal : null, ends_introductory_offer: endsIntro,
+      summary: nextLines.map(line => ({ name: catalog.get(line.price).name, quantity: line.quantity, amount: catalog.get(line.price).amount*line.quantity })) };
+    if (rate) Object.assign(quote, fixedQuote(rate,quote.recurring_subtotal));
+    const execution = { kind: trial ? 'trial_change' : 'change', mode: workspace.mode, app: workspace.app, customer: workspace.customer,
+      billing_revision: workspace.billing_revision, facility_id: null, intent: { plan: input.plan, addons: [...input.addons].sort() },
+      originalLines: rows(sub), immediate: workspace.allocations, next, immediateLines: rows(sub), nextLines,
+      purchaseItems: subscriptionItemPatch(sub,nextLines), renewal, interval: plan.interval, hasImmediate: false, hasScheduled: !trial,
+      cancelSchedule: false, currency: plan.currency, schedule: reference(sub.schedule) ?? null, scheduleFingerprint: priorSchedule ? scheduleFingerprint(priorSchedule) : null,
+      ...(trial ? { trialEnd: sub.trial_end, trialMetadata: rate ? fixedOfferMetadata(rate,'trial',sub.trial_end) : endsIntro ? { hub_intel_intro: '' } : {} } : {}),
+      ...(endsIntro ? { nextMetadata: { ...sub.metadata, hub_intel_intro: '' }, nextDiscounts: (sub.discounts ?? []).filter(d => reference(d.source?.coupon ?? d.coupon) !== fixed.coupon).map(d => ({ discount: reference(d) })) } : {}) };
+    return requester.saveQuote(quote.id,input.connection_id,null,input.request_id,quote,execution,workspace.subscription.version,sub.id);
   }
   async function preview(requester, input) {
     let workspace = await context(requester, input.connection_id);
@@ -198,6 +267,11 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     if (!workspace.subscription) return checkout.preview(requester, input, workspace, authority);
     const live = await stripe(), sub = await providerSubscription(live, workspace);
     const fixed = fixedActive(sub,Math.floor(now()/1000));
+    const target = workspace.catalog.find(p => p.id === input.plan);
+    if (workspace.billing_interval_changes && input.facility_id === null && target &&
+        (sub.status === 'trialing' || target.interval !== workspace.subscription.interval || fixed && input.plan !== fixed.price)) {
+      return previewIntelChange(requester,input,workspace,live,sub,fixed);
+    }
     if (fixed && input.plan && input.plan !== fixed.price) throw new HttpError(409,'Changing the base plan or billing interval during the introductory year requires billing support. Your current agreement stays in place.');
     const catalog = new Map(workspace.catalog.map(price => [price.id, price]));
     // The application's counted per-unit add-ons on the subscription, with their quantities; their price ids are the allocation's.
@@ -269,6 +343,7 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
   }
   async function scheduleChange(live, quote, subscription) {
     const execution = quote.execution;
+    if (subscription.status !== 'active' || subscription.pause_collection || subscription.cancel_at_period_end || subscription.cancel_at || subscription.pending_update) throw new HttpError(409, 'The subscription changed after the preview. Refresh billing before confirming.');
     const key = `hub-customer-${quote.id}`;
     // Replaying creation recovers our schedule after a lost response. Never adopt
     // a schedule attached by somebody else between preview and confirmation.
@@ -301,7 +376,8 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     }
     const settings = phaseSettings(phase);
     const phases = [{ ...settings, start_date: phase.start_date, end_date: phase.end_date, items: execution.immediateLines, proration_behavior: 'none' }];
-    if (execution.nextLines.length) phases.push({ ...settings, start_date: phase.end_date, duration: { interval: execution.interval, interval_count: 1 }, items: execution.nextLines, proration_behavior: 'none', metadata: { ...subscription.metadata } });
+    if (execution.nextLines.length) phases.push({ ...settings, start_date: phase.end_date, duration: { interval: execution.interval, interval_count: 1 }, items: execution.nextLines, proration_behavior: 'none', metadata: execution.nextMetadata ?? { ...subscription.metadata },
+      ...(execution.nextDiscounts ? { discounts: execution.nextDiscounts } : {}) });
     schedule = await live.post(`/v1/subscription_schedules/${schedule.id}`, { metadata: { hub_self_service: 'true', hub_self_service_quote: quote.id }, proration_behavior: 'none',
       end_behavior: execution.nextLines.length ? 'release' : 'cancel', phases }, { idempotencyKey: `${key}-phases` });
     await settle(quote.id, 'scheduled', subscription.id, schedule.id);
@@ -310,6 +386,11 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
   async function finish(live, quote, subscription) {
     const execution = quote.execution;
     verifyAccount(subscription, execution);
+    if (execution.kind === 'trial_change') {
+      if (!sameBillingLines(rows(subscription),execution.nextLines)) throw new HttpError(409, 'The trial selection changed. Review a new price preview.');
+      await settle(quote.id,'applied',subscription.id);
+      return { state: 'applied', trial_ends_at: new Date(execution.trialEnd*1000).toISOString() };
+    }
     if (quote.state === 'scheduled' && quote.schedule
       && (reference(subscription.schedule) && reference(subscription.schedule) !== quote.schedule
         || !subscription.schedule && now() < Date.parse(execution.renewal))) {
@@ -345,7 +426,8 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
   async function confirm(requester, input) {
     // This committed reservation survives a provider timeout; retries reuse exactly one provider idempotency key.
     let quote = await requester.claimQuote(input.quote_id, false);
-    if (['applied', 'scheduled', 'failed', 'superseded'].includes(quote.state)) return { state: quote.state };
+    if (['applied', 'scheduled', 'failed', 'superseded'].includes(quote.state)) return { state: quote.state,
+      ...(quote.state === 'applied' && quote.execution.kind === 'trial_change' ? { trial_ends_at: new Date(quote.execution.trialEnd*1000).toISOString() } : {}) };
     const workspace = await context(requester, quote.connection_id);
     await verifyScope(requester, workspace, quote.execution.facility_id);
     quote = await requester.claimQuote(input.quote_id, true);
@@ -353,6 +435,20 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
     const live = await stripe();
     let sub = await readSubscription(live, quote.subscription, { expand: ['latest_invoice', 'discounts'] });
     try { verifyAccount(sub, quote.execution); } catch (error) { await settle(quote.id, 'failed', sub.id); throw error; }
+    if (quote.execution.kind === 'trial_change') {
+        const execution = quote.execution;
+        if (sub.status !== 'trialing' || sub.trial_end !== execution.trialEnd || sub.pause_collection || sub.cancel_at_period_end || sub.cancel_at || sub.pending_update || sub.schedule ||
+            (!sameBillingLines(rows(sub),execution.originalLines) && !sameBillingLines(rows(sub),execution.nextLines))) {
+          await settle(quote.id,'failed',sub.id); throw new HttpError(409, 'The trial changed after this preview. Review it again.');
+        }
+        if (now()/1000 >= execution.trialEnd) throw new HttpError(409, 'The trial has ended. Review a new plan price.');
+        await live.post(`/v1/subscriptions/${sub.id}`, { items: execution.purchaseItems, trial_end: execution.trialEnd, proration_behavior: 'none', metadata: execution.trialMetadata },
+          { idempotencyKey: `hub-customer-${quote.id}-trial` });
+        sub = await readSubscription(live,sub.id,{ expand: ['latest_invoice','discounts'] });
+        if (sub.status !== 'trialing' || sub.trial_end !== execution.trialEnd) throw new HttpError(409, 'Refresh billing to confirm the trial selection.');
+        await mirrorSubscription(sub);
+        return finish(live,quote,sub);
+      }
     if (quote.payment_invoice) return finish(live, quote, sub);
     if (quote.execution.hasImmediate) {
       if ((!sameBillingLines(rows(sub), quote.execution.originalLines) && !sameBillingLines(rows(sub), quote.execution.immediateLines)) || reference(sub.schedule) !== (quote.execution.schedule ?? undefined) || sub.status !== 'active' || sub.pause_collection || sub.cancel_at_period_end) {
@@ -417,12 +513,13 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
   // One flow for both requesters: reading and previewing work while purchasing is off; confirming does not, and a
   // pending Checkout can be checked or cancelled but never newly created.
   async function run(requester, request) {
+    const canPurchase = () => requester.selfServiceEnabled === true || purchasing();
     if (request.action === 'workspace') {
       const workspace = await context(requester, request.connection_id);
       const facility = workspace.role === 'organization_admin' ? null : workspace.facilities.find(site => site.permissions.includes('billing.manage'))?.id;
       if (facility === undefined) throw new HttpError(403, 'Purchasing permission is required.');
       await requester.authorize(request.connection_id, facility);
-      return { ...publicWorkspace(await context(requester, request.connection_id)), purchasing_enabled: purchasing() };
+      return { ...publicWorkspace(await context(requester, request.connection_id)), purchasing_enabled: canPurchase() };
     }
     if (request.action === 'quote') return preview(requester, request);
     if (request.action === 'checkout_resume' || request.action === 'checkout_cancel') {
@@ -430,9 +527,9 @@ export function customerBillingService({ pool, stripe, mirrorSubscription, mirro
       await verifyScope(requester, workspace, null);
       const quote = await requester.checkoutStatus(request.quote_id, request.connection_id);
       const fresh = await context(requester, request.connection_id);
-      return request.action === 'checkout_cancel' ? checkout.cancel(quote, fresh) : checkout.start(quote, fresh, { allowCreate: purchasing() });
+      return request.action === 'checkout_cancel' ? checkout.cancel(quote, fresh) : checkout.start(quote, fresh, { allowCreate: canPurchase() });
     }
-    if (!purchasing()) throw new HttpError(503, 'Subscription purchasing is not yet enabled. Your existing subscription and payment services remain available.');
+    if (!canPurchase()) throw new HttpError(503, 'Subscription purchasing is not yet enabled. Your existing subscription and payment services remain available.');
     return confirm(requester, request);
   }
   async function handle(session, input) {

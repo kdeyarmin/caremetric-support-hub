@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { customerBillingService, sameBillingLines, subscriptionItemPatch } from './customer-billing.mjs';
+import { fixedCouponId, fixedOfferMetadata } from './intel-fixed-intro.mjs';
 
 const connection = '95000000-0000-4000-8000-000000000001', actor = '95000000-0000-4000-8000-000000000002';
 const price = (id, key, amount, kind = 'plan') => ({ id, product: `prod_${id}`, name: key, description: '', kind, key, features: [key], allows_addons: kind === 'plan', active: true, amount, currency: 'usd', interval: 'month', interval_count: 1, model: 'per_unit', unit_label: 'facility' });
-function fixture({ payment = 'paid', denied = false, purchasing = true, log = { warn: vi.fn() } } = {}) {
+function fixture({ payment = 'paid', denied = false, purchasing = true, log = { warn: vi.fn() }, fixedIntro = null } = {}) {
   const quotes = new Map(), events = [];
   const purchases = new Map();
   let currentTime = Date.parse('2026-01-02T00:00:00Z');
@@ -37,7 +38,7 @@ function fixture({ payment = 'paid', denied = false, purchasing = true, log = { 
       const prior = purchases.get(options.idempotencyKey);
       if (prior) { expect(params).toEqual(prior.params); return structuredClone(prior.response); }
       expect(events).toContain('reserved'); events.push('provider_purchase');
-      if (payment === 'paid') sub = { ...sub, latest_invoice: structuredClone(invoice), items: { data: params.items.filter(item => !item.deleted).map((item, i) => ({ ...item, id: item.id ?? `si_new${i}`, price: { id: item.price }, current_period_start: 1767225600, current_period_end: 1769904000 })) } };
+      if (payment === 'paid') sub = { ...sub, ...(params.trial_end ? { trial_end: params.trial_end } : {}), metadata: { ...sub.metadata,...params.metadata }, latest_invoice: structuredClone(invoice), items: { data: params.items.filter(item => !item.deleted).map((item, i) => ({ ...item, id: item.id ?? `si_new${i}`, price: { id: item.price }, current_period_start: 1767225600, current_period_end: 1769904000 })) } };
       else sub = { ...sub, pending_update: { expires_at: 1767312000 }, latest_invoice: structuredClone(invoice) };
       purchases.set(options.idempotencyKey, { params: structuredClone(params), response: structuredClone(sub) });
       return structuredClone(sub);
@@ -48,7 +49,7 @@ function fixture({ payment = 'paid', denied = false, purchasing = true, log = { 
     throw new Error(`Unexpected provider operation ${path}`);
   }) };
   const authorize = vi.fn(async () => { if (denied) throw Object.assign(new Error('Native authority revoked'), { status: 403 }); return { authorized: true }; });
-  const service = customerBillingService({ pool, stripe: async () => live, mirrorSubscription: async () => {}, authorize, now: () => currentTime, purchasingEnabled: purchasing, log });
+  const service = customerBillingService({ pool, stripe: async () => live, mirrorSubscription: async () => {}, authorize, now: () => currentTime, purchasingEnabled: purchasing, log, fixedIntro });
   const preview = (addons = ['price_train'], plan = 'price_core') => service.handle('session', { action: 'quote', connection_id: connection, facility_id: null, plan, addons, request_id: crypto.randomUUID() });
   return { service, preview, live, quotes, events, authorize, query, workspace, log,
     mutateSubscription: changes => { sub = { ...sub, ...changes }; }, mutateInvoice: changes => { invoice = { ...invoice, ...changes }; },
@@ -300,8 +301,8 @@ describe('application requests', () => {
 describe('an application plan change with its counted add-ons', () => {
   const flat = (id, key, amount) => ({ ...price(id, key, amount), model: 'flat', unit_label: '' });
   const counted = (id, key, amount, product) => ({ ...price(id, key, amount, 'addon'), product, unit_label: key === 'extra_seat' ? 'seat' : 'pack' });
-  function intel({ plan = 'price_team', seat = 'price_seat_team', seats = 3, pack = true } = {}) {
-    const test = fixture();
+  function intel({ plan = 'price_team', seat = 'price_seat_team', seats = 3, pack = true, fixedIntro = null } = {}) {
+    const test = fixture({ fixedIntro });
     Object.assign(test.workspace, { app: 'caremetric-intel', facilities: [], allocations: [],
       catalog: [flat('price_local', 'starter', 9900), flat('price_team', 'growth', 19900),
         counted('price_seat_local', 'extra_seat', 2900, 'prod_seat_local'), counted('price_seat_team', 'extra_seat', 3900, 'prod_seat_team'),
@@ -351,4 +352,81 @@ describe('an application plan change with its counted add-ons', () => {
     test.mutateSubscription({ metadata: { app: 'carebase' } });
     await expect(test.preview(['price_seat_team'], 'price_local')).rejects.toMatchObject({ status: 409 });
   });
+  function annual(test) {
+    test.workspace.catalog.push(...test.workspace.catalog.map(p => ({ ...p,id: p.id+'_year',interval: 'year',amount: p.amount*10 })));
+    return test;
+  }
+  it('switches the plan and counted add-ons to annual billing at renewal', async () => {
+    const test=annual(intel()), quote=await test.preview(['price_seat_team','price_aiplus'],'price_team_year');
+    expect(quote).toMatchObject({due_now:0,has_immediate_change:false,has_scheduled_change:true,effective_at:'2026-02-01T00:00:00.000Z'});
+    const next=[{price:'price_aiplus_year',quantity:1},{price:'price_seat_team_year',quantity:3},{price:'price_team_year',quantity:1}];
+    expect(test.quotes.get(quote.id).execution.nextLines).toEqual(next);
+    expect(await test.service.handle('session',{action:'confirm',quote_id:quote.id,confirmed:true})).toMatchObject({state:'scheduled'});
+    const update=test.live.post.mock.calls.find(([path])=>path==='/v1/subscription_schedules/sub_sched')[1];
+    expect(update.phases[1]).toMatchObject({duration:{interval:'year',interval_count:1},items:next});
+    expect(test.events).not.toContain('provider_purchase');
+  });
+  it('keeps the exact trial end when its plan and interval change and confirms only once', async () => {
+    const test=annual(intel()), trialEnd=1769904000;
+    test.workspace.subscription.status='trialing'; test.mutateSubscription({status:'trialing',trial_end:trialEnd});
+    const quote=await test.preview(['price_seat_team','price_aiplus'],'price_local_year');
+    expect(quote).toMatchObject({due_now:0,trial_ends_at:'2026-02-01T00:00:00.000Z'});
+    const request={action:'confirm',quote_id:quote.id,confirmed:true};
+    const result=await test.service.handle('session',request);
+    expect(result).toEqual({state:'applied',trial_ends_at:quote.trial_ends_at});
+    const call=test.live.post.mock.calls.find(([path])=>path==='/v1/subscriptions/sub_test');
+    expect(call[1]).toMatchObject({trial_end:trialEnd,proration_behavior:'none'});
+    expect(call[1]).not.toHaveProperty('payment_behavior');
+    expect(test.live.post.mock.calls.some(([path])=>path==='/v1/invoices/create_preview')).toBe(false);
+    expect(await test.service.handle('session',request)).toEqual(result);
+    expect(test.live.post.mock.calls.filter(([path])=>path==='/v1/subscriptions/sub_test')).toHaveLength(1);
+  });
+  it('refuses a trial that ended between preview and confirmation before a provider mutation', async () => {
+    const test=intel(); test.workspace.subscription.status='trialing'; test.mutateSubscription({status:'trialing',trial_end:1769904000});
+    const quote=await test.preview(['price_seat_team'],'price_local');
+    test.mutateSubscription({status:'active',trial_end:null});
+    await expect(test.service.handle('session',{action:'confirm',quote_id:quote.id,confirmed:true})).rejects.toMatchObject({status:409});
+    expect(test.events).not.toContain('provider_purchase');
+  });
+  it('refuses an interval change when an add-on has no verified matching price', async () => {
+    const test=intel(); test.workspace.catalog.push({...test.workspace.catalog.find(p=>p.id==='price_team'),id:'price_team_year',interval:'year'});
+    await expect(test.preview(['price_seat_team'],'price_team_year')).rejects.toMatchObject({status:409,message:expect.stringContaining('add-on price')});
+    expect(test.events).not.toContain('saved'); expect(test.events).not.toContain('provider_purchase');
+  });
+
+  function fixedRate(price='price_team',plan='growth',interval='month',regular_cents=19900,introductory_cents=4900) {
+    const rate={price,product:'prod_'+price,plan,interval,regular_cents,introductory_cents,version:'a'.repeat(16),origin:'trial'};
+    return {...rate,coupon:fixedCouponId(rate)};
+  }
+  it('preserves verified introductory pricing when a free trial changes plans', async () => {
+    const rate=fixedRate('price_local_year','starter','year',99000,49000), fixedIntro={select:vi.fn(async()=>rate)};
+    const test=annual(intel({fixedIntro})),trialEnd=1769904000;
+    test.workspace.subscription.status='trialing';
+    test.mutateSubscription({status:'trialing',trial_end:trialEnd,metadata:{app:'caremetric-intel',hub_tenant_id:test.workspace.tenant_id,...fixedOfferMetadata(fixedRate(),'trial',trialEnd)}});
+    const quote=await test.preview(['price_seat_team'],'price_local_year');
+    expect(quote).toMatchObject({due_now:0,trial_ends_at:'2026-02-01T00:00:00.000Z',ends_introductory_offer:false,introductory_offer:{introductory_cents:49000,regular_cents:99000}});
+    expect(test.events).not.toContain('provider_purchase');
+    await test.service.handle('session',{action:'confirm',quote_id:quote.id,confirmed:true});
+    const update=test.live.post.mock.calls.find(([path])=>path==='/v1/subscriptions/sub_test')[1];
+    expect(update).toMatchObject({trial_end:trialEnd,proration_behavior:'none',metadata:{hub_intel_intro_price:'price_local_year',hub_intel_intro_interval:'year'}});
+  });
+  it('discloses ending a paid introductory agreement and changes its price only at renewal', async () => {
+    const test=intel(),rate=fixedRate();
+    test.mutateSubscription({metadata:{app:'caremetric-intel',hub_tenant_id:test.workspace.tenant_id,...fixedOfferMetadata(rate,'paid',1767225600)},discounts:[{id:'di_intro',source:{coupon:{id:rate.coupon}}}]});
+    const quote=await test.preview(['price_seat_team'],'price_local');
+    expect(quote).toMatchObject({due_now:0,has_immediate_change:false,ends_introductory_offer:true,effective_at:'2026-02-01T00:00:00.000Z'});
+    await test.service.handle('session',{action:'confirm',quote_id:quote.id,confirmed:true});
+    const update=test.live.post.mock.calls.find(([path])=>path==='/v1/subscription_schedules/sub_sched')[1];
+    expect(update.phases[1]).toMatchObject({metadata:{hub_intel_intro:''},discounts:[]});
+    expect(test.events).not.toContain('provider_purchase');
+  });
+  it('allows authenticated Intel application self-service independently of the Hub customer-center switch', async () => {
+    const test=fixture({purchasing:false});
+    Object.assign(test.workspace,{app:'caremetric-intel',facilities:[],allocations:[],catalog:test.workspace.catalog.map(p=>({...p,model:'flat'}))});
+    test.mutateSubscription({metadata:{app:'caremetric-intel'}});
+    const result=await test.service.handleApp({product_id:'95000000-0000-4000-8000-000000000007',slug:'caremetric-intel'},
+      {account:'organization-2',actor:{id:'owner-2'},scope:{facilities:[],plan_size:null},return_url:'https://intel.test/Billing',request:{action:'workspace'}});
+    expect(result).toMatchObject({purchasing_enabled:true,trial_plan_changes:true,billing_interval_changes:true});
+  });
+
 });
