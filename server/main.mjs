@@ -40,6 +40,7 @@ import { hunterSearch, npiOfficials } from './outreach/people.mjs';
 import { instantlyClient } from './outreach/instantly.mjs';
 import { instantlyOptOuts, optOutEveryMs, optOutStore } from './outreach/optouts.mjs';
 import { communicationsWaiting, waitingEveryMs, waitingStore } from './communications-waiting.mjs';
+import { intelRenewalNotices, renewalNoticeEveryMs, renewalNoticeStore } from './intel-renewal-notice.mjs';
 import { intelWatch, intelWatchEveryMs } from './intel-watch.mjs';
 import { backgroundFailures } from './background-failures.mjs';
 import { growthService } from './growth/service.mjs';
@@ -352,6 +353,16 @@ const waiting=communicationsWaiting({store:waitingStore(pool),features,waitHours
   }});
 const remindWaiting=()=>failures.guard('support.unanswered_reminders','The unanswered messages reminder',()=>waiting.tick());
 const waitingTimer=setInterval(()=>void remindWaiting(),waitingEveryMs);waitingTimer.unref();void remindWaiting();
+// Intel's introductory rate ends after 12 paid months; its Terms promise an email at least 30 days before a price increase. Every hour,
+// from 9:00 to 17:00 Eastern, the billing contact of each subscription 40 days or less from its regular rate gets one notice
+// (server/intel-renewal-notice.mjs). One that doesn't match its agreement is held for review, which keeps the round failing, so the owner
+// is told rather than a customer quoted a wrong amount.
+const renewalNotices=intelRenewalNotices({store:renewalNoticeStore(pool),stripe:billing.invitationStripe.client,features,
+  mail:bulkSender({from:supportFrom,replyTo:supportReplyTo,fromName:'CareMetric Intel',category:'hub-billing-notice'})});
+const sendRenewalNotices=()=>failures.guard('billing.intel_renewal_notices','The Intel introductory rate notices',()=>renewalNotices.tick(),
+  {failedWhen:result=>(result?.review||result?.errors||result?.failed)?'renewal_notice_needs_review':null,
+   hint:'the Hub\'s logs on Railway name each subscription and why ("Intel renewal notices need review"). Check it in Stripe: a plan, price or coupon that no longer matches its introductory agreement is not emailed until it does.'});
+const renewalNoticeTimer=setInterval(()=>void sendRenewalNotices(),renewalNoticeEveryMs);renewalNoticeTimer.unref();void sendRenewalNotices();
 // Whether Intel answers: its readiness check and home page every five minutes (server/intel-watch.mjs). Intel can't say it is down.
 const watchIntel=intelWatch();
 const checkIntel=()=>failures.guard('intel.uptime',"CareMetric Intel's website",()=>watchIntel.tick(),{hint:'check the Intel service and its database on Railway (Deployments, then Logs).'});

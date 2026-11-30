@@ -57,3 +57,10 @@ It found two defects: Intel #648 now reads a just-started trial afresh, and #354
 - A trial on the predecessor price when the gate is enabled is counted `protected_existing` and left exactly as it is: no introductory period and no renewal increase. This covers the six Team monthly trials above, which stay at $199/month.
 - A trial on the released price without the enrollment marker is one the Hub started at the regular price for an organization the offer does not apply to. It is counted `regular_price` and never holds the release. Before this, such a trial held the release, and every new Intel trial was refused while the release was held.
 - Only a marked trial that no longer matches its agreement holds the release for review.
+
+## Renewal notice — November 30, 2026
+The owner asked for the notice the acceptance run found missing. Intel's Terms promise an email at least 30 days before a price
+increase, so from 40 days before the regular rate applies the Hub emails each subscription's billing contact once: the plan, the
+introductory rate, the regular rate and the day it starts ([Platform billing](PLATFORM_BILLING.md#intel-introductory-rate-notice)).
+A subscription that no longer matches its agreement is held for the owner's review instead of being emailed. The first notices are due
+in November 2027, for the trials that convert in December 2026.
