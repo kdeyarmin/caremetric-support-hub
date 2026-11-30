@@ -17,8 +17,8 @@ type FinanceReport = z.infer<typeof monthSchema>;
 const format = (n:number|null|undefined) => n == null ? "Unavailable" : new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n/100);
 const productName = (key:string) => ({"caremetric-intel":"CareMetric Intel",carebase:"CareBase / Train",breathe:"Breathe","caremetric-pennsync":"PennSync","caremetric-emr":"CareMetric EMR","caremetric-go":"CareMetric Go",shared:"Shared expenses",unallocated:"Unallocated"} as Record<string,string>)[key] ?? key;
 const categoryName=(key:string)=>key.replaceAll("_"," ").replace(/^\w/,s=>s.toUpperCase());
-const easternMonth=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit"}).format(new Date());
-async function load(month:string,signal:AbortSignal){
+export const easternMonth=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit"}).format(new Date());
+export async function loadFinancialAnalytics(month:string,signal:AbortSignal){
   if(config.demoMode)throw new TeamApiError(503,"Live financial reporting is unavailable in preview.");
   const response=await hubFetch("/api/admin/team/financialAnalytics",{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",headers:{"Content-Type":"application/json"},body:JSON.stringify({month,count:12}),signal:AbortSignal.any([signal,AbortSignal.timeout(55_000)])});
   const raw:unknown=await response.json().catch(()=>null);
@@ -51,7 +51,7 @@ export function FinancialAnalytics(){
   const [scope,setScope]=useState("portfolio");
   const [revision,setRevision]=useState(0);
   const retry=()=>setRevision(n=>n+1);
-  const reader=useCallback((signal:AbortSignal)=>{void revision;return load(month,signal);},[month,revision]);
+  const reader=useCallback((signal:AbortSignal)=>{void revision;return loadFinancialAnalytics(month,signal);},[month,revision]);
   const state=useAdminRead(reader);
   const report=state.status==="ready"?state.data.reports.at(-1):undefined;
   const selected=scope==="portfolio"?report?.portfolio:report?.products[scope];

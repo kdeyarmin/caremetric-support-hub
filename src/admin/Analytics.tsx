@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Activity, Download, RefreshCw } from "lucide-react";
 import { Loading, ReadFailure } from "./AdminReads";
 import { FinancialAnalytics } from "./FinancialAnalytics";
@@ -107,7 +107,9 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
   </>;
 }
 export function Analytics() {
-  const [tab, setTab] = useState<"growth" | "finance">("growth");
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("view") === "finance" ? "finance" : "growth";
+  const setTab = (view: "growth" | "finance") => setParams(previous => { const next = new URLSearchParams(previous); if (view === "growth") next.delete("view"); else next.set("view", view); return next; });
   return <><div className="panel analytics-filters" role="group" aria-label="Analytics view"><button type="button" className="button button-secondary" aria-pressed={tab === "growth"} onClick={() => setTab("growth")}>Growth &amp; operations</button><button type="button" className="button button-secondary" aria-pressed={tab === "finance"} onClick={() => setTab("finance")}>Financial performance</button></div>{tab === "finance" ? <FinancialAnalytics /> : <GrowthAnalytics />}</>;
 }
 function GrowthAnalytics() {

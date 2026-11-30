@@ -76,6 +76,8 @@ import { SupportReadiness } from "./support/SupportReadiness";
 import { adminClient } from "./admin/client";
 import { safeLearningPath } from "./learning/model";
 import { currentPage, visibleNavSections } from "./navigation";
+import { OwnerSidebar, OwnerWorkspaceTools } from "./OwnerWorkspaceNav";
+import { ownerWorkspace } from "./ownerWorkspaces";
 import { config } from "./lib/config";
 import { appSession } from "./lib/appSession";
 import { PasswordSignIn } from "./auth/PasswordSignIn";
@@ -101,6 +103,7 @@ import { PageBoundary } from "./PageBoundary";
 const Growth = lazy(() => import("./admin/Growth").then(module => ({ default: module.Growth })));
 const StateLaunches = lazy(() => import("./admin/StateLaunches").then(module => ({ default: module.StateLaunches })));
 const AdminWorkspace = lazy(() => import("./admin/AdminWorkspace").then(module => ({ default: module.AdminWorkspace })));
+const OwnerDashboard = lazy(() => import("./admin/OwnerDashboard").then(module => ({ default: module.OwnerDashboard })));
 const ControlCenter = lazy(() => import("./admin/ControlCenter").then(module => ({ default: module.ControlCenter })));
 const Analytics = lazy(() => import("./admin/Analytics").then(module => ({ default: module.Analytics })));
 const PortfolioRollup = lazy(() => import("./admin/PortfolioRollup").then(module => ({ default: module.PortfolioRollup })));
@@ -267,11 +270,11 @@ function SecurityPage({ actor }: { actor: ActorContext }) {
 }
 
 /** The control center is the administrator's home. Links from before it existed carried the per-application workspace's query and still open that workspace. */
-function AdminHome({ data, communications }: { data: HubData; communications?: CommunicationsClient }) {
+function AdminHome({ data }: { data: HubData }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   if (params.has("product") || params.has("view")) return <Navigate to={`/admin/apps${location.search}`} replace />;
-  return <ControlCenter key={data.actor.id} data={data} {...(communications ? { communications } : {})} />;
+  return <OwnerDashboard key={data.actor.id} cases={data.cases} />;
 }
 
 /** The inbox opens with the filters a link carries: a channel, a status ("all" shows closed ones too), an application by slug (or repository name) or id, and a search such as a reference (CM-1001). */
@@ -303,7 +306,9 @@ function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (
   // Tenant administrators see their own organization's billing; platform administrators use the Billing workspace.
   const tenantAdmin = canManageOrganizationBilling(data.actor, data.products);
   const sections = useMemo(() => visibleNavSections({ staff, platformAdmin, organizationBilling: tenantAdmin }), [staff, platformAdmin, tenantAdmin]);
-  const page = currentPage(sections, location.pathname);
+  const ownerSection = platformAdmin ? ownerWorkspace(location.pathname, location.search, location.hash) : undefined;
+  const originalPage = currentPage(sections, location.pathname);
+  const page = platformAdmin && ownerSection ? { section: ownerSection.label, label: ownerSection.destinations.find(item => item.to === location.pathname + location.search + location.hash)?.label ?? originalPage?.label ?? ownerSection.label } : originalPage;
   const pageLabel = page?.label;
   // The preview's in-memory inbox is created once per data load so replies and notes survive navigation within the session.
   // Keyed on the product ids, not the array: every page change reloads the products as a new array, and a new preview client
@@ -347,7 +352,7 @@ function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (
           <span><strong>CareMetric</strong><small>{platformAdmin ? "Admin" : "Support Hub"}</small></span>
         </div>
         <nav ref={navRef} className="primary-nav" aria-label="Main navigation">
-          {sections.map((section) => {
+          {platformAdmin ? <OwnerSidebar onNavigate={() => setMenuOpenedAt(null)} /> : sections.map((section) => {
             const labelId = `nav-${section.label.replace(/\W+/g, "-").toLowerCase()}`;
             return (
               <div className="nav-section" key={section.label}>
@@ -396,13 +401,15 @@ function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (
             </div>
           )}
           <PageBoundary key={`${data.actor.id}:${location.pathname}`}>
+          {platformAdmin && <OwnerWorkspaceTools key={data.actor.id} products={data.products} cases={data.cases} />}
           <Routes>
             <Route path="/self-service" element={<CustomerCenter key={data.actor.id} organizationBilling={tenantAdmin} />} />
             <Route path="/account/profile" element={<TrainingProfile key={data.actor.id} />} />
             <Route path="/manuals" element={<Manuals products={data.products} content={data.content} />} />
             <Route path="/phone" element={data.actor.role === "platform_admin" ? <PhoneInbox key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/phone-numbers" element={data.actor.role === "platform_admin" ? <PhoneRegistry key={data.actor.id} /> : <Navigate to="/overview" replace />} />
-            <Route path="/admin" element={data.actor.role === "platform_admin" ? <AdminHome data={data} communications={demoCommunications} /> : <Navigate to="/overview" replace />} />
+            <Route path="/admin" element={data.actor.role === "platform_admin" ? <AdminHome data={data} /> : <Navigate to="/overview" replace />} />
+            <Route path="/admin/system" element={platformAdmin ? <ControlCenter key={data.actor.id} data={data} {...(demoCommunications ? { communications: demoCommunications } : {})} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/apps" element={data.actor.role === "platform_admin" ? <AdminWorkspace key={data.actor.id} actorId={data.actor.id} client={adminClient} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/billing" element={data.actor.role === "platform_admin" ? <BillingWorkspace key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/billing/customers/:tenantId" element={data.actor.role === "platform_admin" ? <CustomerBilling key={location.pathname} /> : <Navigate to="/overview" replace />} />

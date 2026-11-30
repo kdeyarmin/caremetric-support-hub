@@ -30,17 +30,18 @@ function fakeClient(first: SettingsView = view()) {
   const client = { view: vi.fn(async () => first), save: vi.fn<SettingsClient["save"]>(async () => view()) };
   return client as typeof client & SettingsClient;
 }
-const show = (client: SettingsClient) => render(<MemoryRouter><Settings client={client} /></MemoryRouter>);
+const show = (client: SettingsClient, technical = false) => render(<MemoryRouter initialEntries={[technical ? "/admin/settings?technical=1" : "/admin/settings"]}><Settings client={client} /></MemoryRouter>);
 
 describe("the Settings page", () => {
-  it("shows every group with switches, values and where each came from", async () => {
+  it("shows essential settings without exposing technical metadata or rarely changed controls", async () => {
     show(fakeClient());
     expect(await screen.findByRole("heading", { name: "AI team" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Website chat" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("switch", { name: "Run the AI team" }).getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText("Copied in from the Railway variable HUB_CHAT_ENABLED. HUB_CHAT_ENABLED is still set in Railway but is no longer read: you can delete it.")).toBeTruthy();
-    expect(screen.getByText("Not set: the default applies (off).")).toBeTruthy();
-    expect(screen.getByText("Saved here.")).toBeTruthy();
+    expect(screen.queryByText(/HUB_CHAT_ENABLED/)).toBeNull();
+    expect(screen.queryByLabelText("AI answer quality")).toBeNull();
+    expect(screen.queryByLabelText("Approved brand images")).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Technical maintenance" }));
     expect((screen.getByLabelText("AI answer quality") as HTMLSelectElement).value).toBe("draft");
     // A choice still on its default has nothing to save.
     const tierRow = screen.getByLabelText("AI answer quality").closest("li")!;
@@ -65,6 +66,7 @@ describe("the Settings page", () => {
     fireEvent.click(within(row).getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(client.save).toHaveBeenCalledWith({ key: "agents.owner_email", value: "owner@caremetric.test", expectedChangedAt: version }));
     expect(await screen.findByText("Your email for alerts and the daily summary is saved. It applies within a minute.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Technical maintenance" }));
     const list = screen.getByLabelText("Approved brand images").closest("li")!;
     fireEvent.click(within(list).getByRole("button", { name: /^Use default/ }));
     await waitFor(() => expect(client.save).toHaveBeenLastCalledWith({ key: "social.image_urls", value: null, expectedChangedAt: version }));
@@ -85,7 +87,7 @@ describe("the Settings page", () => {
     expect(await screen.findByText(/Read-only for now: apply the settings migration/)).toBeTruthy();
     expect((screen.getByRole("switch", { name: "Website chat" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText("Your email for alerts and the daily summary") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText("Read from the Railway variable HUB_CHAT_ENABLED.")).toBeTruthy();
+    expect(screen.queryByText(/HUB_CHAT_ENABLED/)).toBeNull();
   });
 
   it("shows the server's words when a save is refused, and reads the settings again after a stale screen", async () => {
