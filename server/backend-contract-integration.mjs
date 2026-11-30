@@ -107,6 +107,7 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.outreach-guards.v1','20261129110100_outreach_guards_contract.sql'],
   ['support.bulk-email-release.v1','20261129121100_bulk_email_release_contract.sql'],
   ['platform.agents.communications-resolution.v1','20261129153743_communications_resolution.sql'],
+  ['platform.agents.communications-notices.v1','20261130023609_communications_notices.sql'],
 ].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8')})));
 // The owner's 2026-11-15 hand-over (20261115200000_autonomy_handover.sql) lifted two refusals the founder post and paid ads gates read
 // when they were declared: any automatic approval of those kinds, and any autonomy step naming a founder post. Their replays run against

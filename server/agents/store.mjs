@@ -200,6 +200,7 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
     communicationFollowupSnapshot: ({ id, messageId }) => call('private.agent_communication_followup_snapshot', [id, messageId]),
     communicationReconcilePending: ({ limit = 10 } = {}) => call('private.agent_communication_reconcile_pending', [limit]),
     communicationReconcileSnapshot: ({ id, messageId }) => call('private.agent_communication_reconcile_snapshot', [id, messageId]),
+    communicationNoticeDisposition: ({ id, messageId, taskId = null, attempt = null }) => call('private.agent_communication_notice_disposition', [id, messageId, taskId, attempt]),
     communicationReviewHandoff: ({ id, messageId, agentKey, category }) => call('private.agent_communication_review_handoff', [id, messageId, agentKey, category]),
     /**
      * Hands one prospect message to the Sales Executive when it is working and the message is a CareBase or Intel prospect's
