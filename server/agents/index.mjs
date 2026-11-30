@@ -19,6 +19,7 @@ import { actionExecutor, recordOnlyExecutors } from './actions.mjs';
 import { ownerNotifier } from './notify.mjs';
 import { agentAdmin } from './admin.mjs';
 import { analyticsDashboard } from './analytics.mjs';
+import { financialDashboard } from './finance/index.mjs';
 import { builtInHandlers } from './tasks/index.mjs';
 import { senderServices } from './tasks/brief.mjs';
 import { conciergeExecutors, draftingFor } from './concierge/index.mjs';
@@ -142,6 +143,7 @@ export function agentTeam({
   const scheduler = agentScheduler({ store, handlers: registry, actions, enabled, log, now, claimLimit: concurrentTasks, failures, notifier });
   const admin = agentAdmin({
     pool, actions, kick: () => scheduler.tick(), waiting: scheduler.runWaiting,
+    financialAnalytics: financialDashboard({ now }),
     analytics: analyticsDashboard({ store, visitors: visitorMetrics, ads: socialWork.ads, google: adsWork.declared ? adsWork.google : null,
       searchCredentials: searchConsoleCredentials, searchSites: searchConsoleSites, fetchImpl, budget: () => adsWork.config().monthlyBudgetCents, now }),
     externalEmailReady: externalEmailRecovery({ store, features }),
