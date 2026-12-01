@@ -68,3 +68,49 @@ Target 15–30 seconds including the closing card; actual narration determines d
 "Do you know which senior care communities operate in your territory? CareMetric Intel helps you explore available state licensing information, licensed bed capacity and potential professional referral partners. Start your free 30-day trial at CareMetricIntel.com."
 
 Verify exact screen, workflow, data source, current entitlement and matching approved CTA before render; use the broader flagship when sector matching is unknown. No claim that a licensed bed is occupied or available. No publishing, budget increase, render or data access is authorized by this document alone.
+
+## December 1 — owner-approved Ember showcase collection
+
+The owner approved the art direction of the feature graphic collection and five separate industry concepts. Implement this as the default visual language for new Intel marketing, not as permission to publish those generated example pixels. The generated example dashboards contain fictional organizations, figures, controls and mock reports; they are **concept references, not authentic screenshots or final advertising assets**. Use the actual current app and actual report exports for product demonstrations.
+
+### Composition and formats
+
+- Use the official logo and current Emberline palette/Geist type. Premium near-black/charcoal surfaces, deliberate orange accents, restrained luminous curves or data-inspired detail, and a single large readable visual. One benefit-led headline, short explanatory line and clear destination. No duplicate name when the logo is present; remove arbitrary number badges and cluttered top-left branding. Never distort or recreate the official logo.
+- Produce separate layouts at 1920×1080 (landscape commercial/website), 1080×1920 (vertical social), and 1080×1080 (square social/ads), then adapt to the approved placement's actual requirements. Do not crop a landscape panel until its useful evidence becomes unreadable. Keep the screens completely stationary with no drifting, panning, zooming or wobble; use clean cuts or transitions between shots. Keep the final URL CareMetricIntel.com readable for the full closing hold. For the long commercial preserve the quarter-zip and original narration; integrate a real-looking dimensional wall sign into the office rather than superimposing a flat plaque.
+- The existing Hub renderer is not automatically an external studio/compositing tool. Use its supported attested screenshot layouts or prepare externally reviewed production assets. Prefer reusing existing footage over ordering additional avatar generation.
+
+### Reusable library — 12 feature families, 5 industry variants
+
+The machine-readable planning catalog is [intel-visual.mjs](../server/agents/content/intel-visual.mjs), shared through the Creative Director and Social Media Manager editorial prompts. It lists a concrete benefit and required evidence for every family. For a named competitor report, show an actual exported competitor PDF, including the cover and comparison page, not an image model's approximation.
+
+| Feature family | Capture to use |
+| --- | --- |
+| Competitor report | Actual exported competitor PDF |
+| Market share analysis | Current eligible market share screen, units, periods, source notes |
+| Referral source analysis | Source research or actual recorded source performance report; label the distinction |
+| Target Builder | Actual criteria, results and saved list |
+| Territory and opportunity research | Current Territory, County or eligible Site finder |
+| Quality measures | Actual service-line and source-qualified quality view |
+| Performance scorecards | Actual Results or exported scorecard |
+| Outcomes reports | Actual eligible outcomes packet |
+| Marketing Book / CRM | Actual account and follow-up workflow with privacy-safe records |
+| Team management | Current Team review and eligible goals/activity |
+| Personal care market intelligence | Personal care and state equivalents, nationwide, source-qualified |
+| Assisted living market intelligence | Assisted living licensing/capacity, separately identified |
+
+| Industry | Main message |
+| --- | --- |
+| Home health | Find the right referral partners. |
+| Hospice | Build stronger referral relationships. |
+| Skilled nursing | Compete with greater clarity. |
+| Personal care homes | Know your local care market. |
+| Assisted living | Focus your next growth decision. |
+
+Do not restrict PCH to PA, merge PCH and ALF categories, include adult family homes in residential showcases, or represent licensed capacity as live occupancy/vacancy. A sector-specific paid asset still requires a positively verified matching audience, compatible placement and approved destination. All-market creative must represent all five primary nationwide markets.
+
+### Evidence and release checklist
+
+For each asset, retain an internal inventory record: feature family, industry scope, format, source capture/report filename, app release, provider identity (when applicable), capture date, source dataset/period, measure units/denominator, privacy attestation, visible demo-data label where needed, exact copy/offer, current plan eligibility, approved destination and revision/hash. An authentic screenshot with synthetic figures is allowed only as visibly labeled demonstration data; never relabel a fictional tenant as Penn Home Health or Penn Hospice. Those named organizations may be used only for verified matching source records or authorized, accurately labeled examples. Do not include patient or sensitive account information. Do not invent market metrics, provider outcomes, revenue projections or app UI. Where an evidence requirement is unmet, hold the asset or use a truthful non-UI concept.
+
+**Approval state:** visual direction approved; existing generated concept collection remains reference-only; each actual screenshot/report-based replacement needs final visual and factual QA and the existing owner approval workflow. Source capture, rendering, asset intake and campaign activation are separate steps. The current fact sheet and catalog govern all claims and 30-day trial terms. No publishing, activation, spending change, or re-render of previously approved ads is authorized by this standard alone.
+

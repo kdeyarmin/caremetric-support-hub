@@ -27,8 +27,8 @@ import { intelEditorialGuidance } from '../content/intel-editorial.mjs';
 // market review that asked for an agency's name or certification number was retired.
 // social-plan.11 (2026-11-29): Intel's readers are healthcare leaders across specialties, and the week's plan covers its five primary
 // marketing markets (home health, hospice, skilled nursing, personal care, assisted living) without a home-health default.
-export const planPromptVersion = 'social-plan.12';
-export const adPromptVersion = 'social-ads.8';
+export const planPromptVersion = 'social-plan.13';
+export const adPromptVersion = 'social-ads.9';
 export const replyPromptVersion = 'social-reply.7';
 
 export const platforms = ['facebook', 'instagram', 'linkedin'];

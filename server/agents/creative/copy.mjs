@@ -20,8 +20,8 @@ import { placementsFor, videoLengths, videoPlacement } from './specs.mjs';
 import { themeFor } from './themes.mjs';
 
 // creative-concept.11 and creative-variants.11 (2026-11-19): a county snapshot sends the reader to Intel's free county report.
-export const conceptPromptVersion = 'creative-concept.13';
-export const variantsPromptVersion = 'creative-variants.13';
+export const conceptPromptVersion = 'creative-concept.14';
+export const variantsPromptVersion = 'creative-variants.14';
 export const hooks = Object.freeze(['problem', 'proof', 'offer', 'curiosity', 'demo']);
 const labels = ['A', 'B', 'C', 'D', 'E'];
 

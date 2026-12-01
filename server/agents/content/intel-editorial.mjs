@@ -1,4 +1,6 @@
 // Owner-approved editorial strategy (2026-12-01). Internal guidance, not new product claims or release authority.
+import { intelVisualGuidance } from './intel-visual.mjs';
+
 export const intelContentMix = Object.freeze([
   Object.freeze({ kind: 'product_demonstration', weight: 40 }),
   Object.freeze({ kind: 'market_insight', weight: 25 }),
@@ -19,4 +21,6 @@ export const intelEditorialGuidance = `CareMetric Intel editorial direction (int
 - Weekly themes (adapt to the existing configured post slots): ${intelWeeklyThemes.join('; ')}. Rotate care settings nationwide across home health, hospice, skilled nursing, personal care homes and assisted living. Avoid treating personal care as Pennsylvania-only or treating assisted living and personal care as interchangeable.
 - Make short videos answer one question with one concrete workflow and one next step. Rotate several reviewed professional office backgrounds for the founder avatar; never repeat one set for an entire batch. Maintain Ember branding, branded office environments, captions, and the shared closing card listing all five primary markets. No permanent square corner-logo overlay. Reuse successful backgrounds rather than commissioning one per clip. Do not fake app UI: use reviewed actual Intel recordings or screenshots with no patient or personal information; hold a screen demonstration if that evidence is unavailable.
 - Use the broad all-markets flagship for general organic distribution and broad paid audiences; reserve sector-specific commercials for verified matching audiences under the separate distribution gate. This guidance never authorizes activation, publication, budget increases, or bypassing the owner review.
-- Learn from competitor positioning privately, but never name competitors in creative, reproduce their claims, copy their material, or treat their reported customer results as Intel results. Use the current approved facts and matching destination; do not publish price comparisons until billing/catalog discrepancies are resolved.`;
+- Learn from competitor positioning privately, but never name competitors in creative, reproduce their claims, copy their material, or treat their reported customer results as Intel results. Use the current approved facts and matching destination; do not publish price comparisons until billing/catalog discrepancies are resolved.
+
+${intelVisualGuidance}`;
