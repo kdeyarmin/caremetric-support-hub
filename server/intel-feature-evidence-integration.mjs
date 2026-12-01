@@ -40,6 +40,17 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
  const wrapperSignature='private.agent_lifecycle_snapshot(integer,text,text,integer)';
  const wrapperDefinition=async()=> (await row('select pg_get_functiondef($1::regprocedure) as v',[wrapperSignature])).v;
  const priorWrapper=await wrapperDefinition();
+ const contractDefinition=async()=> (await row("select pg_get_functiondef('hub.get_backend_contract()'::regprocedure) as v")).v;
+ const readContract=async()=> (await row('select hub.get_backend_contract() as v')).v;
+ const priorContract=await readContract(),priorContractDefinition=await contractDefinition();
+ const contractGate=await readFile(new URL('../scripts/migrations/intel_feature_evidence_contract.sql',import.meta.url),'utf8');
+ const feature='platform.agents.intel-feature-evidence.v1';
+ assert.equal(priorContract.features.includes(feature),false);
+ const rejectGate=async()=>{
+  await assert.rejects(q(contractGate),e=>e.code==='55000');
+  assert.deepEqual(await readContract(),priorContract,'failed declaration must preserve metadata');
+ };
+ await rejectGate();
  const readOwner=async(args=[200,null,'caremetric-intel',0])=>(await pool.query(
   'select private.agent_lifecycle_snapshot($1::integer,$2::text,$3::text,$4::integer) as v',args)).rows[0].v;
  const priorOwner=await readOwner();
@@ -58,6 +69,22 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
    }
    assert.equal((await row("select has_function_privilege($1,'private.intel_feature_evidence_receive(text,jsonb)','execute') as allowed",[role])).allowed,role==='hub_app_server');
   }
+  // A partially installed owner wrapper and either table/column access or
+  // public function execution must prevent feature advertisement. Restore each
+  // synthetic permission change before continuing to the valid declaration.
+  const integratedWrapper=await wrapperDefinition();
+  try{await q(priorWrapper);await rejectGate();}finally{await q(integratedWrapper);}
+  try{await q('grant select(utc_day) on private.intel_feature_evidence_days to hub_app_server');await rejectGate();}
+  finally{await q('revoke select(utc_day) on private.intel_feature_evidence_days from hub_app_server');}
+  try{await q('grant execute on function private.intel_feature_evidence_snapshot() to authenticated');await rejectGate();}
+  finally{await q('revoke execute on function private.intel_feature_evidence_snapshot() from authenticated');}
+  try{await q('alter table private.intel_feature_evidence_config disable row level security');await rejectGate();}
+  finally{await q('alter table private.intel_feature_evidence_config enable row level security');}
+  await q(contractGate);
+  const expectedContract={...priorContract,features:[...priorContract.features,feature]};
+  assert.deepEqual(await readContract(),expectedContract);
+  await q(contractGate);
+  assert.deepEqual(await readContract(),expectedContract,'declaration replay must not duplicate features');
   await q('insert into private.billing_app_keys(product_id,key_hash,key_hint) values($1,$2,$3)',[otherProduct,otherHash,run.slice(0,4)]);
   otherKey=true;
   const payload={account,metric:'report_generated',occurredAt:await timestamp()};
@@ -208,6 +235,8 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
    if(otherKey)await q('delete from private.billing_app_keys where key_hash=$1',[otherHash]);
   }finally{
    if(installed){
+    await q(priorContractDefinition);
+    assert.deepEqual(await readContract(),priorContract,'restore exact previous feature metadata');
     await q(priorWrapper);
     assert.equal(await wrapperDefinition(),priorWrapper,'restore the exact prior wrapper before fixture teardown');
     const restoredOwner=await readOwner();
