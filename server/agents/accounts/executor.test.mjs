@@ -215,9 +215,10 @@ describe('the trial path (team review 2026-11-17, stage 4)', () => {
     const welcome = execution({ input: lifecycleInput(intel(), 'welcome') });
     expect(await fixture({ facts: [intel()], trialPath: true }).send(welcome)).toEqual({ outcome: 'sent', template: 'welcome' });
     expect(await fixture({ facts: [intel({ cardConfirmedAt: '2026-11-02T13:00:00Z' })], trialPath: true }).send(welcome)).toEqual({ outcome: 'sent', template: 'welcome' });
-    const reminder = execution({ input: lifecycleInput(intel(), 'card_reminder') });
-    expect(await fixture({ facts: [intel()], trialPath: true }).send(reminder)).toEqual({ outcome: 'sent', template: 'card_reminder' });
-    await expect(fixture({ facts: [intel({ cardConfirmedAt: '2026-11-02T13:00:00Z' })], trialPath: true }).send(reminder)).rejects.toSatisfy(refusal('no_longer_applies'));
+    const inWindow = intel({ trialEnd: '2026-11-09T12:00:00Z' });
+    const reminder = execution({ input: lifecycleInput(inWindow, 'card_reminder') });
+    expect(await fixture({ facts: [inWindow], trialPath: true }).send(reminder)).toEqual({ outcome: 'sent', template: 'card_reminder' });
+    await expect(fixture({ facts: [{ ...inWindow, cardConfirmedAt: '2026-11-02T13:00:00Z' }], trialPath: true }).send(reminder)).rejects.toSatisfy(refusal('no_longer_applies'));
     // Without the trial path the reminder is never sent.
     await expect(fixture({ facts: [intel()] }).send(reminder)).rejects.toSatisfy(refusal('no_longer_applies'));
   });

@@ -50,7 +50,7 @@
 import { createHash } from 'node:crypto';
 import { renderEmail, themeFor } from '../../email-layout.mjs';
 import { intelFoundingOffered, intelIntroOfferSummary } from '../content/facts.mjs';
-import { intelDefaultLifecycleWords, intelOnboardingSegment, isIntelOnboarding, validIntelSegment, intelTrialEmail } from './intel-onboarding.mjs';
+import { intelDefaultLifecycleWords, intelOnboardingSegment, isIntelOnboarding, validIntelSegment, intelTrialEmail, intelCardReminderDays } from './intel-onboarding.mjs';
 
 export const lifecycleFeature = 'platform.agents.lifecycle.v1';
 export const lifecycleTemplates = Object.freeze(['card_reminder', 'welcome', 'setup_nudge', 'midtrial_nudge', 'value_followup', 'trial_checkin',
@@ -155,7 +155,7 @@ export function dueTemplates(fact, now = new Date(), { trialPath = false } = {})
 // where the product sends them, else billing usage reports) or reached first value.
 const cardMissing = fact => lifecycleProducts[fact.product]?.cardToKeep === true && at(fact.cardConfirmedAt) === null;
 /** How many days before a trial's end the card reminder is due (a trial with no card confirmed, from 7 days left to 1). */
-export const cardReminderDays = Object.freeze({ from: 7, until: 1 });
+export const cardReminderDays = intelCardReminderDays;
 const usedIt = fact => lifecycleProducts[fact.product]?.value === 'events' ? at(fact.activeAt) !== null : fact.hasUsage === true;
 const reachedValue = fact => lifecycleProducts[fact.product]?.value === 'events' ? at(fact.firstValueAt) !== null : fact.hasUsage === true;
 
