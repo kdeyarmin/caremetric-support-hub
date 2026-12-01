@@ -309,12 +309,15 @@ export function linkedinClient({
   }
 
   // Shared transport only. Paid preparation is intentionally separate from organic publication.
-  async function uploadVideoBytes(bytes, owner, auth, signal) {
+  async function uploadVideoBytes(bytes, owner, auth, signal, record = null) {
+    // Paid callers supply durable one-shot receipts; never persist tokens, signed upload URLs or ETags.
+    if (record) await record('video_upload_attempted');
     const started = await call('POST', 'videos', { query: 'action=initializeUpload', signal, auth,
       body: { initializeUploadRequest: { owner, fileSizeBytes: bytes.length, uploadCaptions: false, uploadThumbnail: false } } });
     const { video, uploadToken, uploadInstructions } = started.data?.value ?? {};
     if (!linkedinVideo(video) || typeof uploadToken !== 'string' || uploadToken.length > 10_000
       || !Array.isArray(uploadInstructions) || !uploadInstructions.length || uploadInstructions.length > 64) throw failure('linkedin_unconfirmed');
+    if (record) await record('video_upload_initialized', { videoId: video });
     // Validate every destination and range before sending any bytes or credential. Parts must cover the entire file exactly once.
     let nextByte = 0;
     const parts = uploadInstructions.map(part => {
@@ -339,7 +342,9 @@ export function linkedinClient({
       if (typeof etag !== 'string' || !etag.length || etag.length > 10_000 || /[\u0000-\u001f\u007f]/.test(etag)) throw failure('linkedin_unconfirmed');
       uploadedPartIds.push(etag);
     }
+    if (record) await record('video_finalize_attempted', { videoId: video });
     await call('POST', 'videos', { query: 'action=finalizeUpload', signal, auth, body: { finalizeUploadRequest: { video, uploadToken, uploadedPartIds } } });
+    if (record) await record('video_finalized', { videoId: video });
     return { id: video };
   }
 
@@ -360,15 +365,20 @@ export function linkedinClient({
 
   // Paid video upload takes already-read private-store bytes, never a caller-provided remote URL.
   // This is preparation only, not a reservation, sponsored post, creative or campaign launch.
-  async function preparePaidVideo({ bytes, sha256, expectedPaidIdentity }, { signal } = {}) {
+  async function preparePaidVideo({ bytes, sha256, expectedPaidIdentity, checkpoint }, { signal } = {}) {
     needAds();
     if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
     if (!Buffer.isBuffer(bytes) || bytes.length < 75_000 || bytes.length > videoLimit || !/^[a-f0-9]{64}$/.test(sha256 ?? '')) throw failure('linkedin_invalid_video');
     const snapshot = Buffer.from(bytes);
     if (snapshot.toString('ascii', 4, 8) !== 'ftyp' || createHash('sha256').update(snapshot).digest('hex') !== sha256) throw failure('linkedin_invalid_video');
+    if (typeof checkpoint !== 'function') throw failure('linkedin_video_checkpoint_required');
     if (!(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
     if (!(await paidVideoPageRole({ expectedPaidIdentity, signal })).canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
-    return uploadVideoBytes(snapshot, paidOrg, adsAuth, signal);
+    const record = async (stage, extra = {}) => {
+      if (await checkpoint({ identity: expectedPaidIdentity, sha256, ...extra, stage }) !== true)
+        throw failure('linkedin_video_checkpoint_required');
+    };
+    return uploadVideoBytes(snapshot, paidOrg, adsAuth, signal, record);
   }
 
   async function readPaidVideo(id, { expectedPaidIdentity, signal } = {}) {

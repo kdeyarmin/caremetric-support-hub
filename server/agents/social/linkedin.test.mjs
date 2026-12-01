@@ -205,13 +205,48 @@ describe('LinkedIn approved videos', () => {
     await expect(li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: '5080001:5550001' })).rejects.toMatchObject({ code: 'linkedin_identity_changed' });
     await expect(li.preparePaidVideo({ bytes, sha256: '0'.repeat(64), expectedPaidIdentity: identity })).rejects.toMatchObject({ code: 'linkedin_invalid_video' });
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(await li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity })).toEqual({ id: video });
+    await expect(li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity })).rejects.toMatchObject({ code: 'linkedin_video_checkpoint_required' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const checkpoint = vi.fn(async () => true);
+    expect(await li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity, checkpoint })).toEqual({ id: video });
+    expect(checkpoint.mock.calls.map(([event]) => event)).toEqual([
+      { identity, sha256, stage: 'video_upload_attempted' },
+      { identity, sha256, stage: 'video_upload_initialized', videoId: video },
+      { identity, sha256, stage: 'video_finalize_attempted', videoId: video },
+      { identity, sha256, stage: 'video_finalized', videoId: video },
+    ]);
     const initial = fetchImpl.mock.calls.find(([url]) => new URL(url).searchParams.get('action') === 'initializeUpload');
     expect(bodyOf(initial).initializeUploadRequest.owner).toBe(paidOrg);
     expect(await li.readPaidVideo(video, { expectedPaidIdentity: identity })).toEqual({ ready: true, failed: false });
     for (const [, init] of fetchImpl.mock.calls) expect(init.headers.Authorization).toBe(`Bearer ${adsToken}`);
     expect(fetchImpl.mock.calls.some(([url]) => /\/posts|\/creatives|\/adCampaigns/.test(new URL(url).pathname))).toBe(false);
     await expect(li.readVideo(video)).rejects.toMatchObject({ code: 'linkedin_invalid_video' });
+  });
+
+  it.each([
+    ['video_upload_attempted', 0, 0, 0],
+    ['video_upload_initialized', 1, 0, 0],
+    ['video_finalize_attempted', 1, 2, 0],
+    ['video_finalized', 1, 2, 1],
+  ])('stops paid media preparation at unacknowledged checkpoint %s', async (refused, starts, puts, finishes) => {
+    const identity = '561614589:147049306', paidOrg = 'urn:li:organization:147049306';
+    const bytes = mp4(), sha256 = createHash('sha256').update(bytes).digest('hex');
+    const media = videoFetch({ owner: paidOrg });
+    const fetchImpl = vi.fn(async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === '/rest/adAccounts/561614589') return json({ id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
+      if (path === '/rest/organizationAcls') return json({ elements: [{ organization: paidOrg, role: 'ADMINISTRATOR', state: 'APPROVED' }] });
+      return media(url, init);
+    });
+    const li = client(fetchImpl, { paidIdentity: identity });
+    const checkpoint = vi.fn(async event => event.stage !== refused);
+    await expect(li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity, checkpoint })).rejects.toMatchObject({ code: 'linkedin_video_checkpoint_required' });
+    expect(media.mock.calls.filter(([url]) => new URL(url).searchParams.get('action') === 'initializeUpload')).toHaveLength(starts);
+    expect(media.mock.calls.filter(([, init]) => init.method === 'PUT')).toHaveLength(puts);
+    expect(media.mock.calls.filter(([url]) => new URL(url).searchParams.get('action') === 'finalizeUpload')).toHaveLength(finishes);
+    expect(checkpoint.mock.calls.at(-1)[0].stage).toBe(refused);
+    expect(JSON.stringify(checkpoint.mock.calls)).not.toContain('upload-session');
+    expect(JSON.stringify(checkpoint.mock.calls)).not.toContain('https://');
   });
 
   it.each([
@@ -226,7 +261,7 @@ describe('LinkedIn approved videos', () => {
       [/^GET \/rest\/organizationAcls$/, { elements: [acl] }],
     ]);
     const li = client(fetchImpl, { paidIdentity: identity });
-    await expect(li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity })).rejects.toMatchObject({ code: 'linkedin_paid_video_page_role_required' });
+    await expect(li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity, checkpoint: async () => true })).rejects.toMatchObject({ code: 'linkedin_paid_video_page_role_required' });
     expect(fetchImpl.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
   });
 
