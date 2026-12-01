@@ -111,7 +111,7 @@ LANGUAGE sql STABLE SET search_path='' AS $$
   WHERE b.live AND s.livemode
    AND NOT EXISTS (SELECT 1 FROM private.growth_organizations g WHERE g.tenant_id=s.tenant_id AND g.internal)
    AND NOT EXISTS (SELECT 1 FROM private.billing_customers c WHERE c.tenant_id=s.tenant_id AND c.livemode AND NOT c.deleted AND private.growth_internal_address(c.email))
-  ORDER BY s.tenant_id,s.stripe_created DESC,s.stripe_subscription_id
+  ORDER BY s.tenant_id,s.stripe_created DESC,s.stripe_subscription_id DESC
  ), cohort AS (
   SELECT n.*, (n.trial_start IS NOT NULL AND n.trial_start<=b.as_of AND n.trial_start<n.trial_end) AS valid_window
   FROM newest n CROSS JOIN bounds b WHERE n.status='trialing' AND n.trial_end>b.as_of
