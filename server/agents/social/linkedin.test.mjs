@@ -164,6 +164,7 @@ describe('LinkedIn approved videos', () => {
     const media = videoFetch({ owner: paidOrg });
     const fetchImpl = vi.fn(async (url, init) => {
       if (new URL(url).pathname === '/rest/adAccounts/561614589') return json({ id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
+      if (new URL(url).pathname === '/rest/organizationAcls') return json({ elements: [{ organization: paidOrg, role: 'ADMINISTRATOR', state: 'APPROVED' }] });
       return media(url, init);
     });
     const li = client(fetchImpl, { paidIdentity: identity, adsToken });
@@ -177,6 +178,29 @@ describe('LinkedIn approved videos', () => {
     for (const [, init] of fetchImpl.mock.calls) expect(init.headers.Authorization).toBe(`Bearer ${adsToken}`);
     expect(fetchImpl.mock.calls.some(([url]) => /\/posts|\/creatives|\/adCampaigns/.test(new URL(url).pathname))).toBe(false);
     await expect(li.readVideo(video)).rejects.toMatchObject({ code: 'linkedin_invalid_video' });
+  });
+
+  it.each([
+    { organization: org, role: 'ADMINISTRATOR', state: 'APPROVED' },
+    { organization: 'urn:li:organization:147049306', role: 'ADMINISTRATOR', state: 'REQUESTED' },
+    { organization: 'urn:li:organization:147049306', role: 'ANALYST', state: 'APPROVED' },
+  ])('rejects paid video upload when the paid token lacks an approved Intel Page role: %j', async acl => {
+    const identity = '561614589:147049306', paidOrg = 'urn:li:organization:147049306';
+    const bytes = mp4(), sha256 = createHash('sha256').update(bytes).digest('hex');
+    const fetchImpl = route([
+      [/^GET \/rest\/adAccounts\/561614589$/, { id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] }],
+      [/^GET \/rest\/organizationAcls$/, { elements: [acl] }],
+    ]);
+    const li = client(fetchImpl, { paidIdentity: identity });
+    await expect(li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity })).rejects.toMatchObject({ code: 'linkedin_paid_video_page_role_required' });
+    expect(fetchImpl.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
+  });
+
+  it('accepts the approved direct sponsored content role on the exact paid Page', async () => {
+    const identity = '561614589:147049306';
+    const fetchImpl = route([[/^GET \/rest\/organizationAcls$/, url => json({ elements: url.searchParams.get('role') === 'DIRECT_SPONSORED_CONTENT_POSTER' ? [{ organization: 'urn:li:organization:147049306', role: 'DIRECT_SPONSORED_CONTENT_POSTER', state: 'APPROVED' }] : [] })]]);
+    const li = client(fetchImpl, { paidIdentity: identity });
+    expect(await li.paidVideoPageRole({ expectedPaidIdentity: identity })).toEqual({ role: 'DIRECT_SPONSORED_CONTENT_POSTER', canUploadPaidVideo: true });
   });
 
   it('refuses paid video readback without positive identity and beneficiary evidence', async () => {
