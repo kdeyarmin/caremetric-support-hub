@@ -831,6 +831,31 @@ export function linkedinClient({
       return { campaignGroupId: groupId, campaignId: id };
     },
 
+    // Read-only plan for a new December video flight. These bodies are not authorization to write:
+    // the executor must reserve once, recheck inventory, and durably reconcile each provider receipt.
+    async planPaidVideoDraft({ expectedPaidIdentity, states, startAt, endAt }, { signal } = {}) {
+      needAds();
+      if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306') throw failure('linkedin_identity_changed');
+      const start = Date.parse(startAt), end = Date.parse(endAt);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end - start !== 10 * 86_400_000 ||
+        start < Date.parse('2026-12-01T05:00:00Z') || end > Date.parse('2027-01-01T05:00:00Z')) throw failure('linkedin_invalid_request');
+      const targetingCriteria = await intelAudienceCriteria(states, signal);
+      const readiness = await client.advertisingReadiness({ signal });
+      if (!readiness.ready) throw failure(readiness.code ?? 'linkedin_account_not_ready');
+      if (readiness.inventory?.clear !== true) throw failure('linkedin_inventory_unread');
+      if (!(await paidVideoPageRole({ expectedPaidIdentity, signal })).canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
+      const total = await countIntelAudience(targetingCriteria, signal);
+      const name = 'CareMetric Intel 2026-12 video';
+      const runSchedule = { start, end };
+      return { audience: intelExecutiveMarketingAudience, total,
+        group: { account: accountUrn, name, status: 'DRAFT', runSchedule, totalBudget: { amount: '100.00', currencyCode: 'USD' } },
+        campaign: { account: accountUrn, name, associatedEntity: paidOrg, status: 'DRAFT', type: 'SPONSORED_UPDATES',
+          objectiveType: 'WEBSITE_VISIT', format: 'SINGLE_VIDEO', costType: 'CPM', optimizationTargetType: 'MAX_CLICK',
+          dailyBudget: { amount: '10.00', currencyCode: 'USD' }, locale: { country: 'US', language: 'en' },
+          audienceExpansionEnabled: false, offsiteDeliveryEnabled: false, runSchedule, targetingCriteria },
+      };
+    },
+
     // Read-only preflight for the single December video flight. No activation is authorized by this receipt.
     async verifyPaidVideoDraft({ campaignGroupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt }, { signal } = {}) {
       needAds();
