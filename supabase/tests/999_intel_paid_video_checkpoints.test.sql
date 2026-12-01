@@ -17,15 +17,24 @@ select is(private.intel_paid_video_previous('activate'),null::text,'No activatio
 -- The test database administrator cannot change session_user to hub_app_server.
 -- As in 140_outreach_guards.test.sql, check the real session guard first, then
 -- replace ONLY the session-user guard inside the transaction for functional tests.
-select throws_ok($select private.intel_paid_video_checkpoint(gen_random_uuid(),1,'{}'::jsonb)$,
+select throws_ok($sql$select private.intel_paid_video_checkpoint(gen_random_uuid(),1,'{}'::jsonb)$sql$,
   '42501',null,'A non-runtime connection cannot append a receipt');
 create or replace function private.require_hub_app_server() returns void
-language plpgsql stable set search_path = '' as $ begin return; end; $;
+language plpgsql stable set search_path = '' as $fn$ begin return; end; $fn$;
 
 insert into auth.users(id,email,is_anonymous) values ('09990000-0000-4000-8000-000000000001','video-checkpoints@test.invalid',false);
-select private.creative_video_store_scoped('09990000-0000-4000-8000-000000000001',array['linkedin.video_vertical'],
-  'Synthetic fixture only','\x0000001866747970'::bytea || decode(repeat('00',2048),'hex'),
-  30,1080,1920,true,'09990000-0000-4000-8000-000000000002','all_markets');
+-- Seed only the ledger prerequisites; this test does not exercise the upload validator.
+insert into private.creative_briefs (id,product,goal,audience,platforms,formats,video_lengths,source,status,request_key,created_by)
+values ('09990000-0000-4000-8000-000000000002','caremetric-intel','Synthetic fixture only','All markets',array['linkedin'],array['video'],array[]::text[],
+  'upload','done','upload:09990000-0000-4000-8000-000000000002','09990000-0000-4000-8000-000000000001');
+insert into private.creative_assets (id,brief_id,product,platform,placement,kind,layout,width,height,duration_seconds,variant_label,hook_type,headline,provider,status,compliance,public_token,content_type,file_bytes,approved_at,intel_video_scope,intel_video_sha256)
+select '09990000-0000-4000-8000-000000000004','09990000-0000-4000-8000-000000000002','caremetric-intel','linkedin','linkedin.video_vertical',
+  'video','screenshot',1080,1920,30,'Synthetic fixture','demo','Synthetic fixture','owner','approved',
+  '{"verdict":"pass","source":"owner_upload","attested":true}'::jsonb,private.creative_token(),'video/mp4',octet_length(bytes),now(),'all_markets',encode(sha256(bytes),'hex')
+from (select decode('0000001866747970'||repeat('00',2048),'hex') bytes) fixture;
+insert into private.creative_files (product,kind,asset_id,content_type,bytes,sha256,label,phi_free_attested,created_by)
+select 'caremetric-intel','asset','09990000-0000-4000-8000-000000000004','video/mp4',bytes,encode(sha256(bytes),'hex'),'Synthetic fixture',true,'09990000-0000-4000-8000-000000000001'
+from (select decode('0000001866747970'||repeat('00',2048),'hex') bytes) fixture;
 select private.agent_autonomy_apply('ad_campaigns','automatic',null,'pgtap');
 update private.agents set status='active' where key='social_manager';
 update private.hub_settings set value='10000'::jsonb where key='ads.monthly_budget_cents';
@@ -44,7 +53,7 @@ values('09990000-0000-4000-8000-000000000003','2026-12','linkedin',1000,10,10000
 
 -- The same fixture derives event values from the approved action. Override individual fields
 -- only for deliberate negative cases. No provider requests are made by this test.
-create function pg_temp.video_event(p_stage text) returns jsonb language sql stable as $
+create function pg_temp.video_event(p_stage text) returns jsonb language sql stable as $fn$
   select jsonb_build_object('stage',p_stage,'identity',v->>'identity') ||
     case when p_stage like 'video_upload_%' or p_stage like 'video_finalize%' then
       jsonb_build_object('sha256',v->>'sha256') ||
@@ -57,12 +66,12 @@ create function pg_temp.video_event(p_stage text) returns jsonb language sql sta
       case when p_stage='video_creative_created' then jsonb_build_object('creativeId','703') else '{}'::jsonb end
     end
   from (select input->'paidVideo' v from private.agent_actions where id='09990000-0000-4000-8000-000000000003') a;
-$;
+$fn$;
 create function pg_temp.record_video(p_stage text,p_overrides jsonb default '{}'::jsonb,p_execution integer default 1) returns boolean
-language sql as $
+language sql as $fn$
   select private.intel_paid_video_checkpoint('09990000-0000-4000-8000-000000000003',p_execution,
     pg_temp.video_event(p_stage)||p_overrides);
-$;
+$fn$;
 
 select is(pg_temp.record_video('activate'),false,'Activation is not a checkpoint');
 select is(pg_temp.record_video('video_upload_attempted','{}',2),false,'Stale execution cannot record intent');
@@ -82,7 +91,7 @@ select is(pg_temp.record_video('video_upload_attempted'),true,'Upload intent acc
 where to_char(now() at time zone 'America/New_York','YYYY-MM')='2026-12';
 select is(pg_temp.record_video('video_upload_attempted'),false,'Upload intent replay refused')
 where to_char(now() at time zone 'America/New_York','YYYY-MM')='2026-12';
-select throws_ok($delete from private.ads_launch_reservations where action_id='09990000-0000-4000-8000-000000000003'$,
+select throws_ok($sql$delete from private.ads_launch_reservations where action_id='09990000-0000-4000-8000-000000000003'$sql$,
   '23503',null,'Uncertain provider work prevents release of the reserved budget')
 where to_char(now() at time zone 'America/New_York','YYYY-MM')='2026-12';
 select is(pg_temp.record_video('video_upload_initialized'),true,'Exact upload provider ID recorded')
