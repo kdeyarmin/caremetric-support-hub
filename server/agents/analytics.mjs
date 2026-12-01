@@ -1,6 +1,7 @@
 /** Owner analytics: only aggregate, read-only reports; no agent execution, emails, payments or ad changes. */
 import { easternDate, easternMidnight } from './accounts/week.mjs';
 import { monthlyTotals } from './accounts/money.mjs';
+import { intelOnboardingSegment, intelSegments } from './accounts/intel-onboarding.mjs';
 import { readAccountsSnapshot } from './tasks/accounts.mjs';
 import { searchConsoleReader } from './seo/search-console.mjs';
 import { searchFigures } from './scorecard/compose.mjs';
@@ -67,6 +68,45 @@ export function billingSummary(snapshot) {
       mrrCents: valid ? totals.mrrCents : null, trialMrrCents: valid ? totals.trialMrrCents : null };
   });
 }
+/** One bounded, complete live lifecycle snapshot. Its SQL already excludes internal accounts and non-live data.
+ * Do not page across a moving snapshot, expose account identifiers, or treat missing receipts as proof of inactivity.
+ * This is a current cohort, not a conversion rate or a historical funnel. */
+export function intelTrialCohort(snapshot) {
+  if (snapshot?.mode !== 'live' || !Array.isArray(snapshot.accounts) || snapshot.truncated !== false ||
+      snapshot.accounts.length !== snapshot.total) return null;
+  const asOf = Date.parse(snapshot.generatedAt ?? '');
+  if (!Number.isFinite(asOf)) return null;
+  const seen = new Set();
+  const result = { asOf: new Date(asOf).toISOString(), trials: 0, expiredTrialing: 0, canceling: 0,
+    endingWithin7Days: 0, cardConfirmed: 0, territoryRecorded: 0, firstValueRecorded: 0, activeReceipt7Days: 0,
+    suppressed: 0, noUsableEmail: 0, segments: Object.fromEntries(intelSegments.map(key => [key, 0])) };
+  const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
+  for (const row of snapshot.accounts) {
+    if (row?.product !== 'caremetric-intel' || typeof row.tenant !== 'string' || !row.tenant || seen.has(row.tenant)) return null;
+    seen.add(row.tenant);
+    if (row.status !== 'trialing') continue;
+    const start = timestamp(row.trialStart ?? row.created), end = timestamp(row.trialEnd);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > asOf || end <= start) return null;
+    if (end <= asOf) { result.expiredTrialing++; continue; }
+    if (typeof row.cancelling !== 'boolean' || typeof row.countyChosen !== 'boolean' || typeof row.hasEmail !== 'boolean' || typeof row.suppressed !== 'boolean' ||
+        !['cardConfirmedAt','firstValueAt','activeAt','industry'].every(key => Object.hasOwn(row,key))) return null;
+    for (const key of ['cardConfirmedAt','firstValueAt','activeAt']) {
+      if (row[key] !== null && (!Number.isFinite(timestamp(row[key])) || timestamp(row[key]) > asOf)) return null;
+    }
+    result.trials++;
+    result.canceling += Number(row.cancelling);
+    result.endingWithin7Days += Number(end - asOf <= 7 * dayMs);
+    result.cardConfirmed += Number(row.cardConfirmedAt !== null);
+    result.territoryRecorded += Number(row.countyChosen);
+    result.firstValueRecorded += Number(timestamp(row.firstValueAt) >= start);
+    result.activeReceipt7Days += Number(timestamp(row.activeAt) >= Math.max(start, asOf - 7 * dayMs));
+    result.suppressed += Number(row.suppressed);
+    result.noUsableEmail += Number(!row.hasEmail);
+    result.segments[intelOnboardingSegment(row.industry)]++;
+  }
+  return result;
+}
+
 export function analyticsDashboard({ store, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
   const cache = new Map();
   const quiet = async work => { try { return await work(); } catch { return null; } };
@@ -108,11 +148,12 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
     const googleClient = google?.();
     const channels = ['Meta', 'LinkedIn'].map(name => { const source = sources.find(s => s.name === name); return readAd(name, source?.client, Boolean(source)); });
     channels.push(readAd('Google Ads', googleClient, googleClient?.configured === true));
-    const [data, traffic, billing, search, advertising] = await Promise.all([
+    const [data, traffic, billing, search, advertising, intelTrials] = await Promise.all([
       facts(),
       visitors?.dashboardRead ? quiet(() => visitors.dashboardRead({ before: easternMidnight(previousStart), since: easternMidnight(start), until: easternMidnight(end), signal })) : null,
       quiet(async () => billingSummary(await readAccountsSnapshot(store))),
       quiet(readSearch), Promise.all(channels),
+      quiet(async () => intelTrialCohort(await store.lifecycleSnapshot({ limit: 200, product: 'caremetric-intel' }))),
     ]);
     const currentBudget = count(await quiet(budget));
     return { version: 1, period, ...window, loadedAt: now().toISOString(), ...data,
@@ -120,7 +161,7 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
         const value = traffic?.products?.[product];
         return { product, metric: value?.metric ?? null, state: value?.state ?? (visitors ? 'unavailable' : 'not_configured'), current: count(value?.visitors), previous: count(value?.previous) };
       }),
-      billing, search, advertising, monthlyNewCampaignBudgetCents: currentBudget };
+      billing, search, advertising, intelTrials, monthlyNewCampaignBudgetCents: currentBudget };
   }
   return async period => {
     const moment = now();
