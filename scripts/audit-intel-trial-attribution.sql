@@ -4,7 +4,8 @@
 -- canonical positive integer as 24-character lowercase hex. The existing billing
 -- resolver is authoritative even when native federated sign-in is disabled.
 -- Fixed lookback: 90 days of signup receipts. Match exactly one receipt within
--- +/-24h of a valid current trial start. A missing match is not organic traffic.
+-- +/-24h of a valid current trial start, only after both boundaries are observable.
+-- A missing match is not organic traffic.
 WITH bounds AS (
   SELECT now() AS as_of, now()-interval '90 days' AS since,
     coalesce((SELECT livemode FROM private.billing_settings),false) AS live
@@ -23,7 +24,7 @@ WITH bounds AS (
   SELECT n.* FROM newest n CROSS JOIN bounds b
   WHERE n.status='trialing' AND n.trial_end>b.as_of
 ), native_leads AS (
-  SELECT l.id,l.occurred_at,l.utm_source,l.utm_campaign,l.click_ids,
+  SELECT l.id,l.occurred_at,l.utm_source,l.utm_medium,l.utm_campaign,l.utm_term,l.utm_content,l.click_ids,
     CASE WHEN l.external_id ~ '^[1-9][0-9]{0,9}$'
       THEN lpad(to_hex(l.external_id::bigint),24,'0') END AS account
   FROM private.leads l JOIN product p ON p.id=l.product_id CROSS JOIN bounds b
@@ -36,10 +37,13 @@ WITH bounds AS (
 ), matches AS (
   SELECT e.tenant_id,
     (e.trial_start IS NOT NULL AND e.trial_start>=b.since+interval '24 hours'
-      AND e.trial_start<=b.as_of AND e.trial_start<e.trial_end) AS coverage,
+      AND e.trial_start<=b.as_of-interval '24 hours' AND e.trial_start<e.trial_end) AS coverage,
     count(DISTINCT m.id) AS leads,
-    bool_or(nullif(btrim(m.utm_source),'') IS NOT NULL) AS source_tag,
-    bool_or(nullif(btrim(m.utm_campaign),'') IS NOT NULL) AS campaign_tag,
+    bool_or(nullif(btrim(m.utm_source),'') IS NOT NULL
+      OR nullif(btrim(m.utm_medium),'') IS NOT NULL
+      OR nullif(btrim(m.utm_campaign),'') IS NOT NULL
+      OR nullif(btrim(m.utm_term),'') IS NOT NULL
+      OR nullif(btrim(m.utm_content),'') IS NOT NULL) AS utm_tag,
     bool_or(nullif(btrim(m.click_ids->>'gclid'),'') IS NOT NULL) AS google_click,
     bool_or(nullif(btrim(m.click_ids->>'fbclid'),'') IS NOT NULL) AS meta_click,
     bool_or(nullif(btrim(m.click_ids->>'liFatId'),'') IS NOT NULL) AS linkedin_click
@@ -52,8 +56,8 @@ WITH bounds AS (
     count(*) FILTER(WHERE coverage AND leads=0) AS unmatched,
     count(*) FILTER(WHERE coverage AND leads>1) AS ambiguous,
     count(*) FILTER(WHERE coverage IS NOT TRUE) AS insufficient_window,
-    count(*) FILTER(WHERE coverage AND leads=1 AND (source_tag OR campaign_tag OR google_click OR meta_click OR linkedin_click)) AS matches_with_recorded_tags,
-    count(*) FILTER(WHERE coverage AND leads=1 AND NOT (source_tag OR campaign_tag OR google_click OR meta_click OR linkedin_click)) AS matches_without_recorded_tags
+    count(*) FILTER(WHERE coverage AND leads=1 AND (utm_tag OR google_click OR meta_click OR linkedin_click)) AS matches_with_recorded_tags,
+    count(*) FILTER(WHERE coverage AND leads=1 AND NOT (utm_tag OR google_click OR meta_click OR linkedin_click)) AS matches_without_recorded_tags
   FROM matches
 )
 SELECT b.as_of,b.since,

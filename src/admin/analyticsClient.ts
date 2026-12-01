@@ -30,6 +30,16 @@ const analyticsSchema = z.object({
     products: z.record(z.string(), z.object({ clicks: count, previous: count, properties: z.number().int().nonnegative(), failed: z.number().int().nonnegative() })),
   }).nullable(),
   advertising: z.array(z.object({ name: z.string(), state: sourceState, current: adPeriod, previous: adPeriod })),
+  intelTrials: z.object({
+    asOf: z.string(), trials: z.number().int().nonnegative(), expiredTrialing: z.number().int().nonnegative(),
+    canceling: z.number().int().nonnegative(), endingWithin7Days: z.number().int().nonnegative(),
+    cardConfirmed: z.number().int().nonnegative(), territoryRecorded: z.number().int().nonnegative(),
+    firstValueRecorded: count, firstValueUnknown: z.number().int().nonnegative(), activeReceipt7Days: z.number().int().nonnegative(),
+    suppressed: z.number().int().nonnegative(), noUsableEmail: z.number().int().nonnegative(),
+    segments: z.object({ home_health: z.number().int().nonnegative(), hospice: z.number().int().nonnegative(),
+      skilled_nursing: z.number().int().nonnegative(), personal_care: z.number().int().nonnegative(),
+      assisted_living: z.number().int().nonnegative(), general: z.number().int().nonnegative() }),
+  }).nullable().optional(),
   monthlyNewCampaignBudgetCents: money,
 });
 

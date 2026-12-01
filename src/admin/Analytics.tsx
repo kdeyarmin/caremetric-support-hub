@@ -6,7 +6,7 @@ import { FinancialAnalytics } from "./FinancialAnalytics";
 import { useAdminRead } from "./useAdminRead";
 import { timeLabel } from "./readState";
 import { loadAnalytics, type AnalyticsData, type AnalyticsPeriod, type AnalyticsProduct } from "./analyticsClient";
-import { analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
+import { intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
 import "./admin.css";
 import "./analytics.css";
 
@@ -84,6 +84,14 @@ function Billing({ data }: { data: AnalyticsData }) {
     <p className="analytics-note">MRR is not collected cash. Scheduled cancellation is a subset of active, trialing or past-due subscriptions. Mixed or unsupported billing currencies are not summed.</p>
   </section>;
 }
+function IntelTrials({ data }: { data: AnalyticsData }) {
+  const cohort = data.intelTrials;
+  return <section className="panel analytics-section"><div className="admin-section-title"><div><h2>Intel trial activation</h2><p>Current live external trials, independent of the historical date filter.</p></div><Link to="/admin/growth">Customer growth</Link></div>
+    {cohort ? <><p className="analytics-note">Snapshot {timeLabel(cohort.asOf)} · One count per account.</p><div className="analytics-grid">{intelTrialMetrics.map(([key, label]) => <Metric key={key} label={label} value={numberLabel(cohort[key])} />)}</div>
+      <div className="analytics-table-wrap"><table className="analytics-table"><thead><tr><th scope="col">Onboarding market</th><th scope="col">Current trials</th></tr></thead><tbody>{intelTrialSegments.map(([key,label]) => <tr key={key}><th scope="row">{label}</th><td>{numberLabel(cohort.segments[key])}</td></tr>)}</tbody></table></div>
+      <p className="analytics-note">Counts are observed milestones, not proof of missing usage or a missing card. Territory may predate the trial; activity includes setup. The trial first-value total is unavailable when any lifetime earliest receipt predates the trial, because later receipts cannot be determined from this snapshot. Past-end trials still marked trialing are reported separately from the current cohort. These stages are not a paid-conversion funnel.</p></> : <p className="analytics-note">Current trial cohort unavailable: the live lifecycle snapshot was incomplete or could not be verified. Missing evidence is not zero.</p>}
+  </section>;
+}
 function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }) {
   return <>
     <div className="analytics-period-note"><strong>{dateRange(data.start, data.end)}</strong><span>Compared with {dateRange(data.previousStart, data.start)} · Eastern time · completed days only</span><small>Loaded {timeLabel(data.loadedAt)}. Results may be cached for one minute.</small>{data.fallback && <small>There are no completed days in this month yet; showing last month instead.</small>}</div>
@@ -91,6 +99,7 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
       {acquisition.map(key => { const current = metricTotal(data.current, key, scope), previous = metricTotal(data.previous, key, scope); return <Metric key={key} label={metricLabels[key]} value={numberLabel(current)} current={current} previous={previous} />; })}
       {data.visitors.filter(row => scope === "all" || row.product === scope).map(row => <Metric key={row.product} label={productName(row.product) + (row.metric === "anonymous_sessions" ? " sessions" : row.metric === "active_users" ? " active users" : " website traffic")} value={numberLabel(row.current)} current={row.current} previous={row.previous} detail={stateLabel(row.state)} />)}
     </div><Comparison data={data} fields={acquisition} scope={scope} /><p className="analytics-note">Website forms, verified product trials, first-value events and verified paid events are independent counts. Verified lifecycle data before measurement began is unavailable, never zero. Test lead forms are excluded.</p></section>
+    {scope !== "carebase" && <IntelTrials data={data} />}
     <Trend data={data} scope={scope} />
     <Traffic data={data} scope={scope} />
     <Advertising data={data} />
