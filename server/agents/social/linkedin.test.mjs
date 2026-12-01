@@ -70,6 +70,12 @@ describe('December executive or marketing audience', () => {
     const before = writes();
     await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
     saved.format = 'SINGLE_VIDEO';
+    const legacyAd = { adsetId: '702', expectedPaidIdentity: identity, message: 'Old artwork', headline: 'Old artwork', description: 'Old artwork', link: 'https://www.caremetricintel.com/county-report', imageHash: 'urn:li:image:C4E10AQbest' };
+    await expect(li.createAd(legacyAd)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
+    saved.format = undefined;
+    await expect(li.createAd(legacyAd)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
+    saved.format = 'SINGLE_VIDEO';
+    expect(writes()).toBe(before);
     await expect(li.startCampaign(start)).rejects.toMatchObject({ code: 'linkedin_audience_changed' });
     await expect(li.startCampaign({ ...start, audience: null })).rejects.toMatchObject({ code: 'linkedin_audience_unresolved' });
     await expect(li.verifyPaidVideoDraft(check)).resolves.toEqual({ verified: true, campaignGroupId: '701', campaignId: '702', audience, total: 1200 });
