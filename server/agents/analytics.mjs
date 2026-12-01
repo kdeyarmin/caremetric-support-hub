@@ -168,6 +168,45 @@ export function intelGrowthEvidence(snapshot) {
   return attribution||conversion?{asOf,attributionSince,conversionSince,attribution,conversion,sourcePayment}:null;
 }
 
+// Receipt-only measurement. Never infer non-use from missing prospective observations.
+export function intelFeatureEvidence(snapshot) {
+  if (snapshot?.mode !== 'live') return null;
+  const raw = snapshot.intelFeatureEvidence;
+  if (raw?.state !== 'receipts_only') return null;
+  const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+  const asOf = date(raw.asOf), generatedAt = date(snapshot.generatedAt), receiverInstalledAt = date(raw.receiverInstalledAt);
+  if (!asOf || !generatedAt || !receiverInstalledAt || receiverInstalledAt > asOf ||
+      Math.abs(Date.parse(asOf) - Date.parse(generatedAt)) > 1000) return null;
+  const keys = ['currentTrials','indeterminateWindows','anyObservedAccounts','anyUnknownAccounts','recentObservedAccounts','recentUnknownAccounts'];
+  const isCount = value => Number.isSafeInteger(value) && value >= 0;
+  if (keys.some(key => !isCount(raw[key]))) return null;
+  const n = raw.currentTrials;
+  if (raw.indeterminateWindows > n || raw.anyObservedAccounts > n - raw.indeterminateWindows ||
+      raw.anyObservedAccounts + raw.anyUnknownAccounts !== n ||
+      raw.recentObservedAccounts + raw.recentUnknownAccounts !== n ||
+      raw.recentObservedAccounts > raw.anyObservedAccounts) return null;
+  const metricKeys = ['report_generated','referral_research','crm_outreach_completed'];
+  const fields = ['observedAccounts','unknownAccounts','recentObservedAccounts','recentUnknownAccounts'];
+  if (!Array.isArray(raw.metrics) || raw.metrics.length !== metricKeys.length) return null;
+  const metrics = [];
+  for (const metric of metricKeys) {
+    const matches = raw.metrics.filter(row => row?.metric === metric);
+    if (matches.length !== 1) return null;
+    const row = matches[0];
+    if (fields.some(key => !isCount(row[key])) || row.observedAccounts + row.unknownAccounts !== n ||
+        row.recentObservedAccounts + row.recentUnknownAccounts !== n ||
+        row.observedAccounts > raw.anyObservedAccounts || row.recentObservedAccounts > raw.recentObservedAccounts ||
+        row.recentObservedAccounts > row.observedAccounts) return null;
+    metrics.push({metric, ...Object.fromEntries(fields.map(key => [key,row[key]]))});
+  }
+  if (metrics.reduce((sum,row) => sum + row.observedAccounts,0) < raw.anyObservedAccounts ||
+      metrics.reduce((sum,row) => sum + row.recentObservedAccounts,0) < raw.recentObservedAccounts ||
+      // An account outside the recent union must belong to at least one older-only metric set.
+      metrics.reduce((sum,row) => sum + (row.observedAccounts - row.recentObservedAccounts),0) <
+        raw.anyObservedAccounts - raw.recentObservedAccounts) return null;
+  return {asOf, receiverInstalledAt, ...Object.fromEntries(keys.map(key => [key,raw[key]])), metrics};
+}
+
 export function analyticsDashboard({ store, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
   const cache = new Map();
   const quiet = async work => { try { return await work(); } catch { return null; } };
@@ -222,7 +261,7 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
         const value = traffic?.products?.[product];
         return { product, metric: value?.metric ?? null, state: value?.state ?? (visitors ? 'unavailable' : 'not_configured'), current: count(value?.visitors), previous: count(value?.previous) };
       }),
-      billing, search, advertising, intelTrials: intelTrialCohort(intelSnapshot), intelGrowth: intelGrowthEvidence(intelSnapshot), monthlyNewCampaignBudgetCents: currentBudget };
+      billing, search, advertising, intelTrials: intelTrialCohort(intelSnapshot), intelGrowth: intelGrowthEvidence(intelSnapshot), intelFeatures: intelFeatureEvidence(intelSnapshot), monthlyNewCampaignBudgetCents: currentBudget };
   }
   return async period => {
     const moment = now();
