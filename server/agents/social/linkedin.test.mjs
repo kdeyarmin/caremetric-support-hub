@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { linkedinClient, linkedinComment, linkedinPost, linkedinVideo, littleText } from './linkedin.mjs';
 
 const token = 'AQX-linkedin-member-token-0123456789';
@@ -154,6 +155,39 @@ describe('LinkedIn approved videos', () => {
     expect(await li.publishVideo({ videoId: video, message: 'See this workflow. #HomeHealth' })).toEqual({ id: post });
     expect(bodyOf(fetchImpl.mock.calls.at(-1))).toMatchObject({ author: org, commentary: 'See this workflow. {hashtag|\\#|HomeHealth}',
       distribution: { feedDistribution: 'MAIN_FEED' }, lifecycleState: 'PUBLISHED', content: { media: { id: video } } });
+  });
+
+  it('prepares a paid video using only verified bytes and the dedicated paid Page and credential', async () => {
+    const identity = '561614589:147049306', paidOrg = 'urn:li:organization:147049306';
+    const adsToken = 'AQX-dedicated-ads-token-0123456789';
+    const bytes = mp4(), sha256 = createHash('sha256').update(bytes).digest('hex');
+    const media = videoFetch({ owner: paidOrg });
+    const fetchImpl = vi.fn(async (url, init) => {
+      if (new URL(url).pathname === '/rest/adAccounts/561614589') return json({ id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
+      return media(url, init);
+    });
+    const li = client(fetchImpl, { paidIdentity: identity, adsToken });
+    await expect(li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: '5080001:5550001' })).rejects.toMatchObject({ code: 'linkedin_identity_changed' });
+    await expect(li.preparePaidVideo({ bytes, sha256: '0'.repeat(64), expectedPaidIdentity: identity })).rejects.toMatchObject({ code: 'linkedin_invalid_video' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity })).toEqual({ id: video });
+    const initial = fetchImpl.mock.calls.find(([url]) => new URL(url).searchParams.get('action') === 'initializeUpload');
+    expect(bodyOf(initial).initializeUploadRequest.owner).toBe(paidOrg);
+    expect(await li.readPaidVideo(video, { expectedPaidIdentity: identity })).toEqual({ ready: true, failed: false });
+    for (const [, init] of fetchImpl.mock.calls) expect(init.headers.Authorization).toBe(`Bearer ${adsToken}`);
+    expect(fetchImpl.mock.calls.some(([url]) => /\/posts|\/creatives|\/adCampaigns/.test(new URL(url).pathname))).toBe(false);
+    await expect(li.readVideo(video)).rejects.toMatchObject({ code: 'linkedin_invalid_video' });
+  });
+
+  it('refuses paid video readback without positive identity and beneficiary evidence', async () => {
+    const identity = '561614589:147049306';
+    for (const owner of [org, undefined, null]) {
+      const fetchImpl = route([[/^GET \/rest\/videos\//, { id: video, owner, status: 'AVAILABLE' }]]);
+      await expect(client(fetchImpl, { paidIdentity: identity }).readPaidVideo(video, { expectedPaidIdentity: identity })).rejects.toMatchObject({ code: 'linkedin_invalid_video' });
+    }
+    const fetchImpl = vi.fn();
+    await expect(client(fetchImpl).readPaidVideo(video, { expectedPaidIdentity: identity })).rejects.toMatchObject({ code: 'linkedin_identity_changed' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it.each(['PROCESSING', 'WAITING_UPLOAD', 'PROCESSING_FAILED'])('polls %s without posting', async status => {

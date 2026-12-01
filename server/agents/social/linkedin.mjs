@@ -25,6 +25,8 @@
  * Errors carry a code the Team screen can show: linkedin_token_invalid, linkedin_permission, linkedin_rate_limited and
  * linkedin_unavailable (transient: retried), linkedin_invalid_request, linkedin_unconfirmed (a write LinkedIn may have received).
  */
+import { createHash } from 'node:crypto';
+
 const api = 'https://api.linkedin.com/rest';
 const oauth = 'https://www.linkedin.com/oauth/v2/accessToken';
 const readLimit = 1_000_000;
@@ -303,8 +305,13 @@ export function linkedinClient({
     }
     const bytes = await readBytes(response, videoLimit);
     if (bytes.length < 75_000 || bytes.toString('ascii', 4, 8) !== 'ftyp') throw failure('linkedin_invalid_video');
-    const started = await call('POST', 'videos', { query: 'action=initializeUpload', signal,
-      body: { initializeUploadRequest: { owner: org, fileSizeBytes: bytes.length, uploadCaptions: false, uploadThumbnail: false } } });
+    return uploadVideoBytes(bytes, org, pageAuth, signal);
+  }
+
+  // Shared transport only. Paid preparation is intentionally separate from organic publication.
+  async function uploadVideoBytes(bytes, owner, auth, signal) {
+    const started = await call('POST', 'videos', { query: 'action=initializeUpload', signal, auth,
+      body: { initializeUploadRequest: { owner, fileSizeBytes: bytes.length, uploadCaptions: false, uploadThumbnail: false } } });
     const { video, uploadToken, uploadInstructions } = started.data?.value ?? {};
     if (!linkedinVideo(video) || typeof uploadToken !== 'string' || uploadToken.length > 10_000
       || !Array.isArray(uploadInstructions) || !uploadInstructions.length || uploadInstructions.length > 64) throw failure('linkedin_unconfirmed');
@@ -324,7 +331,7 @@ export function linkedinClient({
     for (const part of parts) {
       signal?.throwIfAborted();
       let put;
-      try { put = await fetchImpl(part.url, { method: 'PUT', redirect: 'error', headers: { Authorization: `Bearer ${pageAuth.current}`, 'Content-Type': 'application/octet-stream' }, body: bytes.subarray(part.first, part.end), signal: timeout(signal) }); }
+      try { put = await fetchImpl(part.url, { method: 'PUT', redirect: 'error', headers: { Authorization: `Bearer ${auth.current}`, 'Content-Type': 'application/octet-stream' }, body: bytes.subarray(part.first, part.end), signal: timeout(signal) }); }
       catch { throw failure('linkedin_unconfirmed'); }
       await put.body?.cancel?.().catch(() => {});
       if (!put.ok) throw codeFor(put.status);
@@ -332,8 +339,30 @@ export function linkedinClient({
       if (typeof etag !== 'string' || !etag.length || etag.length > 10_000 || /[\u0000-\u001f\u007f]/.test(etag)) throw failure('linkedin_unconfirmed');
       uploadedPartIds.push(etag);
     }
-    await call('POST', 'videos', { query: 'action=finalizeUpload', signal, body: { finalizeUploadRequest: { video, uploadToken, uploadedPartIds } } });
+    await call('POST', 'videos', { query: 'action=finalizeUpload', signal, auth, body: { finalizeUploadRequest: { video, uploadToken, uploadedPartIds } } });
     return { id: video };
+  }
+
+  // Paid video upload takes already-read private-store bytes, never a caller-provided remote URL.
+  // This is preparation only, not a reservation, sponsored post, creative or campaign launch.
+  async function preparePaidVideo({ bytes, sha256, expectedPaidIdentity }, { signal } = {}) {
+    needAds();
+    if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
+    if (!Buffer.isBuffer(bytes) || bytes.length < 75_000 || bytes.length > videoLimit || !/^[a-f0-9]{64}$/.test(sha256 ?? '')) throw failure('linkedin_invalid_video');
+    const snapshot = Buffer.from(bytes);
+    if (snapshot.toString('ascii', 4, 8) !== 'ftyp' || createHash('sha256').update(snapshot).digest('hex') !== sha256) throw failure('linkedin_invalid_video');
+    if (!(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
+    return uploadVideoBytes(snapshot, paidOrg, adsAuth, signal);
+  }
+
+  async function readPaidVideo(id, { expectedPaidIdentity, signal } = {}) {
+    needAds();
+    if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
+    if (!linkedinVideo(id)) throw failure('linkedin_invalid_video');
+    const data = await get(`videos/${enc(id)}`, '', { signal, auth: adsAuth });
+    // A paid read requires positive evidence of the exact media id and beneficiary, not just absence of a mismatch.
+    if (data.id !== id || data.owner !== paidOrg) throw failure('linkedin_invalid_video');
+    return { ready: data.status === 'AVAILABLE', failed: data.status === 'PROCESSING_FAILED' };
   }
 
   async function readVideo(id, { signal } = {}) {
@@ -433,7 +462,7 @@ export function linkedinClient({
     configured,
     tier: development ? 'development' : 'standard',
     ids: { organization, account, ...(dedicated ? { paidOrganization } : {}) },
-    prepareVideo, readVideo, publishVideo,
+    prepareVideo, readVideo, publishVideo, preparePaidVideo, readPaidVideo,
 
     /** Read-only setup check; publishing and ad changes retain their normal approval path. */
     async checkConnection({ signal, includeAds = true } = {}) {
