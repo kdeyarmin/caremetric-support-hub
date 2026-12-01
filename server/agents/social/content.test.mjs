@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { adSystem, checkSocialText, planSystem, replySystem, replyUserMessage, socialLinks, withHashtags } from './content.mjs';
 
+import { intelContentMix, intelEditorialGuidance, intelWeeklyThemes } from '../content/intel-editorial.mjs';
+import { conceptSystem, variantsSystem } from '../creative/copy.mjs';
+import { intelPrimaryMarketingSegments } from '../content/facts.mjs';
+import { intelIndustryShowcases, intelShowcaseFamilies, intelVisualDirection, intelVisualGuidance } from '../content/intel-visual.mjs';
+
 const fb = (text, product = 'carebase') => checkSocialText(text, { surface: 'facebook', product });
 
 describe('checking social text', () => {
@@ -97,6 +102,35 @@ describe('tagged links in social text', () => {
       'https://evil.example/?utm_source=facebook&utm_medium=social&utm_campaign=x',
       'https://www.caremetricintel.com/?utm_source=facebook&utm_medium=social&utm_campaign=x',
     ]) expect(fb(`Start here: ${url}`), url).toMatchObject({ ok: false, reason: 'link' });
+  });
+});
+
+describe('Intel competitive marketing editorial strategy', () => {
+  it('shares the reviewed guidance across social and creative drafting without changing reply instructions', () => {
+    expect(intelContentMix.reduce((sum, item) => sum + item.weight, 0)).toBe(100);
+    expect(intelWeeklyThemes).toHaveLength(5);
+    for (const prompt of [planSystem, adSystem, conceptSystem, variantsSystem]) {
+      expect(prompt).toContain(intelEditorialGuidance);
+      expect(prompt).toContain('Rotate several reviewed professional office backgrounds');
+      expect(prompt).toContain('No permanent square corner-logo overlay');
+      expect(prompt).toContain('never authorizes activation, publication, budget increases');
+    }
+    expect(replySystem).not.toContain(intelEditorialGuidance);
+  });
+  it('carries the approved stationary, source-backed Ember showcase standard in each marketing prompt only', () => {
+    expect(intelIndustryShowcases.map(item => item.segment)).toEqual(intelPrimaryMarketingSegments);
+    expect(new Set(intelShowcaseFamilies.map(item => item.key)).size).toBe(12);
+    expect(intelVisualDirection.destination).toBe('CareMetricIntel.com');
+    expect(intelVisualDirection.formats).toHaveLength(3);
+    for (const prompt of [planSystem, adSystem, conceptSystem, variantsSystem]) {
+      expect(prompt).toContain(intelVisualGuidance);
+      expect(prompt).toContain('Actual exported competitor report PDF');
+      expect(prompt).toContain('completely stationary');
+      expect(prompt).toContain('Concept/style approval is not final asset approval');
+      expect(prompt).toContain('exclude adult family homes');
+      expect(prompt).toContain('state-specific personal care equivalents');
+    }
+    expect(replySystem).not.toContain(intelVisualGuidance);
   });
 });
 

@@ -19,6 +19,7 @@ import { allowedNumbers, normalizeTerms, textProblems, unclearCopy } from '../co
 import { productAmounts } from '../../growth/draft.mjs';
 import { linkablePages, offersMeeting, playbookFor, playbookText } from '../../growth/playbook.mjs';
 import { linkTags, tagLinks, untagLinks } from '../links.mjs';
+import { intelEditorialGuidance } from '../content/intel-editorial.mjs';
 
 // social-plan.8 and social-reply.5 (team review 2026-11-17, stage 6): CareMetric Intel's call to action is its free market report.
 // social-plan.9, social-ads.6 and social-reply.6 (2026-11-17, later): Intel's data is named by its source, never as public (`public_data`).
@@ -26,8 +27,8 @@ import { linkTags, tagLinks, untagLinks } from '../links.mjs';
 // market review that asked for an agency's name or certification number was retired.
 // social-plan.11 (2026-11-29): Intel's readers are healthcare leaders across specialties, and the week's plan covers its five primary
 // marketing markets (home health, hospice, skilled nursing, personal care, assisted living) without a home-health default.
-export const planPromptVersion = 'social-plan.11';
-export const adPromptVersion = 'social-ads.7';
+export const planPromptVersion = 'social-plan.13';
+export const adPromptVersion = 'social-ads.9';
 export const replyPromptVersion = 'social-reply.7';
 
 export const platforms = ['facebook', 'instagram', 'linkedin'];
@@ -69,6 +70,9 @@ What makes a post work:
 
 ${rules}
 
+Apply this editorial guidance only to CareMetric Intel, without overriding the rules or changing configured post counts:
+${intelEditorialGuidance}
+
 Answer with one JSON object and nothing else: posts, each with platform, product, pillar, day (1 is Monday, 7 is Sunday), text (without hashtags), linkId (an id from the list, or an empty string) and hashtags.
 
 ${catalogGuidance}
@@ -91,6 +95,9 @@ Meta's and LinkedIn's advertising policies apply: never assert or imply a person
 Lengths: message (the primary text) 60 to 400 characters. For Meta, headline up to 40 and description up to 30 characters. For LinkedIn, headline and description each up to 70 characters. callToAction is LEARN_MORE or SIGN_UP.
 
 ${rules}
+
+For CareMetric Intel only, apply this editorial guidance, without changing an existing campaign's format, approved destination or audience:
+${intelEditorialGuidance}
 
 Answer with one JSON object and nothing else: variants, each with angle, message, headline, description and callToAction.
 
