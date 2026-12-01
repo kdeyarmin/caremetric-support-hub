@@ -882,7 +882,10 @@ export function linkedinClient({
         typeof saved.isServing !== 'boolean' || !linkedinPost(saved.content?.reference)) throw failure('linkedin_video_creative_mismatch');
       const post = await get(`posts/${enc(saved.content.reference)}`, 'viewContext=AUTHOR', { signal, auth: adsAuth });
       if (post.id !== saved.content.reference || post.author !== paidOrg || post.adContext?.dscAdAccount !== accountUrn ||
-        post.distribution?.feedDistribution !== 'NONE' || post.content?.media?.id !== videoId ||
+        post.adContext?.dscStatus !== 'ACTIVE' || post.lifecycleState !== 'PUBLISHED' || post.visibility !== 'PUBLIC' ||
+        post.distribution?.feedDistribution !== 'NONE' ||
+        (post.distribution?.thirdPartyDistributionChannels != null && (!Array.isArray(post.distribution.thirdPartyDistributionChannels) || post.distribution.thirdPartyDistributionChannels.length !== 0)) ||
+        post.content?.media?.id !== videoId ||
         post.content?.media?.title !== title || post.commentary !== message ||
         post.contentLandingPage !== link || post.contentCallToActionLabel !== cta) throw failure('linkedin_video_creative_mismatch');
       const review = saved.review?.status ?? null;
