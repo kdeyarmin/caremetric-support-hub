@@ -9,7 +9,10 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
  assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'54322');
  const q=(sql,args=[])=>admin.query(sql,args);
  const row=async(sql,args=[])=> (await q(sql,args)).rows[0];
- const tiedSub=billingSub.replace(/^sub_/,'sub_0_');
+ // Stripe subscription suffixes are strictly alphanumeric, including synthetic IDs.
+ const tiedSub=billingSub.replace(/^sub_/,'sub_0');
+ assert.match(tiedSub,/^sub_[A-Za-z0-9]{1,250}$/);
+ assert.ok(tiedSub<billingSub,'fixture must sort before the original subscription');
  const otherHash=createHash('sha256').update('synthetic-other-feature-'+run).digest('hex');
  const result=recorded=>({accepted:true,recorded});
  const receive=async(data,key=keyHash)=>(await pool.query('select private.intel_feature_evidence_receive($1,$2::jsonb) as result',[key,JSON.stringify(data)])).rows[0].result;
