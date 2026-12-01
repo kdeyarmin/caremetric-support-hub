@@ -367,6 +367,10 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         const monthly = config().monthlyBudgetCents;
         const month = easternDate(moment).slice(0, 7);
         const isolated = decemberLinkedIn(moment);
+        // Owner directive #368 (December 1): the static first-ad pipeline is superseded.
+        // Hold the entire isolated flight until a reviewed paid-video pipeline and destination are available.
+        // Read-only provider readiness is still recorded by the outer handler.
+        if (isolated) return { result: { skipped: 'december_linkedin_video_required' } };
         if (isolated && (monthly !== 10000 || config().flightDays !== 10 || states().length !== 1 || states()[0].code !== 'PA')) return { result: { skipped: 'december_linkedin_settings' } };
         if (isolated && (!linkedinReady?.ready || !linkedinReady?.inventory?.clear || !identityVerified(config().linkedinIntelIdentity, linkedinReady))) return { result: { skipped: 'december_linkedin_readiness' } };
         if (!isolated && task.sourceKind === 'schedule' && easternWeekday.format(moment) !== 'Mon') {
@@ -830,6 +834,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           if (automatic && !(await trusted(execution))) throw failure('approval_required');
           if (decemberLinkedIn(now()) && (!automatic || execution.targetId !== decemberTarget || !input.firstAd || input.linkedinAudience !== intelExecutiveMarketingAudience)) throw failure('december_linkedin_preflight');
           if (!decemberLinkedIn(now()) && (execution.targetId === decemberTarget || input.linkedinAudience !== undefined)) throw failure('december_linkedin_preflight');
+          // Even previously approved, correctly targeted proposals must not reserve or create the old static campaign.
+          if (decemberLinkedIn(now())) throw failure('december_linkedin_video_required');
           const allowed = allowedFor(input.platform, input);
           if (!allowed || !Number.isSafeInteger(input.dailyBudgetCents) || input.dailyBudgetCents < (leastDailyCents[input.platform] ?? 500) || input.dailyBudgetCents > allowed) throw failure('budget_changed');
           // A flight is created with its last day, so it ends on its own even when it is started later (it then runs fewer days, never more).
