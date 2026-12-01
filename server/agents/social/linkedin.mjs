@@ -716,7 +716,7 @@ export function linkedinClient({
       const analytics = ([start, end]) => get('adAnalytics', `q=analytics&pivot=CREATIVE&timeGranularity=ALL&dateRange=(start:${dateParam(start)},end:${dateParam(end)})&accounts=List(${enc(accountUrn)})&fields=${fields}`, { signal, auth: adsAuth });
       const [campaigns, creatives, current, previous] = await Promise.all([
         get(`adAccounts/${account}/adCampaigns`, 'q=search&search=(status:(values:List(ACTIVE,PAUSED)))&pageSize=100', { signal, auth: adsAuth }),
-        get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth }),
+        get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'FINDER' } }),
         analytics(windows[0]), analytics(windows[1]),
       ]);
       const ads = [];
@@ -941,7 +941,7 @@ export function linkedinClient({
       if (!pageRole.canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
       if (!media.ready || media.failed) throw failure('linkedin_invalid_video');
       // The dedicated test account must have no other creative, even a prior partial draft.
-      const inventory = await get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth });
+      const inventory = await get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'FINDER' } });
       if (!Array.isArray(inventory?.elements) || inventory.elements.length ||
         inventory.metadata?.nextPageToken || inventory.paging?.links?.some(item => item.rel === 'next'))
         throw failure('linkedin_inventory_unread');
@@ -984,11 +984,19 @@ export function linkedinClient({
         typeof message !== 'string' || !message.trim()) throw failure('linkedin_invalid_request');
       const urn = `urn:li:sponsoredCreative:${creativeId}`;
       const saved = await get(`adAccounts/${account}/creatives/${enc(urn)}`, '', { signal, auth: adsAuth });
-      if (saved.id !== urn || saved.account !== accountUrn || saved.campaign !== `urn:li:sponsoredCampaign:${id}` ||
+      // LinkedIn 202610+ can return the enriched VideoAd instead of the legacy reference.
+      // Reject contradictory references/author evidence rather than selecting an arbitrary post.
+      const legacyReference = saved?.content?.reference;
+      const videoReference = saved?.content?.videoAd?.reference;
+      const videoAuthor = saved?.content?.videoAd?.contentAuthor;
+      const reference = linkedinPost(videoReference ?? legacyReference);
+      if (saved?.id !== urn || saved.account !== accountUrn || saved.campaign !== `urn:li:sponsoredCampaign:${id}` ||
         saved.isTest !== false || !['DRAFT', 'ACTIVE'].includes(saved.intendedStatus) ||
-        typeof saved.isServing !== 'boolean' || !linkedinPost(saved.content?.reference)) throw failure('linkedin_video_creative_mismatch');
-      const post = await get(`posts/${enc(saved.content.reference)}`, 'viewContext=AUTHOR', { signal, auth: adsAuth });
-      if (post.id !== saved.content.reference || post.author !== paidOrg || post.adContext?.dscAdAccount !== accountUrn ||
+        typeof saved.isServing !== 'boolean' || !reference ||
+        (legacyReference != null && videoReference != null && legacyReference !== videoReference) ||
+        (videoAuthor != null && videoAuthor !== paidOrg)) throw failure('linkedin_video_creative_mismatch');
+      const post = await get(`posts/${enc(reference)}`, 'viewContext=AUTHOR', { signal, auth: adsAuth });
+      if (post.id !== reference || post.author !== paidOrg || post.adContext?.dscAdAccount !== accountUrn ||
         post.adContext?.dscStatus !== 'ACTIVE' || post.lifecycleState !== 'PUBLISHED' || post.visibility !== 'PUBLIC' ||
         post.distribution?.feedDistribution !== 'NONE' ||
         (post.distribution?.thirdPartyDistributionChannels != null && (!Array.isArray(post.distribution.thirdPartyDistributionChannels) || post.distribution.thirdPartyDistributionChannels.length !== 0)) ||

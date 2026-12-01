@@ -565,6 +565,8 @@ describe('the LinkedIn client', () => {
       { id: '820002', name: 'Creative 820002', adsetId: '610001', active: false, createdAt: null, imageHash: null, copy: { message: '', headline: '', description: '', link: null } },
     ]);
     expect(overview.current).toEqual([{ adId: '820001', impressions: 4000, clicks: 60, spendCents: 8450, frequency: 2, results: 3 }]);
+    const creativeFinder = fetchImpl.mock.calls.find(([url]) => new URL(url).pathname.endsWith('/creatives'));
+    expect(new Headers(creativeFinder[1].headers).get('X-RestLi-Method')).toBe('FINDER');
     const analytics = fetchImpl.mock.calls.map(([url]) => new URL(url)).filter(url => url.pathname === '/rest/adAnalytics').map(url => decodeURIComponent(url.search));
     expect(analytics).toHaveLength(2);
     expect(analytics[0]).toContain('pivot=CREATIVE');
@@ -906,6 +908,21 @@ describe('paid Intel video creative readback', () => {
     ]);
     const li = client(fetchImpl, { paidIdentity: identity });
     await expect(li.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ verified: true, review: null, serving: false });
+    const modern = client(fetchImpl, { paidIdentity: identity, version: '202610' });
+    creative.content = { videoAd: { reference: post, contentAuthor: savedPost.author } };
+    await expect(modern.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ verified: true, postId: post, review: null, serving: false });
+    creative.content.reference = post;
+    await expect(modern.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ verified: true, postId: post });
+    creative.content.reference = 'urn:li:share:999';
+    await expect(modern.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    delete creative.content.reference;
+    creative.content.videoAd.contentAuthor = org;
+    await expect(modern.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    creative.content.videoAd.contentAuthor = savedPost.author;
+    creative.content.videoAd.reference = 'invalid';
+    await expect(modern.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    creative.content.videoAd.reference = post;
+    // Keep the enriched shape for the remaining independent review/content mismatch checks.
     creative.intendedStatus = 'ACTIVE'; creative.review = { status: 'PENDING' };
     await expect(li.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ review: 'PENDING', serving: false });
     creative.review.status = 'APPROVED';
@@ -985,9 +1002,13 @@ describe('December paid video draft plan', () => {
       }
       if (decodeURIComponent(path).endsWith('/creatives/' + creativeUrn)) return json({ id: creativeUrn, account,
         campaign: creativeBody.campaign, intendedStatus: creativeBody.intendedStatus, isTest: false, isServing: false,
-        content: { reference: post } });
+        content: { videoAd: { reference: post, contentAuthor: page } } });
       if (decodeURIComponent(path).endsWith('/posts/' + post)) return json({ id: post, ...creativeBody.inlineContent.post });
-      if (path.endsWith('/creatives')) return json({ elements: creativeBody ? [{ id: creativeUrn }] : [] });
+      if (path.endsWith('/creatives')) {
+        expect(u.searchParams.get('q')).toBe('criteria');
+        expect(new Headers(init.headers).get('X-RestLi-Method')).toBe('FINDER');
+        return json({ elements: creativeBody ? [{ id: creativeUrn }] : [] });
+      }
       if (path.endsWith('/adCampaigns')) return json({ elements: [] });
       if (path.endsWith('/organizationAcls')) return json({ elements: pageAllowed ? [{ organization: page, state: 'APPROVED', role: 'ADMINISTRATOR' }] : [] });
       return json({}, 404);
