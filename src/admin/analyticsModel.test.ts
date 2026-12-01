@@ -34,3 +34,15 @@ describe("analytics model", () => {
     expect(moneyLabel(null)).toBe("Unavailable");
   });
 });
+
+describe("Intel receipt-only feature rows", () => {
+  it("distinguishes no coverage from zero observed and does not add distinct counts", () => {
+    expect(intelFeatureRows({} as AnalyticsData)).toBeNull();
+    const data = {intelFeatures:{anyObservedAccounts:0,anyUnknownAccounts:3,recentObservedAccounts:0,recentUnknownAccounts:3,
+      metrics:[{metric:"report_generated",observedAccounts:0,unknownAccounts:3,recentObservedAccounts:0,recentUnknownAccounts:3}]}} as AnalyticsData;
+    expect(intelFeatureRows(data)).toEqual([
+      {label:"Any measured feature",observedAccounts:0,unknownAccounts:3,recentObservedAccounts:0,recentUnknownAccounts:3},
+      {label:"Populated Results PDF generated",metric:"report_generated",observedAccounts:0,unknownAccounts:3,recentObservedAccounts:0,recentUnknownAccounts:3},
+    ]);
+  });
+});
