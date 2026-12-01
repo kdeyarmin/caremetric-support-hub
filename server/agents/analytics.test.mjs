@@ -22,12 +22,20 @@ describe('current Intel trial cohort', () => {
       trial({tenant:'fixture-c', trialEnd:'2026-11-29T12:00:00Z'}),
       trial({tenant:'fixture-d', status:'active'}),
     ]));
-    expect(result).toMatchObject({trials:2, expiredTrialing:1, endingWithin7Days:1, canceling:1, cardConfirmed:1, territoryRecorded:2, firstValueRecorded:1, activeReceipt7Days:1, suppressed:1, noUsableEmail:0, segments:{personal_care:1, general:1, assisted_living:0}});
+    expect(result).toMatchObject({trials:2, expiredTrialing:1, endingWithin7Days:1, canceling:1, cardConfirmed:1, territoryRecorded:2, firstValueRecorded:null, firstValueUnknown:1, activeReceipt7Days:1, suppressed:1, noUsableEmail:0, segments:{personal_care:1, general:1, assisted_living:0}});
     expect(JSON.stringify(result)).not.toContain('fixture-');
   });
   it('withholds test, incomplete, duplicate, future/invalid or missing evidence snapshots rather than making zeros', () => {
     for (const input of [null, snapshot([], {mode:'test'}), snapshot([], {mode:'unverified'}), snapshot([], {truncated:true}), snapshot([], {total:1}), snapshot([trial(),trial()]), snapshot([trial({product:'carebase'})]), snapshot([trial({activeAt:'2026-12-01T00:00:00Z'})]), snapshot([trial({trialEnd:null})]), snapshot([trial({countyChosen:undefined})]), snapshot([trial({industry:undefined, firstValueAt:undefined})])]) expect(intelTrialCohort(input)).toBeNull();
     expect(intelTrialCohort(snapshot([]))).toMatchObject({trials:0, firstValueRecorded:0});
+  });
+  it('withholds trial-scoped first value if the lifetime minimum predates the trial', () => {
+    const old = trial({firstValueAt:'2026-11-01T12:00:00Z'});
+    expect(intelTrialCohort(snapshot([old]))).toMatchObject({trials:1,firstValueRecorded:null,firstValueUnknown:1});
+    expect(intelTrialCohort(snapshot([old,trial({tenant:'fixture-b'})]))).toMatchObject({trials:2,firstValueRecorded:null,firstValueUnknown:1});
+    expect(intelTrialCohort(snapshot([trial()]))).toMatchObject({trials:1,firstValueRecorded:1,firstValueUnknown:0});
+    expect(intelTrialCohort(snapshot([trial({firstValueAt:null})]))).toMatchObject({trials:1,firstValueRecorded:0,firstValueUnknown:0});
+    expect(intelTrialCohort(snapshot([trial({firstValueAt:'2026-11-23T12:00:00Z'})]))).toMatchObject({firstValueRecorded:1,firstValueUnknown:0});
   });
   it('refuses missing or unrecognized lifecycle status instead of reporting zero trials', () => {
     for (const status of [undefined, null, '', 'TRIALING', 'unknown', 'past_due', 1, {}]) {

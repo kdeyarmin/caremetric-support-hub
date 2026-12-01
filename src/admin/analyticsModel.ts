@@ -41,7 +41,7 @@ export function trackedSpend(data: AnalyticsData, period: "current" | "previous"
 export const intelTrialMetrics = [
   ["trials", "Current external trials"], ["endingWithin7Days", "Trial ends within 7 days"],
   ["cardConfirmed", "Card confirmation recorded"], ["territoryRecorded", "Territory selection recorded (lifetime)"],
-  ["firstValueRecorded", "First-value receipt since trial start"], ["activeReceipt7Days", "Activity receipt in last 7 days (includes setup)"],
+  ["firstValueRecorded", "First-value receipt since trial start"], ["firstValueUnknown", "Accounts with indeterminate trial first-value coverage"], ["activeReceipt7Days", "Activity receipt in last 7 days (includes setup)"],
   ["canceling", "Scheduled cancellations"], ["suppressed", "Suppressed contact"],
   ["noUsableEmail", "No usable billing email"], ["expiredTrialing", "Past-end trials still marked trialing"],
 ] as const;
@@ -87,7 +87,7 @@ export function analyticsCsv(data: AnalyticsData): string {
   }
   const cohort = data.intelTrials;
   if (cohort) {
-    for (const [key, label] of intelTrialMetrics) add("Current trial cohort", "CareMetric Intel", label, cohort.asOf, cohort.asOf, cohort[key], "accounts", "Observed live snapshot; activity receipts are not exhaustive");
+    for (const [key, label] of intelTrialMetrics) add("Current trial cohort", "CareMetric Intel", label, cohort.asOf, cohort.asOf, cohort[key], "accounts", cohort[key] === null ? "Unavailable: lifetime earliest receipt predates trial" : "Observed live snapshot; activity receipts are not exhaustive");
     for (const [key, label] of intelTrialSegments) add("Current trial segments", "CareMetric Intel", label, cohort.asOf, cohort.asOf, cohort.segments[key], "accounts", "Observed live snapshot");
   } else add("Current trial cohort", "CareMetric Intel", "Current external trials", data.loadedAt, data.loadedAt, null, "accounts");
   add("Budget setting", "Portfolio", "Monthly new campaign budget (not actual spend)", data.loadedAt, data.loadedAt, data.monthlyNewCampaignBudgetCents === null ? null : data.monthlyNewCampaignBudgetCents / 100, "USD");

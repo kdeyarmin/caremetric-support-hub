@@ -78,7 +78,7 @@ export function intelTrialCohort(snapshot) {
   if (!Number.isFinite(asOf)) return null;
   const seen = new Set();
   const result = { asOf: new Date(asOf).toISOString(), trials: 0, expiredTrialing: 0, canceling: 0,
-    endingWithin7Days: 0, cardConfirmed: 0, territoryRecorded: 0, firstValueRecorded: 0, activeReceipt7Days: 0,
+    endingWithin7Days: 0, cardConfirmed: 0, territoryRecorded: 0, firstValueRecorded: 0, firstValueUnknown: 0, activeReceipt7Days: 0,
     suppressed: 0, noUsableEmail: 0, segments: Object.fromEntries(intelSegments.map(key => [key, 0])) };
   const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
   for (const row of snapshot.accounts) {
@@ -100,12 +100,16 @@ export function intelTrialCohort(snapshot) {
     result.endingWithin7Days += Number(end - asOf <= 7 * dayMs);
     result.cardConfirmed += Number(row.cardConfirmedAt !== null);
     result.territoryRecorded += Number(row.countyChosen);
-    result.firstValueRecorded += Number(timestamp(row.firstValueAt) >= start);
+    // The snapshot exposes the lifetime earliest receipt, not a trial-scoped existence query.
+    // A pre-trial receipt cannot establish whether a later receipt occurred during this trial.
+    if (row.firstValueAt !== null && timestamp(row.firstValueAt) < start) result.firstValueUnknown++;
+    else result.firstValueRecorded += Number(timestamp(row.firstValueAt) >= start);
     result.activeReceipt7Days += Number(timestamp(row.activeAt) >= Math.max(start, asOf - 7 * dayMs));
     result.suppressed += Number(row.suppressed);
     result.noUsableEmail += Number(!row.hasEmail);
     result.segments[intelOnboardingSegment(row.industry)]++;
   }
+  if (result.firstValueUnknown > 0) result.firstValueRecorded = null;
   return result;
 }
 
