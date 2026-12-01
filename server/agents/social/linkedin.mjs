@@ -987,6 +987,13 @@ export function linkedinClient({
       if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
       if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       const campaign = campaignId(adsetId);
+      // The legacy static-ad writer must never attach an article/image to a dedicated Intel video campaign.
+      // Fail before uploading an image or creating a sponsored post if the provider format/identity is unknown.
+      if (dedicated) {
+        const saved = await get(`adAccounts/${account}/adCampaigns/${campaign}`, '', { signal, auth: adsAuth });
+        if (String(saved?.id ?? '') !== String(campaign) || saved.account !== accountUrn ||
+          saved.associatedEntity !== paidOrg || saved.format !== 'STANDARD_UPDATE') throw failure('linkedin_video_draft_mismatch');
+      }
       const thumbnail = imageUrn(imageHash) ?? (imageUrl ? await uploadImage(imageUrl, adsAuth, signal, paidOrg) : null);
       if (dedicated && imageUrl && !thumbnail) throw failure('linkedin_image_unavailable');
       // The sponsored-only post is the ad account's work, so it goes with the ad account's credential.
