@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { adSystem, checkSocialText, planSystem, replySystem, replyUserMessage, socialLinks, withHashtags } from './content.mjs';
 
+import { intelContentMix, intelEditorialGuidance, intelWeeklyThemes } from '../content/intel-editorial.mjs';
+import { conceptSystem, variantsSystem } from '../creative/copy.mjs';
+
 const fb = (text, product = 'carebase') => checkSocialText(text, { surface: 'facebook', product });
 
 describe('checking social text', () => {
@@ -97,6 +100,20 @@ describe('tagged links in social text', () => {
       'https://evil.example/?utm_source=facebook&utm_medium=social&utm_campaign=x',
       'https://www.caremetricintel.com/?utm_source=facebook&utm_medium=social&utm_campaign=x',
     ]) expect(fb(`Start here: ${url}`), url).toMatchObject({ ok: false, reason: 'link' });
+  });
+});
+
+describe('Intel competitive marketing editorial strategy', () => {
+  it('shares the reviewed guidance across social and creative drafting without changing reply instructions', () => {
+    expect(intelContentMix.reduce((sum, item) => sum + item.weight, 0)).toBe(100);
+    expect(intelWeeklyThemes).toHaveLength(5);
+    for (const prompt of [planSystem, adSystem, conceptSystem, variantsSystem]) {
+      expect(prompt).toContain(intelEditorialGuidance);
+      expect(prompt).toContain('Rotate several reviewed professional office backgrounds');
+      expect(prompt).toContain('No permanent square corner-logo overlay');
+      expect(prompt).toContain('never authorizes activation, publication, budget increases');
+    }
+    expect(replySystem).not.toContain(intelEditorialGuidance);
   });
 });
 
