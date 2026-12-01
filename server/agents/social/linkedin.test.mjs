@@ -71,6 +71,7 @@ describe('December executive or marketing audience', () => {
     await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
     saved.format = 'SINGLE_VIDEO';
     await expect(li.startCampaign(start)).rejects.toMatchObject({ code: 'linkedin_audience_changed' });
+    await expect(li.startCampaign({ ...start, audience: null })).rejects.toMatchObject({ code: 'linkedin_audience_unresolved' });
     await expect(li.verifyPaidVideoDraft(check)).resolves.toEqual({ verified: true, campaignGroupId: '701', campaignId: '702', audience, total: 1200 });
     group.totalBudget.amount = '101.00';
     await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
@@ -878,5 +879,47 @@ describe('the ad account role', () => {
     expect(await client(users([row('9990001', 'ACCOUNT_MANAGER')]), { adsToken }).adAccountRole()).toEqual({ role: null, canCreateCampaigns: false });
     expect(await client(users([row('5080001', 'SOMETHING_NEW')]), { adsToken }).adAccountRole()).toEqual({ role: null, canCreateCampaigns: false });
     await expect(client(users([]), { adAccountId: '' }).adAccountRole()).rejects.toMatchObject({ code: 'linkedin_not_configured' });
+  });
+});
+
+describe('paid Intel video creative readback', () => {
+  it('verifies the exact sponsored-only video and destination without confusing a draft or pending review with delivery', async () => {
+    const identity = '561614589:147049306', account = 'urn:li:sponsoredAccount:561614589';
+    const videoId = 'urn:li:video:C5510AQEdAeAosOmbOw', creativeId = '703', campaignId = '702';
+    const expected = { creativeId, campaignId, expectedPaidIdentity: identity, videoId,
+      link: 'https://www.caremetricintel.com/example-test-only', cta: 'SIGN_UP', title: 'Test title', message: 'Test message' };
+    const creative = { id: 'urn:li:sponsoredCreative:703', account, campaign: 'urn:li:sponsoredCampaign:702',
+      isTest: false, intendedStatus: 'DRAFT', isServing: false, content: { reference: post } };
+    const savedPost = { id: post, author: 'urn:li:organization:147049306', adContext: { dscAdAccount: account },
+      distribution: { feedDistribution: 'NONE' }, content: { media: { id: videoId, title: expected.title } },
+      commentary: expected.message, contentLandingPage: expected.link, contentCallToActionLabel: expected.cta };
+    const fetchImpl = route([
+      [/^GET \/rest\/adAccounts\/561614589\/creatives\/urn:li:sponsoredCreative:703$/, () => json(creative)],
+      [/^GET \/rest\/posts\/urn:li:share:7100000000000000001$/, () => json(savedPost)],
+    ]);
+    const li = client(fetchImpl, { paidIdentity: identity });
+    await expect(li.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ verified: true, review: null, serving: false });
+    creative.intendedStatus = 'ACTIVE'; creative.review = { status: 'PENDING' };
+    await expect(li.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ review: 'PENDING', serving: false });
+    creative.review.status = 'APPROVED';
+    await expect(li.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ review: 'APPROVED', serving: false });
+    creative.isServing = true;
+    await expect(li.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ review: 'APPROVED', serving: true });
+    creative.review.status = 'REJECTED';
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    creative.isServing = false;
+    savedPost.contentLandingPage = 'https://www.caremetricintel.com/other';
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    savedPost.contentLandingPage = expected.link;
+    savedPost.content.media.id = 'urn:li:video:wrong';
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    savedPost.content.media.id = videoId;
+    savedPost.distribution.feedDistribution = 'MAIN_FEED';
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    savedPost.distribution.feedDistribution = 'NONE';
+    creative.account = 'urn:li:sponsoredAccount:5080001';
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    await expect(li.verifyPaidVideoCreative({ ...expected, link: 'https://other.example/' })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
+    expect(fetchImpl.mock.calls.every(([, init]) => (init.method ?? 'GET') === 'GET')).toBe(true);
   });
 });
