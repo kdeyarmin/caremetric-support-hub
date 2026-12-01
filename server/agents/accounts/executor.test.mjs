@@ -22,7 +22,7 @@ const fixture = ({ facts = [fact()], earlier = { state: 'unrecorded' }, begun = 
   const sent = [];
   const mail = { configured: true, send: vi.fn(async message => { sent.push(message); return typeof delivery === 'function' ? delivery() : delivery; }) };
   const store = {
-    lifecycleSnapshot: vi.fn(async () => ({ mode: 'live', total: facts.length, truncated: false, accounts: facts })),
+    lifecycleSnapshot: vi.fn(async () => ({ mode: 'live', generatedAt: '2026-11-03T12:00:00Z', total: facts.length, truncated: false, accounts: facts })),
     lifecycleBeginSend: vi.fn(async ({ unsubscribeHash }) => (unsubscribeHash === null ? earlier : begun)),
     lifecycleFinishSend: vi.fn(async () => true),
   };

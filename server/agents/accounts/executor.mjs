@@ -29,6 +29,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { digest } from '../../sms-auth.mjs';
+import { intelOnboardingFactsMatch, intelOnboardingStillCurrent } from './intel-onboarding.mjs';
 import { httpsOrigin, lifecycleFeature, lifecycleReadiness, parseLifecycleInput, renderLifecycleEmail, stillApplies, trialPathFeature, wordingHash } from './lifecycle.mjs';
 
 const failure = code => Object.assign(new Error('The customer email was not sent.'), { code });
@@ -55,7 +56,8 @@ export function lifecycleExecutor({ store, lifecycle = {}, trialPath = false, lo
 
     const snapshot = await store.lifecycleSnapshot({ limit: 1, tenant: input.tenant, product: input.product });
     const fact = (snapshot?.accounts ?? []).find(entry => entry.tenant === input.tenant && entry.product === input.product) ?? null;
-    if (!stillApplies(input.template, fact, { trialPath })) throw failure('no_longer_applies');
+    if (!stillApplies(input.template, fact, { trialPath }) || !intelOnboardingFactsMatch(input, fact)
+      || !intelOnboardingStillCurrent(input, fact, snapshot?.generatedAt ?? new Date().toISOString())) throw failure('no_longer_applies');
 
     // The personal unsubscribe link: its token lives only in the email; the database keeps its hash beside the address's hash.
     const token = randomBytes(32).toString('hex');

@@ -975,7 +975,7 @@ approves the exact text on the Team screen, or, for an agent on **Act**, when th
 
 | Email | When | What it says |
 | --- | --- | --- |
-| Welcome | Days 0 to 2 of a trial | Thanks for starting the trial, the first three steps for the product and the result they lead to (Intel: a list of the highest-ranked physicians for outreach in the trial's county), and a button to its getting-started help (CareBase's help center, Intel's Help page) |
+| Welcome | Days 0 to 2 of a trial | Thanks for starting the trial, the first three steps for the product and the result they lead to (Intel: the industry-specific first-use workflow, or general healthcare research when unknown), and a button to its getting-started help (CareBase's help center, Intel's Help page) |
 | Setup help | Days 3 to 6 of a trial, only while the product has reported no positive usage for the account (a report of zero is not usage) | An offer of help with setup, the result setup ends with, and the help link |
 | Trial check-in | When 5 days or fewer (and more than 2) are left in a trial | A personal check-in asking whether anything is in the way, and what stays in place when the plan starts. It says it is not a billing notice |
 | Testimonial request | 45 to 60 days after the account's first paid invoice for the product, on any subscription it has had for it, with no open high or urgent case | Would they share a sentence or two: their words are used only with their permission, in the form they approve, with or without their name, and a reply is how they say yes |
@@ -997,8 +997,9 @@ approves the exact text on the Team screen, or, for an agent on **Act**, when th
 - **Setup help reads Intel's own activity** (`active` and `first_value` events). Intel sends no usage reports, so before this every
   Intel trial was offered setup help. CareBase keeps its usage reports.
 - **The middle of the trial** (days 10 to 16, more than 5 days left): the **mid-trial next step** when the trial has not reached first
-  value (for Intel: open Setup, pick the county, build a first list), or **what to do next** once it has (Intel only: three next steps,
+  value (for Intel: a real provider list was populated; the guidance depends on the recorded industry), or **what to do next** once it has (Intel only: three next steps,
   and that everything built stays when the plan is kept after the trial).
+- **Industry-specific Intel onboarding** (owner-approved proposal, December 1 UTC): home health, hospice, skilled nursing, personal care and assisted living each have their own welcome, setup, mid-trial, value follow-up and conversion wording. The private lifecycle snapshot exposes only an allowlisted industry from the billing tenant; unknown and ambiguous values use general healthcare wording. The shared PCH/assisted living service-line code alone is not enough to distinguish them. The check-in refers to the existing agreement, not a catalog-wide introductory offer. Recorded delivery wins on replay; unsent actions with stale wording, a changed segment or expired trial cannot send. No new schedule, permissions, auto-send templates or billing change. Review old pending actions and the six grandfathered Team trials before authorizing release or sending.
 - **A refused email waits.** Before, an email refused for the day's cap of 20 or because the address got a growth email in the last
   72 hours ended there, and its template was never proposed again, so a prospect who signed up within three days of a cold email never
   got a welcome. Now it waits (`private.agent_lifecycle_defer`: 9 AM Eastern the next day, or a day) and is checked again when it is tried.

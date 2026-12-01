@@ -195,21 +195,22 @@ describe('the emails', () => {
     });
     expect(() => lifecycleEmail(lifecycleInput(trial(), 'value_followup'))).toThrow('Unknown customer email.');
     const words = template => lifecycleWording(lifecycleInput(trial({ product: 'caremetric-intel', productName: 'CareMetric Intel' }), template));
-    expect(words('welcome')).toContain('1. Open Setup from the Dashboard and name your agency.');
+    expect(words('welcome')).toContain('1. Open Setup and choose the territory and service lines available to your organization.');
     // Each email says what the customer gets (email review 2026-11-17): where the first steps lead, and what stays when the plan starts.
-    expect(lifecycleEmail(lifecycleInput(trial({ product: 'caremetric-intel', productName: 'CareMetric Intel' }), 'welcome')).subject).toBe('Welcome to CareMetric Intel: your first three steps');
-    expect(words('welcome')).toContain('These three steps get you to the first result worth seeing: a list of the highest-ranked physicians for outreach in the county your trial covers.');
-    expect(words('setup_nudge')).toContain('Setup ends with the first result worth seeing: a list of the highest-ranked physicians for outreach in the county your trial covers.');
-    expect(words('trial_checkin')).toContain('Everything you\'ve built stays in place when your plan starts: your lists, your accounts and every visit you\'ve logged.');
+    expect(lifecycleEmail(lifecycleInput(trial({ product: 'caremetric-intel', productName: 'CareMetric Intel' }), 'welcome')).subject).toBe('Welcome to CareMetric Intel: explore your healthcare market and organize outreach');
+    expect(words('welcome')).toContain('Your first goal: a useful view of your healthcare market and a shortlist of potential professional relationships.');
+    expect(words('setup_nudge')).toContain('research healthcare organizations relevant to your services');
+    expect(words('trial_checkin')).toContain('When you keep your plan after the trial, your saved lists, accounts and logged visits stay in place.');
     expect(words('welcome')).toContain('https://www.caremetricintel.com/Help');
-    expect(words('setup_nudge')).toContain('offer a hand with setup');
-    expect(words('setup_nudge')).toContain('just reply and tell us what you\'d like to get done first');
+    expect(words('setup_nudge')).toContain('Need help getting started');
+    expect(words('setup_nudge')).toContain('reply and tell us what you want to accomplish');
     expect(words('trial_checkin')).toContain('This is a personal check-in, not a billing notice.');
-    expect(words('trial_checkin')).toContain('Is anything getting in the way');
-    // Intel's check-in names founding member pricing (2026-11-28: it replaced the Founders Sale for Intel); CareBase's the sale.
+    expect(words('trial_checkin')).toContain('If something is missing or unclear');
+    // Intel's check-in refers to each customer's existing agreement even with the current offer loaded.
     expect(words('trial_checkin')).not.toContain('Founders Sale');
     loadFixedIntelFacts();
-    expect(words('trial_checkin')).toContain('If you decide to keep CareMetric Intel, eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
+    expect(words('trial_checkin')).toContain('your existing subscription agreement determines your terms');
+    expect(words('trial_checkin')).not.toMatch(/introductory plan rate|12 paid months|regular renewal rates/);
     expect(words('trial_checkin')).not.toMatch(/never goes up|75%/);
     expect(words('trial_checkin')).not.toContain('https://www.caremetricintel.com/Help');
   });
@@ -483,7 +484,7 @@ describe('the trial path (team review 2026-11-17, stage 4)', () => {
       expect(lifecycleWording(lifecycleInput(intel(), template)), template).not.toMatch(/credit card|\bcard\b/i);
     }
     expect(lifecycleInput(intel(), 'midtrial_nudge').helpUrl).toBe('https://www.caremetricintel.com/Help');
-    expect(lifecycleWording(lifecycleInput(intel(), 'midtrial_nudge'))).toContain('build a first list: the highest-ranked physicians for outreach in that county');
+    expect(lifecycleWording(lifecycleInput(intel(), 'midtrial_nudge'))).toContain('Explore market data and provider or facility research for your service line');
     // A plan continues after an Intel trial only with a card, so "what to do next" no longer says it starts on its own.
     expect(lifecycleWording(lifecycleInput(intel(), 'value_followup'))).toContain('When you keep your plan after the trial, everything you\'ve built stays in place.');
     expect(lifecycleWording(lifecycleInput(intel(), 'value_followup'))).not.toMatch(/starts on its own/);
