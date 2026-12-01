@@ -109,7 +109,8 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.communications-resolution.v1','20261129153743_communications_resolution.sql'],
   ['platform.agents.communications-notices.v1','20261130023609_communications_notices.sql'],
   ['billing.intel-intro-renewal-notices.v1','20261130120100_intel_intro_renewal_notices_contract.sql'],
-].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8')})));
+  ['platform.agents.intel-industry-sync.v1','20261201033829_intel_industry_sync.sql'],
+].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8').then(sql=>feature==='platform.agents.intel-industry-sync.v1'?sql.slice(sql.indexOf('-- Only advertise the additive contract')):sql)})));
 // The owner's 2026-11-15 hand-over (20261115200000_autonomy_handover.sql) lifted two refusals the founder post and paid ads gates read
 // when they were declared: any automatic approval of those kinds, and any autonomy step naming a founder post. Their replays run against
 // that earlier state, restored only inside the rolled-back replay below; the hand-over migration (idempotent) is applied again before
