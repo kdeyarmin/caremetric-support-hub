@@ -65,6 +65,16 @@ export const intelConversionMetrics = [
 ] as const;
 export const intelSourceLabels = {"google_click_id":"Google browser click ID","meta_click_id":"Meta browser click ID","linkedin_click_id":"LinkedIn browser click ID","multiple_click_ids":"Multiple click IDs","utm_only":"UTM tags only","unknown_source":"Unknown source (no tags)","no_signup_match":"No signup match","ambiguous_signup":"Ambiguous signup","incomplete_window":"Incomplete matching window"} as const;
 export const intelSourceMetrics = [["accounts","Accounts"],["elapsed","Trial window elapsed"],["inFlight","Trial window still open"],["indeterminate","Indeterminate trial window"],["verifiedPaidEvidence","Verified same-trial payment"],["unresolvedPayment","Unresolved payment evidence"],["noObservedPayment","No observed payment evidence"],["indeterminatePayment","Indeterminate payment"],["paidReceiptAtOrAfterSignup","Paid receipt at or after signup"],["paidReceiptBeforeSignup","Paid receipt before signup"],["signupReportedToPlatform","Signup upload recorded as sent"]] as const;
+export const intelFeatureLabels = {report_generated: "Populated Results PDF generated", referral_research: "Populated referral research returned", crm_outreach_completed: "Scheduled CRM visit or call completed"} as const;
+export const intelFeatureFields = [["observedAccounts","Observed since trial start"],["unknownAccounts","Unknown since trial start"],["recentObservedAccounts","Observed in last 7 days"],["recentUnknownAccounts","Unknown in last 7 days"]] as const;
+export function intelFeatureRows(data: AnalyticsData) {
+  const evidence = data.intelFeatures;
+  if (!evidence) return null;
+  return [{label:"Any measured feature", observedAccounts:evidence.anyObservedAccounts, unknownAccounts:evidence.anyUnknownAccounts,
+    recentObservedAccounts:evidence.recentObservedAccounts,recentUnknownAccounts:evidence.recentUnknownAccounts},
+    ...evidence.metrics.map(row=>({label:intelFeatureLabels[row.metric], ...row}))];
+}
+
 export function analyticsCsv(data: AnalyticsData): string {
   const rows: (string | number | null)[][] = [["Section", "Scope", "Metric", "Start", "End inclusive", "Value", "Unit", "Coverage"]];
   const add = (section: string, scope: string, metric: string, start: string, end: string, value: number | null, unit: string, coverage = value === null ? "Unavailable" : "Reported") =>
@@ -105,6 +115,13 @@ export function analyticsCsv(data: AnalyticsData): string {
     for (const [key, label] of intelTrialMetrics) add("Current trial cohort", "CareMetric Intel", label, cohort.asOf, cohort.asOf, cohort[key], "accounts", cohort[key] === null ? "Unavailable: lifetime earliest receipt predates trial" : "Observed live snapshot; activity receipts are not exhaustive");
     for (const [key, label] of intelTrialSegments) add("Current trial segments", "CareMetric Intel", label, cohort.asOf, cohort.asOf, cohort.segments[key], "accounts", "Observed live snapshot");
   } else add("Current trial cohort", "CareMetric Intel", "Current external trials", data.loadedAt, data.loadedAt, null, "accounts");
+  const featureRows = intelFeatureRows(data);
+  const features = data.intelFeatures;
+  if (featureRows && features) {
+    add("Intel feature evidence","CareMetric Intel","Current external trial accounts",features.receiverInstalledAt,features.asOf,features.currentTrials,"accounts","Current cohort; installation is not full producer coverage");
+    add("Intel feature evidence","CareMetric Intel","Indeterminate trial windows",features.receiverInstalledAt,features.asOf,features.indeterminateWindows,"accounts","Unknown; no reconstructed activity");
+    for (const row of featureRows) for (const [key,label] of intelFeatureFields) add("Intel feature evidence","CareMetric Intel",row.label+" / "+label,features.receiverInstalledAt,features.asOf,row[key],"accounts","Prospective receipts only; unknown does not imply non-use");
+  } else add("Intel feature evidence","CareMetric Intel","Feature evidence",data.loadedAt,data.loadedAt,null,"accounts","Unavailable; no coverage established");
   const growth=data.intelGrowth;
   if(growth?.attribution&&growth.attributionSince) for(const [key,label] of intelAttributionMetrics) add("Intel attribution evidence","CareMetric Intel",label,growth.attributionSince,growth.asOf,growth.attribution[key],key==="signupReceipts90d"||key==="resolvedSignupReceipts90d"?"receipts":"accounts","Observed browser tags, not verified paid attribution");
   else add("Intel attribution evidence","CareMetric Intel","Signup match coverage",data.loadedAt,data.loadedAt,null,"accounts");
