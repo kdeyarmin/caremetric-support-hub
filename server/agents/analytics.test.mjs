@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { analyticsDashboard, analyticsWindow, billingSummary, intelTrialCohort, intelGrowthEvidence } from './analytics.mjs';
+import { analyticsDashboard, analyticsWindow, billingSummary, intelTrialCohort, intelGrowthEvidence, intelFeatureEvidence } from './analytics.mjs';
 import { agentAdmin } from './admin.mjs';
 import { websiteVisitors } from './scorecard/google-analytics.mjs';
 import { easternMidnight } from './accounts/week.mjs';
@@ -172,5 +172,24 @@ describe('owner analytics reporting', () => {
     query.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { code: '42501' }));
     await expect(api.analytics('token', { period: '7' })).rejects.toBeTruthy();
     expect(analytics).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Intel feature evidence', () => {
+  const stamp = '2026-12-01T12:00:00.000Z';
+  const metric = (metric, observedAccounts=0, recentObservedAccounts=0) => ({metric,observedAccounts,unknownAccounts:3-observedAccounts,recentObservedAccounts,recentUnknownAccounts:3-recentObservedAccounts});
+  const raw = {state:'receipts_only',asOf:stamp,receiverInstalledAt:'2026-11-30T12:00:00.000Z',currentTrials:3,indeterminateWindows:1,anyObservedAccounts:1,anyUnknownAccounts:2,recentObservedAccounts:1,recentUnknownAccounts:2,metrics:[metric('report_generated',1,1),metric('referral_research'),metric('crm_outreach_completed')]};
+  const snapshot = value => ({mode:'live',generatedAt:stamp,intelFeatureEvidence:value});
+  it('distinguishes actual observations from unknown and strips extraneous source data', () => {
+    const result = intelFeatureEvidence(snapshot({...raw,account:'synthetic-not-exported',metrics:raw.metrics.map(row=>({...row,account:'synthetic-not-exported'}))}));
+    expect(result).toMatchObject({currentTrials:3,anyObservedAccounts:1,anyUnknownAccounts:2,metrics:raw.metrics});
+    expect(JSON.stringify(result)).not.toContain('synthetic-not-exported');
+  });
+  it('rejects unavailable, stale, inconsistent or duplicate evidence instead of fabricating zero', () => {
+    for(const value of [null,{...raw,state:'unavailable'},{...raw,asOf:'2026-11-30T12:00:00Z'},{...raw,anyUnknownAccounts:0},{...raw,indeterminateWindows:3},{...raw,metrics:[raw.metrics[0],raw.metrics[0],raw.metrics[2]]},{...raw,metrics:[metric('report_generated'),raw.metrics[1],raw.metrics[2]]}]) expect(intelFeatureEvidence(snapshot(value))).toBeNull();
+    expect(intelFeatureEvidence({...snapshot(raw),mode:'test'})).toBeNull();
+  });
+  it('preserves observed zero with all accounts unknown', () => {
+    expect(intelFeatureEvidence(snapshot({...raw,anyObservedAccounts:0,anyUnknownAccounts:3,recentObservedAccounts:0,recentUnknownAccounts:3,metrics:[metric('report_generated'),metric('referral_research'),metric('crm_outreach_completed')]}))).toMatchObject({anyObservedAccounts:0,anyUnknownAccounts:3});
   });
 });
