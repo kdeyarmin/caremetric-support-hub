@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { analyticsDashboard, analyticsWindow, billingSummary, intelTrialCohort } from './analytics.mjs';
+import { analyticsDashboard, analyticsWindow, billingSummary, intelTrialCohort, intelGrowthEvidence } from './analytics.mjs';
 import { agentAdmin } from './admin.mjs';
 import { websiteVisitors } from './scorecard/google-analytics.mjs';
 import { easternMidnight } from './accounts/week.mjs';
@@ -51,6 +51,35 @@ describe('current Intel trial cohort', () => {
     expect(store.lifecycleSnapshot).toHaveBeenCalledWith({limit:200, product:'caremetric-intel'});
     expect(result.intelTrials).toMatchObject({trials:1, firstValueRecorded:1});
   });
+});
+describe('Intel acquisition and payment evidence',()=>{
+ const at='2026-11-29T12:00:00.000Z';
+ const sample=()=>({mode:'live',generatedAt:at,intelGrowthEvidence:{asOf:at,attributionSince:'2026-09-01T12:00:00Z',conversionSince:'2026-11-11T12:00:00Z',
+  attribution:{"state":"observed","currentTrials":3,"uniqueSignupMatches":3,"unmatched":0,"ambiguous":0,"insufficientWindow":0,"matchesWithRecordedTags":0,"matchesWithoutRecordedTags":3,"signupReceipts90d":4,"resolvedSignupReceipts90d":4},conversion:{"state":"observed","observedFirstTrialAccounts":3,"elapsed":0,"inFlight":3,"indeterminate":0,"verifiedSameTrialPayment":0,"unresolvedPaymentEvidence":0,"noObservedPayment":3,"elapsedVerifiedPayment":0,"elapsedUnresolvedPayment":0,"elapsedNoObservedPayment":0}}});
+ it('returns only reconciled aggregate fields; no conversion failure or rate is inferred for in-flight trials',()=>{
+   const s=sample();s.intelGrowthEvidence.attribution.tenant='fixture-private';
+   const result=intelGrowthEvidence(s);
+   expect(result.attribution).toMatchObject({currentTrials:3,uniqueSignupMatches:3,matchesWithoutRecordedTags:3});
+   expect(result.conversion).toMatchObject({inFlight:3,elapsed:0,verifiedSameTrialPayment:0});
+   expect(JSON.stringify(result)).not.toContain('fixture-private');
+ });
+ it('withholds invalid, unavailable or inconsistent aggregate partitions independently',()=>{
+   const s=sample();s.intelGrowthEvidence.attribution.matchesWithoutRecordedTags=2;
+   expect(intelGrowthEvidence(s).attribution).toBeNull();
+   expect(intelGrowthEvidence(s).conversion.inFlight).toBe(3);
+   s.intelGrowthEvidence.conversion.elapsed=1;
+   expect(intelGrowthEvidence(s)).toBeNull();
+   expect(intelGrowthEvidence({...sample(),mode:'test'})).toBeNull();
+   expect(intelGrowthEvidence({mode:'live',generatedAt:at})).toBeNull();
+   expect(intelGrowthEvidence({...sample(),generatedAt:'2026-11-28T12:00:00Z'})).toBeNull();
+ });
+ it('returns the new optional read with the existing snapshot, without a new write',async()=>{
+   const s=sample();Object.assign(s,{accounts:[],total:0,truncated:false});
+   const store={scorecardFacts:async()=>facts(0),accountsSnapshot:async()=>emptyBilling,lifecycleSnapshot:vi.fn(async()=>s)};
+   const value=await analyticsDashboard({store,now:clock})('7');
+   expect(store.lifecycleSnapshot).toHaveBeenCalledTimes(1);
+   expect(value.intelGrowth.attribution.uniqueSignupMatches).toBe(3);
+ });
 });
 describe('owner analytics reporting', () => {
   it('uses complete Eastern calendar days, including a month with a daylight-saving transition', () => {

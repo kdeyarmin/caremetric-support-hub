@@ -113,6 +113,35 @@ export function intelTrialCohort(snapshot) {
   return result;
 }
 
+// Only validated aggregate fields from the existing server-scoped lifecycle read cross the owner API.
+const attributionKeys=["currentTrials","uniqueSignupMatches","unmatched","ambiguous","insufficientWindow","matchesWithRecordedTags","matchesWithoutRecordedTags","signupReceipts90d","resolvedSignupReceipts90d"];
+const conversionKeys=["observedFirstTrialAccounts","elapsed","inFlight","indeterminate","verifiedSameTrialPayment","unresolvedPaymentEvidence","noObservedPayment","elapsedVerifiedPayment","elapsedUnresolvedPayment","elapsedNoObservedPayment"];
+const aggregateCounts = (value,keys) => {
+  if (value?.state!=='observed' || !keys.every(key => count(value[key])!==null)) return null;
+  return Object.fromEntries(keys.map(key=>[key,value[key]]));
+};
+export function intelGrowthEvidence(snapshot) {
+  if(snapshot?.mode!=='live') return null;
+  const raw=snapshot.intelGrowthEvidence;
+  const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():null;
+  const asOf=time(raw?.asOf), attributionSince=time(raw?.attributionSince), conversionSince=time(raw?.conversionSince);
+  if(!asOf||asOf!==time(snapshot.generatedAt))return null;
+  let attribution=aggregateCounts(raw?.attribution,attributionKeys);
+  if(!attributionSince||attributionSince>asOf||!attribution||
+    attribution.uniqueSignupMatches+attribution.unmatched+attribution.ambiguous+attribution.insufficientWindow!==attribution.currentTrials||
+    attribution.matchesWithRecordedTags+attribution.matchesWithoutRecordedTags!==attribution.uniqueSignupMatches||
+    attribution.resolvedSignupReceipts90d>attribution.signupReceipts90d)attribution=null;
+  let conversion=aggregateCounts(raw?.conversion,conversionKeys);
+  if(!conversionSince||conversionSince>asOf||!conversion||
+    conversion.elapsed+conversion.inFlight+conversion.indeterminate!==conversion.observedFirstTrialAccounts||
+    conversion.verifiedSameTrialPayment+conversion.unresolvedPaymentEvidence+conversion.noObservedPayment+conversion.indeterminate!==conversion.observedFirstTrialAccounts||
+    conversion.elapsedVerifiedPayment+conversion.elapsedUnresolvedPayment+conversion.elapsedNoObservedPayment!==conversion.elapsed||
+    conversion.elapsedVerifiedPayment>conversion.verifiedSameTrialPayment||
+    conversion.elapsedUnresolvedPayment>conversion.unresolvedPaymentEvidence||
+    conversion.elapsedNoObservedPayment>conversion.noObservedPayment)conversion=null;
+  return attribution||conversion?{asOf,attributionSince,conversionSince,attribution,conversion}:null;
+}
+
 export function analyticsDashboard({ store, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
   const cache = new Map();
   const quiet = async work => { try { return await work(); } catch { return null; } };
@@ -154,12 +183,12 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
     const googleClient = google?.();
     const channels = ['Meta', 'LinkedIn'].map(name => { const source = sources.find(s => s.name === name); return readAd(name, source?.client, Boolean(source)); });
     channels.push(readAd('Google Ads', googleClient, googleClient?.configured === true));
-    const [data, traffic, billing, search, advertising, intelTrials] = await Promise.all([
+    const [data, traffic, billing, search, advertising, intelSnapshot] = await Promise.all([
       facts(),
       visitors?.dashboardRead ? quiet(() => visitors.dashboardRead({ before: easternMidnight(previousStart), since: easternMidnight(start), until: easternMidnight(end), signal })) : null,
       quiet(async () => billingSummary(await readAccountsSnapshot(store))),
       quiet(readSearch), Promise.all(channels),
-      quiet(async () => intelTrialCohort(await store.lifecycleSnapshot({ limit: 200, product: 'caremetric-intel' }))),
+      quiet(() => store.lifecycleSnapshot({ limit: 200, product: 'caremetric-intel' })),
     ]);
     const currentBudget = count(await quiet(budget));
     return { version: 1, period, ...window, loadedAt: now().toISOString(), ...data,
@@ -167,7 +196,7 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
         const value = traffic?.products?.[product];
         return { product, metric: value?.metric ?? null, state: value?.state ?? (visitors ? 'unavailable' : 'not_configured'), current: count(value?.visitors), previous: count(value?.previous) };
       }),
-      billing, search, advertising, intelTrials, monthlyNewCampaignBudgetCents: currentBudget };
+      billing, search, advertising, intelTrials: intelTrialCohort(intelSnapshot), intelGrowth: intelGrowthEvidence(intelSnapshot), monthlyNewCampaignBudgetCents: currentBudget };
   }
   return async period => {
     const moment = now();
