@@ -544,4 +544,4 @@ rolled-back disposable transactions, then replay its retirement to restore the
 exact current 35-feature contract. Missing any required feature prevents the
 matching image from starting.
 
-`20261201032000_intel_industry_sync.sql` adds `platform.agents.intel-industry-sync.v1` only after private RLS-enabled receipts, the server-only scoped receiver and lifecycle reader are present. The additive contract replay checks only its final gate, not table creation. The receiver accepts canonical, eligible Intel billing links and monotonic industry metadata; it does not grant sending or billing access.
+`20261201033829_intel_industry_sync.sql` adds `platform.agents.intel-industry-sync.v1` only after private RLS-enabled receipts, the server-only scoped receiver and lifecycle reader are present. The additive contract replay checks only its final gate, not table creation. The receiver accepts canonical, eligible Intel billing links and monotonic industry metadata; it does not grant sending or billing access.
