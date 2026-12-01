@@ -831,6 +831,37 @@ export function linkedinClient({
       return { campaignGroupId: groupId, campaignId: id };
     },
 
+    // Read-only preflight for the single December video flight. No activation is authorized by this receipt.
+    async verifyPaidVideoDraft({ campaignGroupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt }, { signal } = {}) {
+      needAds();
+      if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306') throw failure('linkedin_identity_changed');
+      const start = Date.parse(startAt), end = Date.parse(endAt);
+      if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? '')) ||
+        !Number.isFinite(start) || !Number.isFinite(end) || end - start !== 10 * 86_400_000 ||
+        start < Date.parse('2026-12-01T05:00:00Z') || end > Date.parse('2027-01-01T05:00:00Z')) throw failure('linkedin_invalid_request');
+      if (!(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
+      const criteria = await intelAudienceCriteria(states, signal);
+      const expected = canonicalTargeting(criteria);
+      if (!expected) throw failure('linkedin_audience_unresolved');
+      const total = await countIntelAudience(criteria, signal);
+      const [group, saved] = await Promise.all([
+        get(`adAccounts/${account}/adCampaignGroups/${campaignGroupId}`, '', { signal, auth: adsAuth }),
+        get(`adAccounts/${account}/adCampaigns/${id}`, '', { signal, auth: adsAuth }),
+      ]);
+      const scheduleMatches = row => row?.runSchedule?.start === start && row?.runSchedule?.end === end;
+      const budgetMatches = (budget, amount) => budget?.currencyCode === 'USD' &&
+        ['string', 'number'].includes(typeof budget.amount) && Number(budget.amount) === amount;
+      if (String(group?.id ?? '') !== String(campaignGroupId) || group.account !== accountUrn ||
+        group.status !== 'DRAFT' || !scheduleMatches(group) || !budgetMatches(group.totalBudget, 100) ||
+        String(saved?.id ?? '') !== String(id) || saved.account !== accountUrn ||
+        saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg ||
+        saved.status !== 'DRAFT' || saved.type !== 'SPONSORED_UPDATES' || saved.format !== 'SINGLE_VIDEO' ||
+        saved.objectiveType !== 'WEBSITE_VISIT' || !scheduleMatches(saved) || !budgetMatches(saved.dailyBudget, 10) ||
+        saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false ||
+        canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_video_draft_mismatch');
+      return { verified: true, campaignGroupId: String(campaignGroupId), campaignId: String(id), audience: intelExecutiveMarketingAudience, total };
+    },
+
     /** Starts a draft campaign group and campaign once the campaign's first ad is in it: the group, then the campaign. Used only for a launch the owner handed over. */
     async startCampaign({ campaignGroupId, campaignId: id, expectedPaidIdentity = null, audience = null, states = [] }, { signal } = {}) {
       needAds();
@@ -841,7 +872,7 @@ export function linkedinClient({
         if (audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
         const expected = canonicalTargeting(await intelAudienceCriteria(states, signal));
         const saved = await get(`adAccounts/${account}/adCampaigns/${id}`, '', { signal, auth: adsAuth });
-        if (!expected || String(saved?.id ?? '') !== String(id) || saved.account !== accountUrn || saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg || saved.status !== 'DRAFT' || saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false || canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_audience_changed');
+        if (!expected || String(saved?.id ?? '') !== String(id) || saved.account !== accountUrn || saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg || saved.status !== 'DRAFT' || saved.format !== 'STANDARD_UPDATE' || saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false || canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_audience_changed');
       }
       const active = { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'PARTIAL_UPDATE' }, body: { patch: { $set: { status: 'ACTIVE' } } } };
       await call('POST', `adAccounts/${account}/adCampaignGroups/${campaignGroupId}`, active);
