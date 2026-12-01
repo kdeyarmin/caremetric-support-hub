@@ -36,6 +36,14 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
  assert.deepEqual(await row(`select to_regclass('private.intel_feature_evidence_days') is null as days_absent,
  to_regclass('private.intel_feature_evidence_config') is null as config_absent,
  to_regprocedure('private.intel_feature_evidence_receive(text,jsonb)') is null as fn_absent`),{days_absent:true,config_absent:true,fn_absent:true});
+ const wrapperSignature='private.agent_lifecycle_snapshot(integer,text,text,integer)';
+ const wrapperDefinition=async()=> (await row('select pg_get_functiondef($1::regprocedure) as v',[wrapperSignature])).v;
+ const priorWrapper=await wrapperDefinition();
+ const readOwner=async(args=[200,null,'caremetric-intel',0])=>(await pool.query(
+  'select private.agent_lifecycle_snapshot($1::integer,$2::text,$3::text,$4::integer) as v',args)).rows[0].v;
+ const priorOwner=await readOwner();
+ assert.ok(Object.hasOwn(priorOwner,'intelGrowthEvidence'),'must preserve existing attribution snapshot');
+ assert.equal(Object.hasOwn(priorOwner,'intelFeatureEvidence'),false,'staged integration must start uninstalled');
  let installed=false,otherKey=false;
  try{
   // Apply only in isolated CI; commit so the separate real login can see it.
@@ -67,6 +75,23 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   const beforeFixture=await counts();
   const snapshot=async()=> (await row('select private.intel_feature_evidence_snapshot() as v')).v;
   const empty=await snapshot();
+  const ownerEmpty=await readOwner();
+  assert.ok(Object.hasOwn(ownerEmpty,'intelGrowthEvidence'));
+  assert.ok(Object.hasOwn(ownerEmpty,'intelFeatureEvidence'));
+  assert.equal(Date.parse(ownerEmpty.intelFeatureEvidence.asOf),Date.parse(ownerEmpty.generatedAt),'same transaction timestamp');
+  const withoutTime=({asOf,...rest})=>rest;
+  assert.deepEqual(withoutTime(ownerEmpty.intelFeatureEvidence),withoutTime(empty));
+  // No change to the existing owner snapshot's filter boundaries or legacy fields.
+  for(const scope of [[199,null,'caremetric-intel',0],[200,null,'caremetric-intel',1],
+    [200,'not-a-real-tenant','caremetric-intel',0],[200,null,'carebase',0],[200,null,null,0]]){
+    const scoped=await readOwner(scope);
+    assert.equal(Object.hasOwn(scoped,'intelFeatureEvidence'),false);
+    assert.equal(Object.hasOwn(scoped,'intelGrowthEvidence'),false);
+  }
+  await assert.rejects(pool.query('select private.intel_feature_evidence_snapshot()'),e=>e.code==='42501');
+  assert.equal((await row("select has_function_privilege('hub_app_server',$1,'execute') as allowed",[wrapperSignature])).allowed,true);
+  for(const role of ['anon','authenticated','service_role'])
+   assert.equal((await row("select has_function_privilege($1,$2,'execute') as allowed",[role,wrapperSignature])).allowed,false);
   assert.equal(empty.state,'receipts_only');
   assert.ok(empty.currentTrials>0);
   assert.equal(empty.anyObservedAccounts,0);
@@ -116,6 +141,12 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
    assert.equal(m.recentObservedAccounts,1);
    assert.equal(m.recentUnknownAccounts,empty.currentTrials-1);
   }
+  const ownerObserved=await readOwner();
+  assert.deepEqual(withoutTime(ownerObserved.intelFeatureEvidence),withoutTime(observed));
+  assert.equal(Date.parse(ownerObserved.intelFeatureEvidence.asOf),Date.parse(ownerObserved.generatedAt));
+  assert.ok(Object.hasOwn(ownerObserved,'intelGrowthEvidence'));
+  assert.ok(!JSON.stringify(ownerObserved.intelFeatureEvidence).includes(tenant));
+  assert.ok(!JSON.stringify(ownerObserved.intelFeatureEvidence).includes(account));
   assert.ok(!JSON.stringify(observed).includes(tenant));
   assert.ok(!JSON.stringify(observed).includes(account));
   // A stale day outside the prospective installation window is not a proven receipt.
@@ -127,6 +158,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   await q("update private.intel_feature_evidence_days set first_at=first_at+interval '90 days',last_at=last_at+interval '90 days',utc_day=utc_day+90 where tenant_id=$1 and metric='report_generated'",[tenant]);
   await q("update private.billing_settings set livemode=false");
   assert.deepEqual(await snapshot(),{state:'unavailable'});
+  assert.deepEqual((await readOwner()).intelFeatureEvidence,{state:'unavailable'});
   await q("update private.billing_settings set livemode=true");
   const beforeInternal=await row('select max(last_at)::text as last,count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant]);
   await q("update private.billing_customers set email='synthetic-fixture@caremetricintel.com' where stripe_customer_id=$1",[billingCustomer]);
@@ -153,7 +185,12 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
    await q('delete from private.growth_billing_outbox where tenant_id=$1 and subscription_id=$2',[tenant,tiedSub]);
    if(otherKey)await q('delete from private.billing_app_keys where key_hash=$1',[otherHash]);
   }finally{
-   if(installed)await q('drop function private.intel_feature_evidence_snapshot(); drop function private.intel_feature_evidence_receive(text,jsonb); drop table private.intel_feature_evidence_days; drop table private.intel_feature_evidence_config;');
+   if(installed){
+    await q(priorWrapper);
+    assert.equal(await wrapperDefinition(),priorWrapper,'restore the exact prior wrapper before fixture teardown');
+    assert.equal(Object.hasOwn(await readOwner(),'intelFeatureEvidence'),false);
+    await q('drop function private.intel_feature_evidence_snapshot(); drop function private.intel_feature_evidence_receive(text,jsonb); drop table private.intel_feature_evidence_days; drop table private.intel_feature_evidence_config;');
+   }
   }
  }
 }
