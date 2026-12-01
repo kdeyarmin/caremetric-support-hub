@@ -50,6 +50,7 @@
 import { createHash } from 'node:crypto';
 import { renderEmail, themeFor } from '../../email-layout.mjs';
 import { intelFoundingOffered, intelIntroOfferSummary } from '../content/facts.mjs';
+import { intelDefaultLifecycleWords, intelOnboardingSegment, isIntelOnboarding, validIntelSegment, intelTrialEmail } from './intel-onboarding.mjs';
 
 export const lifecycleFeature = 'platform.agents.lifecycle.v1';
 export const lifecycleTemplates = Object.freeze(['card_reminder', 'welcome', 'setup_nudge', 'midtrial_nudge', 'value_followup', 'trial_checkin',
@@ -94,25 +95,13 @@ export const lifecycleProducts = Object.freeze({
     site: Object.freeze({ label: 'caremetricintel.com', url: 'https://www.caremetricintel.com' }),
     helpUrl: 'https://www.caremetricintel.com/Help',
     helpLabel: 'Open the Help page',
-    firstSteps: Object.freeze([
-      'Open Setup from the Dashboard and name your agency.',
-      'Pick the counties you cover.',
-      'Build a first list of physicians to reach.',
-    ]),
-    setup: 'Most teams start in Setup: they name the agency, pick the counties it covers and build a first list of physicians to reach. The Help page walks through each step.',
-    firstWin: 'a list of the highest-ranked physicians for outreach in the county your trial covers',
+    ...intelDefaultLifecycleWords,
     kept: 'your lists, your accounts and every visit you\'ve logged',
     // Trial path: the trial starts without a card and ends without one, unless a card is added in Billing to keep the plan (owner
     // decision 2026-11-23), so a trial with no card confirmed is reminded in its last week; use is read from Intel's activity events.
     cardToKeep: true,
     billingUrl: 'https://www.caremetricintel.com/Billing',
     value: 'events',
-    midtrial: 'Most teams see what Intel can do once they open Setup, pick the county their trial covers and build a first list: the highest-ranked physicians for outreach in that county.',
-    next: Object.freeze([
-      'Add the accounts you visit, so visits, referrals and follow-ups stay in one place.',
-      'Log each visit as you make it, so your last visit and notes are ready before the next one.',
-      'Open County Intelligence to see where the county\'s residents are hospitalized and the referral sources near you.',
-    ]),
   }),
 });
 
@@ -274,11 +263,12 @@ export const offerCallout = (product, productName) => (product === 'caremetric-i
  * One customer email, from the facts kept on its action: the subject, the inbox preview, the headline, the message blocks and the
  * sign-off. It is sent in the branded layout under the product's own name, and greets "Hello," before the blocks.
  */
-export function lifecycleEmail({ template, tenantName, productName, product, helpUrl }) {
+export function lifecycleEmail({ template, tenantName, productName, product, helpUrl, intelSegment }) {
   const words = lifecycleProducts[product];
   if (!words || !lifecycleTemplates.includes(template)) throw new TypeError('Unknown customer email.');
   const help = { type: 'button', label: words.helpLabel, url: helpUrl };
   const signature = signatureFor(productName, words.site);
+  if (isIntelOnboarding(product, template)) return intelTrialEmail({ template, tenantName, productName, intelSegment }, { help, signature });
   if (template === 'card_reminder') {
     // A trial with no card confirmed, in its last week (owner decision 2026-11-23): Intel's own terms, word for word (`cardTermsWords`).
     return {
@@ -459,6 +449,7 @@ export function lifecycleInput(fact, template) {
     helpUrl: template === 'card_reminder' && product.billingUrl ? product.billingUrl : product.helpUrl,
     // Kept as null: the database's shape for this action still has the key, and no email offers a booking page any more.
     bookingUrl: null,
+    ...(isIntelOnboarding(fact.product, template) ? { intelSegment: intelOnboardingSegment(fact.industry) } : {}),
     periodKey: periodKey({ template, tenant: fact.tenant, product: fact.product }),
   };
   return { ...input, textHash: wordingHash(input) };
@@ -472,7 +463,11 @@ export function parseLifecycleInput(input) {
   if (typeof tenantName !== 'string' || !tenantName || tenantName.length > 200 || typeof productName !== 'string' || !productName || productName.length > 120) return null;
   if (typeof helpUrl !== 'string' || !httpsLink.test(helpUrl) || (bookingUrl !== null && (typeof bookingUrl !== 'string' || !httpsLink.test(bookingUrl)))) return null;
   if (key !== periodKey({ template, tenant, product }) || typeof textHash !== 'string' || !/^[0-9a-f]{64}$/.test(textHash)) return null;
-  return { template, tenant, tenantName, product, productName, helpUrl, bookingUrl, periodKey: key, textHash };
+  // Old actions remain parseable for recorded-send replay, but cannot send outdated wording.
+  const segmented = Object.hasOwn(input, 'intelSegment');
+  if (segmented && (!isIntelOnboarding(product, template) || !validIntelSegment(input.intelSegment))) return null;
+  return { template, tenant, tenantName, product, productName, helpUrl, bookingUrl, periodKey: key, textHash,
+    ...(segmented ? { intelSegment: input.intelSegment } : {}) };
 }
 
 /**
