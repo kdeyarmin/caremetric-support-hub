@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyticsCsv, intelSourceLabels, intelSourceMetrics, changeLabel, dashboardAnalyticsPeriod, dateRange, moneyLabel, ratio, sumKnown, trackedSpend } from "./analyticsModel";
+import { analyticsCsv, intelFeatureRows, intelSourceLabels, intelSourceMetrics, changeLabel, dashboardAnalyticsPeriod, dateRange, moneyLabel, ratio, sumKnown, trackedSpend } from "./analyticsModel";
 import type { AnalyticsData } from "./analyticsClient";
 
 describe("analytics model", () => {
