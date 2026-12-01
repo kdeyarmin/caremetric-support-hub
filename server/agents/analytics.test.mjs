@@ -73,6 +73,33 @@ describe('Intel acquisition and payment evidence',()=>{
    expect(intelGrowthEvidence({mode:'live',generatedAt:at})).toBeNull();
    expect(intelGrowthEvidence({...sample(),generatedAt:'2026-11-28T12:00:00Z'})).toBeNull();
  });
+ it('validates all nine matched source partitions against the same payment cohort and strips raw fields',()=>{
+   const s=sample(),raw=s.intelGrowthEvidence;
+   raw.sourcePaymentSince=raw.conversionSince;
+   const keys=["google_click_id","meta_click_id","linkedin_click_id","multiple_click_ids","utm_only","unknown_source","no_signup_match","ambiguous_signup","incomplete_window"];
+   const rows=keys.map(source=>({source,accounts:source==='unknown_source'?3:0,elapsed:0,inFlight:source==='unknown_source'?3:0,indeterminate:0,verifiedPaidEvidence:0,unresolvedPayment:0,noObservedPayment:source==='unknown_source'?3:0,indeterminatePayment:0,paidReceiptAtOrAfterSignup:0,paidReceiptBeforeSignup:0,signupReportedToPlatform:keys.slice(0,3).includes(source)?0:null,rawTag:'fixture-secret'}));
+   raw.sourcePayment={state:'observed',cohortAccounts:3,sources:rows};
+   const out=intelGrowthEvidence(s);
+   expect(out.sourcePayment.sources.find(x=>x.source==='unknown_source')).toMatchObject({accounts:3,inFlight:3,signupReportedToPlatform:null});
+   expect(JSON.stringify(out)).not.toContain('fixture-secret');
+   for(const change of [
+     x=>x.sources.pop(),
+     x=>{x.sources[0].source=x.sources[1].source;},
+     x=>{x.sources[5].accounts=2;},
+     x=>{x.sources[5].signupReportedToPlatform=0;},
+     x=>{x.sources[0].signupReportedToPlatform=1;},
+     x=>{x.sources[5].paidReceiptAtOrAfterSignup=1;},
+     x=>{x.sources[5].accounts=4;x.sources[5].inFlight=4;x.sources[5].noObservedPayment=4;},
+     x=>{x.state='unavailable';},
+   ]){
+     const broken=structuredClone(s);change(broken.intelGrowthEvidence.sourcePayment);
+     expect(intelGrowthEvidence(broken).sourcePayment).toBeNull();
+     expect(intelGrowthEvidence(broken).conversion.inFlight).toBe(3);
+   }
+   const other=structuredClone(s);other.intelGrowthEvidence.sourcePaymentSince='2026-11-12T00:00:00Z';
+   expect(intelGrowthEvidence(other).sourcePayment).toBeNull();
+   expect(intelGrowthEvidence(sample()).sourcePayment).toBeNull();
+ });
  it('returns the new optional read with the existing snapshot, without a new write',async()=>{
    const s=sample();Object.assign(s,{accounts:[],total:0,truncated:false});
    const store={scorecardFacts:async()=>facts(0),accountsSnapshot:async()=>emptyBilling,lifecycleSnapshot:vi.fn(async()=>s)};
