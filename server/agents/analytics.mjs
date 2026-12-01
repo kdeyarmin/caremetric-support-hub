@@ -200,7 +200,10 @@ export function intelFeatureEvidence(snapshot) {
     metrics.push({metric, ...Object.fromEntries(fields.map(key => [key,row[key]]))});
   }
   if (metrics.reduce((sum,row) => sum + row.observedAccounts,0) < raw.anyObservedAccounts ||
-      metrics.reduce((sum,row) => sum + row.recentObservedAccounts,0) < raw.recentObservedAccounts) return null;
+      metrics.reduce((sum,row) => sum + row.recentObservedAccounts,0) < raw.recentObservedAccounts ||
+      // An account outside the recent union must belong to at least one older-only metric set.
+      metrics.reduce((sum,row) => sum + (row.observedAccounts - row.recentObservedAccounts),0) <
+        raw.anyObservedAccounts - raw.recentObservedAccounts) return null;
   return {asOf, receiverInstalledAt, ...Object.fromEntries(keys.map(key => [key,raw[key]])), metrics};
 }
 

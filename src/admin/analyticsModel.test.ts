@@ -36,6 +36,21 @@ describe("analytics model", () => {
 });
 
 describe("Intel receipt-only feature rows", () => {
+  it("exports recent receipt windows bounded by seven days and installation", () => {
+    const asOf = "2026-12-20T12:00:00.000Z";
+    const facts = {products:{},aiSpendCents:null,marketingSpendCents:null};
+    const data: AnalyticsData = {version:1,period:"month",days:30,fallback:false,start:"2026-11-01",end:"2026-12-01",previousStart:"2026-10-02",loadedAt:asOf,current:facts,previous:facts,visitors:[],advertising:[],trend:[],search:null,billing:null,monthlyNewCampaignBudgetCents:null,
+      intelFeatures:{asOf,receiverInstalledAt:"2026-12-01T12:00:00.000Z",currentTrials:3,indeterminateWindows:0,anyObservedAccounts:1,anyUnknownAccounts:2,recentObservedAccounts:1,recentUnknownAccounts:2,metrics:[
+        {metric:"report_generated",observedAccounts:1,unknownAccounts:2,recentObservedAccounts:1,recentUnknownAccounts:2}
+      ]}};
+    const csv = analyticsCsv(data);
+    expect(csv).toContain('"Any measured feature / Observed since trial start","2026-12-01T12:00:00.000Z","'+asOf+'","1"');
+    expect(csv).toContain('"Any measured feature / Observed in last 7 days","2026-12-13T12:00:00.000Z","'+asOf+'","1"');
+    expect(csv).toContain('"Populated Results PDF generated / Unknown in last 7 days","2026-12-13T12:00:00.000Z","'+asOf+'","2"');
+    const installed = "2026-12-18T12:00:00.000Z";
+    const recentCsv = analyticsCsv({...data,intelFeatures:{...data.intelFeatures!,receiverInstalledAt:installed}});
+    expect(recentCsv).toContain('"Any measured feature / Observed in last 7 days","'+installed+'","'+asOf+'","1"');
+  });
   it("distinguishes no coverage from zero observed and does not add distinct counts", () => {
     expect(intelFeatureRows({} as AnalyticsData)).toBeNull();
     const data = {intelFeatures:{anyObservedAccounts:0,anyUnknownAccounts:3,recentObservedAccounts:0,recentUnknownAccounts:3,

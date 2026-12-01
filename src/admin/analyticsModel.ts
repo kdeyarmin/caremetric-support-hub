@@ -120,7 +120,8 @@ export function analyticsCsv(data: AnalyticsData): string {
   if (featureRows && features) {
     add("Intel feature evidence","CareMetric Intel","Current external trial accounts",features.receiverInstalledAt,features.asOf,features.currentTrials,"accounts","Current cohort; installation is not full producer coverage");
     add("Intel feature evidence","CareMetric Intel","Indeterminate trial windows",features.receiverInstalledAt,features.asOf,features.indeterminateWindows,"accounts","Unknown; no reconstructed activity");
-    for (const row of featureRows) for (const [key,label] of intelFeatureFields) add("Intel feature evidence","CareMetric Intel",row.label+" / "+label,features.receiverInstalledAt,features.asOf,row[key],"accounts","Prospective receipts only; unknown does not imply non-use");
+    const recentStart = new Date(Math.max(Date.parse(features.receiverInstalledAt), Date.parse(features.asOf) - 7 * 24 * 60 * 60 * 1000)).toISOString();
+    for (const row of featureRows) for (const [key,label] of intelFeatureFields) add("Intel feature evidence","CareMetric Intel",row.label+" / "+label,key === "recentObservedAccounts" || key === "recentUnknownAccounts" ? recentStart : features.receiverInstalledAt,features.asOf,row[key],"accounts","Prospective receipts only; unknown does not imply non-use");
   } else add("Intel feature evidence","CareMetric Intel","Feature evidence",data.loadedAt,data.loadedAt,null,"accounts","Unavailable; no coverage established");
   const growth=data.intelGrowth;
   if(growth?.attribution&&growth.attributionSince) for(const [key,label] of intelAttributionMetrics) add("Intel attribution evidence","CareMetric Intel",label,growth.attributionSince,growth.asOf,growth.attribution[key],key==="signupReceipts90d"||key==="resolvedSignupReceipts90d"?"receipts":"accounts","Observed browser tags, not verified paid attribution");

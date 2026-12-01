@@ -189,6 +189,14 @@ describe('Intel feature evidence', () => {
     for(const value of [null,{...raw,state:'unavailable'},{...raw,asOf:'2026-11-30T12:00:00Z'},{...raw,anyUnknownAccounts:0},{...raw,indeterminateWindows:3},{...raw,metrics:[raw.metrics[0],raw.metrics[0],raw.metrics[2]]},{...raw,metrics:[metric('report_generated'),raw.metrics[1],raw.metrics[2]]}]) expect(intelFeatureEvidence(snapshot(value))).toBeNull();
     expect(intelFeatureEvidence({...snapshot(raw),mode:'test'})).toBeNull();
   });
+  it('rejects contradictory nested unions but permits a supported older-only account', () => {
+    const metrics = [metric('report_generated',1,1),metric('referral_research',1,1),metric('crm_outreach_completed',1,1)];
+    const nested = {...raw,anyObservedAccounts:2,anyUnknownAccounts:1,metrics};
+    expect(intelFeatureEvidence(snapshot(nested))).toBeNull();
+    expect(intelFeatureEvidence(snapshot({...nested,metrics:[metric('report_generated',2,1),...metrics.slice(1)]}))).toMatchObject({
+      anyObservedAccounts:2,recentObservedAccounts:1
+    });
+  });
   it('preserves observed zero with all accounts unknown', () => {
     expect(intelFeatureEvidence(snapshot({...raw,anyObservedAccounts:0,anyUnknownAccounts:3,recentObservedAccounts:0,recentUnknownAccounts:3,metrics:[metric('report_generated'),metric('referral_research'),metric('crm_outreach_completed')]}))).toMatchObject({anyObservedAccounts:0,anyUnknownAccounts:3});
   });
