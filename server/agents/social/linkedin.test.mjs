@@ -963,7 +963,7 @@ describe('December paid video draft plan', () => {
       if (path.endsWith('/organizationAcls')) return json({ elements: pageAllowed ? [{ organization: page, state: 'APPROVED', role: 'ADMINISTRATOR' }] : [] });
       return json({}, 404);
     });
-    const li = client(fetchImpl, { paidIdentity: identity, adsClientId: 'ads-app', adsClientSecret: 'synthetic-secret' });
+    const li = client(fetchImpl, { paidIdentity: identity, adsToken: 'synthetic-ads-token-0123456789', adsClientId: 'ads-app', adsClientSecret: 'synthetic-secret' });
     const plan = await li.planPaidVideoDraft(input);
     expect(plan).toMatchObject({ audience: 'pa-healthcare-executive-marketing-v1', total: 600,
       group: { account, name: 'CareMetric Intel 2026-12 video', status: 'DRAFT', totalBudget: { amount: '100.00', currencyCode: 'USD' } },
