@@ -120,6 +120,30 @@ const aggregateCounts = (value,keys) => {
   if (value?.state!=='observed' || !keys.every(key => count(value[key])!==null)) return null;
   return Object.fromEntries(keys.map(key=>[key,value[key]]));
 };
+const sourceKeys=["google_click_id","meta_click_id","linkedin_click_id","multiple_click_ids","utm_only","unknown_source","no_signup_match","ambiguous_signup","incomplete_window"];
+const sourceCountKeys=["accounts","elapsed","inFlight","indeterminate","verifiedPaidEvidence","unresolvedPayment","noObservedPayment","indeterminatePayment","paidReceiptAtOrAfterSignup","paidReceiptBeforeSignup"];
+function sourcePaymentEvidence(raw,conversion) {
+  if(raw?.state!=='observed'||!conversion||count(raw.cohortAccounts)===null||
+    raw.cohortAccounts!==conversion.observedFirstTrialAccounts||!Array.isArray(raw.sources)||raw.sources.length!==sourceKeys.length)return null;
+  const rows=new Map();
+  for(const row of raw.sources){
+    if(!row||!sourceKeys.includes(row.source)||rows.has(row.source)||!sourceCountKeys.every(k=>count(row[k])!==null))return null;
+    const platform=sourceKeys.slice(0,3).includes(row.source);
+    const matched=sourceKeys.slice(0,6).includes(row.source);
+    if(row.elapsed+row.inFlight+row.indeterminate!==row.accounts||
+      row.verifiedPaidEvidence+row.unresolvedPayment+row.noObservedPayment+row.indeterminatePayment!==row.accounts||
+      row.indeterminatePayment!==row.indeterminate||
+      row.paidReceiptAtOrAfterSignup+row.paidReceiptBeforeSignup!==(matched?row.verifiedPaidEvidence:0)||
+      (platform?(count(row.signupReportedToPlatform)===null||row.signupReportedToPlatform>row.accounts):row.signupReportedToPlatform!==null))return null;
+    rows.set(row.source,{source:row.source,...Object.fromEntries(sourceCountKeys.map(k=>[k,row[k]])),signupReportedToPlatform:row.signupReportedToPlatform});
+  }
+  const sources=sourceKeys.map(key=>rows.get(key));
+  const total=key=>sources.reduce((n,row)=>n+row[key],0);
+  const mapping={accounts:'observedFirstTrialAccounts',elapsed:'elapsed',inFlight:'inFlight',indeterminate:'indeterminate',
+    verifiedPaidEvidence:'verifiedSameTrialPayment',unresolvedPayment:'unresolvedPaymentEvidence',noObservedPayment:'noObservedPayment'};
+  if(Object.entries(mapping).some(([k,v])=>total(k)!==conversion[v]))return null;
+  return {cohortAccounts:raw.cohortAccounts,sources};
+}
 export function intelGrowthEvidence(snapshot) {
   if(snapshot?.mode!=='live') return null;
   const raw=snapshot.intelGrowthEvidence;
@@ -139,7 +163,9 @@ export function intelGrowthEvidence(snapshot) {
     conversion.elapsedVerifiedPayment>conversion.verifiedSameTrialPayment||
     conversion.elapsedUnresolvedPayment>conversion.unresolvedPaymentEvidence||
     conversion.elapsedNoObservedPayment>conversion.noObservedPayment)conversion=null;
-  return attribution||conversion?{asOf,attributionSince,conversionSince,attribution,conversion}:null;
+  const sourcePaymentSince=time(raw?.sourcePaymentSince);
+  const sourcePayment=sourcePaymentSince&&sourcePaymentSince===conversionSince?sourcePaymentEvidence(raw?.sourcePayment,conversion):null;
+  return attribution||conversion?{asOf,attributionSince,conversionSince,attribution,conversion,sourcePayment}:null;
 }
 
 export function analyticsDashboard({ store, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
