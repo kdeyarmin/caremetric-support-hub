@@ -209,7 +209,7 @@ select ok(not exists (select 1 from lifecycle_rows where tenant = 'lifecycle-iot
   'An account that first paid long ago is not made new by a newer subscription');
 select is((select array_agg(k order by k) from lifecycle_rows, jsonb_object_keys(a) k where tenant = 'lifecycle-alpha'),
   -- The trial path's facts (20261117230000_trial_path.sql): activeAt, cardConfirmedAt, countyChosen and firstValueAt.
-  array['activeAt', 'cancelling', 'cardConfirmedAt', 'countyChosen', 'created', 'emails', 'firstPaidAt', 'firstValueAt', 'hasEmail', 'hasUsage', 'openUrgentCases', 'product', 'productName', 'status', 'suppressed', 'tenant', 'tenantName', 'trialEnd', 'trialStart'],
+  array['activeAt', 'cancelling', 'cardConfirmedAt', 'countyChosen', 'created', 'emails', 'firstPaidAt', 'firstValueAt', 'hasEmail', 'hasUsage', 'industry', 'openUrgentCases', 'product', 'productName', 'status', 'suppressed', 'tenant', 'tenantName', 'trialEnd', 'trialStart'],
   'Each row has exactly the whitelisted facts');
 select ok((select j::text !~ '(canary\.|Canary|example\.test|requester@|A subject that must not travel|(cus|sub|in)_lc)' from lifecycle_snap),
   'No address, contact name, case subject or Stripe identifier is anywhere in the facts');
