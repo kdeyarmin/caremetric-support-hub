@@ -53,16 +53,59 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   await reject(payload,keyHash,'P0002');
   await q("update private.billing_settings set livemode=true");
   const before=await counts();
+  const snapshot=async()=> (await row('select private.intel_feature_evidence_snapshot() as v')).v;
+  const empty=await snapshot();
+  assert.equal(empty.state,'receipts_only');
+  assert.ok(empty.currentTrials>0);
+  assert.equal(empty.anyObservedAccounts,0);
+  assert.equal(empty.anyUnknownAccounts,empty.currentTrials);
+  assert.equal(empty.recentUnknownAccounts,empty.currentTrials);
+  for(const m of empty.metrics){
+   assert.equal(m.observedAccounts,0);
+   assert.equal(m.unknownAccounts,empty.currentTrials);
+  }
+  for(const role of ['anon','authenticated','service_role','hub_app_server'])
+   assert.equal((await row("select has_function_privilege($1,'private.intel_feature_evidence_snapshot()','execute') as allowed",[role])).allowed,false);
   assert.deepEqual(await receive(payload),result(true));
   assert.deepEqual(await receive(payload),result(false));
   for(const metric of ['referral_research','crm_outreach_completed'])assert.deepEqual(await receive({...payload,metric}),result(true));
   assert.equal((await row('select count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant])).n,3);
   assert.deepEqual(await counts(),before,'feature receipts never change lifecycle activity, billing or email actions');
+  const observed=await snapshot();
+  assert.equal(observed.state,'receipts_only');
+  assert.equal(observed.currentTrials,empty.currentTrials);
+  assert.equal(observed.anyObservedAccounts,1);
+  assert.equal(observed.anyUnknownAccounts,empty.currentTrials-1);
+  assert.equal(observed.recentObservedAccounts,1);
+  assert.equal(observed.recentUnknownAccounts,empty.currentTrials-1);
+  assert.deepEqual(observed.metrics.map(m=>m.metric),['report_generated','referral_research','crm_outreach_completed']);
+  for(const m of observed.metrics){
+   assert.equal(m.observedAccounts,1);
+   assert.equal(m.unknownAccounts,empty.currentTrials-1);
+   assert.equal(m.recentObservedAccounts,1);
+   assert.equal(m.recentUnknownAccounts,empty.currentTrials-1);
+  }
+  assert.ok(!JSON.stringify(observed).includes(tenant));
+  assert.ok(!JSON.stringify(observed).includes(account));
+  // A stale day outside the prospective installation window is not a proven receipt.
+  await q("update private.intel_feature_evidence_days set first_at=first_at-interval '90 days',last_at=last_at-interval '90 days',utc_day=utc_day-90 where tenant_id=$1 and metric='report_generated'",[tenant]);
+  const stale=await snapshot();
+  assert.equal(stale.metrics[0].observedAccounts,0);
+  assert.equal(stale.metrics[0].unknownAccounts,empty.currentTrials);
+  assert.equal(stale.anyObservedAccounts,1);
+  await q("update private.intel_feature_evidence_days set first_at=first_at+interval '90 days',last_at=last_at+interval '90 days',utc_day=utc_day+90 where tenant_id=$1 and metric='report_generated'",[tenant]);
+  await q("update private.billing_settings set livemode=false");
+  assert.deepEqual(await snapshot(),{state:'unavailable'});
+  await q("update private.billing_settings set livemode=true");
   const beforeInternal=await row('select max(last_at)::text as last,count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant]);
   await q("update private.billing_customers set email='synthetic-fixture@caremetricintel.com' where stripe_customer_id=$1",[billingCustomer]);
   await q('select pg_sleep(0.02)');
   assert.deepEqual(await receive({...payload,occurredAt:await timestamp()}),result(false));
   assert.deepEqual(await row('select max(last_at)::text as last,count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant]),beforeInternal);
+  const excluded=await snapshot();
+  assert.equal(excluded.currentTrials,empty.currentTrials-1);
+  assert.equal(excluded.anyObservedAccounts,0);
+  assert.equal(excluded.anyUnknownAccounts,excluded.currentTrials);
   await q('update private.billing_app_keys set revoked_at=now() where key_hash=$1',[keyHash]);
   await reject(payload,keyHash,'28000');
   // This is the existing disposable industry fixture, at the end of its tests.
@@ -77,7 +120,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
    await q('update private.billing_customers set email=$2 where stripe_customer_id=$1',[billingCustomer,initial.email]);
    if(otherKey)await q('delete from private.billing_app_keys where key_hash=$1',[otherHash]);
   }finally{
-   if(installed)await q('drop function private.intel_feature_evidence_receive(text,jsonb); drop table private.intel_feature_evidence_days; drop table private.intel_feature_evidence_config;');
+   if(installed)await q('drop function private.intel_feature_evidence_snapshot(); drop function private.intel_feature_evidence_receive(text,jsonb); drop table private.intel_feature_evidence_days; drop table private.intel_feature_evidence_config;');
   }
  }
 }
