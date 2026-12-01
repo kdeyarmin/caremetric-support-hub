@@ -20,12 +20,18 @@ export const intelOnboardingFactsMatch = (input, fact) => !isIntelOnboarding(inp
   validIntelSegment(input.intelSegment) && fact?.product === input.product &&
   input.intelSegment === intelOnboardingSegment(fact.industry)
 );
-/** Billing mirror may lag Stripe's status transition; never send these trial messages after the recorded end. */
+export const intelCardReminderDays = Object.freeze({ from: 7, until: 1 });
+/** Billing mirror may lag Stripe's status transition; never send these trial messages after the recorded end.
+ * Recheck the card reminder's original scheduling window at delivery, including extensions and delayed approvals. */
 export function intelOnboardingStillCurrent(input, fact, asOf) {
-  if (!isIntelOnboarding(input.product, input.template)) return true;
+  const cardReminder = input.product === 'caremetric-intel' && input.template === 'card_reminder';
+  if (!cardReminder && !isIntelOnboarding(input.product, input.template)) return true;
   const end = Date.parse(fact?.trialEnd ?? '');
   const moment = Date.parse(asOf ?? '');
-  return fact?.status === 'trialing' && Number.isFinite(end) && Number.isFinite(moment) && end > moment;
+  if (fact?.status !== 'trialing' || !Number.isFinite(end) || !Number.isFinite(moment) || end <= moment) return false;
+  if (!cardReminder) return true;
+  const left = (end - moment) / 86_400_000;
+  return left > intelCardReminderDays.until && left <= intelCardReminderDays.from;
 }
 
 const paths = {
