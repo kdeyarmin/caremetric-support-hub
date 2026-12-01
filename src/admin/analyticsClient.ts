@@ -40,6 +40,11 @@ const analyticsSchema = z.object({
       skilled_nursing: z.number().int().nonnegative(), personal_care: z.number().int().nonnegative(),
       assisted_living: z.number().int().nonnegative(), general: z.number().int().nonnegative() }),
   }).nullable().optional(),
+  intelGrowth: z.object({
+    asOf: z.string(), attributionSince: z.string().nullable(), conversionSince: z.string().nullable(),
+    attribution: z.object({ currentTrials: z.number().int().nonnegative(), uniqueSignupMatches: z.number().int().nonnegative(), unmatched: z.number().int().nonnegative(), ambiguous: z.number().int().nonnegative(), insufficientWindow: z.number().int().nonnegative(), matchesWithRecordedTags: z.number().int().nonnegative(), matchesWithoutRecordedTags: z.number().int().nonnegative(), signupReceipts90d: z.number().int().nonnegative(), resolvedSignupReceipts90d: z.number().int().nonnegative() }).nullable(),
+    conversion: z.object({ observedFirstTrialAccounts: z.number().int().nonnegative(), elapsed: z.number().int().nonnegative(), inFlight: z.number().int().nonnegative(), indeterminate: z.number().int().nonnegative(), verifiedSameTrialPayment: z.number().int().nonnegative(), unresolvedPaymentEvidence: z.number().int().nonnegative(), noObservedPayment: z.number().int().nonnegative(), elapsedVerifiedPayment: z.number().int().nonnegative(), elapsedUnresolvedPayment: z.number().int().nonnegative(), elapsedNoObservedPayment: z.number().int().nonnegative() }).nullable(),
+  }).nullable().optional(),
   monthlyNewCampaignBudgetCents: money,
 });
 

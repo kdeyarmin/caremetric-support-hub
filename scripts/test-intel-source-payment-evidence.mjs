@@ -29,5 +29,22 @@ try {
  assert.equal(result.sources.reduce((n,x)=>n+x.accounts,0),12);
  assert.equal(by.linkedin_click_id.unresolvedPayment,1);
  assert.equal(by.incomplete_window.indeterminate,1);
+ // Execute the complete operator query against the isolated database too, alongside
+ // the authoritative installed migration, in a single transaction/snapshot.
+ const full=sql.trim().replace(/;$/,'');
+ const check=await pool.query(`select x.evidence as audit, private.intel_growth_evidence()->'conversion' as dashboard from (${full}) x`);
+ const {audit,dashboard}=check.rows[0];
+ assert.equal(audit.state,dashboard.state);
+ if(audit.state==='observed'){
+   assert.equal(audit.cohortAccounts,dashboard.observedFirstTrialAccounts);
+   const sum=key=>audit.sources.reduce((n,x)=>n+x[key],0);
+   assert.equal(sum('accounts'),dashboard.observedFirstTrialAccounts);
+   assert.equal(sum('elapsed'),dashboard.elapsed);
+   assert.equal(sum('inFlight'),dashboard.inFlight);
+   assert.equal(sum('indeterminate'),dashboard.indeterminate);
+   assert.equal(sum('verifiedPaidEvidence'),dashboard.verifiedSameTrialPayment);
+   assert.equal(sum('unresolvedPayment'),dashboard.unresolvedPaymentEvidence);
+   assert.equal(sum('noObservedPayment'),dashboard.noObservedPayment);
+ } else assert.equal(audit.state,'unavailable');
  console.log('Matched signup/payment evidence: 12 synthetic accounts, nine buckets, correct partitions, receipt order and matching platform submissions.');
 } finally {await pool.end();}
