@@ -59,16 +59,39 @@ try {
  assert.equal((await row('select stage from private.growth_opportunities where organization_id=$1 and product=$2',[org.id,'caremetric-intel'])).stage,'activated');
  // Industry metadata uses a separate route and must not produce activity or email actions.
  // Use an already-created separate trial fixture below, not the linked activity fixture, so billing conversion assertions remain unchanged.
- const industryBuyer=await customer('industry');await subscription(industryBuyer,'industry',{trial:true});
+ const industryBuyer=await customer('industry');
  const industryAccount='000000000001'+run;
  await admin.query('insert into private.federated_tenants(issuer_id,external_tenant_hash,hub_tenant_id) values($1,private.support_identity_hash($2),$3)',[issuer,industryAccount,industryBuyer.id]);
  const profile={account:industryAccount,segment:'hospice',revision:1};
  const readIndustry=async()=> (await row('select private.intel_lifecycle_industry($1,null) as industry',[industryBuyer.id])).industry;
  const activityCount=async()=>Number((await row('select count(*) as n from private.customer_activity_events where organization_id in (select id from private.growth_organizations where tenant_id=$1)',[industryBuyer.id])).n);
  const emailCount=async()=>Number((await row("select count(*) as n from private.agent_actions where kind='email.send' and target_id=(select slug from hub.tenants where id=$1)",[industryBuyer.id])).n);
+ const receiptCount=async()=>Number((await row('select count(*) as n from private.intel_industry_profiles where tenant_id=$1',[industryBuyer.id])).n);
+ const rejectAdmission=async()=>{await assert.rejects(service.appIndustry('Bearer '+appKey,profile),e=>e.status===503);assert.equal(await receiptCount(),0,'Ineligible billing creates no receipt');};
+ await rejectAdmission(); // linked, no subscription
+ await subscription(industryBuyer,'industry',{trial:true});
+ const industrySub=subId('industry');
+ const otherProduct=(await row("select id from hub.products where slug='carebase'")).id;
+ const previousMode=(await row('select livemode from private.billing_settings')).livemode;
+ try {
+  await admin.query("update private.billing_subscriptions set status='canceled' where stripe_subscription_id=$1",[industrySub]);
+  await rejectAdmission();
+  await admin.query("update private.billing_subscriptions set status='trialing',product_id=$2 where stripe_subscription_id=$1",[industrySub,otherProduct]);
+  await rejectAdmission();
+  await admin.query("update private.billing_subscriptions set product_id=$2,livemode=false where stripe_subscription_id=$1",[industrySub,product]);
+  await admin.query('update private.billing_settings set livemode=true');
+  await rejectAdmission();
+  await admin.query("update private.billing_subscriptions set livemode=true where stripe_subscription_id=$1",[industrySub]);
+ } finally {
+  await admin.query('update private.billing_settings set livemode=$1',[previousMode]);
+ }
  const beforeActivity=await activityCount(),beforeEmails=await emailCount();
  assert.deepEqual(await service.appIndustry('Bearer '+appKey,profile),{accepted:true,revision:1,replay:false});
  assert.equal(await readIndustry(),'hospice');
+ await admin.query("update private.billing_subscriptions set status='canceled' where stripe_subscription_id=$1",[industrySub]);
+ await assert.rejects(service.appIndustry('Bearer '+appKey,{...profile,segment:'assisted_living',revision:2}),e=>e.status===503);
+ assert.equal(await readIndustry(),'hospice','Ineligible update preserves prior receipt');
+ await admin.query("update private.billing_subscriptions set status='trialing' where stripe_subscription_id=$1",[industrySub]);
  assert.deepEqual(await service.appIndustry('Bearer '+appKey,profile),{accepted:true,revision:1,replay:true});
  await assert.rejects(service.appIndustry('Bearer '+appKey,{...profile,segment:'home_health'}),e=>e.status===409);
  await assert.rejects(service.appIndustry('Bearer '+appKey,{...profile,email:'private@example.invalid'}),e=>e.status===400);

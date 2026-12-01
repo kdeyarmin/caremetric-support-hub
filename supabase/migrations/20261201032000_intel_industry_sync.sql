@@ -74,6 +74,8 @@ BEGIN
  JOIN private.federated_tenants t ON t.issuer_id=i.issuer_id AND t.external_tenant_hash=i.external_tenant_hash AND t.hub_tenant_id=i.tenant_id
  JOIN private.federation_issuers f ON f.id=t.issuer_id JOIN hub.products p ON p.id=f.product_id AND p.slug='caremetric-intel'
  WHERE i.tenant_id=p_tenant AND f.issuer=private.support_native_issuer('intel') AND i.segment<>'unspecified';
+ -- Nonblank unrecognized manual evidence is ambiguous, not absent.
+ IF nullif(btrim(p_manual),'') IS NOT NULL AND manual IS NULL THEN RETURN NULL; END IF;
  IF n=0 THEN RETURN manual; END IF;
  IF n<>1 OR native='general' THEN RETURN NULL; END IF;
  native_label:=replace(native,'_',' ');
@@ -172,9 +174,13 @@ revoke all on function private.agent_lifecycle_json(integer, text, text, integer
 
 -- Only advertise the additive contract after both the receiver and the private helper are installed.
 DO $$ DECLARE contract jsonb:=hub.get_backend_contract(); role_name text; BEGIN
- IF NOT has_function_privilege('hub_app_server','private.intel_industry_receive(text,jsonb)','execute') THEN RAISE EXCEPTION 'Missing industry receiver'; END IF;
+ IF (contract @> '{"api_version":4}'::jsonb) IS NOT TRUE THEN RAISE EXCEPTION 'Unexpected backend contract' USING ERRCODE='55000'; END IF;
+ IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='private.intel_industry_profiles'::regclass)
+ OR NOT has_function_privilege('hub_app_server','private.intel_industry_receive(text,jsonb)','execute')
+ OR position('require_hub_app_server' IN pg_get_functiondef('private.intel_industry_receive(text,jsonb)'::regprocedure))=0
+ THEN RAISE EXCEPTION 'Missing private industry receiver boundary' USING ERRCODE='55000'; END IF;
  FOREACH role_name IN ARRAY ARRAY['anon','authenticated','service_role','hub_app_server'] LOOP
-  IF has_table_privilege(role_name,'private.intel_industry_profiles','select,insert,update,delete') OR has_function_privilege(role_name,'private.intel_lifecycle_industry(uuid,text)','execute') THEN RAISE EXCEPTION 'Industry metadata is not private'; END IF;
+  IF has_table_privilege(role_name,'private.intel_industry_profiles','select,insert,update,delete,truncate') OR has_function_privilege(role_name,'private.intel_lifecycle_industry(uuid,text)','execute') THEN RAISE EXCEPTION 'Industry metadata is not private'; END IF;
   IF role_name<>'hub_app_server' AND has_function_privilege(role_name,'private.intel_industry_receive(text,jsonb)','execute') THEN RAISE EXCEPTION 'Industry receiver is not server-only'; END IF;
  END LOOP;
  IF NOT (contract->'features' @> '["platform.agents.intel-industry-sync.v1"]'::jsonb) THEN
