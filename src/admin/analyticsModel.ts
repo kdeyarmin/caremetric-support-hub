@@ -38,6 +38,18 @@ export function trackedSpend(data: AnalyticsData, period: "current" | "previous"
     read: read.length, expected: rows.length, complete: rows.length > 0 && read.length === rows.length && ai !== null };
 }
 
+export const intelTrialMetrics = [
+  ["trials", "Current external trials"], ["endingWithin7Days", "Trial ends within 7 days"],
+  ["cardConfirmed", "Card confirmation recorded"], ["territoryRecorded", "Territory selection recorded (lifetime)"],
+  ["firstValueRecorded", "First-value receipt since trial start"], ["firstValueUnknown", "Accounts with indeterminate trial first-value coverage"], ["activeReceipt7Days", "Activity receipt in last 7 days (includes setup)"],
+  ["canceling", "Scheduled cancellations"], ["suppressed", "Suppressed contact"],
+  ["noUsableEmail", "No usable billing email"], ["expiredTrialing", "Past-end trials still marked trialing"],
+] as const;
+export const intelTrialSegments = [
+  ["home_health", "Home health"], ["hospice", "Hospice"], ["skilled_nursing", "Skilled nursing"],
+  ["personal_care", "Personal care homes"], ["assisted_living", "Assisted living"], ["general", "General / unknown / conflicting"],
+] as const;
+
 export function analyticsCsv(data: AnalyticsData): string {
   const rows: (string | number | null)[][] = [["Section", "Scope", "Metric", "Start", "End inclusive", "Value", "Unit", "Coverage"]];
   const add = (section: string, scope: string, metric: string, start: string, end: string, value: number | null, unit: string, coverage = value === null ? "Unavailable" : "Reported") =>
@@ -73,6 +85,11 @@ export function analyticsCsv(data: AnalyticsData): string {
     add("Billing snapshot", productName(billing.product), "Trial MRR", day, day, billing.trialMrrCents === null ? null : billing.trialMrrCents / 100, "USD");
     for (const metric of ["subscriptions", "active", "trialing", "pastDue", "paused", "canceled", "canceling"] as const) add("Billing snapshot", productName(billing.product), metric, day, day, billing[metric], "count");
   }
+  const cohort = data.intelTrials;
+  if (cohort) {
+    for (const [key, label] of intelTrialMetrics) add("Current trial cohort", "CareMetric Intel", label, cohort.asOf, cohort.asOf, cohort[key], "accounts", cohort[key] === null ? "Unavailable: lifetime earliest receipt predates trial" : "Observed live snapshot; activity receipts are not exhaustive");
+    for (const [key, label] of intelTrialSegments) add("Current trial segments", "CareMetric Intel", label, cohort.asOf, cohort.asOf, cohort.segments[key], "accounts", "Observed live snapshot");
+  } else add("Current trial cohort", "CareMetric Intel", "Current external trials", data.loadedAt, data.loadedAt, null, "accounts");
   add("Budget setting", "Portfolio", "Monthly new campaign budget (not actual spend)", data.loadedAt, data.loadedAt, data.monthlyNewCampaignBudgetCents === null ? null : data.monthlyNewCampaignBudgetCents / 100, "USD");
   const cell = (v: string | number | null) => {
     const text = v === null ? "" : String(v);

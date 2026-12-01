@@ -9,7 +9,7 @@ const settingsOf = values => key => ({ 'ads.monthly_budget_cents': 90000, 'ads.m
 const googlePlan = { headlines: ['Referral sources in one place', 'Plan visits by county', 'Free county report'], descriptions: ['CareMetric Intel brings territory analysis and a marketing CRM into one place.', 'Start with the free county report.'],
   keywords: ['home health crm', 'hospice marketing', 'home health marketing software', 'referral source tracking', 'hospice referral tracking'].map(text => ({ text, match: 'PHRASE' })), negatives: ['jobs'] };
 
-function setup({ values = {}, proposedAlready = false, candidates = [], googleConfigured = false } = {}) {
+function setup({ values = {}, proposedAlready = false, candidates = [], googleConfigured = false, now = monday } = {}) {
   const store = {
     socialCampaignProposed: vi.fn(async () => proposedAlready), proposeAction: vi.fn(async input => ({ id: `a-${input.targetId}`, created: true })),
     adsConversionCandidates: vi.fn(async platform => candidates.filter(item => item.platform === platform || !item.platform)), adsConversionRecord: vi.fn(async () => true),
@@ -21,7 +21,7 @@ function setup({ values = {}, proposedAlready = false, candidates = [], googleCo
   const googleClient = { configured: googleConfigured, createSearchCampaign: vi.fn(async () => ({ campaign: 'customers/1/campaigns/5' })) };
   const team = adsTeam({ ads: () => adsConfig({}, settingsOf(values)), features: new Set([adsFeature]), googleClient });
   const handlers = team.handlers({ store, notifier, model, meta, linkedin, social: { maxDailyBudgetCents: 0 }, marketed: ['caremetric-intel'] });
-  const executors = team.executors({ meta, linkedin, social: { maxDailyBudgetCents: 0 }, notifier });
+  const executors = team.executors({ meta, linkedin, social: { maxDailyBudgetCents: 0 }, notifier, now });
   return { store, notifier, model, meta, linkedin, googleClient, handlers, executors };
 }
 
@@ -69,6 +69,14 @@ describe('approving a new campaign', () => {
     await expect(h.executors['social.campaign_create']({ id: 'a1', input: linkedinCampaign, autoApproved: true })).rejects.toMatchObject({ code: 'approval_required' });
     const lowered = setup({ values: { 'ads.monthly_budget_cents': 45000 } });
     await expect(lowered.executors['social.campaign_create']({ id: 'a1', input: linkedinCampaign })).rejects.toMatchObject({ code: 'budget_changed' });
+  });
+
+  it('refuses legacy campaign creation during the separate December flight even when November fixtures would pass', async () => {
+    const h = setup({ now: () => new Date('2026-12-01T06:00:00Z'), googleConfigured: true });
+    await expect(h.executors['social.campaign_create']({ id: 'legacy', input: linkedinCampaign })).rejects.toMatchObject({code:'december_linkedin_preflight'});
+    await expect(h.executors['social.google_campaign']({ id: 'legacy-google', input: {product:'caremetric-intel',name:'Intel search',dailyBudgetCents:3000,finalUrl:'https://www.caremetricintel.com/county-report',plan:googlePlan} })).rejects.toMatchObject({code:'budget_changed'});
+    expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
+    expect(h.googleClient.createSearchCampaign).not.toHaveBeenCalled();
   });
 
   it('emails a Google search campaign as an import file until the API is set up, and creates it paused once it is', async () => {
