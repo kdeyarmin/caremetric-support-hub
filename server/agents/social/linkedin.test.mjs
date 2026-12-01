@@ -946,6 +946,7 @@ describe('December paid video draft plan', () => {
     const input = { expectedPaidIdentity: identity, states: [{ code: 'PA', name: 'Pennsylvania' }],
       startAt: '2026-12-02T15:00:00Z', endAt: '2026-12-12T15:00:00Z' };
     let total = 600, draft = false, pageAllowed = true, scope = 'rw_ads,r_ads_reporting';
+    let groupBody, campaignBody;
     const fetchImpl = vi.fn(async (url, init = {}) => {
       const u = new URL(url), path = u.pathname, facet = u.searchParams.get('facet');
       if (path.endsWith('/adTargetingEntities')) {
@@ -958,7 +959,17 @@ describe('December paid video draft plan', () => {
       if (path.endsWith('/introspectToken')) return json({ active: true, client_id: 'ads-app', scope });
       if (path.endsWith('/adAccounts/561614589')) return json({ id: 561614589, reference: page, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
       if (path.endsWith('/adAccountUsers')) return json({ elements: [{ account, role: 'ACCOUNT_BILLING_ADMIN' }] });
+      if (path.endsWith('/adCampaignGroups') && init.method === 'POST') {
+        groupBody = JSON.parse(init.body); draft = true;
+        return json({}, 201, { 'x-restli-id': '701' });
+      }
+      if (path.endsWith('/adCampaignGroups/701')) return json({ id: 701, ...groupBody });
       if (path.endsWith('/adCampaignGroups')) return json({ elements: draft ? [{ status: 'DRAFT', name: 'partial' }] : [] });
+      if (path.endsWith('/adCampaigns') && init.method === 'POST') {
+        campaignBody = JSON.parse(init.body);
+        return json({}, 201, { 'x-restli-id': '702' });
+      }
+      if (path.endsWith('/adCampaigns/702')) return json({ id: 702, ...campaignBody });
       if (path.endsWith('/adCampaigns')) return json({ elements: [] });
       if (path.endsWith('/organizationAcls')) return json({ elements: pageAllowed ? [{ organization: page, state: 'APPROVED', role: 'ADMINISTRATOR' }] : [] });
       return json({}, 404);
@@ -982,5 +993,25 @@ describe('December paid video draft plan', () => {
     await expect(li.planPaidVideoDraft({ ...input, states: [{ code: 'NJ', name: 'New Jersey' }] })).rejects.toMatchObject({ code: 'linkedin_audience_unresolved' });
     await expect(li.planPaidVideoDraft({ ...input, endAt: '2026-12-13T15:00:00Z' })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
     expect(fetchImpl.mock.calls.filter(([, init]) => init.method === 'POST').every(([url]) => new URL(url).pathname.endsWith('/introspectToken'))).toBe(true);
+    scope = 'rw_ads,r_ads_reporting';
+    const providerWrites = () => fetchImpl.mock.calls.filter(([url, init]) => init.method === 'POST' && !new URL(url).pathname.endsWith('/introspectToken'));
+    await expect(li.createPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_video_checkpoint_required' });
+    await expect(li.createPaidVideoDraft({ ...input, checkpoint: async () => false })).rejects.toMatchObject({ code: 'linkedin_video_checkpoint_required' });
+    expect(providerWrites()).toHaveLength(0);
+    const failed = vi.fn(async event => event.stage !== 'group_created');
+    await expect(li.createPaidVideoDraft({ ...input, checkpoint: failed })).rejects.toMatchObject({ code: 'linkedin_video_checkpoint_required' });
+    expect(providerWrites()).toHaveLength(1);
+    expect(failed.mock.calls.map(([event]) => event.stage)).toEqual(['group_create_attempted', 'group_created']);
+    const acknowledged = vi.fn(async () => true);
+    await expect(li.createPaidVideoDraft({ ...input, checkpoint: acknowledged })).rejects.toMatchObject({ code: 'linkedin_inventory_unread' });
+    expect(providerWrites()).toHaveLength(1);
+    // Independent synthetic provider inventory for the fully acknowledged path.
+    draft = false; groupBody = undefined; campaignBody = undefined;
+    await expect(li.createPaidVideoDraft({ ...input, checkpoint: acknowledged })).resolves.toMatchObject({ verified: true, campaignGroupId: '701', campaignId: '702', total: 600 });
+    expect(acknowledged.mock.calls.map(([event]) => event.stage)).toEqual(['group_create_attempted', 'group_created', 'campaign_create_attempted', 'campaign_created']);
+    expect(providerWrites()).toHaveLength(3);
+    expect(groupBody).toMatchObject({ status: 'DRAFT', totalBudget: { amount: '100.00' } });
+    expect(campaignBody).toMatchObject({ status: 'DRAFT', format: 'SINGLE_VIDEO', campaignGroup: 'urn:li:sponsoredCampaignGroup:701', dailyBudget: { amount: '10.00' } });
+
   });
 });
