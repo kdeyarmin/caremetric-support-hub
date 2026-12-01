@@ -890,8 +890,9 @@ describe('paid Intel video creative readback', () => {
       link: 'https://www.caremetricintel.com/example-test-only', cta: 'SIGN_UP', title: 'Test title', message: 'Test message' };
     const creative = { id: 'urn:li:sponsoredCreative:703', account, campaign: 'urn:li:sponsoredCampaign:702',
       isTest: false, intendedStatus: 'DRAFT', isServing: false, content: { reference: post } };
-    const savedPost = { id: post, author: 'urn:li:organization:147049306', adContext: { dscAdAccount: account },
-      distribution: { feedDistribution: 'NONE' }, content: { media: { id: videoId, title: expected.title } },
+    const savedPost = { id: post, author: 'urn:li:organization:147049306', adContext: { dscAdAccount: account, dscStatus: 'ACTIVE' },
+      lifecycleState: 'PUBLISHED', visibility: 'PUBLIC',
+      distribution: { feedDistribution: 'NONE', thirdPartyDistributionChannels: [] }, content: { media: { id: videoId, title: expected.title } },
       commentary: expected.message, contentLandingPage: expected.link, contentCallToActionLabel: expected.cta };
     const fetchImpl = route([
       [/^GET \/rest\/adAccounts\/561614589\/creatives\/urn:li:sponsoredCreative:703$/, () => json(creative)],
@@ -917,6 +918,20 @@ describe('paid Intel video creative readback', () => {
     savedPost.distribution.feedDistribution = 'MAIN_FEED';
     await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
     savedPost.distribution.feedDistribution = 'NONE';
+    creative.review.status = 'APPROVED';
+    savedPost.adContext.dscStatus = 'ARCHIVED';
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    savedPost.adContext.dscStatus = 'ACTIVE';
+    savedPost.lifecycleState = 'DRAFT';
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    savedPost.lifecycleState = 'PUBLISHED';
+    savedPost.visibility = 'CONNECTIONS';
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    savedPost.visibility = 'PUBLIC';
+    savedPost.distribution.thirdPartyDistributionChannels = ['AUDIENCE_NETWORK'];
+    await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
+    savedPost.distribution.thirdPartyDistributionChannels = [];
+    await expect(li.verifyPaidVideoCreative(expected)).resolves.toMatchObject({ verified: true, serving: false });
     creative.account = 'urn:li:sponsoredAccount:5080001';
     await expect(li.verifyPaidVideoCreative(expected)).rejects.toMatchObject({ code: 'linkedin_video_creative_mismatch' });
     await expect(li.verifyPaidVideoCreative({ ...expected, link: 'https://other.example/' })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
