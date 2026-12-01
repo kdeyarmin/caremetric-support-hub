@@ -68,7 +68,8 @@ BEGIN
  THEN RAISE EXCEPTION 'Account not active' USING ERRCODE='P0002'; END IF;
  SELECT s.* INTO sub FROM private.billing_subscriptions s
  WHERE s.tenant_id=binding.hub_tenant_id AND s.product_id=(app->>'product_id')::uuid AND s.livemode
- ORDER BY s.stripe_created DESC,s.stripe_subscription_id DESC LIMIT 1;
+ -- Match the existing Owner Analytics current-trial cohort tie-breaker.
+ ORDER BY s.stripe_created DESC,s.stripe_subscription_id ASC LIMIT 1;
  IF NOT FOUND OR sub.status NOT IN ('trialing','active') OR sub.stripe_created IS NULL OR v_at<sub.stripe_created
  OR (sub.status='trialing' AND (sub.trial_start IS NULL OR sub.trial_end IS NULL OR v_at<sub.trial_start OR v_at>=sub.trial_end OR v_now>=sub.trial_end))
  THEN RAISE EXCEPTION 'Account not active' USING ERRCODE='P0002'; END IF;
@@ -111,7 +112,7 @@ LANGUAGE sql STABLE SET search_path='' AS $$
   WHERE b.live AND s.livemode
    AND NOT EXISTS (SELECT 1 FROM private.growth_organizations g WHERE g.tenant_id=s.tenant_id AND g.internal)
    AND NOT EXISTS (SELECT 1 FROM private.billing_customers c WHERE c.tenant_id=s.tenant_id AND c.livemode AND NOT c.deleted AND private.growth_internal_address(c.email))
-  ORDER BY s.tenant_id,s.stripe_created DESC,s.stripe_subscription_id DESC
+  ORDER BY s.tenant_id,s.stripe_created DESC,s.stripe_subscription_id ASC
  ), cohort AS (
   SELECT n.*, (n.trial_start IS NOT NULL AND n.trial_start<=b.as_of AND n.trial_start<n.trial_end) AS valid_window
   FROM newest n CROSS JOIN bounds b WHERE n.status='trialing' AND n.trial_end>b.as_of
