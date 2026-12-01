@@ -862,12 +862,45 @@ export function linkedinClient({
       return { verified: true, campaignGroupId: String(campaignGroupId), campaignId: String(id), audience: intelExecutiveMarketingAudience, total };
     },
 
+    // Read-only creative receipt: the creative GET points to a sponsored-only post, whose exact approved
+    // video, copy and destination must be checked separately. A DRAFT has no review yet; ACTIVE alone
+    // is not evidence of provider approval or delivery. Never use this receipt as an activation command.
+    async verifyPaidVideoCreative({ creativeId, campaignId: id, expectedPaidIdentity, videoId, link, cta, title, message }, { signal } = {}) {
+      needAds();
+      if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306') throw failure('linkedin_identity_changed');
+      let destination;
+      try { destination = new URL(link); } catch { throw failure('linkedin_invalid_request'); }
+      if (destination.protocol !== 'https:' || destination.username || destination.password ||
+        !['caremetricintel.com', 'www.caremetricintel.com'].includes(destination.hostname) ||
+        !numeric(String(creativeId ?? '')) || !numeric(String(id ?? '')) || !linkedinVideo(videoId) ||
+        !['SIGN_UP', 'LEARN_MORE'].includes(cta) || typeof title !== 'string' || !title.trim() ||
+        typeof message !== 'string' || !message.trim()) throw failure('linkedin_invalid_request');
+      const urn = `urn:li:sponsoredCreative:${creativeId}`;
+      const saved = await get(`adAccounts/${account}/creatives/${enc(urn)}`, '', { signal, auth: adsAuth });
+      if (saved.id !== urn || saved.account !== accountUrn || saved.campaign !== `urn:li:sponsoredCampaign:${id}` ||
+        saved.isTest !== false || !['DRAFT', 'ACTIVE'].includes(saved.intendedStatus) ||
+        typeof saved.isServing !== 'boolean' || !linkedinPost(saved.content?.reference)) throw failure('linkedin_video_creative_mismatch');
+      const post = await get(`posts/${enc(saved.content.reference)}`, 'viewContext=AUTHOR', { signal, auth: adsAuth });
+      if (post.id !== saved.content.reference || post.author !== paidOrg || post.adContext?.dscAdAccount !== accountUrn ||
+        post.distribution?.feedDistribution !== 'NONE' || post.content?.media?.id !== videoId ||
+        post.content?.media?.title !== title || post.commentary !== message ||
+        post.contentLandingPage !== link || post.contentCallToActionLabel !== cta) throw failure('linkedin_video_creative_mismatch');
+      const review = saved.review?.status ?? null;
+      if (saved.intendedStatus === 'DRAFT' ? (review !== null || saved.isServing) :
+        !['PENDING', 'APPROVED', 'REJECTED'].includes(review)) throw failure('linkedin_video_creative_mismatch');
+      if (saved.isServing && review !== 'APPROVED') throw failure('linkedin_video_creative_mismatch');
+      return { verified: true, creativeId: String(creativeId), postId: post.id, videoId,
+        intendedStatus: saved.intendedStatus, review, serving: saved.isServing };
+    },
+
     /** Starts a draft campaign group and campaign once the campaign's first ad is in it: the group, then the campaign. Used only for a launch the owner handed over. */
     async startCampaign({ campaignGroupId, campaignId: id, expectedPaidIdentity = null, audience = null, states = [] }, { signal } = {}) {
       needAds();
       if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? ''))) throw failure('linkedin_invalid_request');
       if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
       if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
+      // Dedicated Intel campaigns must never bypass the narrow format and audience readback by omitting audience.
+      if (dedicated && audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
       if (audience !== null) {
         if (audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
         const expected = canonicalTargeting(await intelAudienceCriteria(states, signal));
