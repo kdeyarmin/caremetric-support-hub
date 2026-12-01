@@ -856,6 +856,36 @@ export function linkedinClient({
       };
     },
 
+    // Draft-only provider mutations. Not wired to the scheduler until its durable reservation/approval
+    // and one-shot checkpoint implementation is reviewed. A checkpoint MUST persist each attempted
+    // write before it is sent and refuse replay; a false acknowledgement stops the sequence. Never
+    // retry an uncertain provider write or release its reservation without inventory reconciliation.
+    async createPaidVideoDraft({ expectedPaidIdentity, states, startAt, endAt, checkpoint }, { signal } = {}) {
+      if (typeof checkpoint !== 'function') throw failure('linkedin_video_checkpoint_required');
+      const plan = await client.planPaidVideoDraft({ expectedPaidIdentity, states, startAt, endAt }, { signal });
+      const record = async (stage, ids = {}) => {
+        if (await checkpoint({ stage, identity: expectedPaidIdentity, startAt, endAt, ...ids }) !== true) throw failure('linkedin_video_checkpoint_required');
+      };
+      await record('group_create_attempted');
+      const group = await call('POST', `adAccounts/${account}/adCampaignGroups`, { signal, auth: adsAuth, body: plan.group });
+      const groupId = bareId(group.id, /^urn:li:sponsoredCampaignGroup:/);
+      if (!groupId) throw failure('linkedin_unconfirmed');
+      await record('group_created', { campaignGroupId: groupId });
+      const savedGroup = await get(`adAccounts/${account}/adCampaignGroups/${groupId}`, '', { signal, auth: adsAuth });
+      if (String(savedGroup?.id ?? '') !== groupId || savedGroup.account !== accountUrn ||
+        savedGroup.status !== 'DRAFT' || savedGroup.name !== plan.group.name ||
+        savedGroup.runSchedule?.start !== plan.group.runSchedule.start || savedGroup.runSchedule?.end !== plan.group.runSchedule.end ||
+        savedGroup.totalBudget?.currencyCode !== 'USD' || Number(savedGroup.totalBudget?.amount) !== 100) throw failure('linkedin_video_draft_mismatch');
+      await record('campaign_create_attempted', { campaignGroupId: groupId });
+      const campaign = await call('POST', `adAccounts/${account}/adCampaigns`, { signal, auth: adsAuth, body: {
+        ...plan.campaign, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`,
+      } });
+      const id = bareId(campaign.id, /^urn:li:sponsoredCampaign:/);
+      if (!id) throw failure('linkedin_unconfirmed');
+      await record('campaign_created', { campaignGroupId: groupId, campaignId: id });
+      return client.verifyPaidVideoDraft({ campaignGroupId: groupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt }, { signal });
+    },
+
     // Read-only preflight for the single December video flight. No activation is authorized by this receipt.
     async verifyPaidVideoDraft({ campaignGroupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt }, { signal } = {}) {
       needAds();
