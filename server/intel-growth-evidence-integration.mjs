@@ -1,7 +1,6 @@
-// Disposable loopback only. Synthetic data and its staged SQL roll back.
-// A second, schema-only smoke uses the actual test login, then restores the original function.
+// Disposable loopback only. CI has applied the versioned migration; synthetic data rolls back.
+// A second smoke checks the migrated contract through the actual test login.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 const url=new URL(process.env.HUB_TEST_DATABASE_URL);
@@ -9,12 +8,9 @@ assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'54322');
 const pool=new pg.Pool({connectionString:url.href});
 const db=await pool.connect();
 const row=async(sql,params=[])=>(await db.query(sql,params)).rows[0];
-const stagedSql=await readFile(new URL('../scripts/migrations/intel_growth_evidence.sql',import.meta.url),'utf8');
-let schemaApplied=false, originalSnapshot;
 try {
- originalSnapshot=(await row("select pg_get_functiondef('private.agent_lifecycle_snapshot(integer,text,text,integer)'::regprocedure) as definition")).definition;
+ assert.equal((await row("select to_regprocedure('private.intel_growth_evidence()') is not null as installed")).installed,true,'versioned migration must be installed by CI');
  await db.query('BEGIN');
- await db.query(stagedSql);
  const p=(await row("select id from hub.products where slug='caremetric-intel'")).id;
  await db.query('update private.billing_settings set livemode=true');
  await db.query("update private.growth_lifecycle_start set started_at=now()-interval '60 days'");
@@ -53,14 +49,10 @@ try {
  await db.query('update private.billing_settings set livemode=false');
  const withheld=(await row('select private.intel_growth_evidence() as v')).v;
  assert.equal(withheld.attribution.state,'unavailable');assert.equal(withheld.conversion.state,'unavailable');
- // Remove every synthetic row and all staged DDL before testing the real login.
+ // Remove every synthetic row before testing the real login against the migrated schema.
  await db.query('ROLLBACK');
- assert.equal((await row("select to_regprocedure('private.intel_growth_evidence()') is null as absent")).absent,true);
+ assert.equal((await row('select count(*)::int as n from hub.tenants where id=$1',[tenant])).n,0);
  // The earlier disposable trial-path fixture prepares this existing login.
- // Temporarily commit only the staged DDL, with no synthetic customer data,
- // so the separately authenticated connection can see it.
- await db.query(stagedSql);
- schemaApplied=true;
  const appUrl=new URL(url.href);appUrl.username='hub_app_server';appUrl.password='ephemeral-test-only';
  const app=new pg.Pool({connectionString:appUrl.href});
  try {
@@ -79,17 +71,5 @@ try {
  } finally {await app.end();}
  console.log('Intel growth evidence: real server login, scoped snapshot, canonical tagged signup, invoice-only vs processed paid evidence, in-flight cohort and live-mode refusal passed.');
 } finally {
- try {
-   await db.query('ROLLBACK');
-   if(schemaApplied){
-     await db.query('BEGIN');
-     try {
-       await db.query(originalSnapshot);
-       await db.query('DROP FUNCTION private.intel_growth_evidence()');
-       await db.query('COMMIT');
-     } catch(error){await db.query('ROLLBACK');throw error;}
-     assert.equal((await row("select pg_get_functiondef('private.agent_lifecycle_snapshot(integer,text,text,integer)'::regprocedure) as definition")).definition,originalSnapshot);
-     assert.equal((await row("select to_regprocedure('private.intel_growth_evidence()') is null as absent")).absent,true);
-   }
- } finally {db.release();await pool.end();}
+ try {await db.query('ROLLBACK');} finally {db.release();await pool.end();}
 }
