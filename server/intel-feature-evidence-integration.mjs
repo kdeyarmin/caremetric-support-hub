@@ -9,6 +9,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
  assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'54322');
  const q=(sql,args=[])=>admin.query(sql,args);
  const row=async(sql,args=[])=> (await q(sql,args)).rows[0];
+ const tiedSub=billingSub+'z';
  const otherHash=createHash('sha256').update('synthetic-other-feature-'+run).digest('hex');
  const result=recorded=>({accepted:true,recorded});
  const receive=async(data,key=keyHash)=>(await pool.query('select private.intel_feature_evidence_receive($1,$2::jsonb) as result',[key,JSON.stringify(data)])).rows[0].result;
@@ -66,7 +67,19 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   }
   for(const role of ['anon','authenticated','service_role','hub_app_server'])
    assert.equal((await row("select has_function_privilege($1,'private.intel_feature_evidence_snapshot()','execute') as allowed",[role])).allowed,false);
+  // Equal Stripe creation times must select the same latest subscription in
+  // admission and aggregation. The lexically greater ID wins in both.
+  await q(`insert into private.billing_subscriptions(stripe_subscription_id,tenant_id,stripe_customer_id,product_id,status,collection_method,livemode,stripe_created,seen_at,trial_start,trial_end)
+   select $2,tenant_id,stripe_customer_id,product_id,'canceled',collection_method,livemode,stripe_created,clock_timestamp(),trial_start,trial_end
+   from private.billing_subscriptions where stripe_subscription_id=$1`,[billingSub,tiedSub]);
+  await reject(payload,keyHash,'P0002');
+  const tiedCanceled=await snapshot();
+  assert.equal(tiedCanceled.currentTrials,empty.currentTrials-1);
+  assert.equal(tiedCanceled.anyUnknownAccounts,tiedCanceled.currentTrials);
+  await q("update private.billing_subscriptions set status='trialing' where stripe_subscription_id=$1",[tiedSub]);
+  assert.equal((await snapshot()).currentTrials,empty.currentTrials);
   assert.deepEqual(await receive(payload),result(true));
+  await q('delete from private.billing_subscriptions where stripe_subscription_id=$1',[tiedSub]);
   assert.deepEqual(await receive(payload),result(false));
   for(const metric of ['referral_research','crm_outreach_completed'])assert.deepEqual(await receive({...payload,metric}),result(true));
   assert.equal((await row('select count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant])).n,3);
@@ -118,6 +131,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
    await q("update private.billing_settings set livemode=true");
    await q('update private.billing_app_keys set revoked_at=null where key_hash=$1',[keyHash]);
    await q('update private.billing_customers set email=$2 where stripe_customer_id=$1',[billingCustomer,initial.email]);
+   await q('delete from private.billing_subscriptions where stripe_subscription_id=$1',[tiedSub]);
    if(otherKey)await q('delete from private.billing_app_keys where key_hash=$1',[otherHash]);
   }finally{
    if(installed)await q('drop function private.intel_feature_evidence_snapshot(); drop function private.intel_feature_evidence_receive(text,jsonb); drop table private.intel_feature_evidence_days; drop table private.intel_feature_evidence_config;');
