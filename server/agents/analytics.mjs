@@ -113,6 +113,61 @@ export function intelTrialCohort(snapshot) {
   return result;
 }
 
+// Only validated aggregate fields from the existing server-scoped lifecycle read cross the owner API.
+const attributionKeys=["currentTrials","uniqueSignupMatches","unmatched","ambiguous","insufficientWindow","matchesWithRecordedTags","matchesWithoutRecordedTags","signupReceipts90d","resolvedSignupReceipts90d"];
+const conversionKeys=["observedFirstTrialAccounts","elapsed","inFlight","indeterminate","verifiedSameTrialPayment","unresolvedPaymentEvidence","noObservedPayment","elapsedVerifiedPayment","elapsedUnresolvedPayment","elapsedNoObservedPayment"];
+const aggregateCounts = (value,keys) => {
+  if (value?.state!=='observed' || !keys.every(key => count(value[key])!==null)) return null;
+  return Object.fromEntries(keys.map(key=>[key,value[key]]));
+};
+const sourceKeys=["google_click_id","meta_click_id","linkedin_click_id","multiple_click_ids","utm_only","unknown_source","no_signup_match","ambiguous_signup","incomplete_window"];
+const sourceCountKeys=["accounts","elapsed","inFlight","indeterminate","verifiedPaidEvidence","unresolvedPayment","noObservedPayment","indeterminatePayment","paidReceiptAtOrAfterSignup","paidReceiptBeforeSignup"];
+function sourcePaymentEvidence(raw,conversion) {
+  if(raw?.state!=='observed'||!conversion||count(raw.cohortAccounts)===null||
+    raw.cohortAccounts!==conversion.observedFirstTrialAccounts||!Array.isArray(raw.sources)||raw.sources.length!==sourceKeys.length)return null;
+  const rows=new Map();
+  for(const row of raw.sources){
+    if(!row||!sourceKeys.includes(row.source)||rows.has(row.source)||!sourceCountKeys.every(k=>count(row[k])!==null))return null;
+    const platform=sourceKeys.slice(0,3).includes(row.source);
+    const matched=sourceKeys.slice(0,6).includes(row.source);
+    if(row.elapsed+row.inFlight+row.indeterminate!==row.accounts||
+      row.verifiedPaidEvidence+row.unresolvedPayment+row.noObservedPayment+row.indeterminatePayment!==row.accounts||
+      row.indeterminatePayment!==row.indeterminate||
+      row.paidReceiptAtOrAfterSignup+row.paidReceiptBeforeSignup!==(matched?row.verifiedPaidEvidence:0)||
+      (platform?(count(row.signupReportedToPlatform)===null||row.signupReportedToPlatform>row.accounts):row.signupReportedToPlatform!==null))return null;
+    rows.set(row.source,{source:row.source,...Object.fromEntries(sourceCountKeys.map(k=>[k,row[k]])),signupReportedToPlatform:row.signupReportedToPlatform});
+  }
+  const sources=sourceKeys.map(key=>rows.get(key));
+  const total=key=>sources.reduce((n,row)=>n+row[key],0);
+  const mapping={accounts:'observedFirstTrialAccounts',elapsed:'elapsed',inFlight:'inFlight',indeterminate:'indeterminate',
+    verifiedPaidEvidence:'verifiedSameTrialPayment',unresolvedPayment:'unresolvedPaymentEvidence',noObservedPayment:'noObservedPayment'};
+  if(Object.entries(mapping).some(([k,v])=>total(k)!==conversion[v]))return null;
+  return {cohortAccounts:raw.cohortAccounts,sources};
+}
+export function intelGrowthEvidence(snapshot) {
+  if(snapshot?.mode!=='live') return null;
+  const raw=snapshot.intelGrowthEvidence;
+  const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():null;
+  const asOf=time(raw?.asOf), attributionSince=time(raw?.attributionSince), conversionSince=time(raw?.conversionSince);
+  if(!asOf||asOf!==time(snapshot.generatedAt))return null;
+  let attribution=aggregateCounts(raw?.attribution,attributionKeys);
+  if(!attributionSince||attributionSince>asOf||!attribution||
+    attribution.uniqueSignupMatches+attribution.unmatched+attribution.ambiguous+attribution.insufficientWindow!==attribution.currentTrials||
+    attribution.matchesWithRecordedTags+attribution.matchesWithoutRecordedTags!==attribution.uniqueSignupMatches||
+    attribution.resolvedSignupReceipts90d>attribution.signupReceipts90d)attribution=null;
+  let conversion=aggregateCounts(raw?.conversion,conversionKeys);
+  if(!conversionSince||conversionSince>asOf||!conversion||
+    conversion.elapsed+conversion.inFlight+conversion.indeterminate!==conversion.observedFirstTrialAccounts||
+    conversion.verifiedSameTrialPayment+conversion.unresolvedPaymentEvidence+conversion.noObservedPayment+conversion.indeterminate!==conversion.observedFirstTrialAccounts||
+    conversion.elapsedVerifiedPayment+conversion.elapsedUnresolvedPayment+conversion.elapsedNoObservedPayment!==conversion.elapsed||
+    conversion.elapsedVerifiedPayment>conversion.verifiedSameTrialPayment||
+    conversion.elapsedUnresolvedPayment>conversion.unresolvedPaymentEvidence||
+    conversion.elapsedNoObservedPayment>conversion.noObservedPayment)conversion=null;
+  const sourcePaymentSince=time(raw?.sourcePaymentSince);
+  const sourcePayment=sourcePaymentSince&&sourcePaymentSince===conversionSince?sourcePaymentEvidence(raw?.sourcePayment,conversion):null;
+  return attribution||conversion?{asOf,attributionSince,conversionSince,attribution,conversion,sourcePayment}:null;
+}
+
 export function analyticsDashboard({ store, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
   const cache = new Map();
   const quiet = async work => { try { return await work(); } catch { return null; } };
@@ -154,12 +209,12 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
     const googleClient = google?.();
     const channels = ['Meta', 'LinkedIn'].map(name => { const source = sources.find(s => s.name === name); return readAd(name, source?.client, Boolean(source)); });
     channels.push(readAd('Google Ads', googleClient, googleClient?.configured === true));
-    const [data, traffic, billing, search, advertising, intelTrials] = await Promise.all([
+    const [data, traffic, billing, search, advertising, intelSnapshot] = await Promise.all([
       facts(),
       visitors?.dashboardRead ? quiet(() => visitors.dashboardRead({ before: easternMidnight(previousStart), since: easternMidnight(start), until: easternMidnight(end), signal })) : null,
       quiet(async () => billingSummary(await readAccountsSnapshot(store))),
       quiet(readSearch), Promise.all(channels),
-      quiet(async () => intelTrialCohort(await store.lifecycleSnapshot({ limit: 200, product: 'caremetric-intel' }))),
+      quiet(() => store.lifecycleSnapshot({ limit: 200, product: 'caremetric-intel' })),
     ]);
     const currentBudget = count(await quiet(budget));
     return { version: 1, period, ...window, loadedAt: now().toISOString(), ...data,
@@ -167,7 +222,7 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
         const value = traffic?.products?.[product];
         return { product, metric: value?.metric ?? null, state: value?.state ?? (visitors ? 'unavailable' : 'not_configured'), current: count(value?.visitors), previous: count(value?.previous) };
       }),
-      billing, search, advertising, intelTrials, monthlyNewCampaignBudgetCents: currentBudget };
+      billing, search, advertising, intelTrials: intelTrialCohort(intelSnapshot), intelGrowth: intelGrowthEvidence(intelSnapshot), monthlyNewCampaignBudgetCents: currentBudget };
   }
   return async period => {
     const moment = now();

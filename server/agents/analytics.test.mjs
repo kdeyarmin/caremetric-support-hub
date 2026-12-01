@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { analyticsDashboard, analyticsWindow, billingSummary, intelTrialCohort } from './analytics.mjs';
+import { analyticsDashboard, analyticsWindow, billingSummary, intelTrialCohort, intelGrowthEvidence } from './analytics.mjs';
 import { agentAdmin } from './admin.mjs';
 import { websiteVisitors } from './scorecard/google-analytics.mjs';
 import { easternMidnight } from './accounts/week.mjs';
@@ -51,6 +51,62 @@ describe('current Intel trial cohort', () => {
     expect(store.lifecycleSnapshot).toHaveBeenCalledWith({limit:200, product:'caremetric-intel'});
     expect(result.intelTrials).toMatchObject({trials:1, firstValueRecorded:1});
   });
+});
+describe('Intel acquisition and payment evidence',()=>{
+ const at='2026-11-29T12:00:00.000Z';
+ const sample=()=>({mode:'live',generatedAt:at,intelGrowthEvidence:{asOf:at,attributionSince:'2026-09-01T12:00:00Z',conversionSince:'2026-11-11T12:00:00Z',
+  attribution:{"state":"observed","currentTrials":3,"uniqueSignupMatches":3,"unmatched":0,"ambiguous":0,"insufficientWindow":0,"matchesWithRecordedTags":0,"matchesWithoutRecordedTags":3,"signupReceipts90d":4,"resolvedSignupReceipts90d":4},conversion:{"state":"observed","observedFirstTrialAccounts":3,"elapsed":0,"inFlight":3,"indeterminate":0,"verifiedSameTrialPayment":0,"unresolvedPaymentEvidence":0,"noObservedPayment":3,"elapsedVerifiedPayment":0,"elapsedUnresolvedPayment":0,"elapsedNoObservedPayment":0}}});
+ it('returns only reconciled aggregate fields; no conversion failure or rate is inferred for in-flight trials',()=>{
+   const s=sample();s.intelGrowthEvidence.attribution.tenant='fixture-private';
+   const result=intelGrowthEvidence(s);
+   expect(result.attribution).toMatchObject({currentTrials:3,uniqueSignupMatches:3,matchesWithoutRecordedTags:3});
+   expect(result.conversion).toMatchObject({inFlight:3,elapsed:0,verifiedSameTrialPayment:0});
+   expect(JSON.stringify(result)).not.toContain('fixture-private');
+ });
+ it('withholds invalid, unavailable or inconsistent aggregate partitions independently',()=>{
+   const s=sample();s.intelGrowthEvidence.attribution.matchesWithoutRecordedTags=2;
+   expect(intelGrowthEvidence(s).attribution).toBeNull();
+   expect(intelGrowthEvidence(s).conversion.inFlight).toBe(3);
+   s.intelGrowthEvidence.conversion.elapsed=1;
+   expect(intelGrowthEvidence(s)).toBeNull();
+   expect(intelGrowthEvidence({...sample(),mode:'test'})).toBeNull();
+   expect(intelGrowthEvidence({mode:'live',generatedAt:at})).toBeNull();
+   expect(intelGrowthEvidence({...sample(),generatedAt:'2026-11-28T12:00:00Z'})).toBeNull();
+ });
+ it('validates all nine matched source partitions against the same payment cohort and strips raw fields',()=>{
+   const s=sample(),raw=s.intelGrowthEvidence;
+   raw.sourcePaymentSince=raw.conversionSince;
+   const keys=["google_click_id","meta_click_id","linkedin_click_id","multiple_click_ids","utm_only","unknown_source","no_signup_match","ambiguous_signup","incomplete_window"];
+   const rows=keys.map(source=>({source,accounts:source==='unknown_source'?3:0,elapsed:0,inFlight:source==='unknown_source'?3:0,indeterminate:0,verifiedPaidEvidence:0,unresolvedPayment:0,noObservedPayment:source==='unknown_source'?3:0,indeterminatePayment:0,paidReceiptAtOrAfterSignup:0,paidReceiptBeforeSignup:0,signupReportedToPlatform:keys.slice(0,3).includes(source)?0:null,rawTag:'fixture-secret'}));
+   raw.sourcePayment={state:'observed',cohortAccounts:3,sources:rows};
+   const out=intelGrowthEvidence(s);
+   expect(out.sourcePayment.sources.find(x=>x.source==='unknown_source')).toMatchObject({accounts:3,inFlight:3,signupReportedToPlatform:null});
+   expect(JSON.stringify(out)).not.toContain('fixture-secret');
+   for(const change of [
+     x=>x.sources.pop(),
+     x=>{x.sources[0].source=x.sources[1].source;},
+     x=>{x.sources[5].accounts=2;},
+     x=>{x.sources[5].signupReportedToPlatform=0;},
+     x=>{x.sources[0].signupReportedToPlatform=1;},
+     x=>{x.sources[5].paidReceiptAtOrAfterSignup=1;},
+     x=>{x.sources[5].accounts=4;x.sources[5].inFlight=4;x.sources[5].noObservedPayment=4;},
+     x=>{x.state='unavailable';},
+   ]){
+     const broken=structuredClone(s);change(broken.intelGrowthEvidence.sourcePayment);
+     expect(intelGrowthEvidence(broken).sourcePayment).toBeNull();
+     expect(intelGrowthEvidence(broken).conversion.inFlight).toBe(3);
+   }
+   const other=structuredClone(s);other.intelGrowthEvidence.sourcePaymentSince='2026-11-12T00:00:00Z';
+   expect(intelGrowthEvidence(other).sourcePayment).toBeNull();
+   expect(intelGrowthEvidence(sample()).sourcePayment).toBeNull();
+ });
+ it('returns the new optional read with the existing snapshot, without a new write',async()=>{
+   const s=sample();Object.assign(s,{accounts:[],total:0,truncated:false});
+   const store={scorecardFacts:async()=>facts(0),accountsSnapshot:async()=>emptyBilling,lifecycleSnapshot:vi.fn(async()=>s)};
+   const value=await analyticsDashboard({store,now:clock})('7');
+   expect(store.lifecycleSnapshot).toHaveBeenCalledTimes(1);
+   expect(value.intelGrowth.attribution.uniqueSignupMatches).toBe(3);
+ });
 });
 describe('owner analytics reporting', () => {
   it('uses complete Eastern calendar days, including a month with a daylight-saving transition', () => {

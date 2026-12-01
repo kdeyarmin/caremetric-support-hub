@@ -6,7 +6,7 @@ import { FinancialAnalytics } from "./FinancialAnalytics";
 import { useAdminRead } from "./useAdminRead";
 import { timeLabel } from "./readState";
 import { loadAnalytics, type AnalyticsData, type AnalyticsPeriod, type AnalyticsProduct } from "./analyticsClient";
-import { intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
+import { intelSourceLabels, intelSourceMetrics, intelAttributionMetrics, intelConversionMetrics, intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
 import "./admin.css";
 import "./analytics.css";
 
@@ -92,6 +92,19 @@ function IntelTrials({ data }: { data: AnalyticsData }) {
       <p className="analytics-note">Counts are observed milestones, not proof of missing usage or a missing card. Territory may predate the trial; activity includes setup. The trial first-value total is unavailable when any lifetime earliest receipt predates the trial, because later receipts cannot be determined from this snapshot. Past-end trials still marked trialing are reported separately from the current cohort. These stages are not a paid-conversion funnel.</p></> : <p className="analytics-note">Current trial cohort unavailable: the live lifecycle snapshot was incomplete or could not be verified. Missing evidence is not zero.</p>}
   </section>;
 }
+function IntelGrowthEvidence({ data }: { data: AnalyticsData }) {
+  const evidence=data.intelGrowth;
+  return <section className="panel analytics-section"><div className="admin-section-title"><div><h2>Intel acquisition &amp; conversion evidence</h2><p>Independent current and first-observed-trial cohorts, not a matched advertising funnel.</p></div></div>
+    <h3>Signup matching and source coverage</h3>
+    {evidence?.attribution&&evidence.attributionSince ? <><p className="analytics-note">Signup receipts {timeLabel(evidence.attributionSince)} through {timeLabel(evidence.asOf)}. Matching is limited to a fully observed 24-hour window on each side of trial start.</p><div className="analytics-grid">{intelAttributionMetrics.map(([key,label])=><Metric key={key} label={label} value={numberLabel(evidence.attribution?.[key])}/>)}</div><p className="analytics-note">A tag is browser evidence, not provider-verified paid attribution. No recorded tag means unknown, not organic. The billing audit uses the newest subscription of any status; its current-trial count may differ from lifecycle eligibility.</p></> : <p className="analytics-note">Signup attribution evidence unavailable.</p>}
+    <h3>Observed trial payment outcomes</h3>
+    {evidence?.conversion&&evidence.conversionSince ? <><p className="analytics-note">First observed trials since {timeLabel(evidence.conversionSince)}, as of {timeLabel(evidence.asOf)}.</p><div className="analytics-grid">{intelConversionMetrics.map(([key,label])=><Metric key={key} label={label} value={numberLabel(evidence.conversion?.[key])}/>)}</div><p className="analytics-note">A verified payment requires a processed paid receipt and a positive live invoice on the same trial subscription, with no competing earlier payment evidence. An elapsed trial without observed payment is not automatically lost. These are observed counts, not a conversion percentage, campaign credit, or collected-revenue total.</p></> : <p className="analytics-note">Trial payment evidence unavailable.</p>}
+    <h3>Matched signup source and payment evidence</h3>
+    {evidence?.sourcePayment&&evidence.conversionSince ? <><p className="analytics-note">Same {numberLabel(evidence.sourcePayment.cohortAccounts)} first-observed trial accounts, from {timeLabel(evidence.conversionSince)} through {timeLabel(evidence.asOf)}. Each account belongs to exactly one source category.</p>
+      <div className="analytics-table-wrap"><table className="analytics-table"><thead><tr><th scope="col">Signup source evidence</th>{intelSourceMetrics.map(([key,label])=><th key={key} scope="col">{label}</th>)}</tr></thead><tbody>{evidence.sourcePayment.sources.map(row=><tr key={row.source}><th scope="row">{intelSourceLabels[row.source]}</th>{intelSourceMetrics.map(([key])=><td key={key}>{row[key]===null?"Not applicable":numberLabel(row[key])}</td>)}</tr>)}</tbody></table></div>
+      <p className="analytics-note">Browser tags and sent signup uploads are not provider-confirmed paid attribution. A payment before signup evidence is not credited to that signup. Unknown and incomplete sources remain unassigned. In-flight trials are not failed conversions. Advertising spend above uses an independent period; this table does not calculate campaign ROI or cost per acquired customer.</p></> : <p className="analytics-note">Matched signup source and payment evidence unavailable. No channel credit can be inferred.</p>}
+  </section>;
+}
 function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }) {
   return <>
     <div className="analytics-period-note"><strong>{dateRange(data.start, data.end)}</strong><span>Compared with {dateRange(data.previousStart, data.start)} · Eastern time · completed days only</span><small>Loaded {timeLabel(data.loadedAt)}. Results may be cached for one minute.</small>{data.fallback && <small>There are no completed days in this month yet; showing last month instead.</small>}</div>
@@ -99,7 +112,7 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
       {acquisition.map(key => { const current = metricTotal(data.current, key, scope), previous = metricTotal(data.previous, key, scope); return <Metric key={key} label={metricLabels[key]} value={numberLabel(current)} current={current} previous={previous} />; })}
       {data.visitors.filter(row => scope === "all" || row.product === scope).map(row => <Metric key={row.product} label={productName(row.product) + (row.metric === "anonymous_sessions" ? " sessions" : row.metric === "active_users" ? " active users" : " website traffic")} value={numberLabel(row.current)} current={row.current} previous={row.previous} detail={stateLabel(row.state)} />)}
     </div><Comparison data={data} fields={acquisition} scope={scope} /><p className="analytics-note">Website forms, verified product trials, first-value events and verified paid events are independent counts. Verified lifecycle data before measurement began is unavailable, never zero. Test lead forms are excluded.</p></section>
-    {scope !== "carebase" && <IntelTrials data={data} />}
+    {scope !== "carebase" && <><IntelTrials data={data} /><IntelGrowthEvidence data={data} /></>}
     <Trend data={data} scope={scope} />
     <Traffic data={data} scope={scope} />
     <Advertising data={data} />

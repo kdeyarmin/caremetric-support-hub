@@ -4,9 +4,9 @@ import { lifecycleExecutor } from './executor.mjs';
 const now = new Date('2026-12-01T12:00:00Z');
 const fact = (over={}) => ({tenant:'synthetic-onboarding',tenantName:'Synthetic organization',product:'caremetric-intel',productName:'CareMetric Intel',industry:'Hospice',status:'trialing',trialStart:'2026-11-30T12:00:00Z',trialEnd:'2026-12-30T12:00:00Z',hasEmail:true,suppressed:false,cancelling:false,emails:{}, ...over});
 const opts={postalAddress:'100 Example Street',unsubscribeUrl:'https://example.invalid/unsubscribe/123'};
-const fixture = (facts, claim='ready')=>{
+const fixture = (facts, claim='ready', asOf=now)=>{
   const mail={configured:true,send:vi.fn(async()=>({delivery:'sent',id:'synthetic'}))};
-  const store={lifecycleSnapshot:vi.fn(async()=>({accounts:facts,mode:'live',generatedAt:now.toISOString()})),lifecycleBeginSend:vi.fn(async ({unsubscribeHash})=>unsubscribeHash?{state:claim,to:'synthetic@example.invalid'}:{state:'unrecorded'}),lifecycleFinishSend:vi.fn(async()=>true)};
+  const store={lifecycleSnapshot:vi.fn(async()=>({accounts:facts,mode:'live',generatedAt:asOf.toISOString()})),lifecycleBeginSend:vi.fn(async ({unsubscribeHash})=>unsubscribeHash?{state:claim,to:'synthetic@example.invalid'}:{state:'unrecorded'}),lifecycleFinishSend:vi.fn(async()=>true)};
   return {store,mail,send:lifecycleExecutor({store,trialPath:true,lifecycle:{mail,postalAddress:opts.postalAddress,publicOrigin:'https://example.invalid'}})};
 };
 const execute=input=>({id:'synthetic-action',execution:1,input});
@@ -50,6 +50,29 @@ describe('industry-aware lifecycle integration',()=>{
     const f=fixture([fact({trialEnd:'2026-12-01T11:59:59Z'})]);
     await expect(f.send(execute(lifecycleInput(fact(),'welcome')))).rejects.toMatchObject({code:'no_longer_applies'});
     expect(f.mail.send).not.toHaveBeenCalled();
+  });
+  it('revalidates delayed card reminders against the December 23–24 UTC expiry windows before reserving a send',async()=>{
+    for(const date of ['2026-12-23T12:00:00Z','2026-12-24T12:00:00Z']){
+      const end=Date.parse(date);
+      const day=86_400_000;
+      const current=fact({trialStart:new Date(end-30*day).toISOString(),trialEnd:date,cardConfirmedAt:null});
+      const input=lifecycleInput(current,'card_reminder');
+      for(const left of [7,6,1.0001]){
+        const asOf=new Date(end-left*day);
+        const f=fixture([current],'ready',asOf);
+        expect(planEmails([current],asOf,{trialPath:true}).candidates[0]?.template).toBe('card_reminder');
+        expect(await f.send(execute(input))).toMatchObject({outcome:'sent',template:'card_reminder'});
+        expect(f.mail.send).toHaveBeenCalledTimes(1);
+      }
+      // Extended trial, delayed approval at the last-day boundary, stale trialing
+      // status after expiry, missing/invalid dates, and card/cancellation changes.
+      for(const [over,left] of [[{trialEnd:new Date(end+8*day).toISOString()},6],[{},7.0001],[{},1],[{},0],[{},-1],[{trialEnd:null},6],[{trialEnd:'invalid'},6],[{cardConfirmedAt:new Date(end-7*day).toISOString()},6],[{cancelling:true},6],[{status:'active'},6]]){
+        const f=fixture([{...current,...over}],'ready',new Date(end-left*day));
+        await expect(f.send(execute(input))).rejects.toMatchObject({code:'no_longer_applies'});
+        expect(f.mail.send).not.toHaveBeenCalled();
+        expect(f.store.lifecycleBeginSend).toHaveBeenCalledTimes(1);
+      }
+    }
   });
   it('preserves database permission and frequency refusals',async()=>{
     for(const state of ['suppressed','no_address','auto_send_off','daily_limit','frequency_limited']){
