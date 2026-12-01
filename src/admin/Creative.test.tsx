@@ -179,11 +179,11 @@ describe("the Creative screen", () => {
     expect(reels.checked && linkedin.checked).toBe(true);
     expect((within(panel).getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("caremetric intel commercial 9x16");
     fireEvent.click(within(panel).getByRole("button", { name: "Add to the library" }));
-    expect(await within(panel).findByRole("alert")).toHaveTextContent("Choose the intended Intel video audience.");
+    expect((await within(panel).findByRole("alert")).textContent).toContain("Choose the intended Intel video audience.");
     expect(client.uploadVideo).not.toHaveBeenCalled();
     fireEvent.change(within(panel).getByLabelText("Intended audience"), { target: { value: "all_markets" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Add to the library" }));
-    expect(await within(panel).findByRole("alert")).toHaveTextContent("Confirm that the video shows no patient, resident or personal information.");
+    expect((await within(panel).findByRole("alert")).textContent).toContain("Confirm that the video shows no patient, resident or personal information.");
     expect(client.uploadVideo).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("checkbox", { name: /shows no patient, resident or personal information/ }));
     client.uploadVideo.mockRejectedValueOnce(new TeamApiError(503, "Upload interrupted.")).mockRejectedValueOnce(new TeamApiError(503, "Upload interrupted."));
