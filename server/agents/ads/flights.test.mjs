@@ -155,11 +155,25 @@ describe('December-only LinkedIn test', () => {
     h.creative.approved.mockImplementation(async ({ platform }) => [asset(platform)]);
     return h;
   };
-  it('plans only the approved Pennsylvania LinkedIn flight even on December 1', async () => {
+  it('holds the December flight even when static creative, targeting, budget and readiness were previously approved', async () => {
     const h = make();
-    await h.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
-    expect(h.store.proposeAction.mock.calls.map(([item]) => [item.targetId, item.input.dailyBudgetCents, item.input.flightDays, item.input.linkedinAudience])).toEqual([['linkedin:caremetric-intel:2026-12', 1000, 10, 'pa-healthcare-executive-marketing-v1']]);
-    expect(h.store.proposeAction.mock.calls[0][0].preview).toContain('Marketing or Business Development');
+    const result = await h.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
+    expect(result.result).toMatchObject({ skipped: 'december_linkedin_video_required', linkedinReadiness: { ready: true } });
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(h.store.adsLaunchReserve).not.toHaveBeenCalled();
+    expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
+    expect(h.meta.createCampaign).not.toHaveBeenCalled();
+    expect(h.googleClient.createSearchCampaign).not.toHaveBeenCalled();
+  });
+  it('blocks an already automatically approved December static proposal before reservation or provider writes', async () => {
+    const h = make();
+    const input = { product: 'caremetric-intel', platform: 'linkedin', name: 'Test', dailyBudgetCents: 1000, flightDays: 10,
+      linkedinPaidIdentity: '561614589:147049306', linkedinAudience: 'pa-healthcare-executive-marketing-v1',
+      firstAd: { creativeAssetId: metaAsset, imageUrl: 'https://help.caremetric.ai/api/creative/a/' + token + '.png' } };
+    await expect(h.executors['social.campaign_create']({ id: 'obsolete', autoApproved: true, targetId: 'linkedin:caremetric-intel:2026-12', input })).rejects.toMatchObject({ code: 'december_linkedin_video_required' });
+    expect(h.store.adsLaunchReserve).not.toHaveBeenCalled();
+    expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
+    expect(h.linkedin.startCampaign).not.toHaveBeenCalled();
   });
   it('never falls back when readiness, inventory, approval, creative or history blocks the flight', async () => {
     for (const extra of [{}, { history: [{ status: 'failed', flight: true }] }, { handover: false }]) {
