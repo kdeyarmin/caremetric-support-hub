@@ -1,4 +1,4 @@
--- STAGED DECLARATION ONLY. Apply after the reviewed receiver schema is installed
+-- Guarded declaration. Apply after the reviewed receiver schema is installed
 -- and verified, before the matching application release. The native sender
 -- remains disabled until its own reviewed migration and rollout are verified.
 -- No role, customer, billing, delivery, or tracking-permission changes.

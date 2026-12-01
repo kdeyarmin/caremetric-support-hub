@@ -1,5 +1,5 @@
--- Staged SQL for disposable review only. Not a production migration.
--- The contract is deliberately not advertised until the receiver and native producers are verified.
+-- Reviewed receiver-first schema. Native capture stays disabled behind its own rollout gates.
+-- The separate guarded contract migration advertises this receiver only after verification.
 CREATE TABLE private.intel_feature_evidence_config (
  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
  installed_at timestamptz NOT NULL DEFAULT date_trunc('milliseconds',clock_timestamp())

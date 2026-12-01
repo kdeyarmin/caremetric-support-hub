@@ -1,10 +1,16 @@
-// Staged DDL and synthetic evidence use the existing disposable PostgreSQL fixture
+// Migrated DDL and synthetic evidence use the existing disposable PostgreSQL fixture
 // and its actual hub_app_server login. Do not impersonate session_user via SET ROLE
 // or SET SESSION AUTHORIZATION: hosted-compatible postgres need not be a superuser.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { intelFeatureEvidence } from './agents/analytics.mjs';
+async function featureMigration(name){
+ const directory=new URL('../supabase/migrations/',import.meta.url);
+ const files=(await readdir(directory)).filter(file=>file.endsWith(`_${name}.sql`));
+ assert.equal(files.length,1,`one canonical ${name} migration`);
+ return readFile(new URL(files[0],directory),'utf8');
+}
 export async function testIntelFeatureEvidence({admin,pool,tenant,account,billingCustomer,billingSub,keyHash,otherProduct,run}){
  const url=new URL(process.env.HUB_TEST_DATABASE_URL);
  assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'54322');
@@ -34,35 +40,36 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
  const initial=await row('select email from private.billing_customers where stripe_customer_id=$1',[billingCustomer]);
  assert.ok(initial);
  assert.equal((await pool.query('select session_user as login')).rows[0].login,'hub_app_server');
- assert.deepEqual(await row(`select to_regclass('private.intel_feature_evidence_days') is null as days_absent,
- to_regclass('private.intel_feature_evidence_config') is null as config_absent,
- to_regprocedure('private.intel_feature_evidence_receive(text,jsonb)') is null as fn_absent`),{days_absent:true,config_absent:true,fn_absent:true});
+ assert.deepEqual(await row(`select to_regclass('private.intel_feature_evidence_days') is not null as days_installed,
+ to_regclass('private.intel_feature_evidence_config') is not null as config_installed,
+ to_regprocedure('private.intel_feature_evidence_receive(text,jsonb)') is not null as fn_installed`),
+ {days_installed:true,config_installed:true,fn_installed:true},'versioned migrations must install the receiver before application startup');
  const wrapperSignature='private.agent_lifecycle_snapshot(integer,text,text,integer)';
  const wrapperDefinition=async()=> (await row('select pg_get_functiondef($1::regprocedure) as v',[wrapperSignature])).v;
  const priorWrapper=await wrapperDefinition();
  const contractDefinition=async()=> (await row("select pg_get_functiondef('hub.get_backend_contract()'::regprocedure) as v")).v;
  const readContract=async()=> (await row('select hub.get_backend_contract() as v')).v;
  const priorContract=await readContract(),priorContractDefinition=await contractDefinition();
- const contractGate=await readFile(new URL('../scripts/migrations/intel_feature_evidence_contract.sql',import.meta.url),'utf8');
+ const contractGate=await featureMigration('intel_feature_evidence_contract');
  const feature='platform.agents.intel-feature-evidence.v1';
- assert.equal(priorContract.features.includes(feature),false);
+ assert.equal(priorContract.features.includes(feature),true,'versioned contract migration must advertise the installed receiver');
  const rejectGate=async()=>{
   await assert.rejects(q(contractGate),e=>e.code==='55000');
   assert.deepEqual(await readContract(),priorContract,'failed declaration must preserve metadata');
  };
- await rejectGate();
  const readOwner=async(args=[200,null,'caremetric-intel',0])=>(await pool.query(
   'select private.agent_lifecycle_snapshot($1::integer,$2::text,$3::text,$4::integer) as v',args)).rows[0].v;
  const priorOwner=await readOwner();
  assert.ok(Object.hasOwn(priorOwner,'intelGrowthEvidence'),'must preserve existing attribution snapshot');
- assert.equal(Object.hasOwn(priorOwner,'intelFeatureEvidence'),false,'staged integration must start uninstalled');
- assert.equal(intelFeatureEvidence(priorOwner),null,'uninstalled receiver must not fabricate zero usage');
- let installed=false,otherKey=false;
+ assert.equal(Object.hasOwn(priorOwner,'intelFeatureEvidence'),true,'actual application login must read the migrated aggregate');
+ assert.ok(intelFeatureEvidence(priorOwner),'installed receiver must expose valid coverage-aware evidence');
+ const installedAt=(await row('select installed_at from private.intel_feature_evidence_config where singleton')).installed_at;
+ const featureLine="    snapshot:=snapshot || jsonb_build_object('intelFeatureEvidence',private.intel_feature_evidence_snapshot());\n";
+ const legacyWrapper=priorWrapper.replace(featureLine,'');
+ assert.notEqual(legacyWrapper,priorWrapper,'derive the legacy wrapper without changing its existing guard or growth evidence');
+ let otherKey=false;
  try{
-  // Apply only in isolated CI; commit so the separate real login can see it.
-  await q(await readFile(new URL('../scripts/migrations/intel_feature_evidence.sql',import.meta.url),'utf8'));
-  installed=true;
-  assert.equal((await row("select hub.get_backend_contract()->'features' ? 'platform.agents.intel-feature-evidence.v1' as advertised")).advertised,false);
+  assert.equal((await row("select hub.get_backend_contract()->'features' ? 'platform.agents.intel-feature-evidence.v1' as advertised")).advertised,true);
   for(const role of ['anon','authenticated','service_role','hub_app_server']){
    for(const table of ['private.intel_feature_evidence_days','private.intel_feature_evidence_config']){
     assert.equal((await row("select has_table_privilege($1,$2,'select,insert,update,delete,truncate') as allowed",[role,table])).allowed,false);
@@ -73,7 +80,13 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   // public function execution must prevent feature advertisement. Restore each
   // synthetic permission change before continuing to the valid declaration.
   const integratedWrapper=await wrapperDefinition();
-  try{await q(priorWrapper);await rejectGate();}finally{await q(integratedWrapper);}
+  try{
+   await q(legacyWrapper);
+   const legacyOwner=await readOwner();
+   assert.equal(Object.hasOwn(legacyOwner,'intelFeatureEvidence'),false);
+   assert.equal(intelFeatureEvidence(legacyOwner),null,'legacy rollback must withhold unavailable evidence');
+   await rejectGate();
+  }finally{await q(integratedWrapper);}
   try{await q('grant select(utc_day) on private.intel_feature_evidence_days to hub_app_server');await rejectGate();}
   finally{await q('revoke select(utc_day) on private.intel_feature_evidence_days from hub_app_server');}
   try{await q('grant execute on function private.intel_feature_evidence_snapshot() to authenticated');await rejectGate();}
@@ -81,7 +94,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   try{await q('alter table private.intel_feature_evidence_config disable row level security');await rejectGate();}
   finally{await q('alter table private.intel_feature_evidence_config enable row level security');}
   await q(contractGate);
-  const expectedContract={...priorContract,features:[...priorContract.features,feature]};
+  const expectedContract=priorContract;
   assert.deepEqual(await readContract(),expectedContract);
   await q(contractGate);
   assert.deepEqual(await readContract(),expectedContract,'declaration replay must not duplicate features');
@@ -223,7 +236,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   // This is the existing disposable industry fixture, at the end of its tests.
   await q('delete from private.federated_tenants where hub_tenant_id=$1',[tenant]);
   assert.equal((await row('select count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant])).n,0);
-  console.log('Staged feature evidence: actual server login, grants, live admission, strict payload, retries, lifecycle isolation and binding cleanup passed.');
+  console.log('Migrated feature evidence: actual server login, grants, live admission, strict payload, retries, lifecycle isolation and binding cleanup passed.');
  }finally{
   try{
    await q("update private.billing_subscriptions set livemode=true,status='trialing' where stripe_subscription_id=$1",[billingSub]);
@@ -234,16 +247,14 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
    await q('delete from private.growth_billing_outbox where tenant_id=$1 and subscription_id=$2',[tenant,tiedSub]);
    if(otherKey)await q('delete from private.billing_app_keys where key_hash=$1',[otherHash]);
   }finally{
-   if(installed){
     await q(priorContractDefinition);
     assert.deepEqual(await readContract(),priorContract,'restore exact previous feature metadata');
     await q(priorWrapper);
     assert.equal(await wrapperDefinition(),priorWrapper,'restore the exact prior wrapper before fixture teardown');
     const restoredOwner=await readOwner();
-    assert.equal(Object.hasOwn(restoredOwner,'intelFeatureEvidence'),false);
-    assert.equal(intelFeatureEvidence(restoredOwner),null,'rollback must restore unavailable dashboard evidence');
-    await q('drop function private.intel_feature_evidence_snapshot(); drop function private.intel_feature_evidence_receive(text,jsonb); drop table private.intel_feature_evidence_days; drop table private.intel_feature_evidence_config;');
-   }
+    assert.equal(Object.hasOwn(restoredOwner,'intelFeatureEvidence'),true);
+    assert.ok(intelFeatureEvidence(restoredOwner),'fixture teardown must preserve the installed receiver');
+    assert.deepEqual((await row('select installed_at from private.intel_feature_evidence_config where singleton')).installed_at,installedAt,'repeated fixtures must preserve the original installation watermark');
   }
  }
 }
