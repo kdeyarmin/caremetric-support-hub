@@ -938,3 +938,49 @@ describe('paid Intel video creative readback', () => {
     expect(fetchImpl.mock.calls.every(([, init]) => (init.method ?? 'GET') === 'GET')).toBe(true);
   });
 });
+
+describe('December paid video draft plan', () => {
+  it('constructs only the approved video budget and audience after positive provider evidence, without campaign writes', async () => {
+    const identity = '561614589:147049306', account = 'urn:li:sponsoredAccount:561614589';
+    const page = 'urn:li:organization:147049306';
+    const input = { expectedPaidIdentity: identity, states: [{ code: 'PA', name: 'Pennsylvania' }],
+      startAt: '2026-12-02T15:00:00Z', endAt: '2026-12-12T15:00:00Z' };
+    let total = 600, draft = false, pageAllowed = true, scope = 'rw_ads,r_ads_reporting';
+    const fetchImpl = vi.fn(async (url, init = {}) => {
+      const u = new URL(url), path = u.pathname, facet = u.searchParams.get('facet');
+      if (path.endsWith('/adTargetingEntities')) {
+        if (facet.endsWith(':locations')) return json({ elements: [{ name: 'Pennsylvania, United States', urn: 'urn:li:geo:101689' }] });
+        const seniority = facet.endsWith(':seniorities');
+        return json({ elements: (seniority ? ['Director', 'VP', 'CXO', 'Partner', 'Owner'] : ['Marketing', 'Business Development'])
+          .map((name, i) => ({ name, facetUrn: facet, urn: 'urn:li:' + (seniority ? 'seniority' : 'function') + ':' + (i + 20) })) });
+      }
+      if (path.endsWith('/audienceCounts')) return json({ elements: [{ total }] });
+      if (path.endsWith('/introspectToken')) return json({ active: true, client_id: 'ads-app', scope });
+      if (path.endsWith('/adAccounts/561614589')) return json({ id: 561614589, reference: page, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
+      if (path.endsWith('/adAccountUsers')) return json({ elements: [{ account, role: 'ACCOUNT_BILLING_ADMIN' }] });
+      if (path.endsWith('/adCampaignGroups')) return json({ elements: draft ? [{ status: 'DRAFT', name: 'partial' }] : [] });
+      if (path.endsWith('/adCampaigns')) return json({ elements: [] });
+      if (path.endsWith('/organizationAcls')) return json({ elements: pageAllowed ? [{ organization: page, state: 'APPROVED', role: 'ADMINISTRATOR' }] : [] });
+      return json({}, 404);
+    });
+    const li = client(fetchImpl, { paidIdentity: identity, adsClientId: 'ads-app', adsClientSecret: 'synthetic-secret' });
+    const plan = await li.planPaidVideoDraft(input);
+    expect(plan).toMatchObject({ audience: 'pa-healthcare-executive-marketing-v1', total: 600,
+      group: { account, name: 'CareMetric Intel 2026-12 video', status: 'DRAFT', totalBudget: { amount: '100.00', currencyCode: 'USD' } },
+      campaign: { account, associatedEntity: page, status: 'DRAFT', format: 'SINGLE_VIDEO', dailyBudget: { amount: '10.00', currencyCode: 'USD' },
+        audienceExpansionEnabled: false, offsiteDeliveryEnabled: false } });
+    expect(plan.campaign.targetingCriteria.include.and[3].or).toEqual({ 'urn:li:adTargetingFacet:seniorities': [20,21,22,23,24].map(id => 'urn:li:seniority:' + id),
+      'urn:li:adTargetingFacet:jobFunctions': ['urn:li:function:20','urn:li:function:21'] });
+    draft = true;
+    await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_inventory_unread' });
+    draft = false; pageAllowed = false;
+    await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_paid_video_page_role_required' });
+    pageAllowed = true; total = 299;
+    await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_audience_too_small_or_unverified' });
+    total = 600; scope = 'r_ads,r_ads_reporting';
+    await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_missing_scopes' });
+    await expect(li.planPaidVideoDraft({ ...input, states: [{ code: 'NJ', name: 'New Jersey' }] })).rejects.toMatchObject({ code: 'linkedin_audience_unresolved' });
+    await expect(li.planPaidVideoDraft({ ...input, endAt: '2026-12-13T15:00:00Z' })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
+    expect(fetchImpl.mock.calls.filter(([, init]) => init.method === 'POST').every(([url]) => new URL(url).pathname.endsWith('/introspectToken'))).toBe(true);
+  });
+});
