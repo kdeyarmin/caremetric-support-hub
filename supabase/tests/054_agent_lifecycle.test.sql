@@ -1,5 +1,5 @@
 begin;
-select plan(49);
+select plan(50);
 
 create temporary table lifecycle_operations(signature text primary key) on commit drop;
 insert into lifecycle_operations values
@@ -211,6 +211,8 @@ select is((select array_agg(k order by k) from lifecycle_rows, jsonb_object_keys
   -- The trial path's facts (20261117230000_trial_path.sql): activeAt, cardConfirmedAt, countyChosen and firstValueAt.
   array['activeAt', 'cancelling', 'cardConfirmedAt', 'countyChosen', 'created', 'emails', 'firstPaidAt', 'firstValueAt', 'hasEmail', 'hasUsage', 'industry', 'openUrgentCases', 'product', 'productName', 'status', 'suppressed', 'tenant', 'tenantName', 'trialEnd', 'trialStart'],
   'Each row has exactly the whitelisted facts');
+select is((select a -> 'industry' from lifecycle_rows where tenant = 'lifecycle-alpha'), 'null'::jsonb,
+  'A non-Intel snapshot row exposes only a null industry');
 select ok((select j::text !~ '(canary\.|Canary|example\.test|requester@|A subject that must not travel|(cus|sub|in)_lc)' from lifecycle_snap),
   'No address, contact name, case subject or Stripe identifier is anywhere in the facts');
 select is((select jsonb_build_object('hasEmail', a -> 'hasEmail', 'suppressed', a -> 'suppressed', 'emails', a -> 'emails', 'status', a -> 'status', 'productName', a -> 'productName')
