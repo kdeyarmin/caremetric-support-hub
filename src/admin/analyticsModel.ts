@@ -63,6 +63,8 @@ export const intelConversionMetrics = [
   ["elapsedVerifiedPayment","Elapsed trials with verified payment"], ["elapsedUnresolvedPayment","Elapsed trials with unresolved payment evidence"],
   ["elapsedNoObservedPayment","Elapsed trials without observed payment evidence"],
 ] as const;
+export const intelSourceLabels = {"google_click_id":"Google browser click ID","meta_click_id":"Meta browser click ID","linkedin_click_id":"LinkedIn browser click ID","multiple_click_ids":"Multiple click IDs","utm_only":"UTM tags only","unknown_source":"Unknown source (no tags)","no_signup_match":"No signup match","ambiguous_signup":"Ambiguous signup","incomplete_window":"Incomplete matching window"} as const;
+export const intelSourceMetrics = [["accounts","Accounts"],["elapsed","Trial window elapsed"],["inFlight","Trial window still open"],["indeterminate","Indeterminate trial window"],["verifiedPaidEvidence","Verified same-trial payment"],["unresolvedPayment","Unresolved payment evidence"],["noObservedPayment","No observed payment evidence"],["indeterminatePayment","Indeterminate payment"],["paidReceiptAtOrAfterSignup","Paid receipt at or after signup"],["paidReceiptBeforeSignup","Paid receipt before signup"],["signupReportedToPlatform","Signup upload recorded as sent"]] as const;
 export function analyticsCsv(data: AnalyticsData): string {
   const rows: (string | number | null)[][] = [["Section", "Scope", "Metric", "Start", "End inclusive", "Value", "Unit", "Coverage"]];
   const add = (section: string, scope: string, metric: string, start: string, end: string, value: number | null, unit: string, coverage = value === null ? "Unavailable" : "Reported") =>
@@ -108,6 +110,8 @@ export function analyticsCsv(data: AnalyticsData): string {
   else add("Intel attribution evidence","CareMetric Intel","Signup match coverage",data.loadedAt,data.loadedAt,null,"accounts");
   if(growth?.conversion&&growth.conversionSince) for(const [key,label] of intelConversionMetrics) add("Intel conversion evidence","CareMetric Intel",label,growth.conversionSince,growth.asOf,growth.conversion[key],"accounts","Observed same-subscription payment evidence, not conversion rate");
   else add("Intel conversion evidence","CareMetric Intel","First observed trial cohort",data.loadedAt,data.loadedAt,null,"accounts");
+  if(growth?.sourcePayment&&growth.conversionSince) for(const row of growth.sourcePayment.sources) for(const [key,label] of intelSourceMetrics) add("Intel matched source and payment evidence","CareMetric Intel",intelSourceLabels[row.source]+" / "+label,growth.conversionSince,growth.asOf,row[key],"accounts",row[key]===null?"Not applicable":"Observed signup source and payment evidence; no provider-attributed paid conversion");
+  else add("Intel matched source and payment evidence","CareMetric Intel","Matched source cohort",data.loadedAt,data.loadedAt,null,"accounts");
   add("Budget setting", "Portfolio", "Monthly new campaign budget (not actual spend)", data.loadedAt, data.loadedAt, data.monthlyNewCampaignBudgetCents === null ? null : data.monthlyNewCampaignBudgetCents / 100, "USD");
   const cell = (v: string | number | null) => {
     const text = v === null ? "" : String(v);

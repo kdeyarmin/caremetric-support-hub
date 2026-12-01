@@ -1,0 +1,66 @@
+// Disposable migrated-schema test; all temporary schema work rolls back. No production connections.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import pg from 'pg';
+const url=new URL(process.env.HUB_TEST_DATABASE_URL);
+assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'54322');
+const audit=(await readFile(new URL('../scripts/audit-intel-source-payment-evidence.sql',import.meta.url),'utf8')).trim().replace(/;$/,'');
+const original=await readFile(new URL('../supabase/migrations/20261201065558_intel_growth_evidence.sql',import.meta.url),'utf8');
+const start=original.indexOf('CREATE FUNCTION private.intel_growth_evidence()');
+const end=original.indexOf('\n$$;',start);
+assert.ok(start>=0&&end>start);
+const priorSql=original.slice(start,end+4).replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION');
+const pool=new pg.Pool({connectionString:url.href});const db=await pool.connect();
+const row=async (query,params=[])=>(await db.query(query,params)).rows[0];
+try {
+ await db.query('BEGIN');
+ // A comparison of two unavailable responses is not evidence of the migrated SQL.
+ // Exercise the exact installed function using real rollback-only billing and lead tables.
+ await db.query('update private.billing_settings set livemode=true');
+ await db.query("update private.growth_lifecycle_start set started_at=now()-interval '60 days'");
+ const p=(await row("select id from hub.products where slug='caremetric-intel'")).id;
+ const baseline=(await row('select private.intel_growth_evidence() as v')).v;
+ assert.equal(baseline.sourcePayment.state,'observed');
+ const tenant=randomUUID(),suffix=tenant.replaceAll('-','').slice(0,12);
+ const stripe='cus_source'+suffix,sub='sub_source'+suffix;
+ const native=String(1000000000+Math.floor(Math.random()*1000000000));
+ const email='fixture-'+suffix+'@agency.example.org';
+ await db.query('insert into hub.tenants(id,slug,name) values($1,$2,$3)',[tenant,'source-evidence-'+suffix,'Synthetic source evidence']);
+ await db.query('insert into private.billing_customers(tenant_id,stripe_customer_id,email,livemode,seen_at) values($1,$2,$3,true,now())',[tenant,stripe,email]);
+ await db.query("insert into private.billing_subscriptions(stripe_subscription_id,tenant_id,stripe_customer_id,product_id,status,collection_method,livemode,stripe_created,seen_at,trial_start,trial_end) values($1,$2,$3,$4,'trialing','charge_automatically',true,now()-interval '3 days',now(),now()-interval '3 days',now()+interval '27 days')",[sub,tenant,stripe,p]);
+ await db.query("insert into private.federated_tenants(issuer_id,external_tenant_hash,hub_tenant_id) values(private.billing_issuer($1),private.support_identity_hash(lpad(to_hex($2::bigint),24,'0')),$3)",[p,native,tenant]);
+ await db.query("insert into private.leads(source,kind,external_id,occurred_at,contact_email,product_id,utm_medium) values('intel','trial_signup',$1,now()-interval '3 days',$2,$3,'cpc')",[native,email,p]);
+ await db.query("insert into private.billing_invoices(stripe_invoice_id,tenant_id,stripe_customer_id,stripe_subscription_id,product_id,status,currency,total,subtotal,amount_due,amount_paid,amount_remaining,livemode,stripe_created,seen_at) values($1,$2,$3,$4,$5,'paid','usd',19900,19900,19900,19900,0,true,now()-interval '1 day',now())",['in_source'+suffix,tenant,stripe,sub,p]);
+ const bucket=v=>v.sourcePayment.sources.find(x=>x.source==='utm_only');
+ const pending=(await row('select private.intel_growth_evidence() as v')).v;
+ assert.equal(bucket(pending).unresolvedPayment,bucket(baseline).unresolvedPayment+1);
+ assert.equal(bucket(pending).verifiedPaidEvidence,bucket(baseline).verifiedPaidEvidence);
+ const processed=await db.query("update private.growth_billing_outbox set processed_at=now() where tenant_id=$1 and subscription_id=$2 and kind='paid'",[tenant,sub]);
+ assert.equal(processed.rowCount,1);
+ const installed=(await row('select private.intel_growth_evidence() as v')).v;
+ assert.equal(installed.sourcePayment.state,'observed');
+ assert.ok(installed.sourcePayment.cohortAccounts>0);
+ assert.equal(installed.sourcePayment.cohortAccounts,baseline.sourcePayment.cohortAccounts+1);
+ assert.equal(bucket(installed).accounts,bucket(baseline).accounts+1);
+ assert.equal(bucket(installed).inFlight,bucket(baseline).inFlight+1);
+ assert.equal(bucket(installed).verifiedPaidEvidence,bucket(baseline).verifiedPaidEvidence+1);
+ assert.equal(bucket(installed).unresolvedPayment,bucket(baseline).unresolvedPayment);
+ assert.equal(bucket(installed).paidReceiptAtOrAfterSignup,bucket(baseline).paidReceiptAtOrAfterSignup+1);
+ assert.equal(installed.conversion.verifiedSameTrialPayment,baseline.conversion.verifiedSameTrialPayment+1);
+ assert.ok(Object.hasOwn(installed,'sourcePayment'),'CI must apply the versioned migration');
+ const scope=(await row("select pg_get_functiondef('private.agent_lifecycle_snapshot(integer,text,text,integer)'::regprocedure) as v")).v;
+ const expected=await row(audit);
+ const {sourcePayment,sourcePaymentSince,...prior}=installed;
+ assert.deepEqual(sourcePayment,expected.evidence);
+ assert.equal(Date.parse(sourcePaymentSince),Date.parse(installed.conversionSince));
+ await db.query(priorSql);
+ assert.deepEqual((await row('select private.intel_growth_evidence() as v')).v,prior);
+ assert.equal((await row("select pg_get_functiondef('private.agent_lifecycle_snapshot(integer,text,text,integer)'::regprocedure) as v")).v,scope);
+ await db.query('ROLLBACK');
+ assert.equal((await row('select count(*)::int as n from hub.tenants where id=$1',[tenant])).n,0);
+ assert.ok(Object.hasOwn((await row('select private.intel_growth_evidence() as v')).v,'sourcePayment'),'rollback preserves installed version');
+ const boundary=await row("select has_function_privilege('hub_app_server','private.agent_lifecycle_snapshot(integer,text,text,integer)','execute') as server_allowed,not exists(select 1 from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,'private.agent_lifecycle_snapshot(integer,text,text,integer)','execute')) as other_roles_denied,not exists(select 1 from unnest(array['anon','authenticated','service_role','hub_app_server']) r where has_function_privilege(r,'private.intel_growth_evidence()','execute')) as helper_denied");
+ assert.deepEqual(boundary,{server_allowed:true,other_roles_denied:true,helper_denied:true});
+ console.log('Matched source dashboard SQL: installed version, exact operator audit, prior totals, rollback and unchanged server scope verified.');
+}finally{try{await db.query('ROLLBACK');}finally{db.release();await pool.end();}}
