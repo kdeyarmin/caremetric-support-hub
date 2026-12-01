@@ -1,0 +1,53 @@
+// Disposable loopback only. Staged SQL and all data roll back.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+const url=new URL(process.env.HUB_TEST_DATABASE_URL);
+assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'54322');
+const pool=new pg.Pool({connectionString:url.href});
+const db=await pool.connect();
+const row=async(sql,params=[])=>(await db.query(sql,params)).rows[0];
+try {
+ await db.query('BEGIN');
+ await db.query(await readFile(new URL('../scripts/migrations/intel_growth_evidence.sql',import.meta.url),'utf8'));
+ const p=(await row("select id from hub.products where slug='caremetric-intel'")).id;
+ await db.query('update private.billing_settings set livemode=true');
+ await db.query("update private.growth_lifecycle_start set started_at=now()-interval '60 days'");
+ const before=(await row('select private.intel_growth_evidence() as v')).v;
+ assert.equal(before.attribution.state,'observed');assert.equal(before.conversion.state,'observed');
+ const tenant=randomUUID(),suffix=tenant.replaceAll('-','').slice(0,12),stripe='cus_evidence'+suffix,sub='sub_evidence'+suffix;
+ const native=String(1000000000+Math.floor(Math.random()*1000000000));
+ await db.query('insert into hub.tenants(id,slug,name) values($1,$2,$3)',[tenant,'growth-evidence-'+suffix,'Synthetic growth evidence']);
+ await db.query('insert into private.billing_customers(tenant_id,stripe_customer_id,email,livemode,seen_at) values($1,$2,$3,true,now())',[tenant,stripe,'fixture-'+suffix+'@agency.example.org']);
+ await db.query("insert into private.billing_subscriptions(stripe_subscription_id,tenant_id,stripe_customer_id,product_id,status,collection_method,livemode,stripe_created,seen_at,trial_start,trial_end) values($1,$2,$3,$4,'trialing','charge_automatically',true,now()-interval '3 days',now(),now()-interval '3 days',now()+interval '27 days')",[sub,tenant,stripe,p]);
+ await db.query("insert into private.federated_tenants(issuer_id,external_tenant_hash,hub_tenant_id) values(private.billing_issuer($1),private.support_identity_hash(lpad(to_hex($2::bigint),24,'0')),$3)",[p,native,tenant]);
+ await db.query("insert into private.leads(source,kind,external_id,occurred_at,contact_email,product_id,utm_medium) values('intel','trial_signup',$1,now()-interval '3 days',$2,$3,'cpc')",[native,'fixture-'+suffix+'@agency.example.org',p]);
+ const during=(await row('select private.intel_growth_evidence() as v')).v;
+ assert.equal(during.attribution.currentTrials,before.attribution.currentTrials+1);
+ assert.equal(during.attribution.uniqueSignupMatches,before.attribution.uniqueSignupMatches+1);
+ assert.equal(during.attribution.matchesWithRecordedTags,before.attribution.matchesWithRecordedTags+1);
+ assert.equal(during.conversion.inFlight,before.conversion.inFlight+1);
+ assert.equal(during.conversion.verifiedSameTrialPayment,before.conversion.verifiedSameTrialPayment);
+ await db.query("insert into private.billing_invoices(stripe_invoice_id,tenant_id,stripe_customer_id,stripe_subscription_id,product_id,status,currency,total,subtotal,amount_due,amount_paid,amount_remaining,livemode,stripe_created,seen_at) values($1,$2,$3,$4,$5,'paid','usd',19900,19900,19900,19900,0,true,now()-interval '1 day',now())",['in_evidence'+suffix,tenant,stripe,sub,p]);
+ const pending=(await row('select private.intel_growth_evidence() as v')).v;
+ assert.equal(pending.conversion.unresolvedPaymentEvidence,before.conversion.unresolvedPaymentEvidence+1);
+ // Synthetic processed receipt in the rollback-only test, never in production.
+ const processed=await db.query("update private.growth_billing_outbox set processed_at=now() where tenant_id=$1 and subscription_id=$2 and kind='paid'",[tenant,sub]);
+ assert.equal(processed.rowCount,1);
+ const paid=(await row('select private.intel_growth_evidence() as v')).v;
+ assert.equal(paid.conversion.verifiedSameTrialPayment,before.conversion.verifiedSameTrialPayment+1);
+ assert.equal(paid.conversion.unresolvedPaymentEvidence,before.conversion.unresolvedPaymentEvidence);
+ assert.equal(paid.conversion.inFlight,before.conversion.inFlight+1);
+ assert.equal((await row("select has_function_privilege('hub_app_server','private.intel_growth_evidence()','execute') as allowed")).allowed,false);
+ await db.query('SET LOCAL SESSION AUTHORIZATION hub_app_server');
+ const snapshot=(await row("select private.agent_lifecycle_snapshot(200,null,'caremetric-intel',0) as v")).v;
+ assert.deepEqual(snapshot.intelGrowthEvidence,paid);
+ const lifecycle=(await row('select private.agent_lifecycle_snapshot(200,null,null,0) as v')).v;
+ assert.equal(Object.hasOwn(lifecycle,'intelGrowthEvidence'),false);
+ await db.query('RESET SESSION AUTHORIZATION');
+ await db.query('update private.billing_settings set livemode=false');
+ const withheld=(await row('select private.intel_growth_evidence() as v')).v;
+ assert.equal(withheld.attribution.state,'unavailable');assert.equal(withheld.conversion.state,'unavailable');
+ console.log('Intel growth evidence: scoped snapshot, canonical tagged signup, invoice-only vs processed paid evidence, in-flight cohort and live-mode refusal passed.');
+} finally { await db.query('ROLLBACK');db.release();await pool.end(); }
