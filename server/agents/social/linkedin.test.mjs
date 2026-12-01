@@ -952,7 +952,8 @@ describe('December paid video draft plan', () => {
     const input = { expectedPaidIdentity: identity, states: [{ code: 'PA', name: 'Pennsylvania' }],
       startAt: '2026-12-02T15:00:00Z', endAt: '2026-12-12T15:00:00Z' };
     let total = 600, draft = false, pageAllowed = true, scope = 'rw_ads,r_ads_reporting';
-    let groupBody, campaignBody;
+    let groupBody, campaignBody, creativeBody;
+    const videoId = 'urn:li:video:C5510AQEdAeAosOmbOw', creativeUrn = 'urn:li:sponsoredCreative:703';
     const fetchImpl = vi.fn(async (url, init = {}) => {
       const u = new URL(url), path = u.pathname, facet = u.searchParams.get('facet');
       if (path.endsWith('/adTargetingEntities')) {
@@ -976,6 +977,17 @@ describe('December paid video draft plan', () => {
         return json({}, 201, { 'x-restli-id': '702' });
       }
       if (path.endsWith('/adCampaigns/702')) return json({ id: 702, ...campaignBody });
+      if (decodeURIComponent(path).endsWith('/videos/' + videoId)) return json({ id: videoId, owner: page, status: 'AVAILABLE' });
+      if (path.endsWith('/creatives') && init.method === 'POST') {
+        expect(u.searchParams.get('action')).toBe('createInline');
+        creativeBody = JSON.parse(init.body).creative;
+        return json({}, 201, { 'x-restli-id': creativeUrn });
+      }
+      if (decodeURIComponent(path).endsWith('/creatives/' + creativeUrn)) return json({ id: creativeUrn, account,
+        campaign: creativeBody.campaign, intendedStatus: creativeBody.intendedStatus, isTest: false, isServing: false,
+        content: { reference: post } });
+      if (decodeURIComponent(path).endsWith('/posts/' + post)) return json({ id: post, ...creativeBody.inlineContent.post });
+      if (path.endsWith('/creatives')) return json({ elements: creativeBody ? [{ id: creativeUrn }] : [] });
       if (path.endsWith('/adCampaigns')) return json({ elements: [] });
       if (path.endsWith('/organizationAcls')) return json({ elements: pageAllowed ? [{ organization: page, state: 'APPROVED', role: 'ADMINISTRATOR' }] : [] });
       return json({}, 404);
@@ -1018,6 +1030,22 @@ describe('December paid video draft plan', () => {
     expect(providerWrites()).toHaveLength(3);
     expect(groupBody).toMatchObject({ status: 'DRAFT', totalBudget: { amount: '100.00' } });
     expect(campaignBody).toMatchObject({ status: 'DRAFT', format: 'SINGLE_VIDEO', campaignGroup: 'urn:li:sponsoredCampaignGroup:701', dailyBudget: { amount: '10.00' } });
+    const adInput = { ...input, campaignGroupId: '701', campaignId: '702', videoId, sha256: 'a'.repeat(64),
+      link: 'https://www.caremetricintel.com/', cta: 'SIGN_UP', title: 'Intel overview', message: 'Explore all five markets.' };
+    await expect(li.createPaidVideoCreativeDraft(adInput)).rejects.toMatchObject({ code: 'linkedin_video_checkpoint_required' });
+    await expect(li.createPaidVideoCreativeDraft({ ...adInput, checkpoint: async () => false })).rejects.toMatchObject({ code: 'linkedin_video_checkpoint_required' });
+    await expect(li.createPaidVideoCreativeDraft({ ...adInput, link: 'https://other.example/', checkpoint: acknowledged })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
+    expect(providerWrites()).toHaveLength(3);
+    const creativeCheckpoint = vi.fn(async () => true);
+    await expect(li.createPaidVideoCreativeDraft({ ...adInput, checkpoint: creativeCheckpoint })).resolves.toMatchObject({
+      verified: true, creativeId: '703', videoId, intendedStatus: 'DRAFT', serving: false, review: null });
+    expect(creativeCheckpoint.mock.calls.map(([event]) => event.stage)).toEqual(['video_creative_create_attempted', 'video_creative_created']);
+    expect(creativeCheckpoint.mock.calls[0][0]).toMatchObject({ videoId, sha256: adInput.sha256, link: adInput.link, campaignId: '702' });
+    expect(creativeBody).toMatchObject({ intendedStatus: 'DRAFT', campaign: 'urn:li:sponsoredCampaign:702',
+      inlineContent: { post: { author: page, distribution: { feedDistribution: 'NONE' }, contentLandingPage: adInput.link,
+        contentCallToActionLabel: 'SIGN_UP', content: { media: { id: videoId, title: adInput.title } } } } });
+    await expect(li.createPaidVideoCreativeDraft({ ...adInput, checkpoint: creativeCheckpoint })).rejects.toMatchObject({ code: 'linkedin_inventory_unread' });
+    expect(providerWrites()).toHaveLength(4);
 
   });
 });
