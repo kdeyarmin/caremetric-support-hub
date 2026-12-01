@@ -179,7 +179,11 @@ describe("the Creative screen", () => {
     expect(reels.checked && linkedin.checked).toBe(true);
     expect((within(panel).getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("caremetric intel commercial 9x16");
     fireEvent.click(within(panel).getByRole("button", { name: "Add to the library" }));
-    expect(await within(panel).findByRole("alert")).toBeTruthy();
+    expect((await within(panel).findByRole("alert")).textContent).toContain("Choose the intended Intel video audience.");
+    expect(client.uploadVideo).not.toHaveBeenCalled();
+    fireEvent.change(within(panel).getByLabelText("Intended audience"), { target: { value: "all_markets" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Add to the library" }));
+    expect((await within(panel).findByRole("alert")).textContent).toContain("Confirm that the video shows no patient, resident or personal information.");
     expect(client.uploadVideo).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("checkbox", { name: /shows no patient, resident or personal information/ }));
     client.uploadVideo.mockRejectedValueOnce(new TeamApiError(503, "Upload interrupted.")).mockRejectedValueOnce(new TeamApiError(503, "Upload interrupted."));
@@ -192,7 +196,7 @@ describe("the Creative screen", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Add to the library" }));
     await waitFor(() => expect(client.uploadVideo).toHaveBeenCalledTimes(3));
     expect(client.uploadVideo.mock.calls[2][0].requestKey).not.toBe(client.uploadVideo.mock.calls[0][0].requestKey);
-    expect(client.uploadVideo).toHaveBeenLastCalledWith(expect.objectContaining({ product: "caremetric-intel", placements: ["meta.video_vertical", "linkedin.video_vertical"], label: "Updated commercial 9x16", attested: true, file }));
+    expect(client.uploadVideo).toHaveBeenLastCalledWith(expect.objectContaining({ product: "caremetric-intel", placements: ["meta.video_vertical", "linkedin.video_vertical"], label: "Updated commercial 9x16", attested: true, file, videoScope: "all_markets" }));
     expect(await screen.findByText(/Added to the library, approved for Instagram Reels and Facebook \(9:16\) and LinkedIn \(9:16\)/)).toBeTruthy();
   });
 

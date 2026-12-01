@@ -168,6 +168,7 @@ function BriefForm({ client, busy, change }: { client: CreativeClient; busy: str
  */
 function VideoUpload({ client, busy, change }: { client: CreativeClient; busy: string; change: Change }) {
   const [product, setProduct] = useState<CreativeProduct>("caremetric-intel");
+  const [videoScope, setVideoScope] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [info, setInfo] = useState<{ width: number; height: number; durationSeconds: number } | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -191,21 +192,25 @@ function VideoUpload({ client, busy, change }: { client: CreativeClient; busy: s
     if (!file || !info) { setError("Choose an MP4 video."); return; }
     if (!chosen.length) { setError("Choose where the video may be used."); return; }
     if (!label.trim()) { setError("Name the video."); return; }
+    if (product === "caremetric-intel" && !videoScope) { setError("Choose the intended Intel video audience."); return; }
     if (!attested) { setError("Confirm that the video shows no patient, resident or personal information."); return; }
     key.current ??= crypto.randomUUID();
     const requestKey = key.current;
     const places = chosen.map(item => fits.find(fit => fit.key === item)?.label ?? placementLabel(item)).join(" and ");
-    const ok = await change("video", () => client.uploadVideo({ product, placements: chosen, label: label.trim(), attested, requestKey, file }),
-      `Added to the library, approved for ${places}. The Social Media Manager uses it in its next weekly plan; each post still waits for your approval.`);
-    if (ok) { setFile(null); setInfo(null); setChosen([]); setLabel(""); setAttested(false); key.current = null; }
+    const ok = await change("video", () => client.uploadVideo({ product, placements: chosen, label: label.trim(), attested, requestKey, file, ...(product === "caremetric-intel" ? { videoScope } : {}) }),
+      `Added to the library, approved for ${places}. ${product === "caremetric-intel" && videoScope !== "all_markets" ? "Held for verified industry-matched paid distribution; not eligible for organic posts." : "The Social Media Manager can use it for an approved weekly post."}`);
+    if (ok) { setFile(null); setInfo(null); setChosen([]); setLabel(""); setAttested(false); setVideoScope(""); key.current = null; }
   };
   return <section className="panel creative-video-upload" aria-labelledby="creative-video-title">
     <div className="admin-section-title"><div><h2 id="creative-video-title"><Clapperboard size={16} aria-hidden="true" /> Add a finished video</h2>
       <p>Your own MP4 (at most 60 MB and two minutes): 1080 x 1920 for Reels and vertical LinkedIn, 1080 x 1080 or 1080 x 1350 for feeds, 1920 x 1080 for Facebook and LinkedIn. Adding it approves it; posting it still waits for you.</p></div></div>
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       <div className="creative-form-grid">
-        <label className="team-field">Product<select value={product} onChange={event => { setProduct(event.target.value as CreativeProduct); setError(null); key.current = null; }}>
+        <label className="team-field">Product<select value={product} onChange={event => { setProduct(event.target.value as CreativeProduct); setVideoScope(""); setError(null); key.current = null; }}>
           {creativeProducts.map(item => <option key={item} value={item}>{productLabels[item]}</option>)}</select></label>
+        {product === "caremetric-intel" && <label className="team-field">Intended audience<select value={videoScope} onChange={event => { setVideoScope(event.target.value); setError(null); key.current = null; }}>
+          <option value="">Select the verified audience</option><option value="all_markets">All five primary markets (flagship)</option><option value="home_health">Home health</option><option value="hospice">Hospice</option><option value="skilled_nursing">Skilled nursing</option><option value="personal_care">Personal care homes nationwide</option><option value="assisted_living">Assisted living</option>
+        </select></label>}
         <label className="team-field">Name<input value={label} maxLength={120} onChange={event => { setLabel(event.target.value); setError(null); key.current = null; }} placeholder="30-second commercial" /></label>
         <label className="team-field creative-wide">Video file<input type="file" accept="video/mp4" disabled={Boolean(busy)} onChange={event => void pick(event.target.files?.[0])} /></label>
       </div>

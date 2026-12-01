@@ -170,7 +170,26 @@ try {
     true, $4) as result`, [owner, `Intro ${run}`, mp4, randomUUID()])).result;
   briefs.push(upload.briefId);
   assert.equal(upload.assets.length, 2, 'A 16:9 video is approved for Facebook and LinkedIn');
-  const listed = (await store.creativeApproved({ product: 'caremetric-intel', platform: 'linkedin', limit: 20 })).find(asset => asset.id === upload.assets.find(item => item.platform === 'linkedin').id);
+  const eligible = async id => (await store.creativeApproved({ product: 'caremetric-intel', platform: 'linkedin', limit: 20 })).find(asset => asset.id === id);
+  assert.equal(await eligible(upload.assets.find(item => item.platform === 'linkedin').id), undefined, 'Legacy unclassified Intel video is withheld');
+  const scopedKey = randomUUID();
+  const scoped = (await row(`select private.creative_video_store_scoped($1, array['meta.video_landscape', 'linkedin.video_landscape'], $2, $3, 30, 1920, 1080, true, $4, 'all_markets') as result`,
+    [owner, `Flagship ${run}`, mp4, scopedKey])).result;
+  briefs.push(scoped.briefId);
+  const retry = (await row(`select private.creative_video_store_scoped($1, array['meta.video_landscape', 'linkedin.video_landscape'], $2, $3, 30, 1920, 1080, true, $4, 'all_markets') as result`,
+    [owner, `Flagship ${run}`, mp4, scopedKey])).result;
+  assert.equal(retry.already, true);
+  assert.equal(retry.briefId, scoped.briefId);
+  await assert.rejects(row(`select private.creative_video_store_scoped($1, array['meta.video_landscape', 'linkedin.video_landscape'], $2, $3, 30, 1920, 1080, true, $4, 'hospice')`,
+    [owner, `Flagship ${run}`, mp4, scopedKey]), error => error.code === '22023', 'A request key cannot be reused with another market');
+  for (const scope of ['home_health','hospice','skilled_nursing','personal_care','assisted_living']) {
+    const sector = (await row(`select private.creative_video_store_scoped($1, array['linkedin.video_landscape'], $2, $3, 30, 1920, 1080, true, $4, $5) as result`,
+      [owner, `Sector ${scope} ${run}`, mp4, randomUUID(), scope])).result;
+    briefs.push(sector.briefId);
+    assert.equal(await eligible(sector.assets[0].id), undefined, 'Sector video is withheld from general organic');
+  }
+  const listed = await eligible(scoped.assets.find(item => item.platform === 'linkedin').id);
+  assert.equal(listed?.videoScope, 'all_markets');
   assert.equal(listed?.placement, 'linkedin.video_landscape', 'The Social Media Manager lists the owner\'s video');
   assert.equal(listed.contentType, 'video/mp4');
   const served = await store.creativePublicFile(listed.token);
@@ -194,7 +213,7 @@ try {
   for (const kit of kits.kits) {
     await admin.query('update private.brand_kits set primary_color = $2, background_color = $3, text_color = $4 where product = $1', [kit.product, kit.primary_color, kit.background_color, kit.text_color]);
   }
-  await admin.query("delete from private.audit_events where action = 'creative.video_upload' and actor_id = $1", [owner]);
+  await admin.query("delete from private.audit_events where action in ('creative.video_upload','creative.video_scope') and actor_id = $1", [owner]);
   await admin.query('delete from auth.users where id = $1', [owner]);
   await pool.end();
   await admin.end();
