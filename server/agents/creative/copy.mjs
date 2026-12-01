@@ -13,14 +13,15 @@
 import { careSettingText, catalogGuidance } from '../content/features.mjs';
 import { factSheetText, onFactsChange, intelPrimaryMarketingSegments, intelMarketingPriority } from '../content/facts.mjs';
 import { linkablePages, playbookFor, playbookText } from '../../growth/playbook.mjs';
+import { intelEditorialGuidance } from '../content/intel-editorial.mjs';
 import { layouts, productNames } from './layouts.mjs';
 import { offerFor } from './offers.mjs';
 import { placementsFor, videoLengths, videoPlacement } from './specs.mjs';
 import { themeFor } from './themes.mjs';
 
 // creative-concept.11 and creative-variants.11 (2026-11-19): a county snapshot sends the reader to Intel's free county report.
-export const conceptPromptVersion = 'creative-concept.12';
-export const variantsPromptVersion = 'creative-variants.12';
+export const conceptPromptVersion = 'creative-concept.13';
+export const variantsPromptVersion = 'creative-variants.13';
 export const hooks = Object.freeze(['problem', 'proof', 'offer', 'curiosity', 'demo']);
 const labels = ['A', 'B', 'C', 'D', 'E'];
 
@@ -127,6 +128,9 @@ ${craft}
 
 ${rules}
 
+For Intel only, apply the editorial strategy without overriding the brief, renderer capabilities or approval rules:
+${intelEditorialGuidance}
+
 Answer with one JSON object and nothing else: concept (bigIdea, the one insight about the reader's work the ad turns on, in a sentence and never just a feature's name; angle; visualDirection; landingPageId from the request's pages) and hero, the final copy: hook, layout, headline, primaryText, description, cta, altText (one plain sentence describing the image) and overlay (kicker, stat, statLabel, statSource, quote, quoteSource, offerLine, checklist, screenshotId, beats; leave a field empty when the layout does not use it).
 
 ${factSheetText()}
@@ -141,6 +145,9 @@ const buildVariantsSystem = () => `You are a senior copywriter on CareMetric's c
 ${craft}
 
 ${rules}
+
+For Intel only, apply the editorial strategy without overriding the brief, renderer capabilities or approval rules:
+${intelEditorialGuidance}
 
 Answer with one JSON object and nothing else: variants, each with hook (different from the hero's and from each other's), layout, headline, primaryText, description, cta, altText and overlay (the same fields as the hero's).
 
