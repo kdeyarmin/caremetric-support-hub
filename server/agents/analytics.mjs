@@ -84,6 +84,8 @@ export function intelTrialCohort(snapshot) {
   for (const row of snapshot.accounts) {
     if (row?.product !== 'caremetric-intel' || typeof row.tenant !== 'string' || !row.tenant || seen.has(row.tenant)) return null;
     seen.add(row.tenant);
+    // The lifecycle SQL emits only these statuses. An unknown status cannot establish an empty cohort.
+    if (!['trialing', 'active', 'canceled', 'incomplete_expired', 'paused'].includes(row.status)) return null;
     if (row.status !== 'trialing') continue;
     const start = timestamp(row.trialStart ?? row.created), end = timestamp(row.trialEnd);
     if (!Number.isFinite(start) || !Number.isFinite(end) || start > asOf || end <= start) return null;

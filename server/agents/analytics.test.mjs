@@ -29,6 +29,14 @@ describe('current Intel trial cohort', () => {
     for (const input of [null, snapshot([], {mode:'test'}), snapshot([], {mode:'unverified'}), snapshot([], {truncated:true}), snapshot([], {total:1}), snapshot([trial(),trial()]), snapshot([trial({product:'carebase'})]), snapshot([trial({activeAt:'2026-12-01T00:00:00Z'})]), snapshot([trial({trialEnd:null})]), snapshot([trial({countyChosen:undefined})]), snapshot([trial({industry:undefined, firstValueAt:undefined})])]) expect(intelTrialCohort(input)).toBeNull();
     expect(intelTrialCohort(snapshot([]))).toMatchObject({trials:0, firstValueRecorded:0});
   });
+  it('refuses missing or unrecognized lifecycle status instead of reporting zero trials', () => {
+    for (const status of [undefined, null, '', 'TRIALING', 'unknown', 'past_due', 1, {}]) {
+      expect(intelTrialCohort(snapshot([trial({status})]))).toBeNull();
+    }
+    expect(intelTrialCohort(snapshot([{tenant:'missing-status',product:'caremetric-intel'}]))).toBeNull();
+    const accounts = ['active', 'canceled', 'incomplete_expired', 'paused'].map((status,i) => trial({tenant:'fixture-'+i,status}));
+    expect(intelTrialCohort(snapshot(accounts))).toMatchObject({trials:0,expiredTrialing:0});
+  });
   it('adds only aggregate data through the existing read-only dashboard endpoint', async () => {
     const store = { scorecardFacts: async () => facts(0), accountsSnapshot: async () => emptyBilling, lifecycleSnapshot: vi.fn(async () => snapshot([trial()])) };
     const result = await analyticsDashboard({ store, now: clock })('7');
