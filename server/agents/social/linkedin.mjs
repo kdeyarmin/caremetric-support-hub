@@ -343,6 +343,21 @@ export function linkedinClient({
     return { id: video };
   }
 
+  // The paid token's organization role is separate from its ad-account role. Read only:
+  // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-access-control-by-role
+  async function paidVideoPageRole({ expectedPaidIdentity, signal } = {}) {
+    needAds();
+    if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
+    for (const role of ['ADMINISTRATOR', 'DIRECT_SPONSORED_CONTENT_POSTER']) {
+      // Positive, exact Page evidence only. If not present on the returned page, fail closed.
+      const data = await get('organizationAcls', `q=roleAssignee&role=${role}&state=APPROVED&count=100`, { signal, auth: adsAuth });
+      if (elements(data).some(item => item?.organization === paidOrg && item?.role === role && item?.state === 'APPROVED')) {
+        return { role, canUploadPaidVideo: true };
+      }
+    }
+    return { role: null, canUploadPaidVideo: false };
+  }
+
   // Paid video upload takes already-read private-store bytes, never a caller-provided remote URL.
   // This is preparation only, not a reservation, sponsored post, creative or campaign launch.
   async function preparePaidVideo({ bytes, sha256, expectedPaidIdentity }, { signal } = {}) {
@@ -352,6 +367,7 @@ export function linkedinClient({
     const snapshot = Buffer.from(bytes);
     if (snapshot.toString('ascii', 4, 8) !== 'ftyp' || createHash('sha256').update(snapshot).digest('hex') !== sha256) throw failure('linkedin_invalid_video');
     if (!(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
+    if (!(await paidVideoPageRole({ expectedPaidIdentity, signal })).canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
     return uploadVideoBytes(snapshot, paidOrg, adsAuth, signal);
   }
 
@@ -462,7 +478,7 @@ export function linkedinClient({
     configured,
     tier: development ? 'development' : 'standard',
     ids: { organization, account, ...(dedicated ? { paidOrganization } : {}) },
-    prepareVideo, readVideo, publishVideo, preparePaidVideo, readPaidVideo,
+    prepareVideo, readVideo, publishVideo, preparePaidVideo, readPaidVideo, paidVideoPageRole,
 
     /** Read-only setup check; publishing and ad changes retain their normal approval path. */
     async checkConnection({ signal, includeAds = true } = {}) {
