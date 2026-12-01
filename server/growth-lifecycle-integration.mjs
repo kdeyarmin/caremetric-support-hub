@@ -18,6 +18,7 @@ const product = (await row("select id from hub.products where slug='caremetric-i
 const service = growthService({ store: growthStore(pool), features: new Set(['platform.agents.customer-growth.v1','platform.agents.app-growth.v1','platform.agents.intel-industry-sync.v1']) });
 const appKey = 'cmb_' + 'x'.repeat(43);
 const keyHash = createHash('sha256').update(appKey).digest('hex');
+const seedLive=(await row('select livemode from private.billing_settings')).livemode;
 const subId = suffix => `sub_lifecycle${run}${suffix}`;
 const invoiceId = suffix => `in_lifecycle${run}${suffix}`;
 const customer = async (suffix, email = '') => {
@@ -59,6 +60,8 @@ try {
  assert.equal((await row('select stage from private.growth_opportunities where organization_id=$1 and product=$2',[org.id,'caremetric-intel'])).stage,'activated');
  // Industry metadata uses a separate route and must not produce activity or email actions.
  // Use an already-created separate trial fixture below, not the linked activity fixture, so billing conversion assertions remain unchanged.
+ // Earlier isolated integration scripts may leave billing in test mode. Explicitly select live mode for this fixture and restore it in finally.
+ await admin.query('update private.billing_settings set livemode=true');
  const industryBuyer=await customer('industry');
  const industryAccount='000000000001'+run;
  await admin.query('insert into private.federated_tenants(issuer_id,external_tenant_hash,hub_tenant_id) values($1,private.support_identity_hash($2),$3)',[issuer,industryAccount,industryBuyer.id]);
@@ -72,19 +75,19 @@ try {
  await subscription(industryBuyer,'industry',{trial:true});
  const industrySub=subId('industry');
  const otherProduct=(await row("select id from hub.products where slug='carebase'")).id;
- const previousMode=(await row('select livemode from private.billing_settings')).livemode;
  try {
   await admin.query("update private.billing_subscriptions set status='canceled' where stripe_subscription_id=$1",[industrySub]);
   await rejectAdmission();
   await admin.query("update private.billing_subscriptions set status='trialing',product_id=$2 where stripe_subscription_id=$1",[industrySub,otherProduct]);
   await rejectAdmission();
   await admin.query("update private.billing_subscriptions set product_id=$2,livemode=false where stripe_subscription_id=$1",[industrySub,product]);
-  await admin.query('update private.billing_settings set livemode=true');
   await rejectAdmission();
   await admin.query("update private.billing_subscriptions set livemode=true where stripe_subscription_id=$1",[industrySub]);
  } finally {
-  await admin.query('update private.billing_settings set livemode=$1',[previousMode]);
+  await admin.query("update private.billing_subscriptions set product_id=$2,status='trialing',livemode=true where stripe_subscription_id=$1",[industrySub,product]);
  }
+ const admission=await row(`select private.billing_resolve_account($1,$2)=$3 as linked, exists(select 1 from hub.tenants t join private.billing_subscriptions s on s.tenant_id=t.id where t.id=$3 and t.status='active' and s.product_id=$1 and s.status in ('trialing','active','past_due') and s.livemode=(select livemode from private.billing_settings)) as eligible`,[product,industryAccount,industryBuyer.id]);
+ assert.deepEqual(admission,{linked:true,eligible:true},'Synthetic receiver account has a canonical live subscription');
  const beforeActivity=await activityCount(),beforeEmails=await emailCount();
  assert.deepEqual(await service.appIndustry('Bearer '+appKey,profile),{accepted:true,revision:1,replay:false});
  assert.equal(await readIndustry(),'hospice');
@@ -168,6 +171,7 @@ try {
  const intel=facts.products.find(p=>p.product==='caremetric-intel');assert.ok(intel.verifiedPaid>=2);assert.ok(intel.verifiedTrialStarts>=1);
  console.log('Application activity, authoritative trials/payments, renewal exclusions, retries and scorecard coverage passed.');
 } finally {
+ await admin.query('update private.billing_settings set livemode=$1',[seedLive]);
  await admin.query('delete from private.billing_app_keys where key_hash=$1',[keyHash]);
  await admin.query('delete from private.growth_billing_outbox where tenant_id=any($1::uuid[])',[tenants]);
  const orgs=(await admin.query('select id from private.growth_organizations where tenant_id=any($1::uuid[]) or id=any($2::uuid[])',[tenants,prospects])).rows.map(r=>r.id);
