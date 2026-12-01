@@ -589,6 +589,31 @@ describe('the LinkedIn client', () => {
     expect((await li.adsOverview(options)).ads[0].copy.link).toBe('https://cmcarebase.com/signup');
   });
 
+  it('refuses stale generic budget changes to the dedicated Intel video flight before any provider write', async () => {
+    const identity = '561614589:147049306';
+    const saved = { id: 702, account: 'urn:li:sponsoredAccount:561614589',
+      associatedEntity: 'urn:li:organization:147049306', format: 'SINGLE_VIDEO' };
+    const fetchImpl = route([
+      [/^GET \/rest\/adAccounts\/561614589\/adCampaigns\/702$/, () => json(saved)],
+      [/^POST \/rest\/adAccounts\/561614589\/adCampaigns\/702$/, new Response(null, { status: 204 })],
+    ]);
+    const li = client(fetchImpl, { paidIdentity: identity });
+    for (const format of ['SINGLE_VIDEO', undefined]) {
+      saved.format = format;
+      await expect(li.setDailyBudget('702', 1200)).rejects.toMatchObject({ code: 'linkedin_video_budget_locked' });
+    }
+    saved.format = 'STANDARD_UPDATE';
+    saved.associatedEntity = org;
+    await expect(li.setDailyBudget('702', 1200)).rejects.toMatchObject({ code: 'linkedin_video_budget_locked' });
+    saved.associatedEntity = 'urn:li:organization:147049306';
+    saved.account = 'urn:li:sponsoredAccount:5080001';
+    await expect(li.setDailyBudget('702', 1200)).rejects.toMatchObject({ code: 'linkedin_video_budget_locked' });
+    expect(fetchImpl.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
+    saved.account = 'urn:li:sponsoredAccount:561614589';
+    await expect(li.setDailyBudget('702', 1200)).resolves.toEqual({ success: true });
+    expect(fetchImpl.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
+  });
+
   it('pauses a creative and sets a campaign budget as partial updates, refusing an id that is not LinkedIn\'s before any call', async () => {
     const fetchImpl = route([
       [/^POST \/rest\/adAccounts\/5080001\/creatives\/urn:li:sponsoredCreative:820001$/, new Response(null, { status: 204 })],

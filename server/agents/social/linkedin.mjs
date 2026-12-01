@@ -772,7 +772,16 @@ export function linkedinClient({
     async setDailyBudget(id, cents, { currency = 'USD', signal } = {}) {
       needAds();
       if (!Number.isInteger(cents) || cents <= 0 || !/^[A-Z]{3}$/.test(currency)) throw failure('linkedin_invalid_request');
-      await call('POST', `adAccounts/${account}/adCampaigns/${campaignId(id)}`,
+      const campaign = campaignId(id);
+      // Generic social-budget actions must not alter the fixed-price Intel video flight.
+      // Require a positive static-campaign readback for dedicated Intel before any update,
+      // including stale owner-approved actions created before the video replaced the image.
+      if (dedicated) {
+        const saved = await get(`adAccounts/${account}/adCampaigns/${campaign}`, '', { signal, auth: adsAuth });
+        if (String(saved?.id ?? '') !== campaign || saved.account !== accountUrn ||
+          saved.associatedEntity !== paidOrg || saved.format !== 'STANDARD_UPDATE') throw failure('linkedin_video_budget_locked');
+      }
+      await call('POST', `adAccounts/${account}/adCampaigns/${campaign}`,
         { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'PARTIAL_UPDATE' }, body: { patch: { $set: { dailyBudget: { amount: (cents / 100).toFixed(2), currencyCode: currency } } } } });
       return { success: true };
     },
