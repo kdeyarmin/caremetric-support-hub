@@ -23,7 +23,7 @@ describe('December executive or marketing audience', () => {
     const identity = '561614589:147049306', audience = 'pa-healthcare-executive-marketing-v1';
     const states = [{ code: 'PA', name: 'Pennsylvania' }];
     const seniors = ['Director', 'VP', 'CXO', 'Partner', 'Owner', 'Manager'];
-    let total = 299, saved = null, expanded = true;
+    let total = 299, saved = null, expanded = true, group = null;
     const fetchImpl = vi.fn(async (url, init = {}) => {
       const parsed = new URL(url), path = parsed.pathname, method = init.method ?? 'GET';
       if (path.endsWith('/adTargetingEntities')) {
@@ -35,7 +35,8 @@ describe('December executive or marketing audience', () => {
       }
       if (path.endsWith('/audienceCounts')) return json({ elements: [{ total }] });
       if (path.endsWith('/adAccounts/561614589')) return json({ id: 561614589, reference: 'urn:li:organization:147049306', currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
-      if (method === 'POST' && path.endsWith('/adCampaignGroups')) return json({}, 201, { 'x-restli-id': '701' });
+      if (method === 'POST' && path.endsWith('/adCampaignGroups')) { group = JSON.parse(init.body); return json({}, 201, { 'x-restli-id': '701' }); }
+      if (method === 'GET' && path.endsWith('/adCampaignGroups/701')) return json({ ...group, id: 701 });
       if (method === 'POST' && path.endsWith('/adCampaigns')) { saved = JSON.parse(init.body); return json({}, 201, { 'x-restli-id': '702' }); }
       if (method === 'GET' && path.endsWith('/adCampaigns/702')) return json({ ...saved, id: 702, audienceExpansionEnabled: expanded });
       if (method === 'POST' && /\/(adCampaigns\/702|adCampaignGroups\/701)$/.test(path)) return json({});
@@ -59,6 +60,32 @@ describe('December executive or marketing audience', () => {
     expect(fetchImpl.mock.calls.some(([url, init]) => url.endsWith('/adCampaignGroups/701') && init.method === 'POST')).toBe(false);
     expanded = false;
     await expect(li.startCampaign(start)).resolves.toEqual({ started: true });
+    // A separate read-only video verification requires the precise budget, schedule and format.
+    const videoStart = '2026-12-01T15:00:00Z', videoEnd = '2026-12-11T15:00:00Z';
+    const schedule = { start: Date.parse(videoStart), end: Date.parse(videoEnd) };
+    const check = { ...start, startAt: videoStart, endAt: videoEnd };
+    saved.runSchedule = schedule;
+    group.runSchedule = schedule;
+    const writes = () => fetchImpl.mock.calls.filter(([, init]) => init.method === 'POST').length;
+    const before = writes();
+    await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
+    saved.format = 'SINGLE_VIDEO';
+    await expect(li.startCampaign(start)).rejects.toMatchObject({ code: 'linkedin_audience_changed' });
+    await expect(li.verifyPaidVideoDraft(check)).resolves.toEqual({ verified: true, campaignGroupId: '701', campaignId: '702', audience, total: 1200 });
+    group.totalBudget.amount = '101.00';
+    await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
+    group.totalBudget.amount = '100.00';
+    saved.dailyBudget.amount = '11.00';
+    await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
+    saved.dailyBudget.amount = '10.00';
+    expanded = true;
+    await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
+    expanded = false;
+    total = 299;
+    await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_audience_too_small_or_unverified' });
+    await expect(li.verifyPaidVideoDraft({ ...check, endAt: '2026-12-12T15:00:00Z' })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
+    await expect(li.verifyPaidVideoDraft({ ...check, expectedPaidIdentity: '5080001:5550001' })).rejects.toMatchObject({ code: 'linkedin_identity_changed' });
+    expect(writes()).toBe(before);
   });
 });
 
