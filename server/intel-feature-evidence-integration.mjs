@@ -26,9 +26,9 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
  // Fixture subscription writes intentionally fire the real trial-start trigger;
  // they are not receipt side effects and must remain enabled.
  const checkedReceive=async(data,key=keyHash)=>{
-  const beforeFixture=await counts();
+  const beforeReceipt=await counts();
   try{return await receive(data,key);}
-  finally{assert.deepEqual(await counts(),before,'feature receipt must not change lifecycle activity, billing or email actions');}
+  finally{assert.deepEqual(await counts(),beforeReceipt,'feature receipt must not change lifecycle activity, billing or email actions');}
  };
  const initial=await row('select email from private.billing_customers where stripe_customer_id=$1',[billingCustomer]);
  assert.ok(initial);
@@ -64,7 +64,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   await q("update private.billing_settings set livemode=false");
   await reject(payload,keyHash,'P0002');
   await q("update private.billing_settings set livemode=true");
-  const before=await counts();
+  const beforeFixture=await counts();
   const snapshot=async()=> (await row('select private.intel_feature_evidence_snapshot() as v')).v;
   const empty=await snapshot();
   assert.equal(empty.state,'receipts_only');
