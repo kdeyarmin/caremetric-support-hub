@@ -9,6 +9,30 @@ const harness = (result = null) => {
 const when = new Date('2026-11-02T13:00:00Z');
 
 describe('agent store', () => {
+  it('exposes paid video receipts only with the ledger, handover and execution fencing', async () => {
+    const calls = [];
+    const pool = { connect: async () => ({ query: async (sql, args) => {
+      if (/^select/.test(sql)) {
+        calls.push([sql, args]);
+        return { rows: [{ result: sql.includes('receipts') ? [] : true }] };
+      }
+      return { rows: [] };
+    }, release() {} }) };
+    for (const flags of [{}, { intelPaidVideo: true, handover: true }, { intelPaidVideo: true, fenced: true }, { handover: true, fenced: true }]) {
+      const unavailable = sqlAgentStore(pool, flags);
+      expect(unavailable.intelPaidVideoCheckpoint).toBeUndefined();
+      expect(unavailable.intelPaidVideoReceipts).toBeUndefined();
+    }
+    const store = sqlAgentStore(pool, { intelPaidVideo: true, handover: true, fenced: true });
+    const event = { stage: 'video_upload_attempted', identity: '561614589:147049306', sha256: 'a'.repeat(64) };
+    expect(await store.intelPaidVideoCheckpoint('synthetic-action', 2, event)).toBe(true);
+    expect(await store.intelPaidVideoReceipts('synthetic-action', 2)).toEqual([]);
+    expect(calls).toEqual([
+      ['select private.intel_paid_video_checkpoint($1, $2, $3) as result', ['synthetic-action', 2, JSON.stringify(event)]],
+      ['select private.intel_paid_video_receipts($1, $2) as result', ['synthetic-action', 2]],
+    ]);
+  });
+
   it('exposes durable video stages only when the database declares video publication', async () => {
     expect(harness().store.socialVideoStage).toBeUndefined();
     const calls = [];

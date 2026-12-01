@@ -160,3 +160,55 @@ end;
 $$;
 revoke all on function private.intel_paid_video_checkpoint(uuid,integer,jsonb) from public, anon, authenticated, service_role;
 grant execute on function private.intel_paid_video_checkpoint(uuid,integer,jsonb) to hub_app_server;
+
+-- A runtime can inspect existing receipts before any recovery decision. A null response
+-- is a refusal, not an empty ledger. No provider mutation or replay is authorized here.
+create function private.intel_paid_video_receipts(p_action uuid, p_execution integer)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  a private.agent_actions%rowtype;
+  r private.ads_launch_reservations%rowtype;
+  v_hash text;
+begin
+  perform private.require_hub_app_server();
+  if p_execution is null or p_execution < 1 then return null; end if;
+  perform pg_advisory_xact_lock(hashtextextended('ads.launch', 0));
+  select * into a from private.agent_actions where id=p_action for update;
+  if not found or a.agent_key <> 'social_manager' or a.kind <> 'social.campaign_create'
+    or a.target_id <> 'linkedin:caremetric-intel:2026-12' or a.status <> 'executing'
+    or a.executions is distinct from p_execution or a.decided_by is not null
+    or private.agent_action_trusted(p_action,p_execution) is not true
+    or a.input -> 'paidVideo' ->> 'identity' is distinct from '561614589:147049306'
+    then return null; end if;
+  select * into r from private.ads_launch_reservations where action_id=p_action for share;
+  if not found or r.month <> '2026-12' or r.platform <> 'linkedin' or r.daily_cents <> 1000
+    or r.days <> 10 or r.committed_cents <> 10000 then return null; end if;
+  v_hash := encode(sha256(convert_to(a.input::text,'UTF8')),'hex');
+  if exists (select 1 from private.intel_paid_video_checkpoints where action_id=p_action and binding_hash<>v_hash)
+    then return null; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('stage',stage,'execution',execution,'providerId',provider_id)
+    order by array_position(array['video_upload_attempted','video_upload_initialized','video_finalize_attempted','video_finalized',
+      'group_create_attempted','group_created','campaign_create_attempted','campaign_created',
+      'video_creative_create_attempted','video_creative_created'],stage))
+    from private.intel_paid_video_checkpoints where action_id=p_action),'[]'::jsonb);
+end;
+$$;
+revoke all on function private.intel_paid_video_receipts(uuid,integer) from public, anon, authenticated, service_role;
+grant execute on function private.intel_paid_video_receipts(uuid,integer) to hub_app_server;
+
+-- Advertise only the ledger capability; this does not advertise an executable paid-video workflow.
+do $$
+declare
+  contract jsonb := hub.get_backend_contract();
+  feature constant text := 'platform.agents.intel-paid-video-ledger.v1';
+begin
+  if not (contract -> 'features' @> '["platform.agents.hardening.v1","platform.agents.ads.v1"]'::jsonb) then
+    raise exception 'Apply advertising and execution fencing first' using errcode = '55000';
+  end if;
+  if not (contract -> 'features' @> to_jsonb(array[feature])) then
+    contract := jsonb_set(contract,'{features}',(contract -> 'features') || to_jsonb(array[feature]));
+  end if;
+  execute format('create or replace function hub.get_backend_contract() returns jsonb language sql stable security invoker set search_path='''' as %L','select ' || quote_literal(contract::text) || '::jsonb');
+end $$;
+revoke all on function hub.get_backend_contract() from public;
+grant execute on function hub.get_backend_contract() to anon, authenticated;

@@ -1,5 +1,10 @@
 begin;
-select plan(36);
+select plan(43);
+select ok(hub.get_backend_contract()->'features' @> '["platform.agents.intel-paid-video-ledger.v1"]'::jsonb,'Ledger capability declared');
+select ok(has_function_privilege('hub_app_server','private.intel_paid_video_receipts(uuid,integer)','execute'),'Runtime may inspect receipts');
+select ok(not bool_or(has_function_privilege(r,'private.intel_paid_video_receipts(uuid,integer)','execute')),'Client roles cannot inspect receipts')
+from unnest(array['anon','authenticated','service_role']) r;
+select throws_ok($sql$select private.intel_paid_video_receipts(gen_random_uuid(),1)$sql$,'42501',null,'Receipt read checks runtime session');
 select ok((select relrowsecurity from pg_class where oid='private.intel_paid_video_checkpoints'::regclass), 'Checkpoint ledger has RLS');
 select ok(not bool_or(has_table_privilege(r,'private.intel_paid_video_checkpoints','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')), 'No application role can read or mutate the ledger directly')
 from unnest(array['anon','authenticated','service_role','hub_app_server']) r;
@@ -51,6 +56,9 @@ where b.request_key='upload:09990000-0000-4000-8000-000000000002';
 insert into private.ads_launch_reservations(action_id,month,platform,daily_cents,days,committed_cents)
 values('09990000-0000-4000-8000-000000000003','2026-12','linkedin',1000,10,10000);
 
+select is(private.intel_paid_video_receipts('09990000-0000-4000-8000-000000000003',2),null::jsonb,'Receipt read refuses stale execution');
+select is(private.intel_paid_video_receipts('09990000-0000-4000-8000-000000000003',1),'[]'::jsonb,'Authorized empty ledger is distinct from refusal');
+
 -- The same fixture derives event values from the approved action. Override individual fields
 -- only for deliberate negative cases. No provider requests are made by this test.
 create function pg_temp.video_event(p_stage text) returns jsonb language sql stable as $fn$
@@ -79,7 +87,7 @@ select is(pg_temp.record_video('video_upload_attempted','{"identity":"559389115:
 
 -- The exact December calendar restriction remains real, not mocked. Later CI runs
 -- verify the month-over refusal and skip the December-only positive sequence.
-select * from skip('December 2026-only positive flight sequence',22)
+select * from skip('December 2026-only positive flight sequence',23)
 where to_char(now() at time zone 'America/New_York','YYYY-MM') <> '2026-12';
 select is(pg_temp.record_video('video_creative_created'),false,'Out-of-order receipt refused')
 where to_char(now() at time zone 'America/New_York','YYYY-MM')='2026-12';
@@ -127,6 +135,8 @@ select is((select count(*)::integer from private.intel_paid_video_checkpoints wh
 where to_char(now() at time zone 'America/New_York','YYYY-MM')='2026-12';
 select is((select count(distinct binding_hash)::integer from private.intel_paid_video_checkpoints where action_id='09990000-0000-4000-8000-000000000003'),
   1,'All stages bound to the same immutable action')
+where to_char(now() at time zone 'America/New_York','YYYY-MM')='2026-12';
+select is(jsonb_array_length(private.intel_paid_video_receipts('09990000-0000-4000-8000-000000000003',1)),10,'Authorized read returns complete immutable receipt sequence')
 where to_char(now() at time zone 'America/New_York','YYYY-MM')='2026-12';
 select * from skip('Month-over rejection covered only outside the flight month',1)
 where to_char(now() at time zone 'America/New_York','YYYY-MM')='2026-12';
