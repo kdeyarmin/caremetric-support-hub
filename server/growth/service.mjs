@@ -6,6 +6,7 @@ import { sendgridSignatureValid } from '../communications.mjs';
 import { leadSignature } from '../leads.mjs';
 import { sesGrowthEvents } from '../ses.mjs';
 import { activitySchema, appActivitySchema } from './protocol.mjs';
+import { receiveIntelIndustry } from './intel-industry.mjs';
 import { products, stages } from './policy.mjs';
 import { hasFirstRepliesTwo } from './first-replies.mjs';
 const uuid=z.uuid(), text=(n)=>z.string().max(n), instant=z.iso.datetime({offset:true});
@@ -182,6 +183,10 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
       if(!equal(headers['x-caremetric-signature'],leadSignature(importKey,stamp,raw)))throw new HttpError(401,'Invalid import signature.');
       let input;try{input=JSON.parse(raw);}catch{throw new HttpError(400,'Invalid list.');}
       return safe(()=>store.importServer(parse(importSchema,input).rows));
+    },
+    async appIndustry(authorization,input) {
+      ready();
+      return receiveIntelIndustry({store,features,authorization,input,HttpError});
     },
     async appActivity(authorization,input) {
       ready();

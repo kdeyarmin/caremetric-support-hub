@@ -219,6 +219,11 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
           if(owner) throw new HttpError(403,privateHubMessage);
           return json(await selfService.issue(req.headers.authorization,await jsonBody(req,262144)));
         }
+        if(path==='/api/apps/intel-industry') {
+          if(req.method!=='POST' || req.headers.origin || req.headers.cookie || url.search) throw new HttpError(403,'Forbidden.');
+          if(!growth?.appIndustry) throw new HttpError(503,'Industry synchronization unavailable.');
+          return json(await growth.appIndustry(req.headers.authorization,await jsonBody(req,2048)));
+        }
         if(path==='/api/apps/growth') {
           if(req.method!=='POST' || req.headers.origin || req.headers.cookie || url.search) throw new HttpError(403,'Forbidden.');
           if(!growth?.appActivity) throw new HttpError(503,'Growth is unavailable.');

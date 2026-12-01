@@ -15,7 +15,7 @@ const tenants = [], prospects = [];
 const row = async (sql, args = []) => (await admin.query(sql, args)).rows[0];
 const call = async (sql, args = []) => (await pool.query(sql, args)).rows[0];
 const product = (await row("select id from hub.products where slug='caremetric-intel'")).id;
-const service = growthService({ store: growthStore(pool), features: new Set(['platform.agents.customer-growth.v1','platform.agents.app-growth.v1']) });
+const service = growthService({ store: growthStore(pool), features: new Set(['platform.agents.customer-growth.v1','platform.agents.app-growth.v1','platform.agents.intel-industry-sync.v1']) });
 const appKey = 'cmb_' + 'x'.repeat(43);
 const keyHash = createHash('sha256').update(appKey).digest('hex');
 const subId = suffix => `sub_lifecycle${run}${suffix}`;
@@ -57,6 +57,32 @@ try {
  const org=await row('select id,domain from private.growth_organizations where tenant_id=$1',[linked.id]);
  assert.equal(org.domain,`customer-${linked.id}.invalid`);
  assert.equal((await row('select stage from private.growth_opportunities where organization_id=$1 and product=$2',[org.id,'caremetric-intel'])).stage,'activated');
+ // Industry metadata uses a separate route and must not produce activity or email actions.
+ // Use an already-created separate trial fixture below, not the linked activity fixture, so billing conversion assertions remain unchanged.
+ const industryBuyer=await customer('industry');await subscription(industryBuyer,'industry',{trial:true});
+ const industryAccount='000000000001'+run;
+ await admin.query('insert into private.federated_tenants(issuer_id,external_tenant_hash,hub_tenant_id) values($1,private.support_identity_hash($2),$3)',[issuer,industryAccount,industryBuyer.id]);
+ const profile={account:industryAccount,segment:'hospice',revision:1};
+ const readIndustry=async()=> (await row('select private.intel_lifecycle_industry($1,null) as industry',[industryBuyer.id])).industry;
+ const activityCount=async()=>Number((await row('select count(*) as n from private.customer_activity_events where organization_id in (select id from private.growth_organizations where tenant_id=$1)',[industryBuyer.id])).n);
+ const emailCount=async()=>Number((await row("select count(*) as n from private.agent_actions where kind='email.send' and target_id=(select slug from hub.tenants where id=$1)",[industryBuyer.id])).n);
+ const beforeActivity=await activityCount(),beforeEmails=await emailCount();
+ assert.deepEqual(await service.appIndustry('Bearer '+appKey,profile),{accepted:true,revision:1,replay:false});
+ assert.equal(await readIndustry(),'hospice');
+ assert.deepEqual(await service.appIndustry('Bearer '+appKey,profile),{accepted:true,revision:1,replay:true});
+ await assert.rejects(service.appIndustry('Bearer '+appKey,{...profile,segment:'home_health'}),e=>e.status===409);
+ await assert.rejects(service.appIndustry('Bearer '+appKey,{...profile,email:'private@example.invalid'}),e=>e.status===400);
+ await assert.rejects(service.appIndustry('Bearer '+appKey,{...profile,account:'ffffffffffffffffffffffff'}),e=>e.status===503);
+ await service.appIndustry('Bearer '+appKey,{...profile,segment:'assisted_living',revision:2});
+ assert.equal(await readIndustry(),'assisted living');
+ await assert.rejects(service.appIndustry('Bearer '+appKey,profile),e=>e.status===409);
+ assert.equal(await readIndustry(),'assisted living');
+ assert.equal(await activityCount(),beforeActivity,'industry metadata is not activity');
+ assert.equal(await emailCount(),beforeEmails,'industry metadata creates no email actions');
+ await admin.query('update private.billing_app_keys set revoked_at=now() where key_hash=$1',[keyHash]);
+ await assert.rejects(service.appIndustry('Bearer '+appKey,{...profile,revision:3}),e=>e.status===401);
+ await admin.query('update private.billing_app_keys set revoked_at=null where key_hash=$1',[keyHash]);
+
  await assert.rejects(service.appActivity('Bearer '+appKey,{...body,account:'ffffffffffffffffffffffff',eventKey:randomUUID()}),error=>error.status===503);
  await admin.query('update private.billing_app_keys set revoked_at=now() where key_hash=$1',[keyHash]);
  await assert.rejects(service.appActivity('Bearer '+appKey,body),error=>error.status===401);

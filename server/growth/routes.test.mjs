@@ -2,7 +2,7 @@ import {afterAll,beforeAll,it,expect,vi} from 'vitest';
 import {once} from 'node:events';
 import {appServer} from '../http.mjs';
 let server,base;const origin='https://hub.example.org';
-const growth={appActivity:vi.fn(async()=>({replay:false})),admin:vi.fn(async()=>({ok:true})),activity:vi.fn(async()=>({ok:true})),delivery:vi.fn(async()=>({ok:true})),unsubscribe:vi.fn(async()=>'<p>Unsubscribe</p>')};
+const growth={appIndustry:vi.fn(async()=>({accepted:true,revision:1})),appActivity:vi.fn(async()=>({replay:false})),admin:vi.fn(async()=>({ok:true})),activity:vi.fn(async()=>({ok:true})),delivery:vi.fn(async()=>({ok:true})),unsubscribe:vi.fn(async()=>'<p>Unsubscribe</p>')};
 beforeAll(async()=>{server=appServer({growth,origins:[origin],gateway:{},auth:{},delegations:{}});server.listen(0,'127.0.0.1');await once(server,'listening');base=`http://127.0.0.1:${server.address().port}`;});
 afterAll(()=>new Promise(r=>server.close(r)));
 it('owner mutations require same-origin requests',async()=>{for(const headers of [{},{Origin:'https://other.example'}])expect((await fetch(base+'/api/admin/growth',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:'{}'})).status).toBe(403);expect(growth.admin).not.toHaveBeenCalled();});
@@ -28,4 +28,16 @@ it('native application activity uses only server credentials and a bounded body'
  expect((await fetch(base+'/api/apps/growth',{method:'POST',headers,body:'{}'})).status).toBe(200);
  expect(growth.appActivity).toHaveBeenCalledWith(headers.Authorization,{});
  expect((await fetch(base+'/api/apps/growth',{method:'POST',headers,body:'x'.repeat(9000)})).status).toBe(413);
+});
+
+it('industry sync refuses browsers, GET, query strings and oversized payloads',async()=>{
+ const headers={Authorization:'Bearer cmb_'+'x'.repeat(43),'Content-Type':'application/json'};
+ const body=JSON.stringify({account:'000000000000000000000002',segment:'hospice',revision:1});
+ for(const [suffix,extra,method] of [['',{Origin:origin},'POST'],['',{Cookie:'session=x'},'POST'],['?x=1',{},'POST'],['',{},'GET']]) {
+  expect((await fetch(base+'/api/apps/intel-industry'+suffix,{method,headers:{...headers,...extra},...(method==='POST'?{body}:{})})).status).toBe(403);
+ }
+ expect(growth.appIndustry).not.toHaveBeenCalled();
+ expect((await fetch(base+'/api/apps/intel-industry',{method:'POST',headers,body})).status).toBe(200);
+ expect(growth.appIndustry).toHaveBeenCalledWith(headers.Authorization,JSON.parse(body));
+ expect((await fetch(base+'/api/apps/intel-industry',{method:'POST',headers,body:'x'.repeat(3000)})).status).toBe(413);
 });

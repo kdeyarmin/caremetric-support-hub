@@ -1,0 +1,13 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { parseIntelIndustry,receiveIntelIndustry,INDUSTRY_FEATURE } from './intel-industry.mjs';
+const account='000000000000000000000002';
+const app={url:'https://hub.example.invalid',key:'cmb_'+'x'.repeat(43)};
+const payload={account,segment:'hospice',revision:3};
+class HttpError extends Error { constructor(status,message){super(message);this.status=status;} }
+for(const segment of ['home_health','hospice','skilled_nursing','personal_care','assisted_living','general','unspecified'])test(`strict receiver accepts ${segment}`,()=>assert.deepEqual(parseIntelIndustry({...payload,segment}),{...payload,segment}));
+for(const bad of [null,[],{}, {...payload,account:'2'}, {...payload,account:'F'.repeat(24)}, {...payload,segment:'PCH'}, {...payload,revision:0}, {...payload,revision:-1}, {...payload,revision:2147483648}, {...payload,revision:'3'}, {...payload,revision:1.5}, {...payload,email:'person@example.invalid'}, {...payload,patientName:'private'}, {...payload,tenantId:'bad'}, {...payload,price:199}])test(`invalid payload rejected: ${JSON.stringify(bad)}`,()=>assert.equal(parseIntelIndustry(bad),null));
+test('server uses only hashed app key and validated metadata',async()=>{const seen=[];const result=await receiveIntelIndustry({store:{intelIndustry:async(...args)=>{seen.push(args);return {accepted:true,revision:3};}},features:new Set([INDUSTRY_FEATURE]),authorization:'Bearer '+app.key,input:payload,HttpError});assert.deepEqual(seen,[[createHash('sha256').update(app.key).digest('hex'),payload]]);assert.deepEqual(result,{accepted:true,revision:3});});
+for(const [errorCode,status] of [['28000',401],['42501',403],['P0002',503],['22023',400],['40001',409]])test(`database refusal ${errorCode} → HTTP ${status}`,async()=>{await assert.rejects(receiveIntelIndustry({store:{intelIndustry:async()=>{throw Object.assign(new Error('private message'),{code:errorCode});}},features:new Set([INDUSTRY_FEATURE]),authorization:'Bearer '+app.key,input:payload,HttpError}),e=>e.status===status&&!e.message.includes('private message'));});
+test('undeployed feature, invalid bearer, or invalid payload never call database',async()=>{let called=0;const base={store:{intelIndustry:async()=>{called++;}},features:new Set([INDUSTRY_FEATURE]),authorization:'Bearer '+app.key,input:payload,HttpError};for(const [over,status] of [[{features:new Set()},503],[{authorization:'Bearer bad'},401],[{input:{...payload,email:'test'}},400]])await assert.rejects(receiveIntelIndustry({...base,...over}),e=>e.status===status);assert.equal(called,0);});
