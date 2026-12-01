@@ -210,7 +210,7 @@ WITH bounds AS (
   FROM evidence e CROSS JOIN bounds b
 ), lead_receipts AS (
   SELECT l.id,l.occurred_at,
-    CASE WHEN l.external_id ~ '^[1-9][0-9]{0,9} THEN lpad(to_hex(l.external_id::bigint),24,'0') END AS account,
+    CASE WHEN l.external_id ~ '^[1-9][0-9]{0,9}$' THEN lpad(to_hex(l.external_id::bigint),24,'0') END AS account,
     (nullif(btrim(l.utm_source),'') IS NOT NULL OR nullif(btrim(l.utm_medium),'') IS NOT NULL
       OR nullif(btrim(l.utm_campaign),'') IS NOT NULL OR nullif(btrim(l.utm_term),'') IS NOT NULL
       OR nullif(btrim(l.utm_content),'') IS NOT NULL) AS utm_tag,
@@ -277,7 +277,7 @@ SELECT b.as_of,b.since,CASE WHEN b.live AND b.coverage_known AND (SELECT count(*
  ELSE jsonb_build_object('state','unavailable') END AS evidence
 FROM bounds b
 ) s;
-$;
+$$;
 DO $$ BEGIN
  IF NOT has_function_privilege('hub_app_server','private.agent_lifecycle_snapshot(integer,text,text,integer)','execute')
  OR EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,'private.agent_lifecycle_snapshot(integer,text,text,integer)','execute'))
