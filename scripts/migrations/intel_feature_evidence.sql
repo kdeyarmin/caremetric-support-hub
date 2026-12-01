@@ -100,7 +100,7 @@ GRANT EXECUTE ON FUNCTION private.intel_feature_evidence_receive(text,jsonb) TO 
 CREATE FUNCTION private.intel_feature_evidence_snapshot() RETURNS jsonb
 LANGUAGE sql STABLE SET search_path='' AS $$
  WITH bounds AS (
-  SELECT statement_timestamp() AS as_of,
+  SELECT now() AS as_of,
    (SELECT installed_at FROM private.intel_feature_evidence_config WHERE singleton) AS installed_at,
    coalesce((SELECT livemode FROM private.billing_settings),false) AS live
  ), product AS (
@@ -149,3 +149,87 @@ LANGUAGE sql STABLE SET search_path='' AS $$
  FROM bounds b CROSS JOIN totals t;
 $$;
 REVOKE ALL ON FUNCTION private.intel_feature_evidence_snapshot() FROM PUBLIC,anon,authenticated,service_role,hub_app_server;
+
+-- Add the receipt-only aggregate to the exact existing owner analytics request.
+-- Refuse drift rather than replace a newer lifecycle implementation or widen its scope.
+DO $feature_owner_scope$
+DECLARE prior_body text; definition text; expected text:=$expected$
+DECLARE snapshot jsonb;
+BEGIN
+  PERFORM private.require_hub_app_server();
+  IF p_limit IS NULL OR p_limit<1 OR p_limit>500 THEN
+    RAISE EXCEPTION 'Choose a limit between 1 and 500.' USING ERRCODE='22023';
+  END IF;
+  IF p_offset IS NULL OR p_offset<0 OR p_offset>10000 THEN
+    RAISE EXCEPTION 'Choose an offset between 0 and 10000.' USING ERRCODE='22023';
+  END IF;
+  IF (p_tenant IS NOT NULL AND p_tenant !~ '^[a-z0-9]+(-[a-z0-9]+)*$') OR (p_product IS NOT NULL AND p_product !~ '^[a-z0-9]+(-[a-z0-9]+)*$') THEN
+    RAISE EXCEPTION 'Choose an account and a product by their keys.' USING ERRCODE='22023';
+  END IF;
+  snapshot:=private.agent_lifecycle_json(p_limit,p_tenant,p_product,p_offset);
+  -- Only the bounded Intel owner-analytics read receives the new aggregates.
+  IF p_limit=200 AND p_tenant IS NULL AND p_product='caremetric-intel' AND p_offset=0 THEN
+    snapshot:=snapshot || jsonb_build_object('intelGrowthEvidence',private.intel_growth_evidence());
+  END IF;
+  RETURN snapshot;
+END;
+$expected$;
+BEGIN
+ SELECT prosrc,pg_get_functiondef(oid) INTO prior_body,definition FROM pg_proc
+ WHERE oid='private.agent_lifecycle_snapshot(integer,text,text,integer)'::regprocedure;
+ IF prior_body IS DISTINCT FROM expected THEN
+   RAISE EXCEPTION 'Owner lifecycle snapshot changed; reconcile feature integration' USING ERRCODE='55000';
+ END IF;
+ IF NOT has_function_privilege('hub_app_server','private.agent_lifecycle_snapshot(integer,text,text,integer)','execute')
+ OR EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r
+   WHERE has_function_privilege(r,'private.agent_lifecycle_snapshot(integer,text,text,integer)','execute'))
+ OR EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role','hub_app_server']) r
+   WHERE has_function_privilege(r,'private.intel_feature_evidence_snapshot()','execute'))
+ THEN RAISE EXCEPTION 'Unexpected feature analytics role boundary' USING ERRCODE='55000'; END IF;
+ EXECUTE replace(definition,prior_body,$replacement$
+DECLARE snapshot jsonb;
+BEGIN
+  PERFORM private.require_hub_app_server();
+  IF p_limit IS NULL OR p_limit<1 OR p_limit>500 THEN
+    RAISE EXCEPTION 'Choose a limit between 1 and 500.' USING ERRCODE='22023';
+  END IF;
+  IF p_offset IS NULL OR p_offset<0 OR p_offset>10000 THEN
+    RAISE EXCEPTION 'Choose an offset between 0 and 10000.' USING ERRCODE='22023';
+  END IF;
+  IF (p_tenant IS NOT NULL AND p_tenant !~ '^[a-z0-9]+(-[a-z0-9]+)*$') OR (p_product IS NOT NULL AND p_product !~ '^[a-z0-9]+(-[a-z0-9]+)*$') THEN
+    RAISE EXCEPTION 'Choose an account and a product by their keys.' USING ERRCODE='22023';
+  END IF;
+  snapshot:=private.agent_lifecycle_json(p_limit,p_tenant,p_product,p_offset);
+  -- Only the bounded Intel owner-analytics read receives the new aggregates.
+  IF p_limit=200 AND p_tenant IS NULL AND p_product='caremetric-intel' AND p_offset=0 THEN
+    snapshot:=snapshot || jsonb_build_object('intelGrowthEvidence',private.intel_growth_evidence());
+    snapshot:=snapshot || jsonb_build_object('intelFeatureEvidence',private.intel_feature_evidence_snapshot());
+  END IF;
+  RETURN snapshot;
+END;
+$replacement$);
+ IF (SELECT prosrc FROM pg_proc WHERE oid='private.agent_lifecycle_snapshot(integer,text,text,integer)'::regprocedure)
+    IS DISTINCT FROM $replacement$
+DECLARE snapshot jsonb;
+BEGIN
+  PERFORM private.require_hub_app_server();
+  IF p_limit IS NULL OR p_limit<1 OR p_limit>500 THEN
+    RAISE EXCEPTION 'Choose a limit between 1 and 500.' USING ERRCODE='22023';
+  END IF;
+  IF p_offset IS NULL OR p_offset<0 OR p_offset>10000 THEN
+    RAISE EXCEPTION 'Choose an offset between 0 and 10000.' USING ERRCODE='22023';
+  END IF;
+  IF (p_tenant IS NOT NULL AND p_tenant !~ '^[a-z0-9]+(-[a-z0-9]+)*$') OR (p_product IS NOT NULL AND p_product !~ '^[a-z0-9]+(-[a-z0-9]+)*$') THEN
+    RAISE EXCEPTION 'Choose an account and a product by their keys.' USING ERRCODE='22023';
+  END IF;
+  snapshot:=private.agent_lifecycle_json(p_limit,p_tenant,p_product,p_offset);
+  -- Only the bounded Intel owner-analytics read receives the new aggregates.
+  IF p_limit=200 AND p_tenant IS NULL AND p_product='caremetric-intel' AND p_offset=0 THEN
+    snapshot:=snapshot || jsonb_build_object('intelGrowthEvidence',private.intel_growth_evidence());
+    snapshot:=snapshot || jsonb_build_object('intelFeatureEvidence',private.intel_feature_evidence_snapshot());
+  END IF;
+  RETURN snapshot;
+END;
+$replacement$
+ THEN RAISE EXCEPTION 'Feature owner snapshot integration did not apply' USING ERRCODE='55000'; END IF;
+END $feature_owner_scope$;
