@@ -91,3 +91,60 @@ REVOKE ALL ON FUNCTION private.intel_feature_evidence_receive(text,jsonb) FROM P
 GRANT EXECUTE ON FUNCTION private.intel_feature_evidence_receive(text,jsonb) TO hub_app_server;
 -- Native producer completion and external-user/demo/test exclusion remain independently required.
 -- The installed_at watermark is receiver availability only, never proof of native coverage.
+
+-- Owner aggregate building block, intentionally not exposed through the owner snapshot yet.
+-- No activation or complete-coverage claim: the unobserved complement remains unknown
+-- even when the receiver is installed. Count only actual timestamp endpoints within
+-- the present trial, not an inferred interval between two daily observations.
+CREATE FUNCTION private.intel_feature_evidence_snapshot() RETURNS jsonb
+LANGUAGE sql STABLE SET search_path='' AS $$
+ WITH bounds AS (
+  SELECT statement_timestamp() AS as_of,
+   (SELECT installed_at FROM private.intel_feature_evidence_config WHERE singleton) AS installed_at,
+   coalesce((SELECT livemode FROM private.billing_settings),false) AS live
+ ), product AS (
+  SELECT id FROM hub.products WHERE slug='caremetric-intel' AND status<>'retired'
+ ), newest AS (
+  SELECT DISTINCT ON (s.tenant_id) s.tenant_id,s.status,s.trial_start,s.trial_end
+  FROM private.billing_subscriptions s JOIN product p ON p.id=s.product_id
+  JOIN hub.tenants t ON t.id=s.tenant_id AND t.status='active' CROSS JOIN bounds b
+  WHERE b.live AND s.livemode
+   AND NOT EXISTS (SELECT 1 FROM private.growth_organizations g WHERE g.tenant_id=s.tenant_id AND g.internal)
+   AND NOT EXISTS (SELECT 1 FROM private.billing_customers c WHERE c.tenant_id=s.tenant_id AND c.livemode AND NOT c.deleted AND private.growth_internal_address(c.email))
+  ORDER BY s.tenant_id,s.stripe_created DESC,s.stripe_subscription_id
+ ), cohort AS (
+  SELECT n.*, (n.trial_start IS NOT NULL AND n.trial_start<=b.as_of AND n.trial_start<n.trial_end) AS valid_window
+  FROM newest n CROSS JOIN bounds b WHERE n.status='trialing' AND n.trial_end>b.as_of
+ ), valid_receipts AS (
+  SELECT DISTINCT c.tenant_id,e.metric,
+   (e.first_at BETWEEN greatest(c.trial_start,b.installed_at,b.as_of-interval '7 days') AND b.as_of
+    OR e.last_at BETWEEN greatest(c.trial_start,b.installed_at,b.as_of-interval '7 days') AND b.as_of) AS recent
+  FROM cohort c JOIN private.intel_feature_evidence_days e ON e.tenant_id=c.tenant_id
+  JOIN private.federated_tenants t ON t.issuer_id=e.issuer_id AND t.external_tenant_hash=e.external_tenant_hash AND t.hub_tenant_id=c.tenant_id
+  JOIN private.federation_issuers f ON f.id=t.issuer_id AND f.issuer=private.support_native_issuer('intel')
+  JOIN product p ON p.id=f.product_id CROSS JOIN bounds b
+  WHERE c.valid_window AND b.installed_at IS NOT NULL
+   AND e.utc_day >= (greatest(c.trial_start,b.installed_at) AT TIME ZONE 'UTC')::date
+   AND e.utc_day <= (b.as_of AT TIME ZONE 'UTC')::date
+   AND (e.first_at BETWEEN greatest(c.trial_start,b.installed_at) AND b.as_of
+        OR e.last_at BETWEEN greatest(c.trial_start,b.installed_at) AND b.as_of)
+ ), totals AS (
+  SELECT count(*) AS n,count(*) FILTER(WHERE valid_window IS NOT TRUE) AS indeterminate FROM cohort
+ ), metrics(metric,sort_order) AS (VALUES ('report_generated',1),('referral_research',2),('crm_outreach_completed',3))
+ SELECT CASE WHEN b.live AND b.installed_at IS NOT NULL AND b.installed_at<=b.as_of AND (SELECT count(*) FROM product)=1
+ THEN jsonb_build_object('state','receipts_only','asOf',b.as_of,'receiverInstalledAt',b.installed_at,
+  'currentTrials',t.n,'indeterminateWindows',t.indeterminate,
+  'anyObservedAccounts',(SELECT count(DISTINCT tenant_id) FROM valid_receipts),
+  'anyUnknownAccounts',t.n-(SELECT count(DISTINCT tenant_id) FROM valid_receipts),
+  'recentObservedAccounts',(SELECT count(DISTINCT tenant_id) FROM valid_receipts WHERE recent),
+  'recentUnknownAccounts',t.n-(SELECT count(DISTINCT tenant_id) FROM valid_receipts WHERE recent),
+  'metrics',(SELECT jsonb_agg(jsonb_build_object('metric',m.metric,
+    'observedAccounts',(SELECT count(DISTINCT tenant_id) FROM valid_receipts v WHERE v.metric=m.metric),
+    'unknownAccounts',t.n-(SELECT count(DISTINCT tenant_id) FROM valid_receipts v WHERE v.metric=m.metric),
+    'recentObservedAccounts',(SELECT count(DISTINCT tenant_id) FROM valid_receipts v WHERE v.metric=m.metric AND v.recent),
+    'recentUnknownAccounts',t.n-(SELECT count(DISTINCT tenant_id) FROM valid_receipts v WHERE v.metric=m.metric AND v.recent))
+    ORDER BY m.sort_order) FROM metrics m))
+ ELSE jsonb_build_object('state','unavailable') END
+ FROM bounds b CROSS JOIN totals t;
+$$;
+REVOKE ALL ON FUNCTION private.intel_feature_evidence_snapshot() FROM PUBLIC,anon,authenticated,service_role,hub_app_server;
