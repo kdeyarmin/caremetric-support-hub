@@ -16,12 +16,20 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
  const otherHash=createHash('sha256').update('synthetic-other-feature-'+run).digest('hex');
  const result=recorded=>({accepted:true,recorded});
  const receive=async(data,key=keyHash)=>(await pool.query('select private.intel_feature_evidence_receive($1,$2::jsonb) as result',[key,JSON.stringify(data)])).rows[0].result;
- const reject=async(data,key,code)=>assert.rejects(receive(data,key),e=>{assert.equal(e.code,code,e.message);return true;});
+ const reject=async(data,key,code)=>assert.rejects(checkedReceive(data,key),e=>{assert.equal(e.code,code,e.message);return true;});
  const timestamp=async()=> (await row('select clock_timestamp() as instant')).instant.toISOString();
  const counts=async()=>row(`select
  (select count(*)::integer from private.customer_activity_events where organization_id in(select id from private.growth_organizations where tenant_id=$1)) as activity,
  (select count(*)::integer from private.growth_billing_outbox where tenant_id=$1) as billing,
  (select count(*)::integer from private.agent_actions where kind='email.send' and target_id=(select slug from hub.tenants where id=$1)) as emails`,[tenant]);
+ // Measure each receipt against the actual surrounding state, including rejections.
+ // Fixture subscription writes intentionally fire the real trial-start trigger;
+ // they are not receipt side effects and must remain enabled.
+ const checkedReceive=async(data,key=keyHash)=>{
+  const beforeFixture=await counts();
+  try{return await receive(data,key);}
+  finally{assert.deepEqual(await counts(),before,'feature receipt must not change lifecycle activity, billing or email actions');}
+ };
  const initial=await row('select email from private.billing_customers where stripe_customer_id=$1',[billingCustomer]);
  assert.ok(initial);
  assert.equal((await pool.query('select session_user as login')).rows[0].login,'hub_app_server');
@@ -81,12 +89,19 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   assert.equal(tiedCanceled.anyUnknownAccounts,tiedCanceled.currentTrials);
   await q("update private.billing_subscriptions set status='trialing' where stripe_subscription_id=$1",[tiedSub]);
   assert.equal((await snapshot()).currentTrials,empty.currentTrials);
-  assert.deepEqual(await receive(payload),result(true));
+  const afterFixture=await counts();
+  assert.equal(afterFixture.activity,beforeFixture.activity);
+  assert.equal(afterFixture.emails,beforeFixture.emails);
+  assert.equal(afterFixture.billing,beforeFixture.billing+1,'the synthetic tied trial itself queues one trial-start receipt');
+  assert.equal((await row("select count(*)::integer as n from private.growth_billing_outbox where tenant_id=$1 and subscription_id=$2 and kind='trial_started'",[tenant,tiedSub])).n,1);
+  assert.deepEqual(await checkedReceive(payload),result(true));
   await q('delete from private.billing_subscriptions where stripe_subscription_id=$1',[tiedSub]);
-  assert.deepEqual(await receive(payload),result(false));
-  for(const metric of ['referral_research','crm_outreach_completed'])assert.deepEqual(await receive({...payload,metric}),result(true));
+  await q('delete from private.growth_billing_outbox where tenant_id=$1 and subscription_id=$2',[tenant,tiedSub]);
+  const beforeRemaining=await counts();
+  assert.deepEqual(await checkedReceive(payload),result(false));
+  for(const metric of ['referral_research','crm_outreach_completed'])assert.deepEqual(await checkedReceive({...payload,metric}),result(true));
   assert.equal((await row('select count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant])).n,3);
-  assert.deepEqual(await counts(),before,'feature receipts never change lifecycle activity, billing or email actions');
+  assert.deepEqual(await counts(),beforeRemaining,'feature receipts never change lifecycle activity, billing or email actions');
   const observed=await snapshot();
   assert.equal(observed.state,'receipts_only');
   assert.equal(observed.currentTrials,empty.currentTrials);
@@ -116,7 +131,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
   const beforeInternal=await row('select max(last_at)::text as last,count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant]);
   await q("update private.billing_customers set email='synthetic-fixture@caremetricintel.com' where stripe_customer_id=$1",[billingCustomer]);
   await q('select pg_sleep(0.02)');
-  assert.deepEqual(await receive({...payload,occurredAt:await timestamp()}),result(false));
+  assert.deepEqual(await checkedReceive({...payload,occurredAt:await timestamp()}),result(false));
   assert.deepEqual(await row('select max(last_at)::text as last,count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant]),beforeInternal);
   const excluded=await snapshot();
   assert.equal(excluded.currentTrials,empty.currentTrials-1);
@@ -135,6 +150,7 @@ export async function testIntelFeatureEvidence({admin,pool,tenant,account,billin
    await q('update private.billing_app_keys set revoked_at=null where key_hash=$1',[keyHash]);
    await q('update private.billing_customers set email=$2 where stripe_customer_id=$1',[billingCustomer,initial.email]);
    await q('delete from private.billing_subscriptions where stripe_subscription_id=$1',[tiedSub]);
+   await q('delete from private.growth_billing_outbox where tenant_id=$1 and subscription_id=$2',[tenant,tiedSub]);
    if(otherKey)await q('delete from private.billing_app_keys where key_hash=$1',[otherHash]);
   }finally{
    if(installed)await q('drop function private.intel_feature_evidence_snapshot(); drop function private.intel_feature_evidence_receive(text,jsonb); drop table private.intel_feature_evidence_days; drop table private.intel_feature_evidence_config;');
