@@ -192,3 +192,6 @@ try {
  await admin.query('delete from hub.tenants where id=any($1::uuid[])',[tenants]);
  await pool.end();await admin.end();
 }
+
+// Test staged receipt storage without applying a hosted migration or advertising it.
+await import('./intel-feature-evidence-integration.mjs');
