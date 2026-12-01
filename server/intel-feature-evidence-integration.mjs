@@ -72,6 +72,12 @@ try{
  for(const metric of ['referral_research','crm_outreach_completed'])assert.deepEqual(await receive({...payload,metric}),result(true));
  assert.equal((await row('select count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant])).n,3);
  assert.deepEqual(await counts(),before,'feature receipts never change lifecycle activity, billing or email actions');
+ // Internal exclusion must apply even to new, otherwise valid completion evidence.
+ const beforeInternal=await row('select max(last_at)::text as last,count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant]);
+ await q("update private.billing_customers set email='synthetic-fixture@caremetricintel.com' where stripe_customer_id=$1",[billingCustomer]);
+ await q('select pg_sleep(0.02)');
+ assert.deepEqual(await receive({...payload,occurredAt:await timestamp()}),result(false));
+ assert.deepEqual(await row('select max(last_at)::text as last,count(*)::integer as n from private.intel_feature_evidence_days where tenant_id=$1',[tenant]),beforeInternal);
  await q('update private.billing_app_keys set revoked_at=now() where key_hash=$1',[hash]);
  await receive(payload,hash,'28000');
  await q('delete from private.federated_tenants where hub_tenant_id=$1',[tenant]);
