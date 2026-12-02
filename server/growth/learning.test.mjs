@@ -135,7 +135,9 @@ describe('report opens and the reader\'s weaknesses (2026-11-17)', () => {
     const memo = composeMemo('caremetric-intel', facts({ weaknesses: { too_long: 3, generic_opening: 3, about_sender: 1, invented_code: 9, none: 12 } }));
     expect(memo.lines).toEqual(['The reader\'s commonest finding in 3 recent first emails: the opening could go to any agency. Open with something true of this agency alone: its setting, its county or a dated event from the sources.']);
     expect(memo.stats.weaknesses).toEqual({ too_long: 3, generic_opening: 3, about_sender: 1 });
-    expect(composeMemo('caremetric-intel', facts({ weaknesses: { unclear_ask: 4, too_long: 3 } })).text).toContain('what it asks for is unclear. End with one plain question');
+    expect(composeMemo('caremetric-intel', facts({ weaknesses: { unclear_ask: 4, too_long: 3 } })).text).toContain('what it asks for is unclear. Make the one next step plain');
+    // A first email asks no question (draft.mjs `first_question`): the memo never advises one.
+    expect(Object.values(weaknessNotes).map(note => note.remedy).join(' ')).not.toMatch(/question/i);
     for (const [code, note] of Object.entries(weaknessNotes)) {
       expect(code).toMatch(/^[a-z_]{1,30}$/);
       expect(`${note.finding} ${note.remedy}`).not.toMatch(/\b(demo|call|meeting|share|rank|rating)s?\b/i);

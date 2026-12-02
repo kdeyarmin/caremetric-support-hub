@@ -200,7 +200,7 @@ describe('a first email written from the brief', () => {
     expect(result).toBeTruthy();
     const [, request] = model.run.mock.calls[0];
     // 2,000 tokens are the email's own room: the runtime adds the room the model reasons in.
-    expect(request).toMatchObject({ tier: 'quality', effort: 'high', maxTokens: 2000, promptVersion: 'growth.22' });
+    expect(request).toMatchObject({ tier: 'quality', effort: 'high', maxTokens: 2000, promptVersion: 'growth.23' });
     expect(request).not.toHaveProperty('timeoutMs');
     const input = JSON.parse(request.user);
     expect(input.brief).toMatchObject({ hook: brief.hook.sentence, hookSourceId: 'e2', angle: 'referral_sources' });
@@ -251,7 +251,7 @@ describe('a first email written from the brief', () => {
   it('has a reader score the first email and rewrites it once around its weakest sentence when the score is under 4', async () => {
     const better = { ...draft, subject: 'Your liaison\'s first referral map' };
     const run = vi.fn(async (_task, request) => {
-      if (request.promptVersion === 'critic.6') return { outcome: 'completed', output: JSON.parse(request.user).email.subject === better.subject
+      if (request.promptVersion === 'critic.7') return { outcome: 'completed', output: JSON.parse(request.user).email.subject === better.subject
         ? { specific: 4, relevant: 4, clearAsk: 5, wouldReply: 4, weakestSentence: '' }
         : { specific: 2, relevant: 3, clearAsk: 4, wouldReply: 2, weakestSentence: 'The report shows which physicians certify the most home health patients in Butler County.' } };
       return { outcome: 'completed', output: request.promptVersion.endsWith('-c') ? better : draft };
@@ -259,14 +259,14 @@ describe('a first email written from the brief', () => {
     const result = await draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run }, brief, critic: true });
     expect(result.subject).toBe(better.subject);
     expect(result.arms).toMatchObject({ critic: '4', rewritten: '1' });
-    const rewrite = run.mock.calls.find(([, request]) => request.promptVersion === 'growth.22-c')[1];
+    const rewrite = run.mock.calls.find(([, request]) => request.promptVersion === 'growth.23-c')[1];
     expect(JSON.parse(rewrite.user).fix).toMatch(/scored this email 2 of 5.*certify the most home health patients in Butler County/);
     // The rewrite is written exactly as the draft was, and the reader, who decides whether an email goes out unreviewed, reads on the top
     // tier with more than a glance.
     expect(rewrite).toMatchObject({ tier: 'quality', effort: 'high', maxTokens: 2000 });
-    for (const [, request] of run.mock.calls.filter(([, request]) => request.promptVersion === 'critic.6')) expect(request).toMatchObject({ tier: 'quality', effort: 'medium' });
+    for (const [, request] of run.mock.calls.filter(([, request]) => request.promptVersion === 'critic.7')) expect(request).toMatchObject({ tier: 'quality', effort: 'medium' });
     // What the reader said on both reads travels with the draft, to be recorded beside it.
-    expect(result.review).toEqual({ promptVersion: 'critic.6', outcome: 'kept',
+    expect(result.review).toEqual({ promptVersion: 'critic.7', outcome: 'kept',
       first: { specific: 2, relevant: 3, clearAsk: 4, wouldReply: 2, weakest: 'The report shows which physicians certify the most home health patients in Butler County.' },
       rewrite: { specific: 4, relevant: 4, clearAsk: 5, wouldReply: 4, weakest: '' } });
   });
@@ -279,10 +279,10 @@ describe('a first email written from the brief', () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const run = vi.fn(async (_task, request) => {
-          if (request.promptVersion === 'critic.6') return { outcome: 'completed', output: JSON.parse(request.user).email.subject === better.subject
+          if (request.promptVersion === 'critic.7') return { outcome: 'completed', output: JSON.parse(request.user).email.subject === better.subject
             ? { specific: 4, relevant: 4, clearAsk: 5, wouldReply: 4, weakestSentence: '' } : { specific: 2, relevant: 3, clearAsk: 4, wouldReply: 2, weakestSentence: '' } };
           // The first draft takes this long at high effort.
-          if (request.promptVersion === 'growth.22') vi.setSystemTime(Date.now() + elapsed);
+          if (request.promptVersion === 'growth.23') vi.setSystemTime(Date.now() + elapsed);
           return { outcome: 'completed', output: request.promptVersion.endsWith('-c') ? better : draft };
         });
         return await draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run }, brief, critic: true });
@@ -299,12 +299,12 @@ describe('a first email written from the brief', () => {
     const reader = scores => ({ outcome: 'completed', output: { specific: 3, relevant: 3, clearAsk: 3, weakestSentence: '  The last line.  ', ...scores } });
     const reviewOf = async (reads, rewritten = draft) => {
       let read = 0;
-      const run = vi.fn(async (_task, request) => (request.promptVersion === 'critic.6' ? reader(reads[read++])
+      const run = vi.fn(async (_task, request) => (request.promptVersion === 'critic.7' ? reader(reads[read++])
         : { outcome: 'completed', output: request.promptVersion.endsWith('-c') ? rewritten : draft }));
       return draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run }, brief, critic: true });
     };
     const good = await reviewOf([{ wouldReply: 4 }]);
-    expect(good.review).toEqual({ promptVersion: 'critic.6', outcome: 'not_needed', rewrite: null,
+    expect(good.review).toEqual({ promptVersion: 'critic.7', outcome: 'not_needed', rewrite: null,
       first: { specific: 3, relevant: 3, clearAsk: 3, wouldReply: 4, weakest: 'The last line.' } });
     const lower = await reviewOf([{ wouldReply: 3 }, { wouldReply: 2 }]);
     expect(lower.subject).toBe(draft.subject);
@@ -319,7 +319,7 @@ describe('a first email written from the brief', () => {
     expect(worded.review).toMatchObject({ outcome: 'failed_checks', problem: 'vocabulary', rewrite: null });
     expect(worded.subject).toBe(draft.subject);
     let read = 0;
-    const silent = vi.fn(async (_task, request) => (request.promptVersion === 'critic.6' ? reader([{ wouldReply: 2 }][read++])
+    const silent = vi.fn(async (_task, request) => (request.promptVersion === 'critic.7' ? reader([{ wouldReply: 2 }][read++])
       : request.promptVersion.endsWith('-c') ? { outcome: 'failed', output: null } : { outcome: 'completed', output: draft }));
     const unanswered = await draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run: silent }, brief, critic: true });
     expect(unanswered.review).toMatchObject({ outcome: 'no_answer', rewrite: null });
@@ -340,7 +340,7 @@ describe('the sweep and the brief', () => {
     // A first email in the form every Intel agency gets: a free report (here Intel's free county report page), and no question.
     const email = { subject: 'A free report on Erie County', citations: ['source'], needsHuman: false,
       body: 'A free report on Erie County, built from Medicare and Census data, is one step away. Choose the state and county and it is emailed to you as a PDF:\nhttps://www.caremetricintel.com/county-report\n\nIt shows the hospitals your county\'s residents use most.' };
-    const model = { configured: true, run: vi.fn(async (_task, request) => ({ outcome: 'completed', output: request.promptVersion === 'critic.6'
+    const model = { configured: true, run: vi.fn(async (_task, request) => ({ outcome: 'completed', output: request.promptVersion === 'critic.7'
       ? { specific: 3, relevant: 4, clearAsk: 4, wouldReply: 4, weakestSentence: 'It shows the hospitals your county\'s residents use most.' } : email })) };
     const growth = { store, model, signingReady: true, hash: x => x, unsubscribeToken: () => 'token', briefs: { enabled, critic } };
     const outcome = await growthHandlers({ growth, model, features: new Set([growthBriefFeature, ...extra]), marketed: ['caremetric-intel'] })['growth.pipeline']({ id: 'task', agent: { autonomy: 'propose' }, kind: 'growth.pipeline' });
@@ -359,7 +359,7 @@ describe('the sweep and the brief', () => {
     const brief = { angle: 'referral_sources', summary: 'A hospice in Erie.' };
     const items = ['a', 'b', 'c', 'd', 'e'].map(id => ({ ...base, id, organization_id: `g${id}` }));
     const { model, outcome } = await sweep({ brief, items });
-    expect(model.run.mock.calls.filter(([, request]) => request.promptVersion === 'growth.22')).toHaveLength(3);
+    expect(model.run.mock.calls.filter(([, request]) => request.promptVersion === 'growth.23')).toHaveLength(3);
     expect(outcome.result).toMatchObject({ drafted: 3, held: { top_model_later: 2 } });
   });
   it('records the reader\'s review beside the proposed email once the diagnostics feature is declared, and never in the message itself', async () => {
@@ -371,7 +371,7 @@ describe('the sweep and the brief', () => {
     const after = await sweep({ brief, critic: true, extra: [growthDiagnosticsFeature] });
     expect(after.store.draft.mock.calls[0][2]).not.toHaveProperty('review');
     expect(after.store.propose).toHaveBeenCalledWith('task', 'message');
-    expect(after.store.reviewRecord).toHaveBeenCalledWith('message', { promptVersion: 'critic.6', outcome: 'not_needed', rewrite: null,
+    expect(after.store.reviewRecord).toHaveBeenCalledWith('message', { promptVersion: 'critic.7', outcome: 'not_needed', rewrite: null,
       first: { specific: 3, relevant: 4, clearAsk: 4, wouldReply: 4, weakest: 'It shows the hospitals your county\'s residents use most.' } });
     // A review the database refuses never holds the email: it is counted.
     const refused = await sweep({ brief, critic: true, extra: [growthDiagnosticsFeature], reviewRecord: vi.fn(async () => { throw Object.assign(new Error('Invalid review'), { code: '22023' }); }) });
