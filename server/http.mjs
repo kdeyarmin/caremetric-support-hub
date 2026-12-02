@@ -219,6 +219,11 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
           if(owner) throw new HttpError(403,privateHubMessage);
           return json(await selfService.issue(req.headers.authorization,await jsonBody(req,262144)));
         }
+        if(path==='/api/apps/intel-feature-evidence') {
+          if(req.method!=='POST' || req.headers.origin || req.headers.cookie || url.search) throw new HttpError(403,'Forbidden.');
+          if(!growth?.appFeatureEvidence) throw new HttpError(503,'Feature evidence unavailable.');
+          return json(await growth.appFeatureEvidence(req.headers.authorization,await jsonBody(req,2048)));
+        }
         if(path==='/api/apps/intel-industry') {
           if(req.method!=='POST' || req.headers.origin || req.headers.cookie || url.search) throw new HttpError(403,'Forbidden.');
           if(!growth?.appIndustry) throw new HttpError(503,'Industry synchronization unavailable.');

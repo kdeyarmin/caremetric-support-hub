@@ -46,6 +46,15 @@ const analyticsSchema = z.object({
     conversion: z.object({ observedFirstTrialAccounts: z.number().int().nonnegative(), elapsed: z.number().int().nonnegative(), inFlight: z.number().int().nonnegative(), indeterminate: z.number().int().nonnegative(), verifiedSameTrialPayment: z.number().int().nonnegative(), unresolvedPaymentEvidence: z.number().int().nonnegative(), noObservedPayment: z.number().int().nonnegative(), elapsedVerifiedPayment: z.number().int().nonnegative(), elapsedUnresolvedPayment: z.number().int().nonnegative(), elapsedNoObservedPayment: z.number().int().nonnegative() }).nullable(),
     sourcePayment: z.object({cohortAccounts:z.number().int().nonnegative(),sources:z.array(z.object({source:z.enum(["google_click_id","meta_click_id","linkedin_click_id","multiple_click_ids","utm_only","unknown_source","no_signup_match","ambiguous_signup","incomplete_window"]),accounts: z.number().int().nonnegative(), elapsed: z.number().int().nonnegative(), inFlight: z.number().int().nonnegative(), indeterminate: z.number().int().nonnegative(), verifiedPaidEvidence: z.number().int().nonnegative(), unresolvedPayment: z.number().int().nonnegative(), noObservedPayment: z.number().int().nonnegative(), indeterminatePayment: z.number().int().nonnegative(), paidReceiptAtOrAfterSignup: z.number().int().nonnegative(), paidReceiptBeforeSignup: z.number().int().nonnegative(),signupReportedToPlatform:count})).length(9)}).nullable().optional(),
   }).nullable().optional(),
+  intelFeatures: z.object({
+    asOf: z.string(), receiverInstalledAt: z.string(),
+    currentTrials: z.number().int().nonnegative(), indeterminateWindows: z.number().int().nonnegative(),
+    anyObservedAccounts: z.number().int().nonnegative(), anyUnknownAccounts: z.number().int().nonnegative(),
+    recentObservedAccounts: z.number().int().nonnegative(), recentUnknownAccounts: z.number().int().nonnegative(),
+    metrics: z.array(z.object({ metric: z.enum(["report_generated","referral_research","crm_outreach_completed"]),
+      observedAccounts: z.number().int().nonnegative(), unknownAccounts: z.number().int().nonnegative(),
+      recentObservedAccounts: z.number().int().nonnegative(), recentUnknownAccounts: z.number().int().nonnegative() })).length(3),
+  }).nullable().optional(),
   monthlyNewCampaignBudgetCents: money,
 });
 

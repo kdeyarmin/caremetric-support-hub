@@ -6,7 +6,7 @@ import { FinancialAnalytics } from "./FinancialAnalytics";
 import { useAdminRead } from "./useAdminRead";
 import { timeLabel } from "./readState";
 import { loadAnalytics, type AnalyticsData, type AnalyticsPeriod, type AnalyticsProduct } from "./analyticsClient";
-import { intelSourceLabels, intelSourceMetrics, intelAttributionMetrics, intelConversionMetrics, intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
+import { intelFeatureFields, intelFeatureRows, intelSourceLabels, intelSourceMetrics, intelAttributionMetrics, intelConversionMetrics, intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
 import "./admin.css";
 import "./analytics.css";
 
@@ -92,6 +92,16 @@ function IntelTrials({ data }: { data: AnalyticsData }) {
       <p className="analytics-note">Counts are observed milestones, not proof of missing usage or a missing card. Territory may predate the trial; activity includes setup. The trial first-value total is unavailable when any lifetime earliest receipt predates the trial, because later receipts cannot be determined from this snapshot. Past-end trials still marked trialing are reported separately from the current cohort. These stages are not a paid-conversion funnel.</p></> : <p className="analytics-note">Current trial cohort unavailable: the live lifecycle snapshot was incomplete or could not be verified. Missing evidence is not zero.</p>}
   </section>;
 }
+function IntelFeatures({ data }: { data: AnalyticsData }) {
+  const evidence = data.intelFeatures;
+  const rows = intelFeatureRows(data);
+  return <section className="panel analytics-section"><div className="admin-section-title"><div><h2>Intel meaningful feature engagement</h2><p>Current external trial accounts, independent of the historical date filter.</p></div></div>
+    {evidence && rows ? <><p className="analytics-note">Snapshot {timeLabel(evidence.asOf)} · Receiver installed {timeLabel(evidence.receiverInstalledAt)}. Installation does not establish full source coverage.</p>
+      <div className="analytics-grid"><Metric label="Current external trials" value={numberLabel(evidence.currentTrials)} /><Metric label="Indeterminate trial windows" value={numberLabel(evidence.indeterminateWindows)} /></div>
+      <div className="analytics-table-wrap"><table className="analytics-table"><thead><tr><th scope="col">Feature completion evidence</th>{intelFeatureFields.map(([key,label])=><th key={key} scope="col">{label}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.label}><th scope="row">{row.label}</th>{intelFeatureFields.map(([key])=><td key={key}>{numberLabel(row[key])}</td>)}</tr>)}</tbody></table></div>
+      <p className="analytics-note">Distinct accounts, prospective receipts only. Unknown means no qualifying receipt was observed, not inactivity. Setup, heartbeat, empty results and synthetic traffic do not qualify. Returned research does not establish that a human examined it; not all feature paths are covered. These counts are not activation or paid conversion.</p></> : <p className="analytics-note">Feature evidence unavailable. No verified measurement coverage; missing evidence is not zero.</p>}
+  </section>;
+}
 function IntelGrowthEvidence({ data }: { data: AnalyticsData }) {
   const evidence=data.intelGrowth;
   return <section className="panel analytics-section"><div className="admin-section-title"><div><h2>Intel acquisition &amp; conversion evidence</h2><p>Independent current and first-observed-trial cohorts, not a matched advertising funnel.</p></div></div>
@@ -112,7 +122,7 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
       {acquisition.map(key => { const current = metricTotal(data.current, key, scope), previous = metricTotal(data.previous, key, scope); return <Metric key={key} label={metricLabels[key]} value={numberLabel(current)} current={current} previous={previous} />; })}
       {data.visitors.filter(row => scope === "all" || row.product === scope).map(row => <Metric key={row.product} label={productName(row.product) + (row.metric === "anonymous_sessions" ? " sessions" : row.metric === "active_users" ? " active users" : " website traffic")} value={numberLabel(row.current)} current={row.current} previous={row.previous} detail={stateLabel(row.state)} />)}
     </div><Comparison data={data} fields={acquisition} scope={scope} /><p className="analytics-note">Website forms, verified product trials, first-value events and verified paid events are independent counts. Verified lifecycle data before measurement began is unavailable, never zero. Test lead forms are excluded.</p></section>
-    {scope !== "carebase" && <><IntelTrials data={data} /><IntelGrowthEvidence data={data} /></>}
+    {scope !== "carebase" && <><IntelTrials data={data} /><IntelFeatures data={data} /><IntelGrowthEvidence data={data} /></>}
     <Trend data={data} scope={scope} />
     <Traffic data={data} scope={scope} />
     <Advertising data={data} />

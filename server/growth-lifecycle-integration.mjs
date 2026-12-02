@@ -169,6 +169,8 @@ try {
  const facts=(await call("select private.agent_scorecard_facts(now()-interval '1 day',now()+interval '1 minute') as value")).value;
  assert.ok(facts.lifecycleStartedAt);
  const intel=facts.products.find(p=>p.product==='caremetric-intel');assert.ok(intel.verifiedPaid>=2);assert.ok(intel.verifiedTrialStarts>=1);
+ const {testIntelFeatureEvidence}=await import('./intel-feature-evidence-integration.mjs');
+ await testIntelFeatureEvidence({admin,pool,tenant:industryBuyer.id,account:industryAccount,billingCustomer:industryBuyer.stripe,billingSub:industrySub,keyHash,otherProduct,run});
  console.log('Application activity, authoritative trials/payments, renewal exclusions, retries and scorecard coverage passed.');
 } finally {
  await admin.query('update private.billing_settings set livemode=$1',[seedLive]);
@@ -192,3 +194,4 @@ try {
  await admin.query('delete from hub.tenants where id=any($1::uuid[])',[tenants]);
  await pool.end();await admin.end();
 }
+

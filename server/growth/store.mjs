@@ -31,6 +31,7 @@ export function growthStore(pool) {
     event:(product,data)=>server('private.growth_record_event',[product,data]),
     appEvent:(keyHash,data)=>server('private.growth_app_event',[keyHash,data]),
     intelIndustry:(keyHash,data)=>server('private.intel_industry_receive',[keyHash,data]),
+    intelFeatureEvidence:(keyHash,data)=>server('private.intel_feature_evidence_receive',[keyHash,data]),
     plan:(id,data)=>server('private.growth_plan',[id,data]),
     draft:(id,work,data)=>server('private.growth_draft',[id,work,data]),
     // Prospects who replied, were answered and went quiet (20261117190000_growth_priority.sql; the worker reads it only with the feature).
