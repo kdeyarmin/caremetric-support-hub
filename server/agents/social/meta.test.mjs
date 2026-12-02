@@ -134,6 +134,28 @@ describe('Instagram image processing and recovery', () => {
 });
 
 describe('the Meta client', () => {
+  it.each(['facebook', 'instagram'])('can verify %s without reading an unrelated broken connection', async platform => {
+    const fetchImpl = route([
+      [/^GET \/v23\.0\/1111$/, { access_token: 'EAAG-page-token-abcdefghijklmnop' }],
+      [/^GET \/v23\.0\/1111\/posts$/, platform === 'facebook' ? { data: [] } : json({ error: { code: 200 } }, 403)],
+      [/^GET \/v23\.0\/2222\/media$/, platform === 'instagram' ? { data: [] } : json({ error: { code: 200 } }, 403)],
+    ]);
+    const meta = client(fetchImpl);
+    await expect(meta.checkConnection({ platform, includeAds: false })).resolves.toBeUndefined();
+    const paths = fetchImpl.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(paths).not.toContain(platform === 'facebook' ? '/v23.0/2222/media' : '/v23.0/1111/posts');
+    expect(paths).not.toContain('/v23.0/act_3333');
+    // Existing setup callers still inspect all configured destinations and report the broken one.
+    await expect(meta.checkConnection({ includeAds: false })).rejects.toMatchObject({ code: 'meta_permission' });
+  });
+  it('refuses an unconfigured or invalid selected connection without a provider request', async () => {
+    const fetchImpl = vi.fn();
+    await expect(client(fetchImpl, { instagramId: '' }).checkConnection({ platform: 'instagram', includeAds: false }))
+      .rejects.toMatchObject({ code: 'meta_not_configured' });
+    await expect(client(fetchImpl).checkConnection({ platform: 'linkedin', includeAds: false }))
+      .rejects.toMatchObject({ code: 'meta_invalid_request' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
   // Review 2026-11-19: Meta refused switching an uploaded, unpublished Page video to published (meta_permission). A Page video is now
   // uploaded and published in one request; an Instagram Reel is still staged and published on a separate call.
   it.each(['facebook', 'instagram'])('uploads %s video once, reads processing, and publishes a Reel only on a separate call', async platform => {
