@@ -209,8 +209,10 @@ begin
   return query select is(private.intel_paid_release_finish(activate,2,receipt)->>'recorded','true','Pending LinkedIn review is accurately recorded after activation');
   return query select is((select count(*)::integer from private.intel_paid_video_checkpoints where action_id=aid),18,'All provider stages remain on the original single reservation');
   return query select is((select count(*)::integer from private.audit_events where action='ads.intel_owner_video_checkpoint' and entity_id in (aid,activate)
+    and actor_id=owner_id and metadata->>'approvedAt' is not null),21,'Every checkpoint keeps its original owner approval');
+  return query select is((select count(*)::integer from private.audit_events where action='ads.intel_owner_video_checkpoint' and entity_id in (aid,activate)
     and actor_id=owner_id and metadata->>'bindingHash'=(select binding_hash from private.intel_paid_video_releases where id=rid)
-    and metadata->>'approvedAt' is not null),21,'Every checkpoint identifies its exact owner approval and immutable binding');
+    and metadata->>'approvedAt' is not null),14,'Only later draft and activation events use the replacement schedule binding');
   return query select is((hub.get_intel_paid_video_release()->'release'->'launchReceipt'->>'review'),'PENDING','Owner UI receives provider review status without implying delivery');
 end $test$;
 select * from pg_temp.paid_contract();
