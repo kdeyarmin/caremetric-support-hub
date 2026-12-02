@@ -120,11 +120,11 @@ begin
   update private.agent_actions set result='{"error":"linkedin_permission","linkedin":{"method":"GET","status":403,"resource":"adCampaignGroups"}}' where id=aid;
   return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A refused read cannot clear a write intent');
   update private.agent_actions set result='{"error":"linkedin_permission","linkedin":{"method":"POST","status":403,"resource":"adCampaignGroups"}}' where id=aid;
-  update private.intel_paid_video_checkpoints set execution=1 where action_id=aid and stage='group_create_attempted';
+  update private.intel_paid_video_checkpoints c set execution=1 where c.action_id=aid and c.stage='group_create_attempted';
   return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A refusal for a different execution leaves the intent in place');
-  update private.intel_paid_video_checkpoints set execution=2,binding_hash=repeat('b',64) where action_id=aid and stage='group_create_attempted';
+  update private.intel_paid_video_checkpoints c set execution=2,binding_hash=repeat('b',64) where c.action_id=aid and c.stage='group_create_attempted';
   return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A refusal for a different binding leaves the intent in place');
-  update private.intel_paid_video_checkpoints set binding_hash=initial_input->>'bindingHash' where action_id=aid and stage='group_create_attempted';
+  update private.intel_paid_video_checkpoints c set binding_hash=initial_input->>'bindingHash' where c.action_id=aid and c.stage='group_create_attempted';
   return query select is(hub.review_intel_paid_video_step(rid,aid)->>'status','proposed','An explicitly refused group write can return to review');
   return query select is((select metadata->'checkpoint'->>'execution' from private.audit_events where entity_id=aid and action='ads.intel_video_group_refusal_reconciled'),'2','The rejected intent and its execution remain audited');
   return query select is((select h.decision_note from private.intel_paid_video_review_history h join private.audit_events e
