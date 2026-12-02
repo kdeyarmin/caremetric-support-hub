@@ -134,18 +134,36 @@ begin
   return query select is(private.agent_action_execution(aid),null::jsonb,'Reconciliation cannot approve or execute the release');
   perform hub.decide_agent_action(aid,'approve','Review reconciled synthetic draft');
   return query select is(private.agent_action_execution(aid)->>'execution','3','The reviewed retry uses a new execution');
+  return query select is(private.intel_paid_release_checkpoint(aid,3,pg_temp.paid_event('group_create_attempted',b)),true,'Record the next group request before submission');
+  perform private.agent_action_executed(aid,false,'{"error":"linkedin_api_error","linkedin":{"method":"POST","status":500,"resource":"adCampaignGroups"}}',3);
+  return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'Server errors retain the unresolved intent');
+  update private.agent_actions set result='{"error":"linkedin_invalid_request","linkedin":{"method":"GET","status":400,"resource":"adCampaignGroups"}}' where id=aid;
+  return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'Validation of a read cannot clear a write intent');
+  update private.agent_actions set result='{"error":"linkedin_invalid_request","linkedin":{"method":"POST","status":400,"resource":"adCampaignGroups","errorCode":"DATE_TOO_EARLY"}}' where id=aid;
+  update private.intel_paid_video_checkpoints c set execution=2 where c.action_id=aid and c.stage='group_create_attempted';
+  return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A validation refusal must match the latest execution');
+  update private.intel_paid_video_checkpoints c set execution=3,binding_hash=repeat('b',64) where c.action_id=aid and c.stage='group_create_attempted';
+  return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A validation refusal must match the exact binding');
+  update private.intel_paid_video_checkpoints c set binding_hash=initial_input->>'bindingHash' where c.action_id=aid and c.stage='group_create_attempted';
+  return query select is(hub.review_intel_paid_video_step(rid,aid)->>'status','proposed','A rejected group request returns to normal owner review');
+  return query select is((select metadata->'providerResult'->'linkedin'->>'errorCode' from private.audit_events
+    where entity_id=aid and action='ads.intel_video_group_refusal_reconciled' and metadata->'checkpoint'->>'execution'='3'),'DATE_TOO_EARLY','The exact validation diagnostic remains audited');
+  return query select is((select count(*)::int from private.intel_paid_video_checkpoints where action_id=aid),4,'The previous video upload remains recorded');
+  return query select is(private.agent_action_execution(aid),null::jsonb,'A rejected request needs a new owner decision');
+  perform hub.decide_agent_action(aid,'approve','Review validation refusal');
+  return query select is(private.agent_action_execution(aid)->>'execution','4','The new decision receives a fresh execution fence');
   foreach stage in array array['group_create_attempted','group_created','campaign_create_attempted','campaign_created','video_creative_create_attempted','video_creative_created','draft_verified'] loop
-    return query select is(private.intel_paid_release_checkpoint(aid,3,pg_temp.paid_event(stage,b)),true,'Ordered checkpoint '||stage);
+    return query select is(private.intel_paid_release_checkpoint(aid,4,pg_temp.paid_event(stage,b)),true,'Ordered checkpoint '||stage);
   end loop;
-  return query select is(private.intel_paid_release_checkpoint(aid,3,pg_temp.paid_event('draft_verified',b)),false,'A durable receipt cannot be replayed');
-  return query select is(private.intel_paid_release_checkpoint(aid,3,pg_temp.paid_event('creative_activate_attempted',b)),false,'Preparation cannot activate creative');
+  return query select is(private.intel_paid_release_checkpoint(aid,4,pg_temp.paid_event('draft_verified',b)),false,'A durable receipt cannot be replayed');
+  return query select is(private.intel_paid_release_checkpoint(aid,4,pg_temp.paid_event('creative_activate_attempted',b)),false,'Preparation cannot activate creative');
   receipt:=jsonb_build_object('campaignGroupId','701','campaignId','702','creativeId','703','videoId','urn:li:video:synthetic','postId','urn:li:share:7100000000000000001',
     'prepared',true,'launched',false,'review',null,'providerServing',false,'deliveryObserved',false,'checkedAt',now());
-  return query select is(private.intel_paid_release_finish(aid,3,receipt||'{"campaignId":"999"}'),null::jsonb,'A different provider object cannot be recorded as the draft');
-  proposed:=private.intel_paid_release_finish(aid,3,receipt); activate:=(proposed->>'activationActionId')::uuid;
+  return query select is(private.intel_paid_release_finish(aid,4,receipt||'{"campaignId":"999"}'),null::jsonb,'A different provider object cannot be recorded as the draft');
+  proposed:=private.intel_paid_release_finish(aid,4,receipt); activate:=(proposed->>'activationActionId')::uuid;
   return query select ok(activate is not null,'Verified draft creates a second normal owner proposal');
   return query select is((select status from private.agent_actions where id=activate),'proposed','Activation remains unapproved');
-  perform private.agent_action_executed(aid,true,receipt,3);
+  perform private.agent_action_executed(aid,true,receipt,4);
   return query select is(private.agent_action_execution(activate),null::jsonb,'Unapproved activation cannot be claimed');
   perform hub.decide_agent_action(activate,'approve','Synthetic final activation approval');
   perform private.agent_action_execution(activate);
@@ -169,7 +187,7 @@ begin
   return query select is((select count(*)::integer from private.intel_paid_video_checkpoints where action_id=aid),18,'All provider stages remain on the original single reservation');
   return query select is((select count(*)::integer from private.audit_events where action='ads.intel_owner_video_checkpoint' and entity_id in (aid,activate)
     and actor_id=owner_id and metadata->>'bindingHash'=(select binding_hash from private.intel_paid_video_releases where id=rid)
-    and metadata->>'approvedAt' is not null),19,'Every checkpoint identifies its exact owner approval and immutable binding');
+    and metadata->>'approvedAt' is not null),20,'Every checkpoint identifies its exact owner approval and immutable binding');
   return query select is((hub.get_intel_paid_video_release()->'release'->'launchReceipt'->>'review'),'PENDING','Owner UI receives provider review status without implying delivery');
 end $test$;
 select * from pg_temp.paid_contract();
