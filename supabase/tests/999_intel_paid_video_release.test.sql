@@ -139,7 +139,7 @@ begin
   return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'Server errors retain the unresolved intent');
   update private.agent_actions set result='{"error":"linkedin_invalid_request","linkedin":{"method":"GET","status":400,"resource":"adCampaignGroups"}}' where id=aid;
   return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'Validation of a read cannot clear a write intent');
-  update private.agent_actions set result='{"error":"linkedin_invalid_request","linkedin":{"method":"POST","status":400,"resource":"adCampaignGroups","errorCode":"DATE_TOO_EARLY"}}' where id=aid;
+  update private.agent_actions set result='{"error":"linkedin_invalid_request","linkedin":{"method":"POST","status":400,"resource":"adCampaignGroups","errorCode":"MISSING_FIELD"}}' where id=aid;
   update private.intel_paid_video_checkpoints c set execution=2 where c.action_id=aid and c.stage='group_create_attempted';
   return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A validation refusal must match the latest execution');
   update private.intel_paid_video_checkpoints c set execution=3,binding_hash=repeat('b',64) where c.action_id=aid and c.stage='group_create_attempted';
@@ -147,7 +147,7 @@ begin
   update private.intel_paid_video_checkpoints c set binding_hash=initial_input->>'bindingHash' where c.action_id=aid and c.stage='group_create_attempted';
   return query select is(hub.review_intel_paid_video_step(rid,aid)->>'status','proposed','A rejected group request returns to normal owner review');
   return query select is((select metadata->'providerResult'->'linkedin'->>'errorCode' from private.audit_events
-    where entity_id=aid and action='ads.intel_video_group_refusal_reconciled' and metadata->'checkpoint'->>'execution'='3'),'DATE_TOO_EARLY','The exact validation diagnostic remains audited');
+    where entity_id=aid and action='ads.intel_video_group_refusal_reconciled' and metadata->'checkpoint'->>'execution'='3'),'MISSING_FIELD','The exact validation diagnostic remains audited');
   return query select is((select count(*)::int from private.intel_paid_video_checkpoints where action_id=aid),4,'The previous video upload remains recorded');
   return query select is(private.agent_action_execution(aid),null::jsonb,'A rejected request needs a new owner decision');
   perform hub.decide_agent_action(aid,'approve','Review validation refusal');

@@ -52,6 +52,8 @@ import { npiRegistry } from './growth/npi-registry.mjs';
 import { mailboxChecker } from './growth/mailbox.mjs';
 import { growthSender } from './growth/sender.mjs';
 import { socialConfig } from './agents/social/index.mjs';
+import { linkedinClient } from './agents/social/linkedin.mjs';
+import { rebuilt } from './live.mjs';
 import { nativeVisitorReader } from './agents/scorecard/visitors.mjs';
 import { googleAnalyticsReader, websiteVisitors } from './agents/scorecard/google-analytics.mjs';
 import { creativeConfig } from './agents/creative/index.mjs';
@@ -316,7 +318,8 @@ const help=helpCenter({load:()=>api.rpc('list_published_content',{}),...(publicA
 // The Creative screen and the approved-asset addresses Meta and LinkedIn fetch (platform.agents.creative.v1).
 const creativePublicFile=token=>team.store.creativePublicFile(token);
 // Instagram publishes JPEG only: the same approved image, re-encoded on request (server/agents/creative/jpeg.mjs).
-const creativeWeb=features.has('platform.agents.creative.v1')?{admin:creativeAdmin({pool,kick:()=>team.tick(),paidVideoEnabled:features.has('platform.agents.intel-paid-video-release.v1')}),publicFile:creativePublicFile,publicJpeg:creativeJpegFiles({publicFile:creativePublicFile})}:null;
+const paidLinkedin=rebuilt(()=>socialConfig(connections.resolvedEnv(),connections.getSetting).linkedin,input=>linkedinClient(input));
+const creativeWeb=features.has('platform.agents.creative.v1')?{admin:creativeAdmin({pool,kick:()=>team.tick(),paidVideoEnabled:features.has('platform.agents.intel-paid-video-release.v1'),paidStartAmendmentEnabled:features.has('platform.agents.intel-paid-start-amendment.v1'),paidLinkedin,paidActions:team.actions}),publicFile:creativePublicFile,publicJpeg:creativeJpegFiles({publicFile:creativePublicFile})}:null;
 const organicRelease=organicReleaseAdmin({pool,features,publicOrigin,uploadVideo:creativeWeb?.admin.video,resolveClient:intelOrganicClients({social:()=>socialConfig(connections.resolvedEnv(),connections.getSetting)})});
 const server=appServer({auth:smsAuth({pool,provider}),password:passwordAuth({pool}),owner:ownerAccess(pool),gateway:api,delegations:capabilities,publications:publicationService,aiCases,readiness,integrationSetup:setup,settings,socialConnections:connections,communications:messaging,bulkEmail:announcements,billing,selfService:customerSelfService,agents:team.admin,growth,leads,leadAdmin:leadDesk,mediaImport,health:async()=>{await pool.query({text:'select 1',query_timeout:2000});},origins:['https://support-hub-web-production.up.railway.app','https://help.caremetric.ai'],helpCenter:help,publicArticles,creative:creativeWeb,organicRelease,invitations});
 let cleanupRunning=false;
