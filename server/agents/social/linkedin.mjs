@@ -87,12 +87,15 @@ function codeFor(status) {
   return failure('linkedin_invalid_request');
 }
 
+// Only fixed resource names cross the worker/log boundary, never paths, queries, credentials or provider text.
+const diagnosticResources = Object.freeze(['adCampaignGroups', 'adCampaigns', 'creatives', 'posts', 'adTargetingEntities',
+  'adAccounts', 'adAccountUsers', 'organizationAcls', 'organizationalEntityCreateShareAuthorizations', 'audienceCounts', 'videos', 'other']);
 // Only structured, bounded diagnostics cross the worker/log boundary; response text may contain tokens or member data.
 export function linkedinFailureDetails(error) {
   const detail = error?.linkedin;
   if (!/^linkedin_/.test(error?.code ?? '') || !Number.isInteger(detail?.status) || detail.status < 400 || detail.status > 599
     || !['GET', 'POST', 'PUT', 'DELETE'].includes(detail.method)
-    || !['adCampaignGroups', 'adCampaigns', 'creatives', 'posts', 'adTargetingEntities', 'other'].includes(detail.resource)) return {};
+    || !diagnosticResources.includes(detail.resource)) return {};
   return { linkedin: { status: detail.status, method: detail.method, resource: detail.resource,
     ...(Number.isSafeInteger(detail.serviceErrorCode) && detail.serviceErrorCode >= 0 ? { serviceErrorCode: detail.serviceErrorCode } : {}) } };
 }
@@ -225,7 +228,7 @@ export function linkedinClient({
       const error = method !== 'GET' && response.status >= 500 ? failure('linkedin_unconfirmed') : codeFor(response.status);
       let data;
       try { data = JSON.parse(text); } catch { data = null; }
-      const resource = path.split('/').find(part => ['adCampaignGroups', 'adCampaigns', 'creatives', 'posts', 'adTargetingEntities'].includes(part)) ?? 'other';
+      const resource = path.split('/').findLast(part => diagnosticResources.includes(part)) ?? 'other';
       Object.assign(error, linkedinFailureDetails({ code: error.code, linkedin: { status: response.status, method, resource, serviceErrorCode: data?.serviceErrorCode } }));
       throw error;
     }
@@ -348,19 +351,25 @@ export function linkedinClient({
     return { id: video };
   }
 
-  // The paid token's organization role is separate from its ad-account role. Read only:
-  // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-access-control-by-role
+  // A paid token need not have organization-administration scopes. Verify the exact dark-video
+  // permission with LinkedIn's rw_ads resource, using the member returned for this same token/account.
+  // https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/account-access-controls
   async function paidVideoPageRole({ expectedPaidIdentity, signal } = {}) {
     needAds();
     if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
-    for (const role of ['ADMINISTRATOR', 'DIRECT_SPONSORED_CONTENT_POSTER']) {
-      // Positive, exact Page evidence only. If not present on the returned page, fail closed.
-      const data = await get('organizationAcls', `q=roleAssignee&role=${role}&state=APPROVED&count=100`, { signal, auth: adsAuth });
-      if (elements(data).some(item => item?.organization === paidOrg && item?.role === role && item?.state === 'APPROVED')) {
-        return { role, canUploadPaidVideo: true };
-      }
-    }
-    return { role: null, canUploadPaidVideo: false };
+    const users = await get('adAccountUsers', 'q=authenticatedUser', { signal, auth: adsAuth });
+    const mine = elements(users).filter(item => item?.account === accountUrn);
+    if (mine.length !== 1 || !campaignRoles.includes(mine[0]?.role) ||
+      !/^urn:li:person:[A-Za-z0-9_-]{1,100}$/.test(mine[0]?.user ?? '')) return { authorization: null, canUploadPaidVideo: false };
+    // This endpoint's documented owner type is company, while media/post ownership remains organization.
+    const owner = `urn:li:company:${paidOrganization}`;
+    if (!/^urn:li:company:[0-9]{1,30}$/.test(owner) || !/^urn:li:sponsoredAccount:[0-9]{1,30}$/.test(accountUrn)) throw failure('linkedin_identity_changed');
+    const tuple = `owner=${owner}&loggedInMember=${mine[0].user}&agent=${accountUrn}`;
+    const data = await get(`organizationalEntityCreateShareAuthorizations/${tuple}`, '', { signal, auth: adsAuth });
+    const status = data?.status, approved = status?.['com.linkedin.sharingauth.Approved'];
+    const allowed = status !== null && typeof status === 'object' && !Array.isArray(status) && Object.keys(status).length === 1 &&
+      approved !== null && typeof approved === 'object' && !Array.isArray(approved) && Object.keys(approved).length === 0;
+    return { authorization: allowed ? 'APPROVED' : null, canUploadPaidVideo: allowed };
   }
 
   // Paid video upload takes already-read private-store bytes, never a caller-provided remote URL.
