@@ -7,17 +7,21 @@ const member = 'urn:li:person:synthetic-paid-member', page = 'urn:li:organizatio
 const user = { account, user: member, role: 'ACCOUNT_BILLING_ADMIN' };
 const approved = { status: { 'com.linkedin.sharingauth.Approved': {} } };
 const adsToken = 'synthetic-advertising-token-0123456789';
+const authorizationPath = '/rest/organizationalEntityCreateShareAuthorizations/(owner:urn%3Ali%3Acompany%3A147049306,loggedInMember:urn%3Ali%3Aperson%3Asynthetic-paid-member,agent:urn%3Ali%3AsponsoredAccount%3A561614589)';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-function setup({ users = [user], proof = approved, failedResource = null } = {}) {
+function setup({ users = [user], proof = approved, failedResource = null, failedStatus = 403 } = {}) {
   const fetchImpl = vi.fn(async (url, init) => {
     const u = new URL(url), resource = u.pathname.split('/')[2];
-    if (resource === failedResource) return json({ serviceErrorCode: 100, message: `Denied: ${adsToken}; ${member}; private-provider-detail` }, 403);
+    if (resource === failedResource) return json({ serviceErrorCode: 100, message: `Denied: ${adsToken}; ${member}; private-provider-detail` }, failedStatus);
     if (u.pathname === '/rest/adAccounts/561614589') return json({ id: 561614589, reference: page, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
     if (u.pathname === '/rest/adAccountUsers') {
       expect(u.search).toBe('?q=authenticatedUser');
       return json({ elements: users });
     }
-    if (resource === 'organizationalEntityCreateShareAuthorizations') return json(proof);
+    if (resource === 'organizationalEntityCreateShareAuthorizations') {
+      if (u.pathname !== authorizationPath || u.search || init.headers['X-Restli-Protocol-Version'] !== '2.0.0') return json({}, 400);
+      return json(proof);
+    }
     // An ads-only token is deliberately forbidden from the unrelated organization-admin API.
     if (resource === 'organizationAcls') return json({ serviceErrorCode: 100 }, 403);
     throw new Error(`Unexpected provider request: ${init.method} ${resource}`);
@@ -28,17 +32,30 @@ function setup({ users = [user], proof = approved, failedResource = null } = {})
 }
 
 describe('rw_ads authorization for the exact paid video owner', () => {
-  it('uses the ads token and exact documented owner/member/account path, without organization-admin scopes', async () => {
+  it('uses the ads token and exact Rest.li 2.0 owner/member/account association key, without organization-admin scopes', async () => {
     const h = setup();
     await expect(h.client.paidVideoPageRole({ expectedPaidIdentity: identity })).resolves.toEqual({ authorization: 'APPROVED', canUploadPaidVideo: true });
     expect(h.fetchImpl.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
       '/rest/adAccountUsers',
-      '/rest/organizationalEntityCreateShareAuthorizations/owner=urn:li:company:147049306&loggedInMember=urn:li:person:synthetic-paid-member&agent=urn:li:sponsoredAccount:561614589',
+      authorizationPath,
     ]);
     for (const [, init] of h.fetchImpl.mock.calls) {
       expect(init.method).toBe('GET');
       expect(init.headers.Authorization).toBe(`Bearer ${adsToken}`);
+      expect(init.headers['X-Restli-Protocol-Version']).toBe('2.0.0');
     }
+  });
+
+  it('stops on an authorization HTTP 400 without trying another protocol or creating an upload intent', async () => {
+    const h = setup({ failedResource: 'organizationalEntityCreateShareAuthorizations', failedStatus: 400 }), checkpoint = vi.fn(async () => true);
+    const bytes = Buffer.alloc(80_000); bytes.write('ftyp', 4, 'ascii');
+    await expect(h.client.preparePaidVideo({ bytes, sha256: createHash('sha256').update(bytes).digest('hex'), expectedPaidIdentity: identity, checkpoint }))
+      .rejects.toMatchObject({ code: 'linkedin_invalid_request', linkedin: { status: 400, method: 'GET', resource: 'organizationalEntityCreateShareAuthorizations' } });
+    expect(checkpoint).not.toHaveBeenCalled();
+    const authorizationCalls = h.fetchImpl.mock.calls.filter(([url]) => new URL(url).pathname.startsWith('/rest/organizationalEntityCreateShareAuthorizations/'));
+    expect(authorizationCalls).toHaveLength(1);
+    expect(new URL(authorizationCalls[0][0]).pathname).toBe(authorizationPath);
+    expect(h.fetchImpl.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
   });
 
   it.each([
