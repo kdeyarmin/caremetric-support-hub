@@ -145,9 +145,11 @@ $function$;
 revoke all on function hub.decide_agent_action(uuid,text,text,text) from public,anon,service_role,hub_app_server;
 grant execute on function hub.decide_agent_action(uuid,text,text,text) to authenticated;
 create or replace function hub.decide_agent_action(p_action_id uuid,p_decision text,p_note text default null) returns jsonb
-language sql security definer set search_path='' as $$
-  select hub.decide_agent_action(p_action_id,p_decision,p_note,null);
-$$;
+language plpgsql security definer set search_path='' as $$
+begin
+  perform hub.authorize_app_command();
+  return hub.decide_agent_action(p_action_id,p_decision,p_note,null);
+end $$;
 CREATE OR REPLACE FUNCTION hub.get_intel_paid_video_release()
  RETURNS jsonb
  LANGUAGE plpgsql
