@@ -6,6 +6,8 @@ const token = 'AQX-linkedin-member-token-0123456789';
 const fresh = 'AQX-renewed-linkedin-token-abcdefghij';
 const org = 'urn:li:organization:5550001';
 const post = 'urn:li:share:7100000000000000001';
+const paidUser = { account: 'urn:li:sponsoredAccount:561614589', user: 'urn:li:person:paid-member', role: 'ACCOUNT_BILLING_ADMIN' };
+const paidApproval = { status: { 'com.linkedin.sharingauth.Approved': {} } };
 const comment = 'urn:li:comment:(urn:li:activity:7100000000000000009,7200000000000000002)';
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 /** Routes on the method and the decoded path, e.g. "GET /rest/socialActions/urn:li:share:1/comments". */
@@ -198,7 +200,8 @@ describe('LinkedIn approved videos', () => {
     const media = videoFetch({ owner: paidOrg });
     const fetchImpl = vi.fn(async (url, init) => {
       if (new URL(url).pathname === '/rest/adAccounts/561614589') return json({ id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
-      if (new URL(url).pathname === '/rest/organizationAcls') return json({ elements: [{ organization: paidOrg, role: 'ADMINISTRATOR', state: 'APPROVED' }] });
+      if (new URL(url).pathname === '/rest/adAccountUsers') return json({ elements: [paidUser] });
+      if (new URL(url).pathname.startsWith('/rest/organizationalEntityCreateShareAuthorizations/')) return json(paidApproval);
       return media(url, init);
     });
     const li = client(fetchImpl, { paidIdentity: identity, adsToken });
@@ -235,7 +238,8 @@ describe('LinkedIn approved videos', () => {
     const fetchImpl = vi.fn(async (url, init) => {
       const path = new URL(url).pathname;
       if (path === '/rest/adAccounts/561614589') return json({ id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
-      if (path === '/rest/organizationAcls') return json({ elements: [{ organization: paidOrg, role: 'ADMINISTRATOR', state: 'APPROVED' }] });
+      if (path === '/rest/adAccountUsers') return json({ elements: [paidUser] });
+      if (path.startsWith('/rest/organizationalEntityCreateShareAuthorizations/')) return json(paidApproval);
       return media(url, init);
     });
     const li = client(fetchImpl, { paidIdentity: identity });
@@ -247,29 +251,6 @@ describe('LinkedIn approved videos', () => {
     expect(checkpoint.mock.calls.at(-1)[0].stage).toBe(refused);
     expect(JSON.stringify(checkpoint.mock.calls)).not.toContain('upload-session');
     expect(JSON.stringify(checkpoint.mock.calls)).not.toContain('https://');
-  });
-
-  it.each([
-    { organization: org, role: 'ADMINISTRATOR', state: 'APPROVED' },
-    { organization: 'urn:li:organization:147049306', role: 'ADMINISTRATOR', state: 'REQUESTED' },
-    { organization: 'urn:li:organization:147049306', role: 'ANALYST', state: 'APPROVED' },
-  ])('rejects paid video upload when the paid token lacks an approved Intel Page role: %j', async acl => {
-    const identity = '561614589:147049306', paidOrg = 'urn:li:organization:147049306';
-    const bytes = mp4(), sha256 = createHash('sha256').update(bytes).digest('hex');
-    const fetchImpl = route([
-      [/^GET \/rest\/adAccounts\/561614589$/, { id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] }],
-      [/^GET \/rest\/organizationAcls$/, { elements: [acl] }],
-    ]);
-    const li = client(fetchImpl, { paidIdentity: identity });
-    await expect(li.preparePaidVideo({ bytes, sha256, expectedPaidIdentity: identity, checkpoint: async () => true })).rejects.toMatchObject({ code: 'linkedin_paid_video_page_role_required' });
-    expect(fetchImpl.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
-  });
-
-  it('accepts the approved direct sponsored content role on the exact paid Page', async () => {
-    const identity = '561614589:147049306';
-    const fetchImpl = route([[/^GET \/rest\/organizationAcls$/, url => json({ elements: url.searchParams.get('role') === 'DIRECT_SPONSORED_CONTENT_POSTER' ? [{ organization: 'urn:li:organization:147049306', role: 'DIRECT_SPONSORED_CONTENT_POSTER', state: 'APPROVED' }] : [] })]]);
-    const li = client(fetchImpl, { paidIdentity: identity });
-    expect(await li.paidVideoPageRole({ expectedPaidIdentity: identity })).toEqual({ role: 'DIRECT_SPONSORED_CONTENT_POSTER', canUploadPaidVideo: true });
   });
 
   it('refuses paid video readback without positive identity and beneficiary evidence', async () => {
@@ -1042,7 +1023,7 @@ describe('December paid video draft plan', () => {
       if (path.endsWith('/audienceCounts')) return json({ elements: [{ total }] });
       if (path.endsWith('/introspectToken')) return json({ active: true, client_id: 'ads-app', scope });
       if (path.endsWith('/adAccounts/561614589')) return json({ id: 561614589, reference: page, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
-      if (path.endsWith('/adAccountUsers')) return json({ elements: [{ account, role: 'ACCOUNT_BILLING_ADMIN' }] });
+      if (path.endsWith('/adAccountUsers')) return json({ elements: [paidUser] });
       if (path.endsWith('/adCampaignGroups') && init.method === 'POST') {
         groupBody = JSON.parse(init.body); draft = true;
         return json({}, 201, { 'x-restli-id': '701' });
@@ -1070,7 +1051,7 @@ describe('December paid video draft plan', () => {
         return json({ elements: creativeBody ? [{ id: creativeUrn }] : [] });
       }
       if (path.endsWith('/adCampaigns')) return json({ elements: [] });
-      if (path.endsWith('/organizationAcls')) return json({ elements: pageAllowed ? [{ organization: page, state: 'APPROVED', role: 'ADMINISTRATOR' }] : [] });
+      if (path.startsWith('/rest/organizationalEntityCreateShareAuthorizations/')) return json(pageAllowed ? paidApproval : { status: { 'com.linkedin.sharingauth.Denied': {} } });
       return json({}, 404);
     });
     const li = client(fetchImpl, { paidIdentity: identity, adsToken: 'synthetic-ads-token-0123456789', adsClientId: 'ads-app', adsClientSecret: 'synthetic-secret' });

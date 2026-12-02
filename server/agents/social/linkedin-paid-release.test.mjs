@@ -18,8 +18,8 @@ async function harness() {
     const u = new URL(url), path = decodeURIComponent(u.pathname), method = init.method ?? 'GET';
     if (path.endsWith('/introspectToken')) return json({ active: true, client_id: 'ads-app', scope: 'rw_ads,r_ads_reporting' });
     if (path.endsWith('/adAccounts/561614589')) return json({ id: 561614589, reference: page, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
-    if (path.endsWith('/adAccountUsers')) return json({ elements: [{ account, role: 'ACCOUNT_BILLING_ADMIN' }] });
-    if (path.endsWith('/organizationAcls')) return json({ elements: [{ organization: page, state: 'APPROVED', role: 'ADMINISTRATOR' }] });
+    if (path.endsWith('/adAccountUsers')) return json({ elements: [{ account, user: 'urn:li:person:paid-member', role: 'ACCOUNT_BILLING_ADMIN' }] });
+    if (path.startsWith('/rest/organizationalEntityCreateShareAuthorizations/')) return json({ status: { 'com.linkedin.sharingauth.Approved': {} } });
     if (path.endsWith('/adTargetingEntities')) {
       const facet = u.searchParams.get('facet');
       if (facet.endsWith(':locations')) return json({ elements: [{ name: 'Pennsylvania, United States', urn: 'urn:li:geo:101689' }] });
@@ -63,6 +63,16 @@ beforeEach(() => { vi.setSystemTime(new Date('2026-12-02T12:00:00Z')); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('the separately approved LinkedIn video activation', () => {
+  it('keeps the original schedule and cap when resuming after its start but before its end', async () => {
+    vi.setSystemTime(new Date('2026-12-02T15:30:00Z'));
+    const h = await harness();
+    await expect(h.activate()).resolves.toMatchObject({ review: 'PENDING', providerServing: false });
+    const schedule = { start: Date.parse(input.startAt), end: Date.parse(input.endAt) };
+    expect(h.state.group.runSchedule).toEqual(schedule);
+    expect(h.state.campaign.runSchedule).toEqual(schedule);
+    expect(h.state.group.totalBudget.amount).toBe('100.00');
+    expect(h.state.campaign.dailyBudget.amount).toBe('10.00');
+  });
   it('keeps the campaign draft until the final write, checkpoints each intent first, and reads all statuses back', async () => {
     const h = await harness();
     await expect(h.activate()).resolves.toEqual({ postId, review: 'PENDING', providerServing: false });
