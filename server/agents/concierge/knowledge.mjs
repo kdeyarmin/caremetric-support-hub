@@ -10,9 +10,20 @@ const clip = (text, limit) => {
   const cut = value.slice(0, limit).search(/\s\S*$/);
   return `${value.slice(0, cut > limit / 2 ? cut : limit).trimEnd()}…`;
 };
-const termsOf = text => [...new Set(String(text ?? '').toLowerCase().match(/[a-z0-9]{4,}/g) ?? [])]
-  .filter(term => !['what', 'when', 'where', 'with', 'this', 'that', 'have', 'does', 'your', 'please'].includes(term));
-const score = (text, terms) => terms.filter(term => text.toLowerCase().includes(term)).length;
+// Words that say nothing about the subject of a question.
+const stopTerms = new Set(['what', 'when', 'where', 'with', 'this', 'that', 'have', 'does', 'your', 'please',
+  'the', 'and', 'for', 'you', 'are', 'can', 'how', 'not', 'but', 'was', 'has', 'had', 'our', 'out', 'get', 'got', 'any', 'all', 'its', 'use', 'who', 'why',
+  'may', 'did', 'new', 'now', 'one', 'two', 'too', 'yes', 'see', 'set', 'let', 'way', 'his', 'her', 'him', 'she', 'off', 'per', 'via', 'yet', 'own', 'say',
+  'try', 'ask', 'add', 'put', 'make', 'need', 'want', 'from', 'into', 'them', 'they', 'then', 'than', 'will', 'would', 'could', 'should', 'there', 'here', 'just']);
+/**
+ * The words of a question worth matching. Three letters count (workforce review, December 2, 2026): until then only words of four letters
+ * or more did, so a question about a PDF, a CSV, a fax, the MAR, a PIN, SMS or pay matched on nothing but its long words, and "How do I
+ * fax the MAR?" matched no guide at all, which left the question for a person. A three-letter word matches as a whole word only, so
+ * "log" does not find every "login" and "catalog"; a longer word still matches inside a word ("export" finds "exported").
+ */
+const termsOf = text => [...new Set(String(text ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])].filter(term => !stopTerms.has(term))
+  .map(term => (term.length > 3 ? lower => lower.includes(term) : (whole => lower => whole.test(lower))(new RegExp(String.raw`(?<![a-z0-9])${term}(?![a-z0-9])`))));
+const score = (text, terms) => { const lower = text.toLowerCase(); return terms.filter(matches => matches(lower)).length; };
 export function guideLibrary({ load, loadProducts = async () => [], ttlMs = 600_000, retryMs = 60_000, maxStaleMs = 3_600_000, now = () => Date.now(), log = line => console.warn(line) }) {
   let items = [], expiresAt = -Infinity, loadedAt = -Infinity, loading = null;
   async function refresh() {

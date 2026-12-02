@@ -38,6 +38,23 @@ describe('the published guides', () => {
     expect(long.body).toContain('Roster steps.');
   });
 
+  it('matches a question on its three-letter words, as whole words', async () => {
+    const short = [
+      { kind: 'article', title: 'Send the MAR by fax', summary: 'Fax a medication record to a pharmacy.', body_markdown: 'Open the MAR and choose Fax.' },
+      { kind: 'article', title: 'Export a report as a PDF or a CSV', summary: 'Download any report.', body_markdown: 'Choose PDF or CSV.' },
+      { kind: 'article', title: 'Sign in to the catalog', summary: 'Use your login.', body_markdown: 'Logins are per person. Remarks go in the notes.' },
+    ];
+    const { instance } = library({ load: vi.fn(async () => short) });
+    // Until December 2, 2026 no word of this question counted, so it matched no guide and was left for a person.
+    expect((await instance.top('How do I fax the MAR?')).map(item => item.title)).toEqual(['Send the MAR by fax']);
+    expect((await instance.top('Can I get a CSV?')).map(item => item.title)).toEqual(['Export a report as a PDF or a CSV']);
+    // Whole words only: "log" is not "login" or "catalog", and "mar" is not "remarks".
+    expect(await instance.top('Where is the log?')).toEqual([]);
+    expect((await instance.top('mar')).map(item => item.title)).toEqual(['Send the MAR by fax']);
+    // Words that say nothing about the subject still match nothing.
+    expect(await instance.top('How can you get the new one for our use?')).toEqual([]);
+  });
+
   it('offers nothing when no article shares words with the question', async () => {
     const { instance } = library();
     expect(await instance.top('Zebra xylophone quantum')).toEqual([]);

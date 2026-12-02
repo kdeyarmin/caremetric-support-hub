@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { allowedNumbers, candidates, textProblem, weekFigures } from './rules.mjs';
-import { rulesNote, strategistFeature, strategistHandlers, strategistSchema, strategyProblem } from './index.mjs';
+import { proposesPersonalSelling, rulesNote, strategistFeature, strategistHandlers, strategistSchema, strategistSystem, strategyProblem } from './index.mjs';
 import { schemaDefects } from '../runtime/schema.mjs';
 
 // A week shaped like the first one with the address check on (2026-11-16), counts only.
@@ -181,7 +181,7 @@ describe('the weekly strategist', () => {
     // Two quiet weeks of 56 cold emails make the message a candidate too; the model chose among both.
     expect(outcome.result).toEqual({ week: '2026-11-09', constraint: 'reach', chosenBy: 'model', candidates: ['reach', 'engagement'] });
     const request = model.run.mock.calls[0][1];
-    expect(request).toMatchObject({ tier: 'quality', effort: 'high', promptVersion: 'strategist.4' });
+    expect(request).toMatchObject({ tier: 'quality', effort: 'high', promptVersion: 'strategist.5' });
     const user = JSON.parse(request.user);
     expect(user.week).toEqual({ from: '2026-11-09', to: '2026-11-15' });
     expect(user.candidates.map(c => c.key)).toEqual(['reach', 'engagement']);
@@ -227,5 +227,31 @@ describe('the weekly strategist', () => {
     expect(strategyProblem({ ...answer, why: '' }, list, numbers)).toBe('bad_why');
     expect(rulesNote([])).toMatchObject({ constraint: 'none', watch: null });
     expect(rulesNote(list)).toMatchObject({ constraint: 'reach', watch: 'strongNoContact', why: 'The rules ranked this first, and nothing else crossed a rule.' });
+  });
+
+  // Workforce review, December 2, 2026. The note for the week of November 23 advised offering "to walk the agency through its own report":
+  // CareMetric sells in writing and does no personal demos, and the strategist had never been told.
+  it('refuses a move that sells in person, and tells the strategist how CareMetric sells', () => {
+    const list = candidates(week());
+    const numbers = allowedNumbers(week(), null, list);
+    for (const move of ['Keep the report as the lead and offer to walk the agency through its own report.', 'Offer a short phone call to every agency that opened its report.',
+      'Add a demo to the second email.', 'Schedule a meeting with each strong fit.']) {
+      expect(proposesPersonalSelling(move), move).toBe(true);
+      expect(strategyProblem({ ...answer, move }, list, numbers), move).toBe('personal_selling');
+    }
+    for (const move of ['Make the second email to agencies that opened their report a direct trial offer with one step.', 'Point the first email to the walkthrough page and invite a reply by email.',
+      'Raise "Most cold emails a day" (Settings → Customer growth) from 10 to 20.']) expect(proposesPersonalSelling(move), move).toBe(false);
+    // Every move the rules themselves write stays inside the rule.
+    for (const candidate of list) expect(proposesPersonalSelling(candidate.move), candidate.key).toBe(false);
+    expect(strategistSystem).toMatch(/Selling is self-serve and in writing: never propose a phone call, a meeting, a demo, a conversation or walking anyone through anything in person/);
+  });
+
+  it('says there was nothing to measure, not that nothing held the week back, when the Hub sent no cold email', () => {
+    const quiet = rulesNote([], { sent: 0 });
+    expect(quiet).toMatchObject({ constraint: 'none', watch: null, headline: 'No cold email went out from the Hub last week, so there was nothing to measure.' });
+    expect(quiet.move).toContain('"Send growth email" in Settings → Customer growth');
+    expect(quiet.move).not.toMatch(/Keep the current settings/);
+    expect(rulesNote([], { sent: 12 }).headline).toBe('No single stage of the funnel held the week back.');
+    expect(rulesNote([]).headline).toBe('No single stage of the funnel held the week back.');
   });
 });

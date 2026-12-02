@@ -17,6 +17,7 @@
 import { easternMidnight, weekStart } from '../accounts/week.mjs';
 import { dueMoment } from '../tasks/shared.mjs';
 import { live } from '../../live.mjs';
+import { offersMeeting } from '../../growth/playbook.mjs';
 import { allowedNumbers, candidates, constraintLabels, strategistVersion, textProblem, watchLabels, weekFigures, weekOnly } from './rules.mjs';
 
 export { constraintLabels, strategistVersion, watchLabels };
@@ -32,6 +33,7 @@ Name the ONE constraint that most limits new paying customers this week, from th
 - Prefer the constraint furthest down the funnel that the figures show is binding: fixing an earlier stage cannot help while a later one stops everything, and a later stage cannot be judged while an earlier one sends too little through it. Bounces and spam complaints come first because they harm every later email.
 - If last week's move did not move the figure it named, say so in "why" and choose a different move or a different constraint.
 - The move is one concrete thing the owner or the team can do this week: a named setting with its new value, an owner step, or a change to what the emails offer. Never a vague aim. Raise a limit only when the figures show it was reached; the candidate's own move already accounts for this.
+- The move must stay inside how CareMetric sells. Selling is self-serve and in writing: never propose a phone call, a meeting, a demo, a conversation or walking anyone through anything in person (a report included). What an email may offer is the free report, the free trial, a page the reader can use on their own, or a reply by email. Never propose telling an agency its own ratings, rank, share or patient counts, naming a competitor, a discount, or a promise of results.
 - Write plainly, for a busy owner. Every number you write must be one of the figures given. Never name a person, an agency, a link or an email address.
 - headline: one sentence, the constraint and the figure that shows it. why: two or three sentences. move: one sentence. watch: the figure that shows next Monday whether the move worked.`;
 
@@ -44,7 +46,13 @@ export const strategistSchema = {
   },
 };
 
-/** The model's answer, checked against the week: a candidate, a figure, short text with only the week's numbers. */
+// A step CareMetric does not take with anyone (owner decisions 2026-11-08 and 2026-11-09: selling is self-serve; no personal demos).
+// "The walkthrough page" is a page the reader uses alone, and stays allowed.
+const personalStep = /\bwalk(?:s|ing)?\s+(?:\w+\s+){0,4}through\b|\b(?:live|personal|guided|one[- ]on[- ]one)\s+(?:demo|walk-?through|tour|session|review)\b|\bdemos?\b|\b(?:phone|video|sales|discovery)\s+calls?\b|\bmeetings?\b|\bschedul(?:e|es|ed|ing)\b/i;
+/** Whether a note proposes selling in person: a call, a meeting, a demo or walking someone through something. */
+export const proposesPersonalSelling = text => offersMeeting(String(text ?? '')) || personalStep.test(String(text ?? ''));
+
+/** The model's answer, checked against the week: a candidate, a figure, short text with only the week's numbers, inside how CareMetric sells. */
 export function strategyProblem(output, list, numbers) {
   if (!list.some(candidate => candidate.key === output?.constraint)) return 'not_a_candidate';
   if (!Object.hasOwn(watchLabels, output?.watch)) return 'unknown_watch';
@@ -53,13 +61,19 @@ export function strategyProblem(output, list, numbers) {
     if (!text || text.length > max) return `bad_${field}`;
     const problem = textProblem(text, numbers);
     if (problem) return problem;
+    if (proposesPersonalSelling(text)) return 'personal_selling';
   }
   return null;
 }
 
 /** The note the rules write for a candidate, or for a week where nothing stood out. */
-export function rulesNote(list) {
+export function rulesNote(list, figures = null) {
   const top = list[0];
+  // A week in which the Hub sent no cold email is not a week in which nothing held the funnel back: there was nothing to measure. The
+  // rules read the Hub's own cold emails only, so emails an Instantly campaign delivers, and a week with sending off, look the same here.
+  if (!top && figures && figures.sent === 0) return { constraint: 'none', headline: 'No cold email went out from the Hub last week, so there was nothing to measure.',
+    why: 'These rules read the Hub\'s own cold emails. Emails another sender delivers, such as an Instantly campaign, and a week with sending turned off are not counted here.',
+    move: 'Check that the sender you chose is sending: "Send growth email" in Settings → Customer growth, or your campaigns in Instantly.', watch: null };
   if (!top) return { constraint: 'none', headline: 'No single stage of the funnel held the week back.', why: 'None of the figures crossed a rule this week.', move: 'Keep the current settings for another week.', watch: null };
   const others = list.slice(1).map(candidate => constraintLabels[candidate.key].toLowerCase());
   return { constraint: top.key, headline: top.headline, move: top.move, watch: top.watch,
@@ -119,7 +133,7 @@ export function strategistHandlers({ store, model = null, features = null, enabl
         log(JSON.stringify({ event: 'hub_strategist_model_unused', code: why }));
       }
     }
-    note ??= rulesNote(list);
+    note ??= rulesNote(list, figures);
     await store.strategySave(week, { ...note, chosenBy, model: modelName, promptVersion: strategistVersion,
       candidates: list.map(({ key, score, evidence }) => ({ key, score, evidence })), figures });
     return { result: { week, constraint: note.constraint, chosenBy, candidates: list.map(candidate => candidate.key), ...(why && chosenBy === 'rules' ? { rulesBecause: why } : {}) } };
