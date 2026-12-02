@@ -25,6 +25,8 @@
  * Errors carry a code the Team screen can show: linkedin_token_invalid, linkedin_permission, linkedin_rate_limited and
  * linkedin_unavailable (transient: retried), linkedin_invalid_request, linkedin_unconfirmed (a write LinkedIn may have received).
  */
+import { createHash } from 'node:crypto';
+
 const api = 'https://api.linkedin.com/rest';
 const oauth = 'https://www.linkedin.com/oauth/v2/accessToken';
 const readLimit = 1_000_000;
@@ -303,11 +305,19 @@ export function linkedinClient({
     }
     const bytes = await readBytes(response, videoLimit);
     if (bytes.length < 75_000 || bytes.toString('ascii', 4, 8) !== 'ftyp') throw failure('linkedin_invalid_video');
-    const started = await call('POST', 'videos', { query: 'action=initializeUpload', signal,
-      body: { initializeUploadRequest: { owner: org, fileSizeBytes: bytes.length, uploadCaptions: false, uploadThumbnail: false } } });
+    return uploadVideoBytes(bytes, org, pageAuth, signal);
+  }
+
+  // Shared transport only. Paid preparation is intentionally separate from organic publication.
+  async function uploadVideoBytes(bytes, owner, auth, signal, record = null) {
+    // Paid callers supply durable one-shot receipts; never persist tokens, signed upload URLs or ETags.
+    if (record) await record('video_upload_attempted');
+    const started = await call('POST', 'videos', { query: 'action=initializeUpload', signal, auth,
+      body: { initializeUploadRequest: { owner, fileSizeBytes: bytes.length, uploadCaptions: false, uploadThumbnail: false } } });
     const { video, uploadToken, uploadInstructions } = started.data?.value ?? {};
     if (!linkedinVideo(video) || typeof uploadToken !== 'string' || uploadToken.length > 10_000
       || !Array.isArray(uploadInstructions) || !uploadInstructions.length || uploadInstructions.length > 64) throw failure('linkedin_unconfirmed');
+    if (record) await record('video_upload_initialized', { videoId: video });
     // Validate every destination and range before sending any bytes or credential. Parts must cover the entire file exactly once.
     let nextByte = 0;
     const parts = uploadInstructions.map(part => {
@@ -324,7 +334,7 @@ export function linkedinClient({
     for (const part of parts) {
       signal?.throwIfAborted();
       let put;
-      try { put = await fetchImpl(part.url, { method: 'PUT', redirect: 'error', headers: { Authorization: `Bearer ${pageAuth.current}`, 'Content-Type': 'application/octet-stream' }, body: bytes.subarray(part.first, part.end), signal: timeout(signal) }); }
+      try { put = await fetchImpl(part.url, { method: 'PUT', redirect: 'error', headers: { Authorization: `Bearer ${auth.current}`, 'Content-Type': 'application/octet-stream' }, body: bytes.subarray(part.first, part.end), signal: timeout(signal) }); }
       catch { throw failure('linkedin_unconfirmed'); }
       await put.body?.cancel?.().catch(() => {});
       if (!put.ok) throw codeFor(put.status);
@@ -332,8 +342,53 @@ export function linkedinClient({
       if (typeof etag !== 'string' || !etag.length || etag.length > 10_000 || /[\u0000-\u001f\u007f]/.test(etag)) throw failure('linkedin_unconfirmed');
       uploadedPartIds.push(etag);
     }
-    await call('POST', 'videos', { query: 'action=finalizeUpload', signal, body: { finalizeUploadRequest: { video, uploadToken, uploadedPartIds } } });
+    if (record) await record('video_finalize_attempted', { videoId: video });
+    await call('POST', 'videos', { query: 'action=finalizeUpload', signal, auth, body: { finalizeUploadRequest: { video, uploadToken, uploadedPartIds } } });
+    if (record) await record('video_finalized', { videoId: video });
     return { id: video };
+  }
+
+  // The paid token's organization role is separate from its ad-account role. Read only:
+  // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-access-control-by-role
+  async function paidVideoPageRole({ expectedPaidIdentity, signal } = {}) {
+    needAds();
+    if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
+    for (const role of ['ADMINISTRATOR', 'DIRECT_SPONSORED_CONTENT_POSTER']) {
+      // Positive, exact Page evidence only. If not present on the returned page, fail closed.
+      const data = await get('organizationAcls', `q=roleAssignee&role=${role}&state=APPROVED&count=100`, { signal, auth: adsAuth });
+      if (elements(data).some(item => item?.organization === paidOrg && item?.role === role && item?.state === 'APPROVED')) {
+        return { role, canUploadPaidVideo: true };
+      }
+    }
+    return { role: null, canUploadPaidVideo: false };
+  }
+
+  // Paid video upload takes already-read private-store bytes, never a caller-provided remote URL.
+  // This is preparation only, not a reservation, sponsored post, creative or campaign launch.
+  async function preparePaidVideo({ bytes, sha256, expectedPaidIdentity, checkpoint }, { signal } = {}) {
+    needAds();
+    if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
+    if (!Buffer.isBuffer(bytes) || bytes.length < 75_000 || bytes.length > videoLimit || !/^[a-f0-9]{64}$/.test(sha256 ?? '')) throw failure('linkedin_invalid_video');
+    const snapshot = Buffer.from(bytes);
+    if (snapshot.toString('ascii', 4, 8) !== 'ftyp' || createHash('sha256').update(snapshot).digest('hex') !== sha256) throw failure('linkedin_invalid_video');
+    if (typeof checkpoint !== 'function') throw failure('linkedin_video_checkpoint_required');
+    if (!(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
+    if (!(await paidVideoPageRole({ expectedPaidIdentity, signal })).canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
+    const record = async (stage, extra = {}) => {
+      if (await checkpoint({ identity: expectedPaidIdentity, sha256, ...extra, stage }) !== true)
+        throw failure('linkedin_video_checkpoint_required');
+    };
+    return uploadVideoBytes(snapshot, paidOrg, adsAuth, signal, record);
+  }
+
+  async function readPaidVideo(id, { expectedPaidIdentity, signal } = {}) {
+    needAds();
+    if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
+    if (!linkedinVideo(id)) throw failure('linkedin_invalid_video');
+    const data = await get(`videos/${enc(id)}`, '', { signal, auth: adsAuth });
+    // A paid read requires positive evidence of the exact media id and beneficiary, not just absence of a mismatch.
+    if (data.id !== id || data.owner !== paidOrg) throw failure('linkedin_invalid_video');
+    return { ready: data.status === 'AVAILABLE', failed: data.status === 'PROCESSING_FAILED' };
   }
 
   async function readVideo(id, { signal } = {}) {
@@ -433,7 +488,7 @@ export function linkedinClient({
     configured,
     tier: development ? 'development' : 'standard',
     ids: { organization, account, ...(dedicated ? { paidOrganization } : {}) },
-    prepareVideo, readVideo, publishVideo,
+    prepareVideo, readVideo, publishVideo, preparePaidVideo, readPaidVideo, paidVideoPageRole,
 
     /** Read-only setup check; publishing and ad changes retain their normal approval path. */
     async checkConnection({ signal, includeAds = true } = {}) {
@@ -671,7 +726,7 @@ export function linkedinClient({
       const analytics = ([start, end]) => get('adAnalytics', `q=analytics&pivot=CREATIVE&timeGranularity=ALL&dateRange=(start:${dateParam(start)},end:${dateParam(end)})&accounts=List(${enc(accountUrn)})&fields=${fields}`, { signal, auth: adsAuth });
       const [campaigns, creatives, current, previous] = await Promise.all([
         get(`adAccounts/${account}/adCampaigns`, 'q=search&search=(status:(values:List(ACTIVE,PAUSED)))&pageSize=100', { signal, auth: adsAuth }),
-        get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth }),
+        get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'FINDER' } }),
         analytics(windows[0]), analytics(windows[1]),
       ]);
       const ads = [];
@@ -727,7 +782,16 @@ export function linkedinClient({
     async setDailyBudget(id, cents, { currency = 'USD', signal } = {}) {
       needAds();
       if (!Number.isInteger(cents) || cents <= 0 || !/^[A-Z]{3}$/.test(currency)) throw failure('linkedin_invalid_request');
-      await call('POST', `adAccounts/${account}/adCampaigns/${campaignId(id)}`,
+      const campaign = campaignId(id);
+      // Generic social-budget actions must not alter the fixed-price Intel video flight.
+      // Require a positive static-campaign readback for dedicated Intel before any update,
+      // including stale owner-approved actions created before the video replaced the image.
+      if (dedicated) {
+        const saved = await get(`adAccounts/${account}/adCampaigns/${campaign}`, '', { signal, auth: adsAuth });
+        if (String(saved?.id ?? '') !== campaign || saved.account !== accountUrn ||
+          saved.associatedEntity !== paidOrg || saved.format !== 'STANDARD_UPDATE') throw failure('linkedin_video_budget_locked');
+      }
+      await call('POST', `adAccounts/${account}/adCampaigns/${campaign}`,
         { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'PARTIAL_UPDATE' }, body: { patch: { $set: { dailyBudget: { amount: (cents / 100).toFixed(2), currencyCode: currency } } } } });
       return { success: true };
     },
@@ -786,17 +850,199 @@ export function linkedinClient({
       return { campaignGroupId: groupId, campaignId: id };
     },
 
+    // Read-only plan for a new December video flight. These bodies are not authorization to write:
+    // the executor must reserve once, recheck inventory, and durably reconcile each provider receipt.
+    async planPaidVideoDraft({ expectedPaidIdentity, states, startAt, endAt }, { signal } = {}) {
+      needAds();
+      if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306') throw failure('linkedin_identity_changed');
+      const start = Date.parse(startAt), end = Date.parse(endAt);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end - start !== 10 * 86_400_000 ||
+        start < Date.parse('2026-12-01T05:00:00Z') || end > Date.parse('2027-01-01T05:00:00Z')) throw failure('linkedin_invalid_request');
+      const targetingCriteria = await intelAudienceCriteria(states, signal);
+      const readiness = await client.advertisingReadiness({ signal });
+      if (!readiness.ready) throw failure(readiness.code ?? 'linkedin_account_not_ready');
+      if (readiness.inventory?.clear !== true) throw failure('linkedin_inventory_unread');
+      if (!(await paidVideoPageRole({ expectedPaidIdentity, signal })).canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
+      const total = await countIntelAudience(targetingCriteria, signal);
+      const name = 'CareMetric Intel 2026-12 video';
+      const runSchedule = { start, end };
+      return { audience: intelExecutiveMarketingAudience, total,
+        group: { account: accountUrn, name, status: 'DRAFT', runSchedule, totalBudget: { amount: '100.00', currencyCode: 'USD' } },
+        campaign: { account: accountUrn, name, associatedEntity: paidOrg, status: 'DRAFT', type: 'SPONSORED_UPDATES',
+          objectiveType: 'WEBSITE_VISIT', format: 'SINGLE_VIDEO', costType: 'CPM', optimizationTargetType: 'MAX_CLICK',
+          dailyBudget: { amount: '10.00', currencyCode: 'USD' }, locale: { country: 'US', language: 'en' },
+          audienceExpansionEnabled: false, offsiteDeliveryEnabled: false, runSchedule, targetingCriteria },
+      };
+    },
+
+    // Draft-only provider mutations. Not wired to the scheduler until its durable reservation/approval
+    // and one-shot checkpoint implementation is reviewed. A checkpoint MUST persist each attempted
+    // write before it is sent and refuse replay; a false acknowledgement stops the sequence. Never
+    // retry an uncertain provider write or release its reservation without inventory reconciliation.
+    async createPaidVideoDraft({ expectedPaidIdentity, states, startAt, endAt, checkpoint }, { signal } = {}) {
+      if (typeof checkpoint !== 'function') throw failure('linkedin_video_checkpoint_required');
+      const plan = await client.planPaidVideoDraft({ expectedPaidIdentity, states, startAt, endAt }, { signal });
+      const record = async (stage, ids = {}) => {
+        if (await checkpoint({ stage, identity: expectedPaidIdentity, startAt, endAt, ...ids }) !== true) throw failure('linkedin_video_checkpoint_required');
+      };
+      await record('group_create_attempted');
+      const group = await call('POST', `adAccounts/${account}/adCampaignGroups`, { signal, auth: adsAuth, body: plan.group });
+      const groupId = bareId(group.id, /^urn:li:sponsoredCampaignGroup:/);
+      if (!groupId) throw failure('linkedin_unconfirmed');
+      await record('group_created', { campaignGroupId: groupId });
+      const savedGroup = await get(`adAccounts/${account}/adCampaignGroups/${groupId}`, '', { signal, auth: adsAuth });
+      if (String(savedGroup?.id ?? '') !== groupId || savedGroup.account !== accountUrn ||
+        savedGroup.status !== 'DRAFT' || savedGroup.name !== plan.group.name ||
+        savedGroup.runSchedule?.start !== plan.group.runSchedule.start || savedGroup.runSchedule?.end !== plan.group.runSchedule.end ||
+        savedGroup.totalBudget?.currencyCode !== 'USD' || Number(savedGroup.totalBudget?.amount) !== 100) throw failure('linkedin_video_draft_mismatch');
+      await record('campaign_create_attempted', { campaignGroupId: groupId });
+      const campaign = await call('POST', `adAccounts/${account}/adCampaigns`, { signal, auth: adsAuth, body: {
+        ...plan.campaign, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`,
+      } });
+      const id = bareId(campaign.id, /^urn:li:sponsoredCampaign:/);
+      if (!id) throw failure('linkedin_unconfirmed');
+      await record('campaign_created', { campaignGroupId: groupId, campaignId: id });
+      return client.verifyPaidVideoDraft({ campaignGroupId: groupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt }, { signal });
+    },
+
+    // Read-only preflight for the single December video flight. No activation is authorized by this receipt.
+    async verifyPaidVideoDraft({ campaignGroupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt }, { signal } = {}) {
+      needAds();
+      if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306') throw failure('linkedin_identity_changed');
+      const start = Date.parse(startAt), end = Date.parse(endAt);
+      if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? '')) ||
+        !Number.isFinite(start) || !Number.isFinite(end) || end - start !== 10 * 86_400_000 ||
+        start < Date.parse('2026-12-01T05:00:00Z') || end > Date.parse('2027-01-01T05:00:00Z')) throw failure('linkedin_invalid_request');
+      if (!(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
+      const criteria = await intelAudienceCriteria(states, signal);
+      const expected = canonicalTargeting(criteria);
+      if (!expected) throw failure('linkedin_audience_unresolved');
+      const total = await countIntelAudience(criteria, signal);
+      const [group, saved] = await Promise.all([
+        get(`adAccounts/${account}/adCampaignGroups/${campaignGroupId}`, '', { signal, auth: adsAuth }),
+        get(`adAccounts/${account}/adCampaigns/${id}`, '', { signal, auth: adsAuth }),
+      ]);
+      const scheduleMatches = row => row?.runSchedule?.start === start && row?.runSchedule?.end === end;
+      const budgetMatches = (budget, amount) => budget?.currencyCode === 'USD' &&
+        ['string', 'number'].includes(typeof budget.amount) && Number(budget.amount) === amount;
+      if (String(group?.id ?? '') !== String(campaignGroupId) || group.account !== accountUrn ||
+        group.status !== 'DRAFT' || !scheduleMatches(group) || !budgetMatches(group.totalBudget, 100) ||
+        String(saved?.id ?? '') !== String(id) || saved.account !== accountUrn ||
+        saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg ||
+        saved.status !== 'DRAFT' || saved.type !== 'SPONSORED_UPDATES' || saved.format !== 'SINGLE_VIDEO' ||
+        saved.objectiveType !== 'WEBSITE_VISIT' || !scheduleMatches(saved) || !budgetMatches(saved.dailyBudget, 10) ||
+        saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false ||
+        canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_video_draft_mismatch');
+      return { verified: true, campaignGroupId: String(campaignGroupId), campaignId: String(id), audience: intelExecutiveMarketingAudience, total };
+    },
+
+    // Draft-only direct-sponsored video creative. The durable caller must bind the approved
+    // asset hash, provider media receipt, exact copy and destination to this same reservation.
+    // LinkedIn createInline creates the sponsored-only post and its creative in one request:
+    // https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-creatives
+    async createPaidVideoCreativeDraft({ campaignGroupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt,
+      videoId, sha256, link, cta, title, message, checkpoint }, { signal } = {}) {
+      if (typeof checkpoint !== 'function') throw failure('linkedin_video_checkpoint_required');
+      let destination;
+      try { destination = new URL(link); } catch { throw failure('linkedin_invalid_request'); }
+      if (destination.protocol !== 'https:' || destination.username || destination.password || destination.port ||
+        !['caremetricintel.com', 'www.caremetricintel.com'].includes(destination.hostname) ||
+        !linkedinVideo(videoId) || !/^[a-f0-9]{64}$/.test(sha256 ?? '') ||
+        !['SIGN_UP', 'LEARN_MORE'].includes(cta) || typeof title !== 'string' || !title.trim() || title.length > 200 ||
+        typeof message !== 'string' || !message.trim() || message.length > 600) throw failure('linkedin_invalid_request');
+      await client.verifyPaidVideoDraft({ campaignGroupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt }, { signal });
+      const [role, scopes, pageRole, media] = await Promise.all([
+        client.adAccountRole({ signal }), client.adTokenStatus({ signal }),
+        paidVideoPageRole({ expectedPaidIdentity, signal }), readPaidVideo(videoId, { expectedPaidIdentity, signal }),
+      ]);
+      if (!role.canCreateCampaigns || !scopes.verified || !scopes.active || !scopes.canWrite || !scopes.canReport)
+        throw failure('linkedin_account_not_ready');
+      if (!pageRole.canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
+      if (!media.ready || media.failed) throw failure('linkedin_invalid_video');
+      // The dedicated test account must have no other creative, even a prior partial draft.
+      const inventory = await get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'FINDER' } });
+      if (!Array.isArray(inventory?.elements) || inventory.elements.length ||
+        inventory.metadata?.nextPageToken || inventory.paging?.links?.some(item => item.rel === 'next'))
+        throw failure('linkedin_inventory_unread');
+      const binding = { identity: expectedPaidIdentity, campaignGroupId: String(campaignGroupId), campaignId: String(id),
+        startAt, endAt, videoId, sha256, link, cta, title, message };
+      const record = async (stage, extra = {}) => {
+        if (await checkpoint({ ...binding, ...extra, stage }) !== true) throw failure('linkedin_video_checkpoint_required');
+      };
+      await record('video_creative_create_attempted');
+      const created = await call('POST', `adAccounts/${account}/creatives`, { query: 'action=createInline', signal, auth: adsAuth,
+        body: { creative: { campaign: `urn:li:sponsoredCampaign:${id}`, intendedStatus: 'DRAFT',
+          inlineContent: { post: { author: paidOrg, commentary: littleText(message), visibility: 'PUBLIC',
+            distribution: { feedDistribution: 'NONE', targetEntities: [], thirdPartyDistributionChannels: [] },
+            lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: true,
+            adContext: { dscAdAccount: accountUrn, dscStatus: 'ACTIVE' },
+            contentLandingPage: link, contentCallToActionLabel: cta, content: { media: { id: videoId, title } },
+          } },
+        } },
+      });
+      const creativeId = bareId(created.id, /^urn:li:sponsoredCreative:/);
+      if (!creativeId) throw failure('linkedin_unconfirmed');
+      await record('video_creative_created', { creativeId });
+      const receipt = await client.verifyPaidVideoCreative({ creativeId, campaignId: id, expectedPaidIdentity, videoId, link, cta, title, message }, { signal });
+      if (receipt.intendedStatus !== 'DRAFT' || receipt.serving || receipt.review !== null) throw failure('linkedin_video_creative_mismatch');
+      return receipt;
+    },
+
+    // Read-only creative receipt: the creative GET points to a sponsored-only post, whose exact approved
+    // video, copy and destination must be checked separately. A DRAFT has no review yet; ACTIVE alone
+    // is not evidence of provider approval or delivery. Never use this receipt as an activation command.
+    async verifyPaidVideoCreative({ creativeId, campaignId: id, expectedPaidIdentity, videoId, link, cta, title, message }, { signal } = {}) {
+      needAds();
+      if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306') throw failure('linkedin_identity_changed');
+      let destination;
+      try { destination = new URL(link); } catch { throw failure('linkedin_invalid_request'); }
+      if (destination.protocol !== 'https:' || destination.username || destination.password ||
+        !['caremetricintel.com', 'www.caremetricintel.com'].includes(destination.hostname) ||
+        !numeric(String(creativeId ?? '')) || !numeric(String(id ?? '')) || !linkedinVideo(videoId) ||
+        !['SIGN_UP', 'LEARN_MORE'].includes(cta) || typeof title !== 'string' || !title.trim() ||
+        typeof message !== 'string' || !message.trim()) throw failure('linkedin_invalid_request');
+      const urn = `urn:li:sponsoredCreative:${creativeId}`;
+      const saved = await get(`adAccounts/${account}/creatives/${enc(urn)}`, '', { signal, auth: adsAuth });
+      // LinkedIn 202610+ can return the enriched VideoAd instead of the legacy reference.
+      // Reject contradictory references/author evidence rather than selecting an arbitrary post.
+      const legacyReference = saved?.content?.reference;
+      const videoReference = saved?.content?.videoAd?.reference;
+      const videoAuthor = saved?.content?.videoAd?.contentAuthor;
+      const reference = linkedinPost(videoReference ?? legacyReference);
+      if (saved?.id !== urn || saved.account !== accountUrn || saved.campaign !== `urn:li:sponsoredCampaign:${id}` ||
+        saved.isTest !== false || !['DRAFT', 'ACTIVE'].includes(saved.intendedStatus) ||
+        typeof saved.isServing !== 'boolean' || !reference ||
+        (legacyReference != null && videoReference != null && legacyReference !== videoReference) ||
+        (videoAuthor != null && videoAuthor !== paidOrg)) throw failure('linkedin_video_creative_mismatch');
+      const post = await get(`posts/${enc(reference)}`, 'viewContext=AUTHOR', { signal, auth: adsAuth });
+      if (post.id !== reference || post.author !== paidOrg || post.adContext?.dscAdAccount !== accountUrn ||
+        post.adContext?.dscStatus !== 'ACTIVE' || post.lifecycleState !== 'PUBLISHED' || post.visibility !== 'PUBLIC' ||
+        post.distribution?.feedDistribution !== 'NONE' ||
+        (post.distribution?.thirdPartyDistributionChannels != null && (!Array.isArray(post.distribution.thirdPartyDistributionChannels) || post.distribution.thirdPartyDistributionChannels.length !== 0)) ||
+        post.content?.media?.id !== videoId ||
+        post.content?.media?.title !== title || post.commentary !== littleText(message) ||
+        post.contentLandingPage !== link || post.contentCallToActionLabel !== cta) throw failure('linkedin_video_creative_mismatch');
+      const review = saved.review?.status ?? null;
+      if (saved.intendedStatus === 'DRAFT' ? (review !== null || saved.isServing) :
+        !['PENDING', 'APPROVED', 'REJECTED'].includes(review)) throw failure('linkedin_video_creative_mismatch');
+      if (saved.isServing && review !== 'APPROVED') throw failure('linkedin_video_creative_mismatch');
+      return { verified: true, creativeId: String(creativeId), postId: post.id, videoId,
+        intendedStatus: saved.intendedStatus, review, serving: saved.isServing };
+    },
+
     /** Starts a draft campaign group and campaign once the campaign's first ad is in it: the group, then the campaign. Used only for a launch the owner handed over. */
     async startCampaign({ campaignGroupId, campaignId: id, expectedPaidIdentity = null, audience = null, states = [] }, { signal } = {}) {
       needAds();
       if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? ''))) throw failure('linkedin_invalid_request');
       if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
       if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
+      // Dedicated Intel campaigns must never bypass the narrow format and audience readback by omitting audience.
+      if (dedicated && audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
       if (audience !== null) {
         if (audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
         const expected = canonicalTargeting(await intelAudienceCriteria(states, signal));
         const saved = await get(`adAccounts/${account}/adCampaigns/${id}`, '', { signal, auth: adsAuth });
-        if (!expected || String(saved?.id ?? '') !== String(id) || saved.account !== accountUrn || saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg || saved.status !== 'DRAFT' || saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false || canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_audience_changed');
+        if (!expected || String(saved?.id ?? '') !== String(id) || saved.account !== accountUrn || saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg || saved.status !== 'DRAFT' || saved.format !== 'STANDARD_UPDATE' || saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false || canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_audience_changed');
       }
       const active = { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'PARTIAL_UPDATE' }, body: { patch: { $set: { status: 'ACTIVE' } } } };
       await call('POST', `adAccounts/${account}/adCampaignGroups/${campaignGroupId}`, active);
@@ -820,6 +1066,13 @@ export function linkedinClient({
       if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
       if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       const campaign = campaignId(adsetId);
+      // The legacy static-ad writer must never attach an article/image to a dedicated Intel video campaign.
+      // Fail before uploading an image or creating a sponsored post if the provider format/identity is unknown.
+      if (dedicated) {
+        const saved = await get(`adAccounts/${account}/adCampaigns/${campaign}`, '', { signal, auth: adsAuth });
+        if (String(saved?.id ?? '') !== String(campaign) || saved.account !== accountUrn ||
+          saved.associatedEntity !== paidOrg || saved.format !== 'STANDARD_UPDATE') throw failure('linkedin_video_draft_mismatch');
+      }
       const thumbnail = imageUrn(imageHash) ?? (imageUrl ? await uploadImage(imageUrl, adsAuth, signal, paidOrg) : null);
       if (dedicated && imageUrl && !thumbnail) throw failure('linkedin_image_unavailable');
       // The sponsored-only post is the ad account's work, so it goes with the ad account's credential.
@@ -863,5 +1116,6 @@ export function onceADay(client) {
     },
     pauseAd: forget(client.pauseAd), setDailyBudget: forget(client.setDailyBudget), createCampaign: forget(client.createCampaign),
     startCampaign: forget(client.startCampaign), createAd: forget(client.createAd),
+    createPaidVideoDraft: forget(client.createPaidVideoDraft), createPaidVideoCreativeDraft: forget(client.createPaidVideoCreativeDraft),
   };
 }

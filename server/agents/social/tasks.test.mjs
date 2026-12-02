@@ -464,7 +464,7 @@ describe('approved creative from the Creative Director', () => {
   const planModel = () => modelReturning({ posts: [{ platform: 'instagram', product: 'caremetric-intel', pillar: 'tip', day: 2, text: 'Which county sends your agency the most referrals? Map it before you plan the week.', linkId: '', hashtags: ['homehealth'] }] });
 
   it.each(['facebook', 'instagram', 'linkedin'])('proposes an approved %s video with its exact URL and captions', async platform => {
-    const asset = approvedAsset({ kind: 'video', contentType: 'video/mp4', placement: platform === 'linkedin' ? 'linkedin.video_square' : 'meta.video_vertical', platform: platform === 'linkedin' ? 'linkedin' : 'meta' });
+    const asset = approvedAsset({ kind: 'video', videoScope: 'all_markets', contentType: 'video/mp4', placement: platform === 'linkedin' ? 'linkedin.video_square' : 'meta.video_vertical', platform: platform === 'linkedin' ? 'linkedin' : 'meta' });
     const creative = { approved: vi.fn(async ({ platform: wanted }) => wanted === asset.platform ? [asset] : []) };
     const model = modelReturning({ posts: [{ platform, product: 'caremetric-intel', pillar: 'capability', day: 2,
       text: 'CareMetric Intel brings territory planning and outreach into one place for your team.', linkId: 'intel-home', hashtags: [] }] });
@@ -478,13 +478,20 @@ describe('approved creative from the Creative Director', () => {
   });
 
   it.each([['facebook', 'meta', 'meta.video_landscape'], ['linkedin', 'linkedin', 'linkedin.video_landscape']])('uses the owner\'s own 16:9 video for a %s post', async (platform, assetPlatform, placement) => {
-    const asset = approvedAsset({ kind: 'video', contentType: 'video/mp4', placement, platform: assetPlatform, width: 1920, height: 1080 });
+    const asset = approvedAsset({ kind: 'video', videoScope: 'all_markets', contentType: 'video/mp4', placement, platform: assetPlatform, width: 1920, height: 1080 });
     const creative = { approved: vi.fn(async ({ platform: wanted }) => wanted === assetPlatform ? [asset] : []) };
     const model = modelReturning({ posts: [{ platform, product: 'caremetric-intel', pillar: 'capability', day: 2,
       text: 'CareMetric Intel brings territory planning and outreach into one place for your team.', linkId: 'intel-home', hashtags: [] }] });
     const h = harness({ creative, model, videos: true, imageUrls: [], linkedin: linkedinOf() });
     await h.handlers['social.plan'](task('social.plan'), { now });
     expect(h.store.proposeAction.mock.calls[0][0].input).toMatchObject({ videoUrl: `https://help.caremetric.ai/api/creative/a/${token}.mp4`, creativeAssetId: asset.id });
+  });
+
+  it.each([undefined, 'home_health', 'hospice', 'skilled_nursing', 'personal_care', 'assisted_living', 'unknown'])('holds a non-general Intel video (%s) even if returned by the creative reader', async videoScope => {
+    const creative = { approved: vi.fn(async () => [approvedAsset({ kind: 'video', videoScope, contentType: 'video/mp4', placement: 'meta.video_vertical' })]) };
+    const h = harness({ creative, videos: true, model: planModel(), imageUrls: [] });
+    await h.handlers['social.plan'](task('social.plan'), { now });
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
   });
 
   it('never puts a 16:9 video on Instagram, which takes Reels', async () => {

@@ -174,6 +174,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
         ((asset.kind === 'static' && imagePlacements[platform].includes(asset.placement)) ||
           (withVideos && videosOn && asset.kind === 'video' && asset.contentType === 'video/mp4' && (platform === 'meta' ? videoPlacements.facebook : videoPlacements.linkedin).includes(asset.placement))))
         // Never creative whose price, offer or trial wording stopped being true after it was approved (compliance.mjs, outdatedTerms).
+        .filter(asset => asset.product !== 'caremetric-intel' || asset.kind !== 'video' || asset.videoScope === 'all_markets')
         .filter(currentTerms)
         .map(asset => ({ ...asset, url: `${assetOrigin}/api/creative/a/${asset.token}.${asset.kind === 'video' ? 'mp4' : 'png'}` }));
     } catch (error) {

@@ -94,7 +94,7 @@ export const uploadPlacements = [
   { key: "linkedin.video_vertical", platform: "linkedin", width: 1080, height: 1920, maxSeconds: 120, label: "LinkedIn (9:16)" },
   { key: "linkedin.video_square", platform: "linkedin", width: 1080, height: 1080, maxSeconds: 120, label: "LinkedIn (1:1)" },
   { key: "linkedin.video_portrait", platform: "linkedin", width: 1080, height: 1350, maxSeconds: 120, label: "LinkedIn (4:5)" },
-  { key: "linkedin.video_landscape", platform: "linkedin", width: 1920, height: 1080, maxSeconds: 120, label: "LinkedIn (16:9)" },
+  { key: "linkedin.video_landscape", platform: "linkedin", width: 1920, height: 1080, maxSeconds: 180, label: "LinkedIn (16:9)" },
 ] as const;
 export type UploadPlacement = typeof uploadPlacements[number];
 /** The placements a video of this size and length fits, at most one per platform. */

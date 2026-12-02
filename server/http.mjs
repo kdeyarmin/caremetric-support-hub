@@ -490,7 +490,8 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
             let label; try { label=decodeURIComponent(header('x-creative-label')); } catch { throw new HttpError(400,'Invalid video name.'); }
             const bytes=await rawBody(req,videoUploadLimit);
             return json(await creative.admin.video(session,{product:header('x-creative-product'),placements:header('x-creative-placements').split(',').filter(Boolean),
-              label,attested:header('x-creative-attested')==='true',requestKey:header('x-creative-request'),bytes}));
+              label,attested:header('x-creative-attested')==='true',requestKey:header('x-creative-request'),bytes,
+              ...(header('x-creative-video-scope') ? {videoScope:header('x-creative-video-scope')} : {})}));
           }
           if(url.search) throw new HttpError(400,'Creative query parameters are not supported.');
           const action=path.slice('/api/admin/creative/'.length);

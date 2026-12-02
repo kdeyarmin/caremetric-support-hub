@@ -118,7 +118,7 @@ export function creativeAdmin({ pool, kick = null, session = (token, work) => wi
      * wait for the owner's approval. The owner attests that it shows no patient, resident or personal information.
      */
     async video(token, input) {
-      exactly(input, ['product', 'placements', 'label', 'attested', 'requestKey', 'bytes']);
+      exactly(input, ['product', 'placements', 'label', 'attested', 'requestKey', 'bytes'], ['videoScope']);
       const product = list([input.product], products, 'a product')[0];
       const chosen = list(input.placements, uploadPlacements.map(spec => spec.key), 'where the video may be used', { min: 1, max: 4 });
       if (new Set(chosen.map(key => allPlacements[key].platform)).size !== chosen.length) throw new HttpError(400, 'Choose one placement per platform.');
@@ -129,11 +129,19 @@ export function creativeAdmin({ pool, kick = null, session = (token, work) => wi
       if (!Buffer.isBuffer(bytes) || bytes.length > videoUploadLimit) throw new HttpError(400, 'The video must be an MP4 file of at most 60 MB.');
       const info = mp4Info(bytes);
       if (!info) throw new HttpError(400, 'The file is not an MP4 video with a picture this screen can read.');
-      if (info.durationSeconds > 120) throw new HttpError(400, 'The video must be at most two minutes long.');
+      const landscapeLinkedInOnly = chosen.length === 1 && chosen[0] === 'linkedin.video_landscape';
+      if (info.durationSeconds > (landscapeLinkedInOnly ? 180 : 120)) {
+        throw new HttpError(400, landscapeLinkedInOnly ? 'A LinkedIn landscape video must be at most three minutes long.' : 'The video must be at most two minutes long.');
+      }
       for (const key of chosen) {
         const checked = validateAsset({ placement: key, width: info.width, height: info.height, bytes: bytes.length, contentType: 'video/mp4', durationSeconds: info.durationSeconds });
         if (!checked.ok) throw new HttpError(400, checked.errors[0].message);
       }
+      if (product === 'caremetric-intel') {
+        const scope = list([input.videoScope], ['all_markets', 'home_health', 'hospice', 'skilled_nursing', 'personal_care', 'assisted_living'], 'the intended Intel video market')[0];
+        return query(token, 'hub.add_scoped_creative_video', [chosen, label, bytes, info.durationSeconds, info.width, info.height, true, input.requestKey, scope]);
+      }
+      if (input.videoScope !== undefined) throw new HttpError(400, 'Video market classification applies only to Intel.');
       return query(token, 'hub.add_creative_video', [product, chosen, label, bytes, info.durationSeconds, info.width, info.height, true, input.requestKey]);
     },
 

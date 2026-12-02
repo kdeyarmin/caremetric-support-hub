@@ -68,15 +68,18 @@ describe('the owner\'s own finished videos', () => {
   it('reads the size and length from the file and stores it for each placement it fits, one per platform', async () => {
     const { admin, calls } = harness();
     const bytes = syntheticMp4({ width: 1080, height: 1920, seconds: 30 });
-    await admin.video(token, { product: 'caremetric-intel', placements: ['meta.video_vertical', 'linkedin.video_vertical'], label: ' 30-second commercial ', attested: true, requestKey, bytes });
-    expect(calls[0].sql).toContain('hub.add_creative_video');
-    expect(calls[0].args).toEqual(['caremetric-intel', ['meta.video_vertical', 'linkedin.video_vertical'], '30-second commercial', bytes, 30, 1080, 1920, true, requestKey]);
+    await admin.video(token, { product: 'caremetric-intel', placements: ['meta.video_vertical', 'linkedin.video_vertical'], label: ' 30-second commercial ', attested: true, requestKey, bytes, videoScope: 'all_markets' });
+    expect(calls[0].sql).toContain('hub.add_scoped_creative_video');
+    expect(calls[0].args).toEqual([['meta.video_vertical', 'linkedin.video_vertical'], '30-second commercial', bytes, 30, 1080, 1920, true, requestKey, 'all_markets']);
   });
 
   it('refuses what a placement cannot take before the database sees it', async () => {
     const { admin, calls } = harness();
     const vertical = syntheticMp4({ width: 1080, height: 1920, seconds: 30 });
-    const input = { product: 'caremetric-intel', placements: ['linkedin.video_vertical'], label: 'Intro', attested: true, requestKey, bytes: vertical };
+    const input = { product: 'caremetric-intel', placements: ['linkedin.video_vertical'], label: 'Intro', attested: true, requestKey, bytes: vertical, videoScope: 'home_health' };
+    for (const videoScope of [undefined, '', 'unknown', 'home_health,hospice']) {
+      await expect(admin.video(token, { ...input, videoScope })).rejects.toMatchObject({ status: 400 });
+    }
     await expect(admin.video(token, { ...input, attested: false })).rejects.toMatchObject({ status: 400 });
     await expect(admin.video(token, { ...input, placements: ['linkedin.video_landscape'] })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('1920 x 1080') });
     await expect(admin.video(token, { ...input, placements: ['linkedin.video_vertical', 'linkedin.video_square'] })).rejects.toMatchObject({ status: 400 });
@@ -86,6 +89,22 @@ describe('the owner\'s own finished videos', () => {
     await expect(admin.video(token, { ...input, bytes: Buffer.from('not a video file at all') })).rejects.toMatchObject({ status: 400 });
     await expect(admin.video(token, { ...input, product: 'advisors' })).rejects.toMatchObject({ status: 400 });
     expect(calls).toHaveLength(0);
+  });
+
+  it('preserves a 133-second master only for LinkedIn landscape and keeps every other intake limit', async () => {
+    const { admin, calls } = harness();
+    const input = { product: 'caremetric-intel', placements: ['linkedin.video_landscape'], label: 'All-market flagship', attested: true, requestKey, videoScope: 'all_markets' };
+    const master = syntheticMp4({ width: 1920, height: 1080, seconds: 133 });
+    await admin.video(token, { ...input, bytes: master });
+    expect(calls[0].args).toEqual([['linkedin.video_landscape'], 'All-market flagship', master, 133, 1920, 1080, true, requestKey, 'all_markets']);
+    await admin.video(token, { ...input, bytes: syntheticMp4({ width: 1920, height: 1080, seconds: 180 }) });
+    await expect(admin.video(token, { ...input, bytes: syntheticMp4({ width: 1920, height: 1080, seconds: 180.01 }) })).rejects.toMatchObject({ status: 400 });
+    for (const placements of [['meta.video_landscape'], ['linkedin.video_landscape', 'meta.video_landscape']]) {
+      await expect(admin.video(token, { ...input, placements, bytes: master })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(admin.video(token, { ...input, placements: ['linkedin.video_vertical'], bytes: syntheticMp4({ width: 1080, height: 1920, seconds: 133 }) })).rejects.toMatchObject({ status: 400 });
+    await expect(admin.video(token, { ...input, placements: ['meta.video_vertical'], bytes: syntheticMp4({ width: 1080, height: 1920, seconds: 61 }) })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(2);
   });
 });
 

@@ -41,7 +41,7 @@ export interface CreativeClient {
   /** Approve, reject or ask for changes (a rejection with a note), through the AI team's own decide route. */
   decide(input: { actionId: string; decision: "approve" | "reject"; note?: string }): Promise<Decision>;
   /** The owner's own finished video, sent as the raw MP4; it becomes approved creative for each chosen placement. */
-  uploadVideo(input: { product: CreativeProduct; placements: string[]; label: string; attested: boolean; requestKey: string; file: File }): Promise<UploadResult>;
+  uploadVideo(input: { product: CreativeProduct; placements: string[]; label: string; attested: boolean; requestKey: string; file: File; videoScope?: string }): Promise<UploadResult>;
   /** A finished replacement package, staged for separate manual review. */
   importReplacementDrafts?(input: unknown): Promise<{assets: Array<{id:string; originalAssetId:string; already:boolean; status:string}>}>;
   /** A picked video's size and length, as the browser reads them (the server reads them again from the file). */
@@ -55,12 +55,12 @@ export const creativeClient: CreativeClient = {
   removeBrandFile: input => post("removeBrandFile", input, brandKitSchema),
   createBrief: ({ offerCode, ...input }) => post("brief", offerCode ? { ...input, offerCode } : input, briefSchema),
   decide: input => teamClient.decide(input),
-  uploadVideo: async ({ product, placements, label, attested, requestKey, file }) => {
+  uploadVideo: async ({ product, placements, label, attested, requestKey, file, videoScope }) => {
     if (config.demoMode) throw new TeamApiError(503, "The Creative Director is not available in the preview.");
     const response = await hubFetch("/api/admin/creative/video", {
       method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
       headers: { "Content-Type": "video/mp4", "X-Creative-Product": product, "X-Creative-Placements": placements.join(","), "X-Creative-Label": encodeURIComponent(label),
-        "X-Creative-Attested": attested ? "true" : "false", "X-Creative-Request": requestKey },
+        "X-Creative-Attested": attested ? "true" : "false", "X-Creative-Request": requestKey, ...(videoScope ? { "X-Creative-Video-Scope": videoScope } : {}) },
       body: file, signal: AbortSignal.timeout(600000),
     });
     const data: unknown = await response.json().catch(() => null);

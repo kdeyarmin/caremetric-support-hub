@@ -19,7 +19,7 @@ export const workRecoveryFeature = 'platform.agents.work-recovery.v1';
 /** Reach outside cold email (20261117250000_reach.sql, team review 2026-11-17, stage 6). */
 export const reachFeature = 'platform.agents.reach.v1';
 
-export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false } = {}) {
+export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false } = {}) {
   const call = (operation, args = []) => transaction(pool, async client =>
     (await client.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result);
   return {
@@ -44,6 +44,11 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
       actionTrusted: (actionId, execution) => call('private.agent_action_trusted', [actionId, execution]),
       adsLaunchReserve: (actionId, execution, dailyCents, leastCents, days) => call('private.ads_launch_reserve', [actionId, execution, dailyCents, leastCents, days]),
       adsLaunchRelease: (actionId, execution) => call('private.ads_launch_release', [actionId, execution]),
+    } : {}),
+    // A declared database ledger is not an authorization to start or activate an ad.
+    ...(intelPaidVideo && handover && fenced ? {
+      intelPaidVideoCheckpoint: (actionId, execution, event) => call('private.intel_paid_video_checkpoint', [actionId, execution, JSON.stringify(event)]),
+      intelPaidVideoReceipts: (actionId, execution) => call('private.intel_paid_video_receipts', [actionId, execution]),
     } : {}),
     ...(socialVideo ? {
       /** Durable upload/publish intent, fenced by the current action execution and its approved video asset. */
