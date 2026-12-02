@@ -55,6 +55,19 @@ describe("paid release review", () => {
     expect(await screen.findByText(/LinkedIn review: PENDING/)).toBeTruthy();
     expect(screen.getByText(/Delivery and spend have not yet been observed/)).toBeTruthy();
   });
+  it("shows the account to check after a denied group write and avoids offering a blocked retry", async () => {
+    const h = harness();
+    const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
+    const refusal = { error: "linkedin_permission", linkedin: { method: "POST", status: 403, resource: "adCampaignGroups" } };
+    h.change({ release: { id: prepareId, binding, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null, activation: null,
+      prepare: { id: prepareId, status: "failed", result: refusal, decidedAt: binding.startAt } } });
+    render(<PaidVideoRelease client={h.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("LinkedIn refused draft campaign group creation (HTTP 403)"));
+    expect(screen.getByRole("link", { name: "Open LinkedIn Developer Portal" })).toHaveProperty("href", "https://www.linkedin.com/developers/apps");
+    expect(screen.queryByRole("button", { name: "Return failed step for review" })).toBeNull();
+    expect(h.client.review).not.toHaveBeenCalled();
+  });
   it("blocks proposal when current controls have changed", async () => {
     const h = harness(); h.change({ settingsReady: false }); render(<PaidVideoRelease client={h.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
