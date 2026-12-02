@@ -364,7 +364,9 @@ export function linkedinClient({
     // This endpoint's documented owner type is company, while media/post ownership remains organization.
     const owner = `urn:li:company:${paidOrganization}`;
     if (!/^urn:li:company:[0-9]{1,30}$/.test(owner) || !/^urn:li:sponsoredAccount:[0-9]{1,30}$/.test(accountUrn)) throw failure('linkedin_identity_changed');
-    const tuple = `owner=${owner}&loggedInMember=${mine[0].user}&agent=${accountUrn}`;
+    // Rest.li 2.0 association keys use literal object delimiters and individually encoded scalar values.
+    // The account-access example still prints the incompatible 1.0 key syntax; follow the protocol specification.
+    const tuple = `(owner:${enc(owner)},loggedInMember:${enc(mine[0].user)},agent:${enc(accountUrn)})`;
     const data = await get(`organizationalEntityCreateShareAuthorizations/${tuple}`, '', { signal, auth: adsAuth });
     const status = data?.status, approved = status?.['com.linkedin.sharingauth.Approved'];
     const allowed = status !== null && typeof status === 'object' && !Array.isArray(status) && Object.keys(status).length === 1 &&
