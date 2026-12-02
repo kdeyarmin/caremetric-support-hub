@@ -129,7 +129,7 @@ Settings added with the AI workforce build-out (2026-11-13), all settings from t
 | Customer growth | Tell Instantly about opt-outs | On by default. Every five minutes the Hub adds to Instantly's blocklist each address that unsubscribed, complained or bounced through any Hub email, each business on the do-not-contact list and each "no thanks" Instantly reported, so that person stops getting email in every Instantly campaign, Pennsylvania's built by hand included. It runs whether or not the AI team runs. Off: Instantly keeps sending to them ([STATE_LAUNCHES.md](STATE_LAUNCHES.md#opt-outs-reach-instantly)) |
 | Customer growth | Answer Instantly replies with the AI team | On by default. The Sales Executive answers every reply to a state launch's Instantly campaign, Pennsylvania's included: a "yes" gets the county report, a "no thanks" goes on the do-not-contact list, and any other reply gets a checked answer sent from the same mailbox (on its own once AI team → Cold email replies is automatic). Off: you answer in Instantly's Unibox ([STATE_LAUNCHES.md](STATE_LAUNCHES.md)) |
 | Customer growth | Write an account brief before the first email; Most account briefs a day; Most to spend on one account brief | A brief per Intel agency from Intel's data, its county's figures for its own setting and dated web triggers, written on the top model ([Customer growth](CUSTOMER_GROWTH.md#an-account-brief-before-the-first-email-written-and-reviewed-on-the-top-model)) |
-| Customer growth | Write first emails on the top model; Have a reader review each first email | The first email written from the brief on the top model, and a second model's 1-to-5 review with one rewrite below 4 |
+| Customer growth | Have a reader review each first email | A second read of each first email as its reader would read it, scored 1 to 5, with one rewrite below 4. (Every email is written on Claude Opus 5.5 since December 2, 2026, so "Write first emails on the top model" is retired; see below.) |
 | Customer growth | Send to the best prospects first | The day's cold emails go to the most promising prospects first; an email over the cap waits for the next day; an opened report brings its follow-up forward ([review](AI_WORKFORCE_REVIEW_2026-11-17.md)) |
 | Customer growth | Send cold email from this hour; Send cold email until this hour | Eastern weekday hours for cold email (empty: any time); outside them it waits for the next opening |
 | Customer growth | Spread the day's cold emails over the send hours | Off: the day's cold emails go as the hours open. On: each waits until the day's last one is the send hours divided by the day's number old (needs both send hours) |
@@ -165,6 +165,12 @@ the same reason ([Creative Director](CREATIVE_DIRECTOR.md#county-snapshots-2026-
 "Ask a verification service when a mail server won't answer" and "Most verification service checks a day" (Customer growth) left it on
 2026-11-28: the Hub no longer asks ZeroBounce or Bouncer about an address, only the business's own mail server (owner decision). Their
 rows stay for the same reason, and nothing reads them.
+"Write first emails on the top model" (Customer growth) left it on 2026-12-02: every email the team writes, the first one included, is
+written on Claude Opus 5.5 at high effort, so there was nothing left to choose
+([AI workforce review](AI_WORKFORCE_REVIEW_2026-12-02.md)). Its row stays for the same reason, and nothing reads it.
+
+**AI answer quality** (Customer support), when you have not chosen: support reply drafts are written on Claude Opus 5.5 ("Best quality")
+since 2026-12-02. "Standard" writes them on Claude Sonnet 5.5, which is faster and costs less.
 
 **Growth email display name**, when empty: a founder-signed email to a prospect arrives from "Dr. Kevin Deyarmin, CareMetric", and
 every other growth email from "CareMetric". A name set there is used for all of them.

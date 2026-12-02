@@ -16,6 +16,10 @@ does posts, publishes or spends: the Social Media Manager publishes, and only wh
 
 ## What it does
 
+> **Since December 2, 2026** ([AI workforce review](AI_WORKFORCE_REVIEW_2026-12-02.md)): every call the AI team makes runs on Claude
+> Opus 5.5 at high effort, so where this page says "the draft tier" or "the quality tier" the model is the same one. Budgets and what
+> waits for your approval are unchanged.
+
 ```
 marketing plan output ──► creative.plan ──► briefs ──► creative.request ──► drafts (checked copy)
 owner's New brief  ───────────────────────────┘                                │

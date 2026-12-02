@@ -550,6 +550,12 @@ and a reply (`20261116120000_growth_report_views.sql`, gate `20261116120100_grow
 
 ## An account brief before the first email, written and reviewed on the top model
 
+> **Since December 2, 2026** ([AI workforce review](AI_WORKFORCE_REVIEW_2026-12-02.md)): every call the AI team makes runs on Claude
+> Opus 5.5, so where this section says "the draft tier" or "the top model" the model is the same one. The setting "Write first emails on
+> the top model" is retired: every email, its one repair and its rewrite are written at high effort, and the reader reads at medium
+> effort as the kind of organization the email goes to (`critic.7`). The writer is `growth.23`. The prompts' unchanging parts are cached
+> for an hour, which is what makes this affordable; budgets are unchanged.
+
 Owner decision 2026-11-16 ([review](AI_WORKFORCE_REVIEW_2026-11-16.md)): research every Intel agency before it is first written to,
 write the first email from that research on the top model, and have a second model read it as the buyer would. Before this, the writer
 saw about four web snippets, and research went only to borderline prospects, never to the ones about to be emailed

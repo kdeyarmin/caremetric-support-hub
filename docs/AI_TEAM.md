@@ -1435,10 +1435,13 @@ plan, ad copy and replies (a request about both products carries both). Each pro
 reader and why it matters, stay inside what the catalog says (plan and module labels), never present Medicare data as confirmed referrals or call Intel's data public (the fact sheet's `dataMention`, refused in code as `public_data` on every surface),
 a tool as making anyone compliant or survey-ready, or a readiness score as a prediction, never promise savings, and quote none of its
 percentages. Each agent's checks allow the numbers a catalog states for text about its own product only; a catalog vouches for no claim.
-Prompt versions: `content.5`, `outreach.6`, `sales.8`, `social-plan.10`, `social-ads.7`, `social-reply.7`, `creative-concept.11`,
-`creative-variants.11`, `creative-vision.1`, `google-search.2`, `research.1`, the growth writer's `growth.21` (`growth.21-r` for its one repair pass and
-`growth.21-mN` when it writes with the owner-approved memo N; since the Nov 24 measurement a first cold email asks for one thing and is
-given the one dated reason code finds, `server/growth/reason-now.mjs`), the first email's reader `critic.6`, `growth-fit.3` and `sales-playbook.7`.
+Prompt versions (as of December 2, 2026): `content.5`, `outreach.6`, `sales.10`, `social-plan.13`, `social-ads.9`, `social-reply.7`,
+`creative-concept.15`, `creative-variants.15`, `creative-vision.2`, `google-search.2`, `research.1`, `brief.3`, the growth writer's `growth.23`
+(`growth.23-r` for its one repair pass, `growth.23-c` for the rewrite its reader asks for and `growth.23-mN` when it writes with the
+owner-approved memo N; since the Nov 24 measurement a first cold email asks for one thing and is given the one dated reason code finds,
+`server/growth/reason-now.mjs`), the first email's reader `critic.7`, `growth-fit.3`, `sales-playbook.8` and the strategist's
+`strategist.5`. Every writer's prompt also carries the fact sheet's own version (`factsVersion`, `2026-12-02.1`), which since that date
+ends with the reader's world ([GTM_FACTS.md](GTM_FACTS.md#the-readers-world)).
 
 **The bigger picture, the founder and plain words (owner direction 2026-11-12).** Every writer on the team reads the fact sheet, so the
 owner's direction lives there (`server/agents/content/facts.mjs`, docs/GTM_FACTS.md):
@@ -1597,7 +1600,8 @@ Owner (current administrator session): `get_agent_team`, `list_agent_activity`,
    handler in this server. A schedule for a kind with no handler stays due, so a schedule seeded ahead of
    its code never fires tasks nobody can run.
 3. **Claim and run**: up to three tasks under a ten-minute lease, extended every minute while a handler
-   works. A handler that does not finish in four minutes is stopped, and so is one whose task the owner
+   works. A handler that does not finish in ten minutes is stopped (four until December 2, 2026, when calls were given room to
+   reason), and so is one whose task the owner
    cancelled or another worker took over: the heartbeat tells the worker the task is no longer its own, and the
    handler's signal is aborted so it stops sending alerts or making model calls. A failure is retried after five,
    ten, twenty and then thirty minutes; an error that is not a provider outage stops after the third
@@ -1640,27 +1644,50 @@ an agent's handler asks for it (`model.run(task, request, { signal })`), so the 
 the Account Manager and the Content Marketer can be built on one metered path. It adds the official
 Anthropic SDK (`@anthropic-ai/sdk`, pinned to an exact version) beside the Hub's older case assistant,
 which keeps its own small client. The SDK's origin is fixed to `https://api.anthropic.com` (a base URL
-variable on the host cannot redirect it), its logger is off, it never retries and it times out after 90
-seconds, so a call can never outlive the scheduler's four-minute limit for a task. A retry inside the SDK
+variable on the host cannot redirect it), its logger is off and it never retries. A call times out after three
+minutes unless its request asks for longer, up to five (the week's social plan and a long article do), so a
+call can never outlive the scheduler's ten-minute limit for a task. A retry inside the SDK
 would be a second billable request that the run (one reservation, one booked call) never sees; the
 scheduler's own retry starts a separate run with its own budget check.
 
 **One call per task.** The loop is written by hand rather than handed to the SDK's tool runner, because
 the Hub keeps its own budget, deadline and accounting. A run makes one call and has no tools: a model that
 stops for any reason except finishing has produced nothing usable. The request names the agent's tier
-(`fast`, `draft` or `quality`, which pick the Haiku, Sonnet or Opus 5.5 model), a closed JSON schema the
-answer must fit, an effort of low, medium or high, and system blocks marked for caching. It never sends a
-sampling parameter, a thinking setting or a prefill, and `max_tokens` (3,000 by default, 8,000 at most)
-covers the model's thinking as well as its answer. The answer is checked again in code against the schema
-and against the agent's own `validate`; the model never causes a side effect, the handler does.
+(`fast`, `draft` or `quality`), a closed JSON schema the answer must fit, an effort of low, medium or high,
+and system blocks marked for caching. It never sends a sampling parameter, a thinking setting or a prefill.
+The answer is checked again in code against the schema and against the agent's own `validate`; the model
+never causes a side effect, the handler does.
+
+**One model for all of the team's work (owner decision, December 2, 2026).** Every tier is Claude Opus 5.5
+(`agentModels` in `server/ai-assistance.mjs`): the tier names stay in each agent's row and each request, and
+all three now name the same model, so no draft is written, mended or judged by a weaker model than the one
+that wrote it. The support desk's own assistant keeps its three models (`aiModels`), and its reply drafts use
+Opus 5.5 unless Settings → Customer support → AI answer quality says otherwise. Agents whose work a customer or the
+public reads run at high effort, and the SEO Analyst at medium.
+
+**Room to reason.** Opus 5.5 always reasons before it answers, and that reasoning is billed as output and
+counts toward `max_tokens`. A request's `maxTokens` (3,000 by default, 8,000 at most) is therefore the room
+for the answer alone: the runtime adds 8,000 tokens of thinking room on top (`thinkingRoomTokens`). Before
+this, the two shared one limit, and an answer that reasoned at length was cut off: the email reader was cut
+off 9 times in 30 days, and the week's social plan used 7,344 and 7,368 of its 8,000 tokens.
+
+**A cache that is read.** A system block may be cached for five minutes (`cache: true`) or for an hour
+(`cache: '1h'`, at twice the input price to write instead of 1.25 times). The email writer, the account
+brief and the product catalogs use the hour: their calls are 15 to 20 minutes apart, so a five-minute cache
+had expired before the next call nearly every time (135 of 145 first emails and 102 of 102 briefs in 30 days
+wrote the whole prompt to the cache again, about 42,600 and 19,600 tokens each). An hour-long block must come
+before any five-minute block in a request; the runtime refuses the other order.
 
 **Budget.** A call is allowed only if the agent's remaining cents for the Eastern day, less what other
-calls in this process have reserved and not yet booked, cover its worst case: an upper bound on the prompt
-at the cache-write price, and every output token up to `max_tokens`. The bound is the UTF-8 length in bytes
-of the serialized request plus a margin of 512 tokens. No tokenizer produces more tokens than the text has
-bytes, so the bound cannot be too small whatever the script, symbols or emoji (a characters-per-token guess
-can: Japanese and emoji run denser). It is several times the real count for English, and the money it holds
-is released when the call is booked at its real usage. A call that is refused makes no request, leaves a
+calls in this process have reserved and not yet booked, cover its worst case: the prompt at the cache-write
+price (the hour's price for an hour-long block), and every output token up to `max_tokens`, thinking room
+included. The prompt is sized by asking the provider to count it (`messages.countTokens`, which is free and
+is given eight seconds), plus 5% and a margin of 512 tokens. When the count cannot be had, the bound is the
+UTF-8 length in bytes of the serialized request plus the same margin: no tokenizer produces more tokens than
+the text has bytes, so that bound cannot be too small whatever the script, symbols or emoji, but it is about
+four times the real count for English, and with thinking room added it would have refused calls the day's
+budget could well afford. The money a reservation holds is released when the call is booked at its real
+usage. A call that is refused makes no request, leaves a
 `budget_exhausted` run for the owner to see and tells the handler, which should put the task off until the
 next Eastern day.
 
@@ -1677,9 +1704,10 @@ booked. A cost counts only against the Eastern day its run started in (the day t
 a write that fails five times is given up with a log line, so a failure that never clears cannot shrink every
 later day's budget. Settling removes only the costs it settled, so one that went unbooked in the meantime stays. A server that stops mid-call loses that call's cost: at most the three reserves it held.
 
-**Prices** are per million tokens: Haiku 5.5 $0.10 in and $0.50 out (above a 100,000-token prompt, $0.50
-and $2.50 for the whole call), Sonnet 5.5 $2 and $10, Opus 5.5 $4 and $20; a cache read costs $0.01 (Haiku
-at the short rate) or $0.20 and a five-minute cache write 1.25 times the input price. A model with no price
+**Prices** are per million tokens: Opus 5.5, which the team runs on, $4 in and $20 out, a cache read $0.20,
+a five-minute cache write 1.25 times the input price and an hour-long one twice it. The table also keeps
+Haiku 5.5 ($0.10 and $0.50; above a 100,000-token prompt, $0.50 and $2.50 for the whole call) and Sonnet 5.5
+($2 and $10), which the support desk's assistant may use. A model with no price
 in the table is refused. The table is keyed by the literal model ids, and a test holds it to the tiers the
 Hub names, so pointing a tier at a new model cannot quietly give it the old model's rates: it stops the
 agents until the new model is priced. Costs are rounded up at the fourth decimal of a cent.

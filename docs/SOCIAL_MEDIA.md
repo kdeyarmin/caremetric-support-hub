@@ -16,6 +16,10 @@ comment asking about another product is left for the owner, and a losing ad for 
 
 ## What it does
 
+> **Since December 2, 2026** ([AI workforce review](AI_WORKFORCE_REVIEW_2026-12-02.md)): every call the AI team makes runs on Claude
+> Opus 5.5 at high effort, so where this page says "the draft tier" or "the quality tier" the model is the same one. Budgets and what
+> waits for your approval are unchanged.
+
 | Work (task) | When | What happens |
 | --- | --- | --- |
 | Weekly social plan (`social.plan`) | Each morning at 08:15 Eastern; plans once a week | Drafts 4 Facebook, 3 Instagram and 4 LinkedIn posts. It works from the fact sheet, the sales playbook and the last four weeks' engagement (more like what worked, never a repeat). Each draft is checked. Each post is proposed with a time slot (10:30 Eastern for Facebook, 12:15 for Instagram, 8:45 for LinkedIn); an approved post is held until then and published. The owner gets the plan by email, with the LinkedIn posts to paste while LinkedIn is not connected. |
