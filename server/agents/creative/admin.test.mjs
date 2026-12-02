@@ -90,6 +90,22 @@ describe('the owner\'s own finished videos', () => {
     await expect(admin.video(token, { ...input, product: 'advisors' })).rejects.toMatchObject({ status: 400 });
     expect(calls).toHaveLength(0);
   });
+
+  it('preserves a 133-second master only for LinkedIn landscape and keeps every other intake limit', async () => {
+    const { admin, calls } = harness();
+    const input = { product: 'caremetric-intel', placements: ['linkedin.video_landscape'], label: 'All-market flagship', attested: true, requestKey, videoScope: 'all_markets' };
+    const master = syntheticMp4({ width: 1920, height: 1080, seconds: 133 });
+    await admin.video(token, { ...input, bytes: master });
+    expect(calls[0].args).toEqual([['linkedin.video_landscape'], 'All-market flagship', master, 133, 1920, 1080, true, requestKey, 'all_markets']);
+    await admin.video(token, { ...input, bytes: syntheticMp4({ width: 1920, height: 1080, seconds: 180 }) });
+    await expect(admin.video(token, { ...input, bytes: syntheticMp4({ width: 1920, height: 1080, seconds: 180.01 }) })).rejects.toMatchObject({ status: 400 });
+    for (const placements of [['meta.video_landscape'], ['linkedin.video_landscape', 'meta.video_landscape']]) {
+      await expect(admin.video(token, { ...input, placements, bytes: master })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(admin.video(token, { ...input, placements: ['linkedin.video_vertical'], bytes: syntheticMp4({ width: 1080, height: 1920, seconds: 133 }) })).rejects.toMatchObject({ status: 400 });
+    await expect(admin.video(token, { ...input, placements: ['meta.video_vertical'], bytes: syntheticMp4({ width: 1080, height: 1920, seconds: 61 }) })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(2);
+  });
 });
 
 describe('creative routes', () => {

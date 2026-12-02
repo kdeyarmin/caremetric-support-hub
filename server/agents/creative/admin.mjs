@@ -129,7 +129,10 @@ export function creativeAdmin({ pool, kick = null, session = (token, work) => wi
       if (!Buffer.isBuffer(bytes) || bytes.length > videoUploadLimit) throw new HttpError(400, 'The video must be an MP4 file of at most 60 MB.');
       const info = mp4Info(bytes);
       if (!info) throw new HttpError(400, 'The file is not an MP4 video with a picture this screen can read.');
-      if (info.durationSeconds > 120) throw new HttpError(400, 'The video must be at most two minutes long.');
+      const landscapeLinkedInOnly = chosen.length === 1 && chosen[0] === 'linkedin.video_landscape';
+      if (info.durationSeconds > (landscapeLinkedInOnly ? 180 : 120)) {
+        throw new HttpError(400, landscapeLinkedInOnly ? 'A LinkedIn landscape video must be at most three minutes long.' : 'The video must be at most two minutes long.');
+      }
       for (const key of chosen) {
         const checked = validateAsset({ placement: key, width: info.width, height: info.height, bytes: bytes.length, contentType: 'video/mp4', durationSeconds: info.durationSeconds });
         if (!checked.ok) throw new HttpError(400, checked.errors[0].message);

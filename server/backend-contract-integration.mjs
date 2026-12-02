@@ -2,9 +2,13 @@ const pennsyncMigration=await readFile(new URL('../supabase/migrations/202609120
 // Exercise the actual declaration against disposable PostgreSQL, with every
 // synthetic schema change rolled back. Never accept a remote test database.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import pg from 'pg';
 import { assertBackendContract } from '../src/lib/backendContract.ts';
+
+const featureContractFiles=(await readdir(new URL('../supabase/migrations/',import.meta.url)))
+  .filter(file=>file.endsWith('_intel_feature_evidence_contract.sql'));
+assert.equal(featureContractFiles.length,1,'one canonical feature evidence contract migration');
 
 const databaseUrl=process.env.HUB_TEST_DATABASE_URL;
 const local=new URL(databaseUrl);
@@ -110,6 +114,7 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.communications-notices.v1','20261130023609_communications_notices.sql'],
   ['billing.intel-intro-renewal-notices.v1','20261130120100_intel_intro_renewal_notices_contract.sql'],
   ['platform.agents.intel-industry-sync.v1','20261201033829_intel_industry_sync.sql'],
+  ['platform.agents.intel-feature-evidence.v1',featureContractFiles[0]],
 ].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8').then(sql=>feature==='platform.agents.intel-industry-sync.v1'?sql.slice(sql.indexOf('-- Only advertise the additive contract')):sql)})));
 // The owner's 2026-11-15 hand-over (20261115200000_autonomy_handover.sql) lifted two refusals the founder post and paid ads gates read
 // when they were declared: any automatic approval of those kinds, and any autonomy step naming a founder post. Their replays run against

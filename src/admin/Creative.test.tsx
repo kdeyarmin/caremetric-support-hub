@@ -200,6 +200,23 @@ describe("the Creative screen", () => {
     expect(await screen.findByText(/Added to the library, approved for Instagram Reels and Facebook \(9:16\) and LinkedIn \(9:16\)/)).toBeTruthy();
   });
 
+  it("offers a 133-second landscape master only for LinkedIn", async () => {
+    const client = clientOf();
+    client.videoInfo.mockResolvedValueOnce({ width: 1920, height: 1080, durationSeconds: 133 });
+    render(<Creative client={client} />);
+    await screen.findAllByRole("article");
+    const panel = screen.getByRole("region", { name: /Add a finished video/ });
+    const file = new File([new Uint8Array(2048)], "flagship.mp4", { type: "video/mp4" });
+    fireEvent.change(within(panel).getByLabelText("Video file"), { target: { files: [file] } });
+    expect(await within(panel).findByText(/1920 x 1080, 133 seconds/)).toBeTruthy();
+    expect((within(panel).getByRole("checkbox", { name: "LinkedIn (16:9)" }) as HTMLInputElement).checked).toBe(true);
+    expect(within(panel).queryByRole("checkbox", { name: "Facebook feed (16:9)" })).toBeNull();
+    fireEvent.change(within(panel).getByLabelText("Intended audience"), { target: { value: "all_markets" } });
+    fireEvent.click(within(panel).getByRole("checkbox", { name: /shows no patient, resident or personal information/ }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Add to the library" }));
+    await waitFor(() => expect(client.uploadVideo).toHaveBeenCalledWith(expect.objectContaining({ placements: ["linkedin.video_landscape"], file, videoScope: "all_markets" })));
+  });
+
   it("says when a video fits no placement", async () => {
     const client = clientOf();
     client.videoInfo.mockResolvedValueOnce({ width: 1280, height: 720, durationSeconds: 20 });

@@ -203,7 +203,7 @@ function VideoUpload({ client, busy, change }: { client: CreativeClient; busy: s
   };
   return <section className="panel creative-video-upload" aria-labelledby="creative-video-title">
     <div className="admin-section-title"><div><h2 id="creative-video-title"><Clapperboard size={16} aria-hidden="true" /> Add a finished video</h2>
-      <p>Your own MP4 (at most 60 MB and two minutes): 1080 x 1920 for Reels and vertical LinkedIn, 1080 x 1080 or 1080 x 1350 for feeds, 1920 x 1080 for Facebook and LinkedIn. Adding it approves it; posting it still waits for you.</p></div></div>
+      <p>Your own MP4, at most 60 MB: 1080 x 1920 for Reels and vertical LinkedIn, 1080 x 1080 or 1080 x 1350 for feeds, 1920 x 1080 for Facebook and LinkedIn. LinkedIn landscape accepts up to three minutes; other placements accept up to two minutes, or one minute for Reels. Adding it approves the video for the selected placements.</p></div></div>
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       <div className="creative-form-grid">
         <label className="team-field">Product<select value={product} onChange={event => { setProduct(event.target.value as CreativeProduct); setVideoScope(""); setError(null); key.current = null; }}>
@@ -219,7 +219,7 @@ function VideoUpload({ client, busy, change }: { client: CreativeClient; busy: s
         ? <fieldset className="creative-choices"><legend>Use it for</legend>
           {fits.map(item => <label key={item.key}><input type="checkbox" checked={chosen.includes(item.key)} onChange={() => { setChosen(list => list.includes(item.key) ? list.filter(value => value !== item.key) : [...list, item.key]); setError(null); key.current = null; }} />{item.label}</label>)}
         </fieldset>
-        : <p className="form-message form-error" role="alert">This video fits no placement. Use 1080 x 1920, 1080 x 1080, 1080 x 1350 or 1920 x 1080, at most two minutes long (one minute for Instagram Reels).</p>)}
+        : <p className="form-message form-error" role="alert">This video fits no placement. Use 1080 x 1920, 1080 x 1080, 1080 x 1350 or 1920 x 1080. The limit is three minutes for LinkedIn landscape, two minutes for other placements, or one minute for Instagram Reels.</p>)}
       <label className="creative-check"><input type="checkbox" checked={attested} onChange={event => { setAttested(event.target.checked); setError(null); key.current = null; }} />This video shows no patient, resident or personal information.</label>
       {error && <p className="form-message form-error" role="alert">{error}</p>}
       <div className="button-row"><button type="submit" className="button button-primary button-small" disabled={Boolean(busy) || !file || !fits.length}><Upload size={14} aria-hidden="true" />{busy === "video" ? "Adding…" : "Add to the library"}</button></div>
