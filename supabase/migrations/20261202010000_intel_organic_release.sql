@@ -48,8 +48,8 @@ begin
   end if;
   for v_row in select value from jsonb_array_elements(p_destinations) loop
     if coalesce(v_row ->> 'platform','') not in ('facebook','instagram','linkedin') or v_row -> 'verified' is distinct from 'true'::jsonb
-      or v_row ->> 'destinationId' is distinct from case v_row ->> 'platform'
-        when 'facebook' then '921764454357420' when 'instagram' then '17841480097789214' when 'linkedin' then '147049306' end then
+      or v_row ->> 'destinationId' is distinct from (case v_row ->> 'platform'
+        when 'facebook' then '921764454357420' when 'instagram' then '17841480097789214' when 'linkedin' then '147049306' end) then
       raise exception 'Unverified Intel destination.' using errcode = '22023';
     end if;
   end loop;
@@ -123,8 +123,8 @@ begin
     select * into v_asset from private.creative_assets where id=(v_row->>'assetId')::uuid for share;
     if not found or v_asset.product <> 'caremetric-intel' or v_asset.kind <> 'video' or v_asset.status not in ('approved','live')
       or v_asset.public_token is null or v_asset.width <> 1080 or v_asset.height <> 1920
-      or v_asset.platform is distinct from case when v_platform='linkedin' then 'linkedin' else 'meta' end
-      or v_asset.placement is distinct from case when v_platform='linkedin' then 'linkedin.video_vertical' else 'meta.video_vertical' end
+      or v_asset.platform is distinct from (case when v_platform='linkedin' then 'linkedin' else 'meta' end)
+      or v_asset.placement is distinct from (case when v_platform='linkedin' then 'linkedin.video_vertical' else 'meta.video_vertical' end)
       or not private.intel_video_organic_allowed(v_asset.id)
       or v_asset.intel_video_sha256 is distinct from v_catalog.sha256
       or not exists(select 1 from private.creative_files f where f.asset_id=v_asset.id and f.sha256=v_catalog.sha256
