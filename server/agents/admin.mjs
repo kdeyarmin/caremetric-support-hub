@@ -216,10 +216,12 @@ export function agentAdmin({ pool, actions, services = () => ({}), kick = null, 
      * executor confirmed it skipped or handed the action back for want of the owner's session.
      */
     async decide(token, input) {
-      exactly(input, ['actionId', 'decision'], ['note']);
+      exactly(input, ['actionId', 'decision'], ['note', 'bindingHash']);
       const note = input.note ?? null;
       if (note !== null && (typeof note !== 'string' || note.length > 1000)) throw new HttpError(400, 'Invalid note.');
-      const decided = await query(token, 'hub.decide_agent_action', [matching(input.actionId, uuid, 'action'), oneOf(input.decision, ['approve', 'reject'], 'decision'), note]);
+      const args = [matching(input.actionId, uuid, 'action'), oneOf(input.decision, ['approve', 'reject'], 'decision'), note];
+      if (input.bindingHash !== undefined) args.push(matching(input.bindingHash, /^[a-f0-9]{64}$/, 'proposal version'));
+      const decided = await query(token, 'hub.decide_agent_action', args);
       let status = decided.status;
       let error = null;
       let needsSession = false;

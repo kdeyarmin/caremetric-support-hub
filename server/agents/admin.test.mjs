@@ -15,6 +15,16 @@ const fixture = ({ results = {}, execution = { executed: true, failed: false }, 
 const databaseError = (code, message) => Object.assign(new Error(message), { code });
 
 describe('agent administration', () => {
+  it('passes the displayed paid schedule version to the atomic decision', async () => {
+    const approved = { id: actionId, kind: 'social.intel_paid_video', status: 'approved', decided: true };
+    const f = fixture({ results: { 'hub.decide_agent_action': approved } });
+    await f.admin.decide('token', { actionId, decision: 'approve', bindingHash: 'b'.repeat(64) });
+    expect(f.queries[0][1]).toEqual([actionId, 'approve', null, 'b'.repeat(64)]);
+    const stale = fixture({ results: { 'hub.decide_agent_action': databaseError('40001', 'Refresh the displayed dates.') } });
+    await expect(stale.admin.decide('token', { actionId, decision: 'approve', bindingHash: 'a'.repeat(64) })).rejects.toMatchObject({ status: 409 });
+    expect(stale.actions.executeOne).not.toHaveBeenCalled();
+  });
+
   describe('owner-directed email proposals', () => {
     const email = { to: 'data.support@example.test', subject: 'CareMetric source access', body: 'Hello,\n\nPlease investigate.\n', requestKey: actionId };
 

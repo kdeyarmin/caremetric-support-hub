@@ -49,8 +49,8 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
   const startRejected = current?.status === "failed" && !release?.activation && campaignGroupStartRejected(current.result);
   const asset = state?.assets.find(item => item.id === (release?.binding.assetId ?? assetId));
   const approve = async () => {
-    if (!current || current.status !== "proposed") return;
-    const result = await client.decide({ actionId: current.id, decision: "approve", note: release?.activation
+    if (!release || !current || current.status !== "proposed") return;
+    const result = await client.decide({ actionId: current.id, bindingHash: release.bindingHash, decision: "approve", note: release?.activation
       ? "Approve the displayed exact Intel video flight, fixed December allocation and verified provider objects for activation."
       : "Approve preparation of the displayed exact Intel video flight as drafts; activation requires the separate decision." });
     await refresh();
@@ -96,7 +96,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
           <button type="button" className="button button-primary button-small" disabled={busy || !state.settingsReady} onClick={() => void run(approve)}>
             {release.activation ? "Approve activation — $100 total" : "Approve draft preparation"}</button>
           <button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => void run(async () => {
-            await client.decide({ actionId: current.id, decision: "reject", note: "Rejected this exact paid release in the Creative review." }); await refresh();
+            await client.decide({ actionId: current.id, bindingHash: release.bindingHash, decision: "reject", note: "Rejected this exact paid release in the Creative review." }); await refresh();
           })}>Reject</button>
         </div>}
         {current && ["approved", "executing"].includes(current.status) && <p role="status">The approved step is processing. Refresh to read its recorded outcome.</p>}

@@ -12,7 +12,7 @@ const receipt = z.object({ campaignGroupId: z.string(), campaignId: z.string(), 
 const stateSchema = z.object({
   template, settingsReady: z.boolean(),
   assets: z.array(z.object({ id: z.string().uuid(), label: z.string(), sha256: z.string(), durationSeconds: z.number(), url: z.string() })),
-  release: z.object({ id: z.string().uuid(), binding: template.extend({ assetId: z.string().uuid(), startAt: z.string(), endAt: z.string() }),
+  release: z.object({ id: z.string().uuid(), bindingHash: z.string().regex(/^[a-f0-9]{64}$/), binding: template.extend({ assetId: z.string().uuid(), startAt: z.string(), endAt: z.string() }),
     createdAt: z.string(), prepare: action, activation: action.nullable(), draftReceipt: receipt.nullable(), launchReceipt: receipt.nullable() }).nullable(),
 });
 export type PaidVideoState = z.infer<typeof stateSchema>;
@@ -34,6 +34,6 @@ export const paidVideoClient = {
     z.object({ id: z.string().uuid(), actionId: z.string().uuid(), already: z.boolean() })),
   review: (input: { releaseId: string; actionId: string }) => post("creative/paidVideoReview", input, z.object({ id: z.string().uuid(), status: z.literal("proposed") })),
   // The standard audited owner decision, with enough time for the video upload and provider readbacks.
-  decide: (input: { actionId: string; decision: "approve" | "reject"; note?: string }) => post("team/decide", input, decisionSchema, 600000),
+  decide: (input: { actionId: string; bindingHash: string; decision: "approve" | "reject"; note?: string }) => post("team/decide", input, decisionSchema, 600000),
 };
 export type PaidVideoClient = typeof paidVideoClient;

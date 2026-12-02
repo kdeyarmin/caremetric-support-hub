@@ -19,7 +19,7 @@ function harness() {
   const client = {
     state: vi.fn(async () => structuredClone(current)),
     request: vi.fn(async (input: { assetId: string; startAt: string; requestKey: string }) => {
-      current.release = { id: "44444444-4444-4444-8444-444444444444", createdAt: "2026-12-02T12:00:00Z",
+      current.release = { bindingHash: "b".repeat(64), id: "44444444-4444-4444-8444-444444444444", createdAt: "2026-12-02T12:00:00Z",
         binding: { ...current.template, assetId: input.assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" },
         prepare: { id: prepareId, status: "proposed", result: null, decidedAt: null }, activation: null, draftReceipt: null, launchReceipt: null };
       return { id: current.release.id, actionId: prepareId, already: false };
@@ -48,10 +48,10 @@ describe("paid release review", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve draft preparation" }));
     expect(await screen.findByRole("button", { name: "Approve activation — $100 total" })).toBeTruthy();
     expect(h.client.decide).toHaveBeenCalledTimes(1);
-    expect(h.client.decide.mock.calls[0][0]).toMatchObject({ actionId: prepareId, decision: "approve" });
+    expect(h.client.decide.mock.calls[0][0]).toMatchObject({ actionId: prepareId, bindingHash: "b".repeat(64), decision: "approve" });
     fireEvent.click(screen.getByRole("button", { name: "Approve activation — $100 total" }));
     await waitFor(() => expect(h.client.decide).toHaveBeenCalledTimes(2));
-    expect(h.client.decide.mock.calls[1][0]).toMatchObject({ actionId: activationId, decision: "approve" });
+    expect(h.client.decide.mock.calls[1][0]).toMatchObject({ actionId: activationId, bindingHash: "b".repeat(64), decision: "approve" });
     expect(await screen.findByText(/LinkedIn review: PENDING/)).toBeTruthy();
     expect(screen.getByText(/Delivery and spend have not yet been observed/)).toBeTruthy();
   });
@@ -59,7 +59,7 @@ describe("paid release review", () => {
     const h = harness();
     const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
     const refusal = { error: "linkedin_permission", linkedin: { method: "POST", status: 403, resource: "adCampaignGroups" } };
-    h.change({ settingsReady, release: { id: prepareId, binding, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null, activation: null,
+    h.change({ settingsReady, release: { bindingHash: "b".repeat(64), id: prepareId, binding, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null, activation: null,
       prepare: { id: prepareId, status: "failed", result: refusal, decidedAt: binding.startAt } } });
     render(<PaidVideoRelease client={h.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
@@ -80,7 +80,7 @@ describe("paid release review", () => {
   it("explains an elapsed start and proposes new dates before any approval", async () => {
     const h = harness();
     const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
-    h.change({ release: { id: prepareId, binding, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null, activation: null,
+    h.change({ release: { bindingHash: "b".repeat(64), id: prepareId, binding, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null, activation: null,
       prepare: { id: prepareId, status: "failed", decidedAt: binding.startAt,
         result: { error: "linkedin_invalid_request", linkedin: { method: "POST", status: 400, resource: "adCampaignGroups",
           errorCode: "DATE_TOO_EARLY", fieldErrors: [{ code: "DATE_TOO_EARLY", fieldPath: "/CampaignGroup/runSchedule/start" }] } } } } });
