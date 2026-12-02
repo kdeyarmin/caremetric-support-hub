@@ -36,7 +36,7 @@ const deferred = () => Object.assign(new Error('The post waits for its time slot
 const ownerTold = error => { try { if (error && typeof error === 'object') error.ownerTold = true; } catch { /* a frozen error is alerted */ } };
 const ctas = new Set(['LEARN_MORE', 'SIGN_UP']);
 
-export function socialExecutors({ meta, linkedin = null, settings = {}, notifier = null, now = () => new Date(), log = line => console.warn(line), creative = null, store = null, publicOrigin = null, handover = false, fetchImpl = fetch }) {
+export function socialExecutors({ meta, linkedin = null, settings = {}, notifier = null, now = () => new Date(), log = line => console.warn(line), creative = null, store = null, publicOrigin = null, organicClients = null, handover = false, fetchImpl = fetch }) {
   // A post or ad made from approved Creative Director creative marks the asset live; a failure to record that never fails the publish.
   const markLive = async (input, id) => {
     if (!creative?.live || !/^[0-9a-f-]{36}$/.test(input?.creativeAssetId ?? '')) return;
@@ -105,7 +105,11 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
     'social.post': async execution => {
       const input = execution.input ?? {};
       if (!['facebook', 'instagram', 'linkedin'].includes(input.platform)) throw failure('invalid_post');
-      if (onLinkedIn(input)) readyLinkedIn('page'); else ready(input.platform === 'instagram' ? 'instagram' : 'pages');
+      const productDestination = organicClients?.(input);
+      const postMeta = productDestination && !onLinkedIn(input) ? productDestination.client : meta;
+      const postLinkedin = productDestination && onLinkedIn(input) ? productDestination.client : li;
+      if (onLinkedIn(input)) { if (!postLinkedin?.configured?.page) throw failure('linkedin_not_configured'); }
+      else if (!postMeta?.configured?.[input.platform === 'instagram' ? 'instagram' : 'pages']) throw failure('meta_not_configured');
       const due = Date.parse(input.scheduledFor ?? '');
       if (Number.isFinite(due) && due - now().getTime() > 2 * 60_000) throw deferred();
       await currentCreative(input);
@@ -114,11 +118,24 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
         await currentCreative(input, { mustExist: true });
         await currentArticle(input);
         await stillHandedOver(execution);
+        if (input.organicRelease) {
+          if (input.organicRelease !== 'intel-features-2026-12' || !productDestination || typeof store?.socialReleaseReady !== 'function') throw failure('organic_release_unverified');
+          const release = await store.socialReleaseReady(execution.id, execution.execution);
+          if (release?.destinationId !== input.destinationId || release?.platform !== input.platform || release?.sha256 !== input.creativeSha256) throw failure('organic_release_changed');
+          if (release.ready !== true) throw deferred();
+        }
+        if (productDestination) {
+          // Verify the specific product Page with the organic credential immediately before a provider mutation.
+          const current = organicClients(input);
+          if (current.destinationId !== productDestination.destinationId) throw failure('organic_destination_changed');
+          await current.client.checkConnection({ includeAds: false });
+        }
       };
       // A story: an approved image alone, no text and no link, on Instagram or the Facebook Page.
       if (input.format === 'story') {
-        if (input.platform === 'linkedin' || input.message !== '' || input.link || !/^https:\/\//.test(input.imageUrl ?? '') || typeof meta?.publishStory !== 'function') throw failure('invalid_post');
-        const published = await careful(execution, () => meta.publishStory({ platform: input.platform, imageUrl: input.imageUrl }, ...(input.platform === 'instagram' ? [{ beforePublish }] : [])));
+        if (input.platform === 'linkedin' || input.message !== '' || input.link || !/^https:\/\//.test(input.imageUrl ?? '') || typeof postMeta?.publishStory !== 'function') throw failure('invalid_post');
+        if (productDestination) await beforePublish();
+        const published = await careful(execution, () => postMeta.publishStory({ platform: input.platform, imageUrl: input.imageUrl }, ...(input.platform === 'instagram' ? [{ beforePublish }] : [])));
         await markLive(input, published.id);
         return { published: true, id: published.id, story: true };
       }
@@ -132,15 +149,16 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       if (input.imageUrl && !/^https:\/\//.test(input.imageUrl)) throw failure('invalid_post');
       await currentArticle(input);
       if (input.videoUrl) {
-        const published = await careful(execution, () => publishApprovedVideo(execution, { store, publicOrigin, meta, linkedin: li, now }));
+        const published = await careful(execution, () => publishApprovedVideo(execution, { store, publicOrigin, meta: postMeta, linkedin: postLinkedin, now, beforeMutation: beforePublish }));
         await markLive(input, published.id);
         return { published: true, id: published.id, video: true };
       }
       let published;
       try {
+        if (productDestination) await beforePublish();
         published = await careful(execution, () => (onLinkedIn(input)
-          ? li.publishPost({ message: input.message, link: input.link ?? null, linkTitle: input.linkLabel ?? null, imageUrl: input.imageUrl ?? null })
-          : meta.publishPost({ platform: input.platform, message: input.message, link: input.link ?? null, imageUrl: input.imageUrl ?? null }, ...(input.platform === 'instagram' ? [{ beforePublish }] : []))));
+          ? postLinkedin.publishPost({ message: input.message, link: input.link ?? null, linkTitle: input.linkLabel ?? null, imageUrl: input.imageUrl ?? null })
+          : postMeta.publishPost({ platform: input.platform, message: input.message, link: input.link ?? null, imageUrl: input.imageUrl ?? null }, ...(input.platform === 'instagram' ? [{ beforePublish }] : []))));
       } catch (error) {
         // A LinkedIn post refused for the team's sign-in or permission is not lost (reach, team review 2026-11-17, stage 6): the owner gets
         // it to paste, its link included. It still fails here, with LinkedIn's code, so nothing claims it was published.

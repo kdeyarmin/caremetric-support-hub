@@ -13,6 +13,7 @@ import { bulkEmailActions } from './bulk-email.mjs';
 import { agentAdminActions } from './agents/admin.mjs';
 import { creativeAdminActions, videoUploadLimit } from './agents/creative/admin.mjs';
 import { replacementImportLimit } from './agents/creative/replacement-import.mjs';
+import { organicReleaseActions } from './agents/social/organic-release.mjs';
 import { welcomePagePolicy, welcomePageReferrerPolicy } from './customer-invitations.mjs';
 import { EMAIL_IMAGE_ORIGIN } from './email-layout.mjs';
 
@@ -81,7 +82,7 @@ export const privateHubMessage='This Hub is private. Only its owner can sign in.
  * treated as signed out, a sign-in that fails it is revoked at once, and the routes that create
  * sign-ins for anyone else (invitation claims and application self-service) are closed.
  */
-export function appServer({auth,password,gateway,delegations,publications,aiCases,readiness,integrationSetup,settings=null,socialConnections=null,communications,bulkEmail,billing,selfService,agents,growth,leads,leadAdmin,mediaImport=null,health,owner,origins,helpCenter=null,publicArticles=null,creative=null,invitations=null,dist=resolve('dist')}) {
+export function appServer({auth,password,gateway,delegations,publications,aiCases,readiness,integrationSetup,settings=null,socialConnections=null,communications,bulkEmail,billing,selfService,agents,growth,leads,leadAdmin,mediaImport=null,health,owner,origins,helpCenter=null,publicArticles=null,creative=null,organicRelease=null,invitations=null,dist=resolve('dist')}) {
   // After a sign-in the browser is (or stays) a known device of its account, held only to its own sign-in limits
   // (sign-in review of November 29, 2026). A failure here never fails the sign-in.
   const deviceCookies=async(req,value)=>{
@@ -470,6 +471,13 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
           const action=path.slice('/api/admin/team/'.length);
           if(!agentAdminActions.has(action) || req.method!=='POST') throw new HttpError(404,'AI team resource unavailable.');
           return json(await agents[action](session,await jsonBody(req,action==='email'?32768:8192)));
+        }
+        if(path.startsWith('/api/admin/intel-organic-release/')) {
+          if(url.search) throw new HttpError(400,'Release query parameters are not supported.');
+          if(!organicRelease) throw new HttpError(503,'The Intel release queue is unavailable.');
+          const action=path.slice('/api/admin/intel-organic-release/'.length);
+          if(!organicReleaseActions.has(action) || req.method!=='POST') throw new HttpError(404,'Release resource unavailable.');
+          return json(await organicRelease[action](session,await jsonBody(req,8192)));
         }
         // The Creative screen. Reads and changes are POSTs that the hub.* operations authorize; a file is a GET the same session reads.
         if(path.startsWith('/api/admin/creative/')) {
