@@ -18,6 +18,7 @@ import { socialHandlers } from './tasks.mjs';
 import { live, rebuilt } from '../../live.mjs';
 import { handoverDeclared } from '../handover.mjs';
 import { reachFeature } from '../store.mjs';
+import { intelOrganicClients, organicReleaseFeature } from './organic-release.mjs';
 
 export const socialFeature = 'platform.agents.social.v1';
 export const socialDeclared = features => (features instanceof Set ? features.has(socialFeature) : Array.isArray(features) && features.includes(socialFeature));
@@ -66,6 +67,7 @@ export function socialTeam({ social = null, features = null, fetchImpl = fetch, 
   const config = () => live(social) ?? socialConfig({});
   const meta = givenMeta ?? rebuilt(() => config().meta, input => metaClient({ ...input, fetchImpl }));
   const linkedin = givenLinkedin ?? rebuilt(() => config().linkedin ?? {}, input => linkedinClient({ ...input, fetchImpl }));
+  const organicClients = features?.has?.(organicReleaseFeature) ? intelOrganicClients({ social: config, meta, fetchImpl }) : null;
   const settings = { get maxDailyBudgetCents() { return config().settings?.maxDailyBudgetCents ?? 0; }, get targetCostCents() { return config().settings?.targetCostCents ?? null; },
     get eventPosts() { return config().settings?.eventPosts === true; },
     get adComments() { return config().settings?.adComments === true; },
@@ -82,6 +84,6 @@ export function socialTeam({ social = null, features = null, fetchImpl = fetch, 
     },
     handlers: ({ store, notifier, model, customerTextToAi, publicOrigin, marketed = null, log, creative = null, feed = null }) => socialHandlers({ store, notifier, model, meta, linkedin, settings, imageUrls, customerTextToAi, publicOrigin, marketed, log, creative, feed, fetchImpl }),
     // Founder posts approved automatically (the owner's hand-over) are carried out only when the database declares it.
-    executors: ({ notifier, log, creative = null, store = null, publicOrigin = null }) => socialExecutors({ meta, linkedin, settings, notifier, log, creative, store, publicOrigin, handover: handoverDeclared(features), fetchImpl }),
+    executors: ({ notifier, log, creative = null, store = null, publicOrigin = null }) => socialExecutors({ meta, linkedin, settings, notifier, log, creative, store, publicOrigin, organicClients, handover: handoverDeclared(features), fetchImpl }),
   };
 }

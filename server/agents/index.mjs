@@ -84,6 +84,7 @@ export function agentTeam({
     social: socialDeclared(features), socialVideo: features?.has?.('platform.agents.social-video.v1') === true,
     intelPaidVideo: features?.has?.('platform.agents.intel-paid-video-ledger.v1') === true,
     intelPaidRelease: features?.has?.(paidVideoReleaseFeature) === true,
+    organicRelease: features?.has?.('platform.agents.intel-organic-release.v1') === true,
     marketing, scorecard: scorecardDeclared(features), creative: creativeOn, creativeData: features?.has?.('platform.agents.creative-data.v1') === true,
     creativeReview: features?.has?.('platform.agents.creative-review.v1') === true,
     ads: features?.has?.('platform.agents.ads.v1') === true, watchdog: features?.has?.('platform.agents.watchdog.v1') === true,

@@ -15,6 +15,7 @@ import {
 import type { BrandKit, CreativeAsset, CreativeBrief, CreativeLearning, CreativePlatform, CreativeProduct, CreativeStatus, CreativeStudio, CreativeTheme } from "./creativeProtocol";
 import "./admin.css";
 import "./creative.css";
+import { OrganicRelease } from "./OrganicRelease";
 
 type Notice = { ok: boolean; text: string } | null;
 type Change = (id: string, work: () => Promise<unknown>, success: string | (() => string)) => Promise<boolean>;
@@ -447,6 +448,7 @@ export function Creative({ client = creativeClient }: { client?: CreativeClient 
         <TeamLink />
         <button type="button" className="button button-secondary" onClick={reload} disabled={state.status === "loading"}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
       </div></div>
+    <OrganicRelease />
     {notice && <p className={`form-message ${notice.ok ? "form-success" : "form-error"}`} role={notice.ok ? "status" : "alert"}>{notice.text}</p>}
     {!shown && state.status === "loading" && <Loading label="Loading creative" app="Creative" />}
     {state.status === "error" && <ReadFailure error={state.error} retry={reload} />}

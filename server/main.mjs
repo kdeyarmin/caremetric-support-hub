@@ -56,6 +56,7 @@ import { nativeVisitorReader } from './agents/scorecard/visitors.mjs';
 import { googleAnalyticsReader, websiteVisitors } from './agents/scorecard/google-analytics.mjs';
 import { creativeConfig } from './agents/creative/index.mjs';
 import { creativeAdmin } from './agents/creative/admin.mjs';
+import { organicReleaseAdmin, intelOrganicClients } from './agents/social/organic-release.mjs';
 import { creativeJpegFiles } from './agents/creative/jpeg.mjs';
 import { learningMediaImport, mediaImportFeature } from './learning-media-import.mjs';
 import { hubSettings } from './hub-settings.mjs';
@@ -316,7 +317,8 @@ const help=helpCenter({load:()=>api.rpc('list_published_content',{}),...(publicA
 const creativePublicFile=token=>team.store.creativePublicFile(token);
 // Instagram publishes JPEG only: the same approved image, re-encoded on request (server/agents/creative/jpeg.mjs).
 const creativeWeb=features.has('platform.agents.creative.v1')?{admin:creativeAdmin({pool,kick:()=>team.tick(),paidVideoEnabled:features.has('platform.agents.intel-paid-video-release.v1')}),publicFile:creativePublicFile,publicJpeg:creativeJpegFiles({publicFile:creativePublicFile})}:null;
-const server=appServer({auth:smsAuth({pool,provider}),password:passwordAuth({pool}),owner:ownerAccess(pool),gateway:api,delegations:capabilities,publications:publicationService,aiCases,readiness,integrationSetup:setup,settings,socialConnections:connections,communications:messaging,bulkEmail:announcements,billing,selfService:customerSelfService,agents:team.admin,growth,leads,leadAdmin:leadDesk,mediaImport,health:async()=>{await pool.query({text:'select 1',query_timeout:2000});},origins:['https://support-hub-web-production.up.railway.app','https://help.caremetric.ai'],helpCenter:help,publicArticles,creative:creativeWeb,invitations});
+const organicRelease=organicReleaseAdmin({pool,features,publicOrigin,uploadVideo:creativeWeb?.admin.video,resolveClient:intelOrganicClients({social:()=>socialConfig(connections.resolvedEnv(),connections.getSetting)})});
+const server=appServer({auth:smsAuth({pool,provider}),password:passwordAuth({pool}),owner:ownerAccess(pool),gateway:api,delegations:capabilities,publications:publicationService,aiCases,readiness,integrationSetup:setup,settings,socialConnections:connections,communications:messaging,bulkEmail:announcements,billing,selfService:customerSelfService,agents:team.admin,growth,leads,leadAdmin:leadDesk,mediaImport,health:async()=>{await pool.query({text:'select 1',query_timeout:2000});},origins:['https://support-hub-web-production.up.railway.app','https://help.caremetric.ai'],helpCenter:help,publicArticles,creative:creativeWeb,organicRelease,invitations});
 let cleanupRunning=false;
 const cleanup=async()=>{
   if(cleanupRunning) return;

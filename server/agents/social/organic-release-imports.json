@@ -1,0 +1,118 @@
+[
+  {
+    "episode": 4,
+    "title": "Research your territory",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/shorts/CareMetric_Intel_04_Territory_Research.mp4",
+    "sha256": "f603c675c2b726f9a21c932e4f53b184a94828c38185090900a0795abc45d47b",
+    "bytes": 8166956,
+    "placements": [
+      "meta.video_vertical",
+      "linkedin.video_vertical"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000004",
+    "scope": "all_markets"
+  },
+  {
+    "episode": 1,
+    "title": "Find the right referral sources",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/shorts/CareMetric_Intel_01_Referral_Sources.mp4",
+    "sha256": "41ecc84ca205c3b52724b1339a54cfe9c683046a3b87b93eb9f73d79fc3a21af",
+    "bytes": 13746760,
+    "placements": [
+      "meta.video_vertical",
+      "linkedin.video_vertical"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000001",
+    "scope": "all_markets"
+  },
+  {
+    "episode": 2,
+    "title": "Understand the competition",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/shorts/CareMetric_Intel_02_Competitive_Intelligence.mp4",
+    "sha256": "9b3f964dd939547f423e7a91e6952c9391063d354b5a3e5fa7133a80692c8b43",
+    "bytes": 11521683,
+    "placements": [
+      "meta.video_vertical",
+      "linkedin.video_vertical"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000002",
+    "scope": "all_markets"
+  },
+  {
+    "episode": 7,
+    "title": "Keep every relationship moving",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/shorts/CareMetric_Intel_07_Marketing_Book.mp4",
+    "sha256": "e66b7f489f58cc531f393b0300716b2bb35afa888b93ae1e50f7b75e36a86d98",
+    "bytes": 9901375,
+    "placements": [
+      "meta.video_vertical",
+      "linkedin.video_vertical"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000007",
+    "scope": "all_markets"
+  },
+  {
+    "episode": 3,
+    "title": "Connect activity and results",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/shorts/CareMetric_Intel_03_Activity_and_Results.mp4",
+    "sha256": "20d54e5211bc63d708c97b976da1328da98367da6256c5c1516dbbe8aeb4d931",
+    "bytes": 27438104,
+    "placements": [
+      "meta.video_vertical",
+      "linkedin.video_vertical"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000003",
+    "scope": "all_markets"
+  },
+  {
+    "episode": 6,
+    "title": "Know where your team is focusing",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/shorts/CareMetric_Intel_06_Team_Management.mp4",
+    "sha256": "aa5e48c7099dd9303262d42f384bcc5abe9fdb9d2e03e3031e80ca61d014c704",
+    "bytes": 15751664,
+    "placements": [
+      "meta.video_vertical",
+      "linkedin.video_vertical"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000006",
+    "scope": "all_markets"
+  },
+  {
+    "episode": 5,
+    "title": "Show referral partners your strengths",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/shorts/CareMetric_Intel_05_Professional_Reports.mp4",
+    "sha256": "5c40f996c8d3614c0bccd0067b8e66326332908050658b385685324e0dadf76e",
+    "bytes": 10949207,
+    "placements": [
+      "meta.video_vertical",
+      "linkedin.video_vertical"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000005",
+    "scope": "all_markets"
+  },
+  {
+    "episode": 8,
+    "title": "Understand your senior care market",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/shorts/CareMetric_Intel_08_Senior_Care_Markets.mp4",
+    "sha256": "9168b785f04ab1a333bb9216d8984f5f0311bd6f80dea5a3d8121d0fb4944c48",
+    "bytes": 28604708,
+    "placements": [
+      "meta.video_vertical",
+      "linkedin.video_vertical"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000008",
+    "scope": "all_markets"
+  },
+  {
+    "episode": 0,
+    "title": "Website commercial",
+    "url": "https://www.caremetricintel.com/marketing/videos/2026-12/website/CareMetric_Intel_Website_Commercial.mp4",
+    "sha256": "6fecde562eac35074c882c509c15c14251f4f22f3bf71c5cbda832cc4b73b3ee",
+    "bytes": 18663730,
+    "placements": [
+      "linkedin.video_landscape"
+    ],
+    "requestKey": "6faf5244-2c97-4c04-a225-000000000000",
+    "scope": "all_markets"
+  }
+]

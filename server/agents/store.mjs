@@ -19,7 +19,7 @@ export const workRecoveryFeature = 'platform.agents.work-recovery.v1';
 /** Reach outside cold email (20261117250000_reach.sql, team review 2026-11-17, stage 6). */
 export const reachFeature = 'platform.agents.reach.v1';
 
-export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false } = {}) {
+export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, organicRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false } = {}) {
   const call = (operation, args = []) => transaction(pool, async client =>
     (await client.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result);
   return {
@@ -61,6 +61,9 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
     ...(socialVideo ? {
       /** Durable upload/publish intent, fenced by the current action execution and its approved video asset. */
       socialVideoStage: (actionId, execution, phase = 'read', providerId = null) => call('private.social_video_stage', [actionId, execution, phase, providerId]),
+    } : {}),
+    ...(organicRelease && socialVideo && fenced ? {
+      socialReleaseReady: (actionId, execution) => call('private.intel_organic_release_check', [actionId, execution]),
     } : {}),
     // The Creative Director (platform.agents.creative.v1). Briefs, assets and files are reached only through these operations.
     ...(creative ? {
