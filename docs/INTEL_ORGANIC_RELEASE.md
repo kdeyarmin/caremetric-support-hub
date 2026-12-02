@@ -17,7 +17,7 @@ The global legacy LinkedIn organization setting remains unchanged. Intel organic
 
 Each episode/platform/destination and each file-hash/platform/destination is unique in the release ledger. A retry returns existing actions. A prior unresolved attempt with the same bytes cannot create a new action. The existing durable video publisher records upload/publish intent and refuses to replay uncertain provider mutations. Review a failed or uncertain action; do not create another post to compensate for an unconfirmed result.
 
-These eight exact hashes are reserved from the model-written weekly planner as soon as the migration exists, including the interval between upload and preparing the release. Other queued posts are not deleted or modified. Pausing the Social Media Manager holds the exact release. Existing automatic approval settings are preserved and rechecked where the existing pipeline uses them.
+All nine imported hashes are reserved from the model-written weekly planner as soon as the migration exists, including the interval between upload and preparing the release. The eight shorts belong to the exact organic queue; the master remains available only for the website and its separately reviewed fixed paid flight. Other queued posts are not deleted or modified. Pausing the Social Media Manager holds the exact release. Existing automatic approval settings are preserved and rechecked where the existing pipeline uses them.
 
 ## Content
 

@@ -16,6 +16,8 @@ select throws_ok($$select hub.prepare_intel_organic_release('[]',gen_random_uuid
 select is((select count(*)::integer from private.intel_organic_release_catalog),8,'The release contains exactly eight videos');
 select is((select sha256 from private.intel_organic_release_catalog where episode=4),
  'f603c675c2b726f9a21c932e4f53b184a94828c38185090900a0795abc45d47b','Launch video uses the independently reviewed hash');
+select ok(position('6fecde562eac35074c882c509c15c14251f4f22f3bf71c5cbda832cc4b73b3ee' in
+  pg_get_functiondef('private.creative_approved(text,text,integer)'::regprocedure))>0,'The unchanged website master is reserved from the generic planner too');
 
 -- Functional fixtures live only inside this rolled-back isolated test. First check real authorization above,
 -- then stub identity boundaries as in the existing paid-ledger test. The production operations stay unchanged.

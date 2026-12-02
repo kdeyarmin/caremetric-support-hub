@@ -209,6 +209,8 @@ begin
     from (select * from private.creative_assets where status = 'approved' and product = p_product and platform = p_platform
           and (product <> 'caremetric-intel' or kind <> 'video' or private.intel_video_organic_allowed(id))
           and not exists(select 1 from private.intel_organic_release_catalog c where c.sha256=creative_assets.intel_video_sha256)
+          -- The imported website master is reserved for website and the separately reviewed fixed paid flight.
+          and intel_video_sha256 is distinct from '6fecde562eac35074c882c509c15c14251f4f22f3bf71c5cbda832cc4b73b3ee'
           order by approved_at limit least(greatest(coalesce(p_limit, 5), 1), 20)) a), '[]'::jsonb);
 end;
 $$;
