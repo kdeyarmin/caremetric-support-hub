@@ -8,6 +8,13 @@ const eastern = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone: 
 const message = (error: unknown) => error instanceof TeamApiError ? error.message : "The result is uncertain. Refresh this release before taking another action.";
 const actionError = (result: unknown) => result && typeof result === "object" && "error" in result && typeof result.error === "string" ? errorLabel(result.error) : null;
 
+function campaignGroupCreationDenied(result: unknown) {
+  if (!result || typeof result !== "object" || !("error" in result) || result.error !== "linkedin_permission" || !("linkedin" in result)) return false;
+  const detail = result.linkedin;
+  return detail !== null && typeof detail === "object" && "status" in detail && detail.status === 403 &&
+    "method" in detail && detail.method === "POST" && "resource" in detail && detail.resource === "adCampaignGroups";
+}
+
 export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVideoClient }) {
   const [state, setState] = useState<PaidVideoState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,6 +36,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
   };
   const release = state?.release;
   const current = release?.activation ?? release?.prepare;
+  const groupDenied = current?.status === "failed" && !release?.activation && campaignGroupCreationDenied(current.result);
   const asset = state?.assets.find(item => item.id === (release?.binding.assetId ?? assetId));
   const approve = async () => {
     if (!current || current.status !== "proposed") return;
@@ -66,7 +74,12 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
       {release && <>
         <p><strong>{eastern(release.binding.startAt)} – {eastern(release.binding.endAt)} Eastern</strong></p>
         <p>Preparation: <strong>{release.prepare.status}</strong>{release.activation && <> · Activation: <strong>{release.activation.status}</strong></>}</p>
-        {actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
+        {groupDenied && <div className="form-message form-error" role="alert">
+          <strong>LinkedIn refused draft campaign group creation (HTTP 403).</strong>
+          <p>Check the advertising app’s access to ad account 561614589. For a Development-tier app, open Products → Advertising API → View ad accounts and verify this account is on the list for edits.</p>
+          <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer">Open LinkedIn Developer Portal</a>
+        </div>}
+        {!groupDenied && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
         {release.draftReceipt && <p>Verified draft campaign {release.draftReceipt.campaignId}; creative {release.draftReceipt.creativeId}. The unchanged flagship and exact copy are bound to this release.</p>}
         {current?.status === "proposed" && <div className="button-row">
           <button type="button" className="button button-primary button-small" disabled={busy || !state.settingsReady} onClick={() => void run(approve)}>
@@ -79,10 +92,10 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
         {release.launchReceipt && <p role="status"><strong>Activation verified.</strong> LinkedIn review: {release.launchReceipt.review ?? "not returned"}. Provider serving flag: {release.launchReceipt.providerServing ? "eligible" : "not serving yet"}. Delivery and spend have not yet been observed. Checked {eastern(release.launchReceipt.checkedAt)} Eastern.</p>}
         {current?.status === "failed" && <>
           <p>The December allocation stays reserved while this result is reviewed, preventing a duplicate flight. A partial provider creation must be reconciled before it can continue.</p>
-          <button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => void run(async () => {
+          {!groupDenied && <button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => void run(async () => {
             await client.review({ releaseId: release.id, actionId: current.id }); await refresh();
             setNotice("The same immutable step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
-          })}>Return failed step for review</button>
+          })}>Return failed step for review</button>}
         </>}
       </>}
     </>}

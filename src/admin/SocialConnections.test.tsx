@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { SocialConnections } from "./SocialConnections";
 import { SettingsApiError } from "./settingsClient";
-import { socialConnectionsSchema } from "./socialConnectionsClient";
+import { connectionCheckSchema, socialConnectionsSchema } from "./socialConnectionsClient";
 import type { SocialConnectionsClient, SocialConnectionsView } from "./socialConnectionsClient";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -71,6 +71,12 @@ it("shows a stale or expired-session failure without falsely reporting a save", 
   expect(api.check).not.toHaveBeenCalled();
 });
 
+it("accepts a combined connection diagnostic for multiple refused credentials", () => {
+  const diagnostic = { ok: false, message: "LinkedIn permission check. ".repeat(55) };
+  expect(connectionCheckSchema.parse(diagnostic)).toEqual(diagnostic);
+  expect(connectionCheckSchema.safeParse({ ok: false, message: "x".repeat(4097) }).success).toBe(false);
+});
+
 it("rejects a server response that contains a secret value", () => {
   const unsafe = structuredClone(view); Object.assign(unsafe.connections[0].secrets, { token: "must-never-be-returned" });
   expect(() => socialConnectionsSchema.parse(unsafe)).toThrow();
@@ -107,6 +113,22 @@ it("keeps credential storage separate from verified access and clears verificati
   expect(await within(form).findByText("Read access verified")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Facebook Page ID"), { target: { value: "789" } });
   expect(within(form).queryByText("Read access verified")).toBeNull();
+});
+
+it("provides a dedicated personal profile setup and saves only the replacement personal token", async () => {
+  const api = client();
+  render(<SocialConnections client={api} />);
+  const form = await screen.findByRole("form", { name: "LinkedIn connection" });
+  const personal = within(form).getByLabelText("Your personal LinkedIn access token");
+  const section = personal.closest("details")!;
+  expect(section.querySelector("summary")?.textContent).toBe("Personal LinkedIn profile");
+  expect(personal).toHaveProperty("type", "password");
+  fireEvent.click(section.querySelector("summary")!);
+  fireEvent.change(personal, { target: { value: "synthetic-personal-replacement-token" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save and check LinkedIn" }));
+  await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+  expect(api.save.mock.calls[0][0].secrets).toEqual({ memberToken: "synthetic-personal-replacement-token" });
+  await waitFor(() => expect(personal).toHaveProperty("value", ""));
 });
 
 it("guides setup without saving credentials and sends the owner to the correct token tool", async () => {

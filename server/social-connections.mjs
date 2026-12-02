@@ -220,24 +220,34 @@ export function socialConnections({ pool, features, settings, env = process.env,
     const config = socialConfig(supplied, key => state.values.get(key)?.value ?? catalog.get(key)?.default);
     const client = provider === 'meta' ? metaClient({ ...config.meta, fetchImpl }) : linkedinClient({ ...config.linkedin, fetchImpl });
     const pageConfigured = provider === 'meta' ? client.configured.pages : client.configured.page;
-    if (!pageConfigured && !client.configured.ads) return { ok: false, message: 'Save a Page or ad account ID and access token before checking the connection.' };
+    const personalProfile = provider === 'linkedin' && client.configured.member;
+    if (!pageConfigured && !client.configured.ads && !personalProfile) return { ok: false, message: provider === 'linkedin'
+      ? 'Save credentials for your personal profile, Company Page or ad account before checking LinkedIn.'
+      : 'Save a Page or ad account ID and access token before checking the connection.' };
     const signal = AbortSignal.timeout(20000);
     // LinkedIn: the role on the ad account of the person whose token the ads connection uses (review 2026-11-19), read only.
     const roleCheck = provider === 'linkedin' && client.configured.ads && typeof client.adAccountRole === 'function';
     const checks = await Promise.all([
       ...(pageConfigured ? [{ label: 'Page', advertising: false, read: () => client.checkConnection({ signal, includeAds: false }) }] : []),
+      ...(personalProfile ? [{ label: 'Personal profile', read: () => client.member({ signal }), failure: code => {
+        if (code === 'linkedin_token_invalid' || code === 'linkedin_permission') {
+          return 'LinkedIn refused the personal profile credential. Open Personal LinkedIn profile and authorize your own account with openid, profile and w_member_social. Save the replacement in Your personal LinkedIn access token.';
+        }
+        return 'The personal profile read could not be verified. Try checking the saved connection again.';
+      } }] : []),
       ...(client.configured.ads ? [{ label: 'Advertising data', advertising: true, read: () => client.adsOverview({ signal }) }] : []),
       ...(roleCheck ? [{ label: 'Ad account role', advertising: true, read: () => client.adAccountRole({ signal }), describe: roleMessage(client.ids?.account) }] : []),
       ...(provider === 'linkedin' && client.configured.ads ? [{ label: 'Advertising token', advertising: true, read: () => client.adTokenStatus({ signal }), describe: tokenStatusMessage }] : []),
-    ].map(async ({ label, advertising, read, describe }) => {
+    ].map(async ({ label, advertising, read, describe, failure }) => {
       try { const result = await read(); return describe ? describe(result) : { ok: true, message: `${label} read access verified.` }; }
-      catch (error) { return { ok: false, message: `${label}: ${failureMessage(String(error?.code ?? ''), advertising)}` }; }
+      catch (error) { return { ok: false, message: `${label}: ${failure ? failure(error?.code) : failureMessage(String(error?.code ?? ''), advertising)}` }; }
     }));
     const monthly = state.values.get('ads.monthly_budget_cents')?.value ?? catalog.get('ads.monthly_budget_cents')?.default;
     const budgetBlocked = provider === 'linkedin' && client.configured.ads && Number.isFinite(monthly) && monthly < 10000;
     const adsMissing = provider === 'linkedin' && Boolean(config.linkedin.adAccountId || config.linkedin.adsClientId) && !client.configured.ads;
     return { ok: checks.every(check => check.ok) && !budgetBlocked && !adsMissing, message: [
       ...checks.map(check => check.message),
+      ...(provider === 'linkedin' && !personalProfile ? ['Personal profile posting has no saved personal token.'] : []),
       ...(!client.configured.ads ? [adsMissing ? 'Advertising is not configured: save an access token (or supported refresh credentials) for the advertising app and account. Page access does not establish advertising access.' : 'Advertising is not configured.'] : []),
       ...(budgetBlocked ? ['Paid launch blocked: the shared monthly budget is below LinkedIn’s $100 initial lifetime minimum. Adjust Settings → Paid ads only if you authorize additional spending.'] : []),
       `Publishing permission, ${roleCheck ? 'actual campaign-write permission, ' : 'campaign-write permission, '}conversion reporting and ad delivery are not verified by this read-only check. No content was published and no campaign was created or changed.`,

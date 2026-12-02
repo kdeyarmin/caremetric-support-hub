@@ -668,6 +668,18 @@ describe('the LinkedIn client', () => {
 });
 
 describe('the founder\'s own profile', () => {
+  it.each([[401, 'linkedin_token_invalid'], [403, 'linkedin_permission']])('detects a fresh personal credential refusal after a cached read (%s)', async (status, code) => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(Response.json({ sub: 'founder' }))
+      .mockImplementation(async () => new Response(null, { status }));
+    const li = linkedinClient({ memberToken: 'synthetic-personal-access-token', fetchImpl });
+    expect(await li.member()).toBe('urn:li:person:founder');
+    await expect(li.member({ fresh: true })).rejects.toMatchObject({ code });
+    await expect(li.publishMemberPost({ message: 'Approved draft.' })).rejects.toMatchObject({ code });
+    expect(fetchImpl.mock.calls).toHaveLength(3);
+    expect(fetchImpl.mock.calls.every(([url, options]) => url === 'https://api.linkedin.com/v2/userinfo' && options.method === 'GET')).toBe(true);
+  });
+
   it('reads the member from the token\'s own profile once, and posts as that member', async () => {
     const calls = [];
     const fetchImpl = vi.fn(async (url, init) => {

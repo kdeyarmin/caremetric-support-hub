@@ -166,6 +166,32 @@ it('checks with read-only API calls and returns reviewed, credential-free failur
   expect(JSON.stringify(failure)).not.toContain(token);
 });
 
+it('does a read-only personal profile check independently of Company Page and advertising access', async () => {
+  const personal = 'synthetic-personal-token-for-tests';
+  const { service, fetchImpl } = harness({ environment: { HUB_LINKEDIN_ACCESS_TOKEN: token, HUB_LINKEDIN_MEMBER_ACCESS_TOKEN: personal } });
+  fetchImpl.mockImplementation(async (url, options) => {
+    if (new URL(url).pathname === '/v2/userinfo') {
+      expect(options.headers.Authorization).toBe(`Bearer ${personal}`);
+      return new Response(null, { status: 401 });
+    }
+    return Response.json({ elements: [] });
+  });
+  const result = await service.check('owner', 'linkedin');
+  expect(result.ok).toBe(false);
+  expect(result.message).toContain('Page read access verified');
+  expect(result.message).toContain('LinkedIn refused the personal profile credential');
+  expect(result.message).not.toContain(personal);
+  expect(fetchImpl.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+
+  const memberOnly = harness({ environment: { HUB_LINKEDIN_MEMBER_ACCESS_TOKEN: personal } });
+  memberOnly.fetchImpl.mockImplementation(async () => Response.json({ sub: 'synthetic-member' }));
+  const verified = await memberOnly.service.check('owner', 'linkedin');
+  expect(verified.ok).toBe(true);
+  expect(verified.message).toContain('Personal profile read access verified');
+  expect(verified.message).not.toContain('synthetic-member');
+  expect(memberOnly.fetchImpl.mock.calls.map(([url]) => url)).toEqual(['https://api.linkedin.com/v2/userinfo']);
+});
+
 describe('the social connection HTTP boundary', () => {
   const origin = 'https://help.caremetric.ai';
   const cookie = 's'.repeat(43);

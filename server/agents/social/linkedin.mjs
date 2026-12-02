@@ -236,8 +236,9 @@ export function linkedinClient({
     try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
     return { data, id: response.headers?.get?.('x-restli-id') ?? response.headers?.get?.('x-linkedin-id') ?? null };
   }
-  async function memberOf(signal) {
+  async function memberOf(signal, fresh = false) {
     if (!configured.member) throw failure('linkedin_not_configured');
+    if (fresh) memberUrn = null;
     if (memberUrn) return memberUrn;
     let response;
     try {
@@ -679,7 +680,7 @@ export function linkedinClient({
     },
 
     /** The founder's member URN, from the OpenID userinfo the token's own profile answers (read once). */
-    member: ({ signal } = {}) => memberOf(signal),
+    member: ({ signal, fresh } = {}) => memberOf(signal, fresh),
 
     /** A text post on the founder's own profile, published only after the owner approved its exact words. */
     async publishMemberPost({ message }, { signal } = {}) {
