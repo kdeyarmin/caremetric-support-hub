@@ -260,6 +260,8 @@ export function campaignWindow(moment, flightDays = null) {
 
 const hashEmail = email => createHash('sha256').update(String(email ?? '').trim().toLowerCase()).digest('hex');
 const money = cents => `$${(cents / 100).toFixed(2)}`;
+/** What an import file leaves to the owner (review 2026-12-02): only the Google Ads API adds sitelinks, callouts, the call button and the bid limit. */
+const importWords = 'The Google Ads API is not set up, so the import file carries none of the above: after importing it, add the sitelinks, callouts and call button in Google Ads → Assets, and set the bid limit under Bidding (Maximize clicks → Set a maximum cost per click bid limit), before you enable it.';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
@@ -288,14 +290,20 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
   const config = () => live(ads) ?? adsConfig({});
   const google = () => googleClient ?? googleAdsClient({ ...config().google, fetchImpl });
   // What every new search campaign carries beside its ad: the product's sitelinks and callouts, its call button while Settings → Paid ads →
-  // "Call button on search ads" is on, and the most a click may cost while "Most to pay for one click" is set (review 2026-12-02).
-  const googleExtras = product => {
+  // "Call button on search ads" is on, and the most a click may cost while "Most to pay for one click" is above zero (review 2026-12-02).
+  // A proposal keeps the bid limit and call button its owner read (`approvedExtras`); when it runs, it gets the stricter of those and the
+  // settings then: never a higher limit, and a call button only when both had it. One proposed before these existed had neither.
+  const approvedExtras = product => ({ maxCpcCents: config().googleMaxCpcCents, callButton: Boolean(config().googleCallButton && searchAssets(product)?.phone) });
+  const googleExtras = (product, approved = approvedExtras(product)) => {
     const own = searchAssets(product);
-    const max = config().googleMaxCpcCents;
+    const was = Number.isSafeInteger(approved?.maxCpcCents) && approved.maxCpcCents > 0 ? approved.maxCpcCents : null;
+    const current = config().googleMaxCpcCents;
+    const max = was === null ? current : current === null ? was : Math.min(was, current);
+    const call = approved?.callButton === true && config().googleCallButton && own?.phone;
     return {
       ...(max ? { maxCpcCents: max } : {}),
       ...(own ? { assets: { sitelinks: own.sitelinks.map(link => ({ ...link, url: sitelinkUrl(link.url, product, link.text) })), callouts: [...own.callouts],
-        ...(config().googleCallButton && own.phone ? { phone: own.phone } : {}) } } : {}),
+        ...(call ? { phone: own.phone } : {}) } } : {}),
     };
   };
   const extrasWords = product => {
@@ -304,12 +312,11 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
     if (extras.assets?.sitelinks.length) parts.push(`Sitelinks: ${extras.assets.sitelinks.map(link => link.text).join(', ')}.`);
     if (extras.assets?.callouts.length) parts.push(`Callouts: ${extras.assets.callouts.join(', ')}.`);
     if (extras.assets?.phone) parts.push(`Call button: ${extras.assets.phone}.`);
-    parts.push(extras.maxCpcCents ? `Most per click: ${money(extras.maxCpcCents)}.` : 'Most per click: no limit (Settings → Paid ads → "Most to pay for one click").');
+    parts.push(extras.maxCpcCents ? `Most per click: ${money(extras.maxCpcCents)}.` : 'Most per click: no limit (Settings → Paid ads → "Most to pay for one click" is 0).');
+    // An import file carries none of these (the Google Ads Editor paste the Hub writes has no assets or bid limit).
+    if (!google().configured) parts.push(importWords);
     return parts.join('\n');
   };
-  // Sitelinks, callouts or a call button Google did not take never fail a campaign; the owner hears which part is missing.
-  const assetsWords = created => (created?.assets && created.assets.linked < created.assets.of
-    ? ` ${created.assets.of - created.assets.linked} of its ${created.assets.of} sitelinks, callouts and call button were not added (${String(created.assets.code ?? 'refused').replaceAll('_', ' ')}): add them in Google Ads → Assets.` : '');
   // The owner's "Ad campaign launch" step can be switched on only once the database declares it.
   const handover = handoverDeclared(features);
   if (!declared) return { declared: false, handlers: () => ({}), executors: () => ({}), config, google };
@@ -572,7 +579,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
                 : 'You handed ad campaign launch over, but the Google Ads API is not set up, so it is emailed to you as an import file, paused, as before.';
             action = await store.proposeAction({ taskId: task.id, kind, targetKind: 'social_item', targetId,
               preview: `New Google search campaign for ${productNames[product]}: ${name}.\n\n${budgetLine(slot, daily)} Location: ${statesWords()}.${leftOutNote()} Landing page: ${finalUrl}\n\nHeadlines:\n${checked.plan.headlines.join('\n')}\n\nDescriptions:\n${checked.plan.descriptions.join('\n')}\n\nKeywords: ${checked.plan.keywords.map(k => `${k.text} (${k.match.toLowerCase()})`).join(', ')}\n\nNegative keywords: ${checked.plan.negatives.join(', ')}\n\n${extrasWords(product)}\n\n${how}`.slice(0, 6000),
-              input: { product, name, dailyBudgetCents: daily, finalUrl, plan: checked.plan, ...(slot.flight ? { flightDays: slot.flight.days } : {}) } }).catch(error => { if (error?.code === '42501') return null; throw error; });
+              input: { product, name, dailyBudgetCents: daily, finalUrl, plan: checked.plan, extras: approvedExtras(product), ...(slot.flight ? { flightDays: slot.flight.days } : {}) } }).catch(error => { if (error?.code === '42501') return null; throw error; });
           }
           if (action && action.created !== false) (action.status === 'auto_approved' ? automatic : waiting).push(targetId);
         }
@@ -712,6 +719,18 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         try { await notifier?.send({ severity, subject, body, dedupeKey: `ads:launch:${execution.id}`, agentKey: 'social_manager', attention: severity === 'warning' ? 'now' : 'update' }); }
         catch { log(JSON.stringify({ event: 'hub_ads_launch_notice_unsent', action_id: execution.id })); }
       };
+      // Sitelinks, callouts or a call button Google did not take never fail a campaign (review 2026-12-02). Whichever way it was created
+      // (started, created paused on approval, or paused as a fallback), the owner is told what is missing, on a notice of its own so the
+      // launch notice for the same action never stands in for it.
+      const tellAssets = async (execution, name, created) => {
+        const added = created?.assets;
+        if (!added || !(added.linked < added.of)) return;
+        try {
+          await notifier?.send({ severity: 'warning', subject: `Add the missing sitelinks or callouts: ${name}`,
+            body: `The campaign was created, but Google did not take ${added.of - added.linked} of its ${added.of} sitelinks, callouts and call button (${String(added.code ?? 'refused').replaceAll('_', ' ')}). Add them in Google Ads → Assets for this campaign.`,
+            dedupeKey: `ads:assets:${execution.id}`, agentKey: 'social_manager', attention: 'now' });
+        } catch { log(JSON.stringify({ event: 'hub_ads_assets_notice_unsent', action_id: execution.id })); }
+      };
       // The approved creative is still in use: approved, or live in another ad.
       async function approvedAsset(product, platform, assetId) {
         if (!/^[0-9a-f-]{36}$/.test(assetId ?? '')) return false;
@@ -820,6 +839,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
       async function launchGoogle(execution, input, plan, client, createPaused) {
         const fallback = async reason => {
           const created = await createPaused();
+          await tellAssets(execution, input.name, created);
           await tell(execution, 'info', `New Google search campaign created paused: ${input.name}`,
             `${fallbackWords[reason] ?? `It could not be started on its own (${reason.replaceAll('_', ' ')}).`} So it was created paused, as when you approve one: enable it in Google Ads when you are ready.`);
           return { created: true, ...created, launched: false, reason };
@@ -834,7 +854,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         const total = reservation.committedCents ?? daily * (reservation.days ?? left.days);
         let created;
         try {
-          created = await client.createSearchCampaign({ name: input.name, dailyBudgetCents: daily, totalBudgetCents: total, startDate: easternDate(moment), finalUrl: input.finalUrl, plan, live: true, endDate: left.lastDay, ...located(), ...googleExtras(input.product) });
+          created = await client.createSearchCampaign({ name: input.name, dailyBudgetCents: daily, totalBudgetCents: total, startDate: easternDate(moment), finalUrl: input.finalUrl, plan, live: true, endDate: left.lastDay, ...located(), ...googleExtras(input.product, input.extras ?? null) });
         } catch (error) {
           // Not confirmed: it may exist and run, bounded by its budget and end date, so its share stays reserved.
           if (error?.code === 'google_unconfirmed') {
@@ -847,7 +867,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           throw error;
         }
         await tell(execution, 'info', `New Google search campaign started: ${input.name}`,
-          `It started on its own, as you handed ad campaign launch over. It has a total budget of ${money(total)} and ends on ${left.lastDay}. Pause it in Google Ads at any time.${assetsWords(created)}`);
+          `It started on its own, as you handed ad campaign launch over. It has a total budget of ${money(total)} and ends on ${left.lastDay}. Pause it in Google Ads at any time.`);
+        await tellAssets(execution, input.name, created);
         return { created: true, ...created, launched: true, dailyBudgetCents: daily, endsOn: left.lastDay };
       }
 
@@ -929,14 +950,17 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           const client = google();
           if (client.configured) {
             const createPaused = () => client.createSearchCampaign({ name: input.name, dailyBudgetCents: input.dailyBudgetCents, finalUrl: input.finalUrl, plan: checked.plan, ...located(),
-              ...(input.flightDays === undefined ? {} : { endDate: campaignWindow(now(), input.flightDays).lastDay }), ...googleExtras(input.product) });
-            return automatic ? launchGoogle(execution, input, checked.plan, client, createPaused) : { created: true, ...(await createPaused()) };
+              ...(input.flightDays === undefined ? {} : { endDate: campaignWindow(now(), input.flightDays).lastDay }), ...googleExtras(input.product, input.extras ?? null) });
+            if (automatic) return launchGoogle(execution, input, checked.plan, client, createPaused);
+            const created = await createPaused();
+            await tellAssets(execution, input.name, created);
+            return { created: true, ...created };
           }
           // An import file cannot carry a flight's last day, so a flight needs the API.
           if (input.flightDays !== undefined) throw failure('google_not_configured');
           const csv = editorCsv(checked.plan, { name: input.name, finalUrl: input.finalUrl, dailyBudgetCents: input.dailyBudgetCents, ...located() });
           const sent = await notifier.send({ severity: 'info', subject: `Google search campaign to import: ${input.name}`,
-            body: `The Google Ads API is not set up yet, so here is the campaign ${automatic ? 'the team planned under your hand-over' : 'you approved'} as a file. In Google Ads Editor choose Account → Import → Paste text, paste it, review and post. It is paused until you enable it.`,
+            body: `The Google Ads API is not set up yet, so here is the campaign ${automatic ? 'the team planned under your hand-over' : 'you approved'} as a file. In Google Ads Editor choose Account → Import → Paste text, paste it, review and post. It is paused until you enable it. ${importWords}`,
             blocks: [{ type: 'paragraph', text: 'Paste this into Google Ads Editor (Account → Import → Paste text):' }, { type: 'message', text: csv }],
             // The file to import travels only in this email.
             dedupeKey: `ads:google:export:${execution.id}`, agentKey: 'social_manager', attention: 'now' });

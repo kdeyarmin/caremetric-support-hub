@@ -101,9 +101,12 @@ no sitelinks. Now (`server/agents/ads/google.mjs`):
   markets), the trial, "no credit card needed to start" and the offer as the fact sheet words it; with **Bid on competitor names** on,
   Intel's campaigns bid on the products its comparison pages name (Trella Health, Definitive Healthcare, Marketware, WelcomeHome).
 - Every new campaign gets the product's own sitelinks and callouts (Intel: pricing, product tour, features, compare and the free trial),
-  tagged like the ad's link, a call button while **Settings → Paid ads → Call button on search ads** is on, and a bid limit while **Most
-  to pay for one click** is set ($8.00 unless changed). They are added after the campaign exists, so one Google refuses never stops it;
-  the owner is told which were not added.
+  tagged like the ad's link, a call button while **Settings → Paid ads → Call button on search ads** is on, and a bid limit from **Most
+  to pay for one click** ($8.00 when empty; 0 is no limit). Commercial lines (the trial's length, no card to start, plan names, free
+  onboarding) are read from Intel's live catalog when the campaign is made and left out when it does not confirm them. They are added
+  after the campaign exists, so one Google refuses never stops it, and the owner gets a separate notice of any not added.
+- A proposal keeps the bid limit and call button it showed; when it runs it gets the stricter of those and the settings then. An import
+  file (no Google Ads API) carries none of them, and both the proposal and the email say what to add by hand.
 - Campaign names read "CareMetric Intel search 2026-12", not "CareMetric CareMetric Intel …".
 
 **Budget flights (2026-11-16).** A thirtieth of a small monthly number a day is below every platform's least daily budget here

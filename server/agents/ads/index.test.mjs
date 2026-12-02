@@ -119,6 +119,43 @@ describe('approving a new campaign', () => {
     expect(await online.executors['social.google_campaign']({ id: 'a2', input })).toEqual({ created: true, campaign: 'customers/1/campaigns/5' });
   });
 
+  it('creates the campaign with the stricter of its approved bid limit and call button and the settings now, and says what Google did not take', async () => {
+    const input = { product: 'caremetric-intel', name: 'Intel search', dailyBudgetCents: 3000, finalUrl: 'https://www.caremetricintel.com/county-report', plan: googlePlan };
+    const online = setup({ googleConfigured: true, values: { 'ads.google_max_cpc_cents': 800, 'ads.google_call_button': true } });
+    // Approved at $5.00 without a call button: the higher limit and the call button set since are not used.
+    await online.executors['social.google_campaign']({ id: 'g1', input: { ...input, extras: { maxCpcCents: 500, callButton: false } } });
+    const asked = online.googleClient.createSearchCampaign.mock.calls[0][0];
+    expect(asked.maxCpcCents).toBe(500);
+    expect(asked.assets.phone).toBeUndefined();
+    expect(asked.assets.sitelinks[0].url).toBe('https://www.caremetricintel.com/pricing?utm_source=google&utm_medium=cpc&utm_campaign=search-intel&utm_content=sitelink-plans-pricing');
+    // Approved with no limit and a call button: the limit set since applies, and the call button stays.
+    await online.executors['social.google_campaign']({ id: 'g2', input: { ...input, extras: { maxCpcCents: null, callButton: true } } });
+    expect(online.googleClient.createSearchCampaign.mock.calls[1][0]).toMatchObject({ maxCpcCents: 800, assets: { phone: '(877) 521-2890' } });
+    // Proposed before these existed: no call button, today's limit.
+    await online.executors['social.google_campaign']({ id: 'g3', input });
+    expect(online.googleClient.createSearchCampaign.mock.calls[2][0]).toMatchObject({ maxCpcCents: 800 });
+    expect(online.googleClient.createSearchCampaign.mock.calls[2][0].assets.phone).toBeUndefined();
+    expect(online.notifier.send).not.toHaveBeenCalled();
+    // Google took only some of the assets: the campaign stands and the owner hears what to add, on a notice of its own.
+    online.googleClient.createSearchCampaign.mockResolvedValueOnce({ campaign: 'customers/1/campaigns/6', assets: { linked: 9, of: 11, code: 'google_assets_partly_refused' } });
+    expect(await online.executors['social.google_campaign']({ id: 'g4', input })).toMatchObject({ created: true, campaign: 'customers/1/campaigns/6' });
+    expect(online.notifier.send).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', dedupeKey: 'ads:assets:g4',
+      body: expect.stringContaining('did not take 2 of its 11 sitelinks, callouts and call button (google assets partly refused)') }));
+  });
+
+  it('reads 0 as no click limit, and tells the owner what an import file cannot carry', async () => {
+    const free = setup({ values: { 'ads.google_max_cpc_cents': 0 } });
+    await free.handlers['ads.plan'](task(), { now: monday });
+    const google = free.store.proposeAction.mock.calls.map(([item]) => item).find(item => item.kind === 'social.google_campaign');
+    expect(google.input.extras).toEqual({ maxCpcCents: null, callButton: false });
+    expect(google.preview).toContain('Most per click: no limit');
+    expect(google.preview).toContain('the import file carries none of the above');
+    const offline = setup();
+    await offline.executors['social.google_campaign']({ id: 'a2', input: { product: 'caremetric-intel', name: 'Intel search', dailyBudgetCents: 3000,
+      finalUrl: 'https://www.caremetricintel.com/county-report', plan: googlePlan } });
+    expect(offline.notifier.send.mock.calls[0][0].body).toContain('set the bid limit under Bidding');
+  });
+
   it('does not report the import file as emailed when a retry finds only the earlier failed attempt', async () => {
     const input = { product: 'caremetric-intel', name: 'Intel search', dailyBudgetCents: 3000, finalUrl: 'https://www.caremetricintel.com/county-report', plan: googlePlan };
     const retried = setup();

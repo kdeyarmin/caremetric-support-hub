@@ -151,7 +151,7 @@ Settings added with the AI workforce build-out (2026-11-13), all settings from t
 | Paid ads | Report leads to the ad platforms | Lead reports to the platform whose ad was clicked: a hashed email and the click ID to Meta and LinkedIn, the click ID alone to Google |
 | Paid ads | Google Ads customer id; Google Ads manager account id; Google Ads OAuth client id; Google Ads API version | The Google Ads API |
 | Paid ads | Bid on competitor names | Competitor names as search keywords only, never in ad text |
-| Paid ads | Most to pay for one click | The bid limit of new Google search campaigns (Maximize clicks); empty leaves Google free to bid any amount |
+| Paid ads | Most to pay for one click | The bid limit of new Google search campaigns (Maximize clicks): empty is $8.00, 0 is no limit. A campaign gets the lower of the limit its proposal showed and the one set when it is created |
 | Paid ads | Call button on search ads | The product's published phone number as a call button on new Google search campaigns, beside the sitelinks and callouts every one carries ([Social media](SOCIAL_MEDIA.md#new-campaigns-launched-on-their-own-2026-11-15)) |
 
 `HUB_BULK_EMAIL_FROM` and `HUB_BOOKING_URL` are no longer used at all (CareMetric offers no demos, calls or meetings), nor is

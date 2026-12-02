@@ -13,7 +13,7 @@
  */
 import { namesCompetitor, textProblems } from '../content/validate.mjs';
 import { readCredentials, signAssertion, tokenUrl } from '../seo/search-console.mjs';
-import { factSheetText, onFactsChange } from '../content/facts.mjs';
+import { factSheetText, onFactsChange, products, trialCardTerms } from '../content/facts.mjs';
 import { playbookText } from '../../growth/playbook.mjs';
 
 export const googlePromptVersion = 'google-search.3';
@@ -84,26 +84,40 @@ const csvCell = value => (/[",\n]/.test(String(value ?? '')) ? `"${String(value)
 
 /**
  * Each product's sitelinks, callouts and call button (review 2026-12-02), added to every new search campaign: its own published pages and
- * support line, never written by the model, so the fact-sheet checks hold them like any copy (google.test.mjs). Sitelink text is at most
- * 25 characters and each description line at most 35; a callout at most 25. CareBase has none yet.
+ * support line, never written by the model. Anything commercial (the trial's length, that no card is needed to start, the plan names, free
+ * onboarding) is read from the product's facts as they stand when the campaign is made (Intel's live catalog, facts.mjs), so a term that
+ * changes or is not confirmed is left out rather than repeated; and every line must pass the same checks as ad copy (`textProblems`), or
+ * it is dropped too. Sitelink text is at most 25 characters and each description line at most 35 (both lines or none); a callout at most 25.
+ * CareBase has none yet.
  */
-const freezeAll = value => { for (const item of Object.values(value)) if (item && typeof item === 'object') freezeAll(item); return Object.freeze(value); };
-const searchAssetsByProduct = freezeAll({
-  'caremetric-intel': {
-    sitelinks: [
-      { text: 'Plans & Pricing', url: 'https://www.caremetricintel.com/pricing', lines: ['Local, Team and Multi-state plans', 'Free onboarding on every plan'] },
-      { text: 'Product Tour', url: 'https://www.caremetricintel.com/product-tour', lines: ['See how CareMetric Intel works', 'Short videos of each feature'] },
-      { text: 'All Features', url: 'https://www.caremetricintel.com/features', lines: ['Market research, CRM and reports', 'Everything Intel does, by area'] },
-      { text: 'Compare Software', url: 'https://www.caremetricintel.com/compare', lines: ['See how Intel compares', 'Side by side with other tools'] },
-      { text: 'Start Free Trial', url: 'https://www.caremetricintel.com/login?signup=true', lines: ['Try it free for 30 days', 'No credit card needed to start'] },
-    ],
-    callouts: ['30-Day Free Trial', 'No Card Needed to Start', 'Free Onboarding', 'CMS and Census Data', 'Built for Healthcare'],
-    // Intel's published sales and support line (caremetricintel.com footer), never anyone's own number.
-    phone: '(877) 521-2890',
-  },
-});
-/** The product's sitelinks, callouts and call button, or null when it has none. */
-export const searchAssets = product => searchAssetsByProduct[product] ?? null;
+const intelSite = 'https://www.caremetricintel.com';
+// Intel's published sales and support line (caremetricintel.com footer), never anyone's own number.
+const intelPhone = '(877) 521-2890';
+const passes = (text, max) => typeof text === 'string' && text.length > 0 && text.length <= max && textProblems(text, { product: 'intel' }).length === 0;
+const bothLines = lines => (lines.length === 2 && lines.every(line => passes(line, 35)) ? lines : []);
+
+/** The product's sitelinks, callouts and call button from its facts as they stand now, or null when it has none. */
+export function searchAssets(product) {
+  if (product !== 'caremetric-intel') return null;
+  const intel = products.intel;
+  const days = Number.isSafeInteger(intel.trialDays) && intel.trialDays > 0 ? intel.trialDays : null;
+  const offers = Array.isArray(intel.offers) ? intel.offers : [];
+  const trialLine = days ? offers.find(line => line.startsWith(`A ${days}-day free trial`)) ?? null : null;
+  const noCard = Boolean(trialLine?.includes(trialCardTerms));
+  const planLine = offers.find(line => line.startsWith('Intel plans: ')) ?? null;
+  const plans = planLine?.match(/^Intel plans: ([^.]+)\./)?.[1] ?? null;
+  const freeOnboarding = Boolean(planLine?.includes('Onboarding is free on every plan.'));
+  const sitelinks = [
+    { text: 'Plans & Pricing', url: `${intelSite}/pricing`, lines: bothLines([plans && `${plans} plans`, freeOnboarding && 'Free onboarding on every plan'].filter(Boolean)) },
+    { text: 'Product Tour', url: `${intelSite}/product-tour`, lines: bothLines(['See how CareMetric Intel works', 'Short videos of each feature']) },
+    { text: 'All Features', url: `${intelSite}/features`, lines: bothLines(['Market research, CRM and reports', 'Everything Intel does, by area']) },
+    { text: 'Compare Software', url: `${intelSite}/compare`, lines: bothLines(['See how Intel compares', 'Side by side with other tools']) },
+    ...(trialLine ? [{ text: 'Start Free Trial', url: `${intelSite}/login?signup=true`, lines: bothLines([`Try it free for ${days} days`, noCard && 'No credit card needed to start'].filter(Boolean)) }] : []),
+  ].filter(link => passes(link.text, 25));
+  const callouts = [trialLine && `${days}-Day Free Trial`, noCard && 'No Card Needed to Start', freeOnboarding && 'Free Onboarding', 'CMS and Census Data', 'Built for Healthcare']
+    .filter(text => passes(text, 25));
+  return { sitelinks, callouts, phone: intelPhone };
+}
 /** Competitors whose names Intel's search campaigns bid on when Settings → Paid ads → "Bid on competitor names" is on: the products its own
  * comparison pages name. "Aline" is left out: alone it is too common a word to bid on. */
 export const competitorKeywords = Object.freeze({ 'caremetric-intel': Object.freeze(['trella health', 'definitive healthcare', 'marketware', 'welcomehome software']) });

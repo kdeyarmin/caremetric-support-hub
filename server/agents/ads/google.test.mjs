@@ -1,7 +1,10 @@
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adwordsScope, checkGooglePlan, competitorKeywords, editorCsv, fullPlan, googleAdsClient, googleSystem, searchAssets } from './google.mjs';
 import { textProblems, unclearCopy } from '../content/validate.mjs';
+import { resetAppCatalogFacts, useAppCatalogFacts } from '../content/facts.mjs';
+import { parseAppCatalog } from '../../app-catalog-sync.mjs';
 import { campaignDailyBudget } from './index.mjs';
 
 const plan = (over = {}) => ({
@@ -247,21 +250,52 @@ describe('after the review of Intel\'s ads (2026-12-02)', () => {
       { factsKey: 'intel', competitors: true, full: true }).plan.keywords.map(k => k.text)).toContain(name);
   });
 
-  it('gives Intel sitelinks, callouts and a call button that pass the same checks as ad copy', () => {
-    const own = searchAssets('caremetric-intel');
-    expect(searchAssets('carebase')).toBeNull();
+  // Intel's live catalog as the Hub reads it (server/fixtures/intel-catalog.json), with the changes a test needs.
+  const liveCatalog = (over = {}) => {
+    const body = { ...JSON.parse(fs.readFileSync(new URL('../../fixtures/intel-catalog.json', import.meta.url), 'utf8')), ...over };
+    body.trial = { ...body.trial, days: body.trial_days, card_required_to_start: false };
+    useAppCatalogFacts('caremetric-intel', parseAppCatalog(body, 'caremetric-intel'));
+  };
+  afterEach(() => resetAppCatalogFacts());
+  const checkedLikeCopy = own => {
     for (const link of own.sitelinks) {
       expect(link.text.length).toBeLessThanOrEqual(25);
-      expect(link.lines).toHaveLength(2);
+      expect([0, 2]).toContain(link.lines.length);
       for (const line of link.lines) expect(line.length).toBeLessThanOrEqual(35);
       expect(link.url).toMatch(/^https:\/\/www\.caremetricintel\.com\//);
       for (const text of [link.text, ...link.lines]) expect([text, textProblems(text, { product: 'intel' }), unclearCopy(text)]).toEqual([text, [], []]);
     }
-    for (const text of own.callouts) {
-      expect(text.length).toBeLessThanOrEqual(25);
-      expect([text, textProblems(text, { product: 'intel' })]).toEqual([text, []]);
-    }
+    for (const text of own.callouts) expect([text, text.length <= 25, textProblems(text, { product: 'intel' })]).toEqual([text, true, []]);
+  };
+
+  it('writes Intel\'s sitelinks and callouts from its live catalog, checked like ad copy', () => {
+    liveCatalog();
+    const own = searchAssets('caremetric-intel');
+    expect(searchAssets('carebase')).toBeNull();
+    checkedLikeCopy(own);
+    expect(own.sitelinks.map(link => link.text)).toEqual(['Plans & Pricing', 'Product Tour', 'All Features', 'Compare Software', 'Start Free Trial']);
+    expect(own.sitelinks[0].lines).toEqual(['Local, Team and Multi-state plans', 'Free onboarding on every plan']);
+    expect(own.sitelinks[4].lines).toEqual(['Try it free for 30 days', 'No credit card needed to start']);
+    expect(own.callouts).toEqual(['30-Day Free Trial', 'No Card Needed to Start', 'Free Onboarding', 'CMS and Census Data', 'Built for Healthcare']);
     expect(own.phone).toBe('(877) 521-2890');
+  });
+
+  it('follows a changed trial and leaves out terms the facts no longer support', () => {
+    liveCatalog({ trial_days: 14, free_onboarding: false });
+    const own = searchAssets('caremetric-intel');
+    checkedLikeCopy(own);
+    expect(own.sitelinks.find(link => link.text === 'Start Free Trial').lines).toEqual(['Try it free for 14 days', 'No credit card needed to start']);
+    // Without free onboarding there is no second line about pricing, so the pricing sitelink carries none.
+    expect(own.sitelinks[0].lines).toEqual([]);
+    expect(own.callouts).toEqual(['14-Day Free Trial', 'No Card Needed to Start', 'CMS and Census Data', 'Built for Healthcare']);
+  });
+
+  it('states no plan names or onboarding before Intel\'s catalog is confirmed', () => {
+    const own = searchAssets('caremetric-intel');
+    checkedLikeCopy(own);
+    expect(own.sitelinks[0]).toMatchObject({ text: 'Plans & Pricing', lines: [] });
+    expect(JSON.stringify(own)).not.toMatch(/Local|Multi-state|onboarding/i);
+    expect(own.callouts).toEqual(['30-Day Free Trial', 'No Card Needed to Start', 'CMS and Census Data', 'Built for Healthcare']);
   });
 
   const assetsFetch = ({ assets = 'ok', links = 'ok' } = {}) => vi.fn(async (url, init) => {
@@ -279,6 +313,7 @@ describe('after the review of Intel\'s ads (2026-12-02)', () => {
     maxCpcCents: 800, assets: { ...searchAssets('caremetric-intel') } });
 
   it('limits what a click may cost and links the sitelinks, callouts and call button to the new campaign', async () => {
+    liveCatalog();
     const fetchImpl = assetsFetch();
     const made = await client(fetchImpl).createSearchCampaign(campaign());
     const bodies = fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('googleAds:mutate')).map(([, init]) => JSON.parse(init.body));
@@ -295,6 +330,7 @@ describe('after the review of Intel\'s ads (2026-12-02)', () => {
   });
 
   it('keeps the campaign when Google refuses some or all of its assets, and says how many were not added', async () => {
+    liveCatalog();
     expect(await client(assetsFetch({ assets: 'no_call' })).createSearchCampaign(campaign()))
       .toEqual({ campaign: 'customers/1234567890/campaigns/55', assets: { linked: 10, of: 11, code: 'google_assets_partly_refused' } });
     expect(await client(assetsFetch({ assets: 'down' })).createSearchCampaign(campaign()))
