@@ -41,7 +41,7 @@ export interface TeamClient {
   setStatus(input: { key: string; status: "active" | "paused"; expectedUpdatedAt: string }): Promise<TeamAgent>;
   setAutonomy(input: { key: string; autonomy: "observe" | "propose" | "act"; expectedUpdatedAt: string }): Promise<TeamAgent>;
   setBudget(input: { key: string; dailyBudgetCents: number; expectedUpdatedAt: string }): Promise<TeamAgent>;
-  decide(input: { actionId: string; bindingHash?: string; decision: "approve" | "reject"; note?: string }): Promise<Decision>;
+  decide(input: { actionId: string; decision: "approve" | "reject"; note?: string }): Promise<Decision>;
   /** Saves the owner's exact email as a proposal, using the same request key for an unchanged draft's retries. Never sends. */
   prepareEmail(input: ExternalEmailDraft & { requestKey: string }): Promise<ExternalEmailProposal>;
   run(input: { agentKey: string; taskKind: string }): Promise<{ id: string; status: string }>;

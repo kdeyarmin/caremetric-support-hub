@@ -45,20 +45,27 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
   };
   const release = state?.release;
   const current = release?.activation ?? release?.prepare;
+  const providerSchedule = release?.providerSchedule;
   const groupDenied = current?.status === "failed" && !release?.activation && campaignGroupCreationDenied(current.result);
-  const startRejected = current?.status === "failed" && !release?.activation && campaignGroupStartRejected(current.result);
+  const startRejected = current?.status === "failed" && !release?.activation && !providerSchedule && campaignGroupStartRejected(current.result);
+  const frozenStartElapsed = current?.status === "failed" && !release?.activation && !!providerSchedule &&
+    (campaignGroupStartRejected(current.result) ||
+      (current.result !== null && typeof current.result === "object" && "error" in current.result && ["paid_video_start_elapsed", "linkedin_video_start_elapsed"].includes(String(current.result.error))));
   const asset = state?.assets.find(item => item.id === (release?.binding.assetId ?? assetId));
+  const decide = (input: { actionId: string; decision: "approve" | "reject"; note: string }) => providerSchedule
+    ? client.decideSchedule({ ...input, expectedBindingHash: providerSchedule.originalBindingHash, expectedScheduleHash: providerSchedule.hash })
+    : client.decide(input);
   const approve = async () => {
-    if (!release || !current || current.status !== "proposed") return;
-    const result = await client.decide({ actionId: current.id, bindingHash: release.bindingHash, decision: "approve", note: release?.activation
-      ? "Approve the displayed exact Intel video flight, fixed December allocation and verified provider objects for activation."
-      : "Approve preparation of the displayed exact Intel video flight as drafts; activation requires the separate decision." });
+    if (!current || current.status !== "proposed") return;
+    const result = await decide({ actionId: current.id, decision: "approve", note: release?.activation
+      ? "Approve activation of the displayed exact Intel video flight and provider schedule, unchanged original end and fixed December allocation."
+      : "Approve draft preparation for the displayed exact Intel video flight and provider schedule, unchanged original end and fixed allocation; activation requires a separate decision." });
     await refresh();
     setNotice(result.error ? errorLabel(result.error) : "Decision recorded. The provider receipt and current action state appear below.");
   };
   return <section className="panel" aria-labelledby="paid-video-title">
     <div className="admin-section-title"><div><h2 id="paid-video-title">December Intel video campaign</h2>
-      <p>One Pennsylvania LinkedIn flight using the approved 133-second flagship: up to $100 total, $10 per day, within the original ten-day window.</p></div>
+      <p>One Pennsylvania LinkedIn flight using the approved 133-second flagship: a $100 total cap and $10 daily budget within the original approved window.</p></div>
       <button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => void run(refresh)}>{busy ? "Checking…" : "Review paid video release"}</button></div>
     {error && <p className="form-message form-error" role="alert">{error}</p>}
     {notice && <p className="form-message" role="status">{notice}</p>}
@@ -82,31 +89,39 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
         <button type="submit" className="button button-primary button-small" disabled={busy || !assetId || !state.settingsReady}>Propose exact flight</button>
       </form>}
       {release && <>
-        <p><strong>{eastern(release.binding.startAt)} – {eastern(release.binding.endAt)} Eastern</strong></p>
+        <p>Original authorized window: <strong>{eastern(release.binding.startAt)} – {eastern(release.binding.endAt)} Eastern</strong></p>
+        {providerSchedule && <div>
+          <p>Provider schedule: <strong>{eastern(providerSchedule.startAt)} – {eastern(providerSchedule.endAt)} Eastern</strong></p>
+          <p>The later start shortens the original window. The original end, approved video, Pennsylvania audience, $100 total cap and $10 daily budget stay fixed.</p>
+        </div>}
         <p>Preparation: <strong>{release.prepare.status}</strong>{release.activation && <> · Activation: <strong>{release.activation.status}</strong></>}</p>
         {groupDenied && <div className="form-message form-error" role="alert">
           <strong>LinkedIn refused draft campaign group creation (HTTP 403).</strong>
           <p>Check the advertising app’s access to ad account 561614589. For a Development-tier app, open Products → Advertising API → View ad accounts and verify this account is on the list for edits. After restoring access, return this flight to review. A new approval rechecks LinkedIn for an existing group or campaign before creating a draft.</p>
           <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer">Open LinkedIn Developer Portal</a>
         </div>}
-        {startRejected && <p className="form-message form-error" role="alert">LinkedIn rejected the campaign’s elapsed start time. Propose a later start about 30 minutes from now, keeping the original end date, then review the displayed dates before approving draft preparation. This uses the existing video and $100 allocation.</p>}
-        {!groupDenied && !startRejected && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
+        {startRejected && <p className="form-message form-error" role="alert">LinkedIn rejected the campaign’s elapsed start time. Review later start checks the current account, finalized video and complete provider inventory, then proposes a fixed start about 10 minutes ahead inside the original window. The original end and allocation stay unchanged. Review that shorter schedule before approving draft preparation separately.</p>}
+        {startRejected && !state.laterStartReviewAvailable && <p>The guarded later-start review is not available yet. Refresh after the reviewed update is installed.</p>}
+        {frozenStartElapsed && <p className="form-message form-error" role="alert">The frozen, reviewed provider start has elapsed or is too close to dispatch. Preparation stopped. The schedule will not move automatically, and this screen cannot propose another later start.</p>}
+        {!groupDenied && !startRejected && !frozenStartElapsed && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
         {release.draftReceipt && <p>Verified draft campaign {release.draftReceipt.campaignId}; creative {release.draftReceipt.creativeId}. The unchanged flagship and exact copy are bound to this release.</p>}
         {current?.status === "proposed" && <div className="button-row">
-          <button type="button" className="button button-primary button-small" disabled={busy || !state.settingsReady} onClick={() => void run(approve)}>
+          <button type="button" className="button button-primary button-small" disabled={busy || !state.settingsReady || (!!providerSchedule && !state.laterStartReviewAvailable)} onClick={() => void run(approve)}>
             {release.activation ? "Approve activation — $100 total" : "Approve draft preparation"}</button>
-          <button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => void run(async () => {
-            await client.decide({ actionId: current.id, bindingHash: release.bindingHash, decision: "reject", note: "Rejected this exact paid release in the Creative review." }); await refresh();
+          <button type="button" className="button button-secondary button-small" disabled={busy || (!!providerSchedule && !state.laterStartReviewAvailable)} onClick={() => void run(async () => {
+            await decide({ actionId: current.id, decision: "reject", note: "Rejected this exact paid release and displayed provider schedule in the Creative review." }); await refresh();
           })}>Reject</button>
         </div>}
         {current && ["approved", "executing"].includes(current.status) && <p role="status">The approved step is processing. Refresh to read its recorded outcome.</p>}
         {release.launchReceipt && <p role="status"><strong>Activation verified.</strong> LinkedIn review: {release.launchReceipt.review ?? "not returned"}. Provider serving flag: {release.launchReceipt.providerServing ? "eligible" : "not serving yet"}. Delivery and spend have not yet been observed. Checked {eastern(release.launchReceipt.checkedAt)} Eastern.</p>}
         {current?.status === "failed" && <>
           <p>The December allocation stays reserved while this result is reviewed, preventing a duplicate flight. A partial provider creation must be reconciled before it can continue.</p>
-          <button type="button" className="button button-secondary button-small" disabled={busy || !state.settingsReady} onClick={() => void run(async () => {
-            await client.review({ releaseId: release.id, actionId: current.id }); await refresh();
-            setNotice(startRejected ? "New dates are proposed below. Review and approve the updated ten-day schedule." : "The same step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
-          })}>{startRejected ? "Propose a later start" : groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>
+          {!frozenStartElapsed && <button type="button" className="button button-secondary button-small" disabled={busy || !state.settingsReady || (startRejected && !state.laterStartReviewAvailable)} onClick={() => void run(async () => {
+            if (startRejected) await client.reviewLaterStart({ releaseId: release.id, actionId: current.id });
+            else await client.review({ releaseId: release.id, actionId: current.id });
+            await refresh();
+            setNotice(startRejected ? "The later provider start is proposed below. Review the shorter schedule, then approve draft preparation separately." : "The same step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
+          })}>{startRejected ? "Review later start" : groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>}
         </>}
       </>}
     </>}

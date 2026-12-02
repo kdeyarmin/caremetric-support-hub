@@ -597,7 +597,7 @@ export function Team({ client = teamClient }: { client?: TeamClient }) {
     let finalFailure: string | null = null;
     void change(`decide:${approval.id}`,
     async () => {
-      const result = await client.decide({ actionId: approval.id, decision, note: note.trim() || undefined, ...(approval.bindingHash ? { bindingHash: approval.bindingHash } : {}) });
+      const result = await client.decide({ actionId: approval.id, decision, note: note.trim() || undefined });
       if (external && (result.id !== approval.id || result.kind !== approval.kind)) throw new Error("The action confirmation did not match this email.");
       if (external && (result.status === "rejected" || result.status === "expired")) {
         const status = result.status;

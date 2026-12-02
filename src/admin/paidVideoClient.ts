@@ -7,13 +7,16 @@ import { decisionSchema } from "./teamProtocol";
 
 const template = z.object({ identity: z.string(), sha256: z.string(), link: z.string().url(), cta: z.string(), title: z.string(), message: z.string() });
 const action = z.object({ id: z.string().uuid(), status: z.string(), result: z.unknown(), decidedAt: z.string().nullable() });
+const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const providerSchedule = z.object({ id: z.string().uuid(), hash, startAt: z.string(), endAt: z.string(), originalBindingHash: hash });
 const receipt = z.object({ campaignGroupId: z.string(), campaignId: z.string(), creativeId: z.string(), videoId: z.string(), postId: z.string(),
   prepared: z.boolean(), launched: z.boolean(), review: z.string().nullable(), providerServing: z.boolean(), deliveryObserved: z.literal(false), checkedAt: z.string() });
 const stateSchema = z.object({
-  template, settingsReady: z.boolean(),
+  template, settingsReady: z.boolean(), laterStartReviewAvailable: z.boolean().optional(),
   assets: z.array(z.object({ id: z.string().uuid(), label: z.string(), sha256: z.string(), durationSeconds: z.number(), url: z.string() })),
-  release: z.object({ id: z.string().uuid(), bindingHash: z.string().regex(/^[a-f0-9]{64}$/), binding: template.extend({ assetId: z.string().uuid(), startAt: z.string(), endAt: z.string() }),
-    createdAt: z.string(), prepare: action, activation: action.nullable(), draftReceipt: receipt.nullable(), launchReceipt: receipt.nullable() }).nullable(),
+  release: z.object({ id: z.string().uuid(), binding: template.extend({ assetId: z.string().uuid(), startAt: z.string(), endAt: z.string() }),
+    createdAt: z.string(), prepare: action, activation: action.nullable(), draftReceipt: receipt.nullable(), launchReceipt: receipt.nullable(),
+    providerSchedule: providerSchedule.nullable().optional() }).nullable(),
 });
 export type PaidVideoState = z.infer<typeof stateSchema>;
 
@@ -33,7 +36,11 @@ export const paidVideoClient = {
   request: (input: { assetId: string; startAt: string; requestKey: string }) => post("creative/paidVideoRequest", input,
     z.object({ id: z.string().uuid(), actionId: z.string().uuid(), already: z.boolean() })),
   review: (input: { releaseId: string; actionId: string }) => post("creative/paidVideoReview", input, z.object({ id: z.string().uuid(), status: z.literal("proposed") })),
+  reviewLaterStart: (input: { releaseId: string; actionId: string }) => post("creative/paidVideoLaterStartReview", input,
+    z.object({ id: z.string().uuid(), status: z.string(), providerSchedule }), 120000),
+  decideSchedule: (input: { actionId: string; decision: "approve" | "reject"; note?: string; expectedBindingHash: string; expectedScheduleHash: string }) =>
+    post("creative/paidVideoScheduleDecision", input, decisionSchema, 600000),
   // The standard audited owner decision, with enough time for the video upload and provider readbacks.
-  decide: (input: { actionId: string; bindingHash: string; decision: "approve" | "reject"; note?: string }) => post("team/decide", input, decisionSchema, 600000),
+  decide: (input: { actionId: string; decision: "approve" | "reject"; note?: string }) => post("team/decide", input, decisionSchema, 600000),
 };
 export type PaidVideoClient = typeof paidVideoClient;

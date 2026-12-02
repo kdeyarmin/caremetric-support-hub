@@ -2,8 +2,8 @@
  * What the owner does on the Creative screen (/admin/creative): read the gallery, the briefs, the brand kits and the learnings; edit a
  * brand kit; add or remove the logo and product screenshots; start a brief; and preview or download a file. Every call runs inside the
  * owner's SMS session and the hub.* operations authorize it themselves (administrator for reads, command assurance for changes), so this
- * module adds no authority, only input checks and reviewed error messages. Approving, rejecting and asking for changes go through the AI
- * team's own decide route (/api/admin/team/decide), the same reviewed path every other proposal uses.
+ * module adds no authority, only input checks and reviewed error messages. Decisions use the AI team's audited decision operation.
+ * Amended paid schedules add an atomic displayed-hash check before that same operation and its normal executor.
  */
 import { HttpError, withSession } from '../../sms-auth.mjs';
 import { reviewed } from '../admin.mjs';
@@ -13,9 +13,9 @@ import { mp4Info } from './mp4.mjs';
 import { placements as allPlacements, platforms, uploadPlacements, validateAsset } from './specs.mjs';
 import { themeSummaries } from './themes.mjs';
 import { validateReplacementImport } from './replacement-import.mjs';
-import { paidVideoBinding } from '../ads/paid-video-release.mjs';
+import { paidVideoBinding, paidVideoTemplate } from '../ads/paid-video-release.mjs';
 
-export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts', 'paidVideoState', 'paidVideoRequest', 'paidVideoReview']);
+export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts', 'paidVideoState', 'paidVideoRequest', 'paidVideoReview', 'paidVideoLaterStartReview', 'paidVideoScheduleDecision']);
 /** An uploaded video is stored in the database (private.creative_files), which keeps files of at most 60 MB. */
 export const videoUploadLimit = 62_914_560;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -24,6 +24,7 @@ const statuses = ['draft', 'rendering', 'ready', 'proposed', 'approved', 'reject
 const hex = /^#[0-9A-Fa-f]{6}$/;
 const healthWords = /\b(diagnos[ei]s|conditions?|diseases?|medications?|patients?|symptoms?|disabilit(y|ies)|pregnanc(y|ies)|cancers?|diabetes|depression|hiv)\b/i;
 const control = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+const sha256 = /^[0-9a-f]{64}$/;
 
 function exactly(input, required, optional = []) {
   const keys = Object.keys(input ?? {});
@@ -46,7 +47,8 @@ export function imageKind(bytes) {
   return null;
 }
 
-export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, session = (token, work) => withSession(pool, token, work) }) {
+export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, paidStartAmendmentEnabled = false, paidLinkedin = null, paidActions = null,
+  session = (token, work) => withSession(pool, token, work) }) {
   const query = (token, operation, args = []) => session(token, async db =>
     (await db.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result).catch(error => { throw reviewed(error); });
   const soon = () => { if (kick) setImmediate(() => { Promise.resolve(kick()).catch(() => {}); }); };
@@ -55,7 +57,7 @@ export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, ses
     async paidVideoState(token, input = {}) {
       exactly(input, []);
       if (!paidVideoEnabled) throw new HttpError(503, 'The reviewed paid video release is not installed yet.');
-      return query(token, 'hub.get_intel_paid_video_release');
+      return { ...(await query(token, 'hub.get_intel_paid_video_release')), laterStartReviewAvailable: paidStartAmendmentEnabled };
     },
 
     async paidVideoRequest(token, input) {
@@ -71,6 +73,58 @@ export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, ses
       if (!paidVideoEnabled) throw new HttpError(503, 'The reviewed paid video release is not installed yet.');
       if (!uuid.test(input.releaseId ?? '') || !uuid.test(input.actionId ?? '')) throw new HttpError(400, 'Invalid release step.');
       return query(token, 'hub.review_intel_paid_video_step', [input.releaseId, input.actionId]);
+    },
+    async paidVideoLaterStartReview(token, input) {
+      exactly(input, ['releaseId', 'actionId']);
+      if (!paidVideoEnabled || !paidStartAmendmentEnabled || typeof paidLinkedin?.inspectPaidStartAmendment !== 'function') {
+        throw new HttpError(503, 'The reviewed later-start operation is not installed yet.');
+      }
+      if (!uuid.test(input.releaseId ?? '') || !uuid.test(input.actionId ?? '')) throw new HttpError(400, 'Invalid release step.');
+      // Authorize and snapshot the exact recorded refusal before any provider read. The final command rechecks this same
+      // reviewer and source under locks, then freezes the later start; no date or provider proof comes from the browser.
+      const context = await query(token, 'hub.intel_paid_later_start_review_context', [input.releaseId, input.actionId]);
+      if (context?.already === true) return context;
+      const binding = context?.binding;
+      const start = Date.parse(binding?.startAt), end = Date.parse(binding?.endAt);
+      if (!binding || Object.entries(paidVideoTemplate).some(([key, value]) => binding[key] !== value) ||
+          !uuid.test(binding.assetId ?? '') || !sha256.test(context?.bindingHash ?? '') || !sha256.test(context?.sourceSha256 ?? '') ||
+          !uuid.test(context?.reviewerId ?? '') || context?.sourceExecution !== 7 ||
+          !/^urn:li:video:[A-Za-z0-9_-]{1,200}$/.test(context?.videoId ?? '') ||
+          !Number.isFinite(start) || !Number.isFinite(end) || end - start !== 10 * 86400000 ||
+          start < Date.parse('2026-12-01T05:00:00Z') || end > Date.parse('2027-01-01T05:00:00Z') || end <= Date.now()) {
+        throw new HttpError(409, 'The recorded release no longer matches this later-start review. Refresh the release.');
+      }
+      let proof;
+      try {
+        proof = await paidLinkedin.inspectPaidStartAmendment({ expectedPaidIdentity: binding.identity,
+          states: [{ code: 'PA', name: 'Pennsylvania' }], originalStartAt: binding.startAt, endAt: binding.endAt, videoId: context.videoId });
+        if (proof?.verified !== true) throw new Error('unverified');
+      } catch {
+        throw new HttpError(409, 'The current account, finalized video and complete provider inventory could not be verified. No later start was proposed.');
+      }
+      return query(token, 'hub.propose_intel_paid_later_start', [input.releaseId, input.actionId, context.sourceSha256, context.reviewerId, JSON.stringify(proof)]);
+    },
+    async paidVideoScheduleDecision(token, input) {
+      exactly(input, ['actionId', 'decision', 'expectedBindingHash', 'expectedScheduleHash'], ['note']);
+      if (!paidVideoEnabled || !paidStartAmendmentEnabled || typeof paidActions?.executeOne !== 'function') {
+        throw new HttpError(503, 'The reviewed schedule decision is not installed yet.');
+      }
+      if (!uuid.test(input.actionId ?? '') || !['approve', 'reject'].includes(input.decision) ||
+          !sha256.test(input.expectedBindingHash ?? '') || !sha256.test(input.expectedScheduleHash ?? '')) throw new HttpError(400, 'Invalid displayed release schedule.');
+      const note = input.note ?? null;
+      if (note !== null && (typeof note !== 'string' || note.length > 1000)) throw new HttpError(400, 'Invalid note.');
+      const decided = await query(token, 'hub.decide_intel_paid_video_schedule',
+        [input.actionId, input.decision, note, input.expectedBindingHash, input.expectedScheduleHash]);
+      let status = decided.status, error = null, needsSession = false;
+      if (decided.decided && decided.status === 'approved') {
+        // Match the ordinary team decision executor. The SQL wrapper atomically checks the two displayed hashes and
+        // delegates to that same audited decision; a stale screen never records approval or reaches this executor.
+        const outcome = await paidActions.executeOne(decided.id, { kind: decided.kind, sessionToken: token }).catch(() => null);
+        if (outcome?.executed) status = 'executed';
+        else if (outcome?.failed) { status = 'failed'; error = outcome.error ?? null; }
+        else if (outcome?.skipped === true && outcome.needsSession === true) needsSession = true;
+      }
+      return { id: decided.id, kind: decided.kind, status, decided: decided.decided, ...(error ? { error } : {}), ...(needsSession ? { needsSession } : {}) };
     },
     /** The gallery, filtered by product, platform and status, with the briefs, the brand kits and the learnings. */
     async studio(token, input = {}) {

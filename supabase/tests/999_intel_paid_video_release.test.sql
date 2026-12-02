@@ -33,7 +33,7 @@ create function pg_temp.paid_event(p_stage text,p_binding jsonb) returns jsonb l
 $f$;
 create function pg_temp.paid_contract() returns setof text language plpgsql as $test$
 declare b jsonb; proposed jsonb; aid uuid; rid uuid; activate uuid; asset uuid; request_id uuid:=gen_random_uuid();
-  receipt jsonb; stage text; initial_input jsonb; original_end text; owner_id uuid:='09990002-0000-4000-8000-000000000001';
+  receipt jsonb; stage text; initial_input jsonb; owner_id uuid:='09990002-0000-4000-8000-000000000001';
 begin
   if now()<'2026-12-01 05:00+00' or now()+interval '10 days 1 hour'>'2027-01-01 05:00+00' then
     return query select * from skip('The real December ten-day release calendar is closed',1); return;
@@ -66,7 +66,7 @@ begin
   return query select throws_ok(format('update private.agent_actions set status=''auto_approved'' where id=%L',aid),'23514',null,'Automatic approval is structurally forbidden');
   return query select throws_ok(format('update private.agent_actions set status=''executing'' where id=%L',aid),'23514',null,'Execution requires an explicit recorded owner');
   return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Unapproved work has no execution context');
-  return query select is(hub.decide_agent_action(aid,'approve','Synthetic owner review',(select input->>'bindingHash' from private.agent_actions where id=aid))->>'status','approved','The standard owner decide operation approves preparation');
+  return query select is(hub.decide_agent_action(aid,'approve','Synthetic owner review')->>'status','approved','The standard owner decide operation approves preparation');
   return query select is((select decided_by from private.agent_actions where id=aid),owner_id,'The exact approver is retained');
   return query select is(private.agent_action_execution(aid)->>'execution','1','The standard runtime claims the first execution');
   return query select is(private.intel_paid_release_context(aid,2),null::jsonb,'A stale execution is refused');
@@ -132,7 +132,7 @@ begin
     and h.action_id=aid and h.decided_by=owner_id and h.execution=2),'Synthetic owner review','The refusal audit references the restricted original decision');
   return query select is((select count(*)::int from private.intel_paid_video_checkpoints where action_id=aid),4,'Only the denied write moves to the audit trail; the original upload stays recorded');
   return query select is(private.agent_action_execution(aid),null::jsonb,'Reconciliation cannot approve or execute the release');
-  perform hub.decide_agent_action(aid,'approve','Review reconciled synthetic draft',(select input->>'bindingHash' from private.agent_actions where id=aid));
+  perform hub.decide_agent_action(aid,'approve','Review reconciled synthetic draft');
   return query select is(private.agent_action_execution(aid)->>'execution','3','The reviewed retry uses a new execution');
   return query select is(private.intel_paid_release_checkpoint(aid,3,pg_temp.paid_event('group_create_attempted',b)),true,'Record the next group request before submission');
   perform private.agent_action_executed(aid,false,'{"error":"linkedin_api_error","linkedin":{"method":"POST","status":500,"resource":"adCampaignGroups"}}',3);
@@ -150,53 +150,22 @@ begin
     where entity_id=aid and action='ads.intel_video_group_refusal_reconciled' and metadata->'checkpoint'->>'execution'='3'),'MISSING_FIELD','The exact validation diagnostic remains audited');
   return query select is((select count(*)::int from private.intel_paid_video_checkpoints where action_id=aid),4,'The previous video upload remains recorded');
   return query select is(private.agent_action_execution(aid),null::jsonb,'A rejected request needs a new owner decision');
-  perform hub.decide_agent_action(aid,'approve','Review validation refusal',(select input->>'bindingHash' from private.agent_actions where id=aid));
+  perform hub.decide_agent_action(aid,'approve','Review validation refusal');
   return query select is(private.agent_action_execution(aid)->>'execution','4','The new decision receives a fresh execution fence');
-  -- Advance the synthetic release's original calendar to model the elapsed start.
-  b:=b||jsonb_build_object('startAt',to_char((now()-interval '1 hour') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-    'endAt',to_char((now()+interval '10 days'-interval '1 hour') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));
-  update private.intel_paid_video_releases set binding=b,binding_hash=encode(sha256(convert_to(b::text,'UTF8')),'hex') where id=rid;
-  update private.intel_paid_video_checkpoints c set binding_hash=(select binding_hash from private.intel_paid_video_releases where id=rid) where c.action_id=aid;
-  update private.agent_actions set input=jsonb_set(input,'{bindingHash}',to_jsonb((select binding_hash from private.intel_paid_video_releases where id=rid))) where id=aid;
-  update private.agent_actions set preview='Synthetic flight '||(b->>'startAt')||' to '||(b->>'endAt') where id=aid;
-  select input into initial_input from private.agent_actions where id=aid;
-  return query select is(private.intel_paid_release_checkpoint(aid,4,pg_temp.paid_event('group_create_attempted',b)),true,'The elapsed start request remains bound to its original dates');
-  perform private.agent_action_executed(aid,false,'{"error":"linkedin_invalid_request","linkedin":{"method":"POST","status":400,"resource":"adCampaignGroups","errorCode":"DATE_TOO_EARLY","fieldErrors":[{"code":"DATE_TOO_EARLY","fieldPath":"/CampaignGroup/runSchedule/start"}]}}',4);
-  original_end:=b->>'endAt';
-  return query select is(hub.review_intel_paid_video_step(rid,aid)->>'status','proposed','An explicitly rejected elapsed start proposes future dates');
-  return query select throws_ok(format('select hub.decide_agent_action(%L,%L,%L,%L)',aid,'approve','Stale displayed dates',initial_input->>'bindingHash'),'40001',null,'An old tab cannot approve a replacement schedule');
-  return query select throws_ok(format('select hub.decide_agent_action(%L,%L,%L)',aid,'approve','Missing displayed version'),'40001',null,'A legacy request cannot approve unseen replacement dates');
-  return query select is((select status from private.agent_actions where id=aid),'proposed','Stale decisions leave the new proposal undecided');
-  return query select is(hub.get_intel_paid_video_release()->'release'->>'bindingHash',(select binding_hash from private.intel_paid_video_releases where id=rid),'Creative review receives its schedule version');
-  return query select is((select item->>'bindingHash' from jsonb_array_elements(hub.get_agent_team()->'approvals') item where item->>'id'=aid::text),(select binding_hash from private.intel_paid_video_releases where id=rid),'AI Workforce approvals receive their schedule version');
-  select binding into b from private.intel_paid_video_releases where id=rid;
-  return query select ok((b->>'startAt')::timestamptz>now(),'The replacement start is in the future');
-  return query select is(b->>'endAt',original_end,'The original authorized end is unchanged');
-  return query select ok((b->>'endAt')::timestamptz-(b->>'startAt')::timestamptz<interval '10 days','A later start shortens the original flight');
-  return query select is((select metadata->'previousBinding'->>'endAt' from private.audit_events where entity_id=aid and action='ads.intel_video_dates_reproposed'),original_end,'The complete original binding remains in the audit');
-  return query select is(b-array['assetId','startAt','endAt'],private.intel_paid_release_template(),'Media identity, copy and destination retain the approved template');
-  return query select is((select input->>'bindingHash' from private.agent_actions where id=aid),(select binding_hash from private.intel_paid_video_releases where id=rid),'The next decision binds the replacement dates');
-  return query select is((select count(*)::int from private.intel_paid_video_checkpoints c where c.action_id=aid and c.binding_hash=(select binding_hash from private.intel_paid_video_releases where id=rid)),4,'Only the original finalized media carries forward');
-  return query select is((select metadata->>'previousBindingHash' from private.audit_events where entity_id=aid and action='ads.intel_video_dates_reproposed'),initial_input->>'bindingHash','The previous dates remain linked in the audit');
-  return query select ok((select position(b->>'startAt' in preview)>0 and position(b->>'endAt' in preview)>0 from private.agent_actions where id=aid),'The approval preview shows the new dates');
-  return query select is((select committed_cents from private.ads_launch_reservations where action_id=aid),10000,'Rescheduling retains the original allocation');
-  return query select is(private.agent_action_execution(aid),null::jsonb,'Replacement dates cannot execute before fresh approval');
-  perform hub.decide_agent_action(aid,'approve','Review the future start and unchanged end',(select input->>'bindingHash' from private.agent_actions where id=aid));
-  return query select is(private.agent_action_execution(aid)->>'execution','5','Future dates execute under their fresh approval');
   foreach stage in array array['group_create_attempted','group_created','campaign_create_attempted','campaign_created','video_creative_create_attempted','video_creative_created','draft_verified'] loop
-    return query select is(private.intel_paid_release_checkpoint(aid,5,pg_temp.paid_event(stage,b)),true,'Ordered checkpoint '||stage);
+    return query select is(private.intel_paid_release_checkpoint(aid,4,pg_temp.paid_event(stage,b)),true,'Ordered checkpoint '||stage);
   end loop;
-  return query select is(private.intel_paid_release_checkpoint(aid,5,pg_temp.paid_event('draft_verified',b)),false,'A durable receipt cannot be replayed');
-  return query select is(private.intel_paid_release_checkpoint(aid,5,pg_temp.paid_event('creative_activate_attempted',b)),false,'Preparation cannot activate creative');
+  return query select is(private.intel_paid_release_checkpoint(aid,4,pg_temp.paid_event('draft_verified',b)),false,'A durable receipt cannot be replayed');
+  return query select is(private.intel_paid_release_checkpoint(aid,4,pg_temp.paid_event('creative_activate_attempted',b)),false,'Preparation cannot activate creative');
   receipt:=jsonb_build_object('campaignGroupId','701','campaignId','702','creativeId','703','videoId','urn:li:video:synthetic','postId','urn:li:share:7100000000000000001',
     'prepared',true,'launched',false,'review',null,'providerServing',false,'deliveryObserved',false,'checkedAt',now());
-  return query select is(private.intel_paid_release_finish(aid,5,receipt||'{"campaignId":"999"}'),null::jsonb,'A different provider object cannot be recorded as the draft');
-  proposed:=private.intel_paid_release_finish(aid,5,receipt); activate:=(proposed->>'activationActionId')::uuid;
+  return query select is(private.intel_paid_release_finish(aid,4,receipt||'{"campaignId":"999"}'),null::jsonb,'A different provider object cannot be recorded as the draft');
+  proposed:=private.intel_paid_release_finish(aid,4,receipt); activate:=(proposed->>'activationActionId')::uuid;
   return query select ok(activate is not null,'Verified draft creates a second normal owner proposal');
   return query select is((select status from private.agent_actions where id=activate),'proposed','Activation remains unapproved');
-  perform private.agent_action_executed(aid,true,receipt,5);
+  perform private.agent_action_executed(aid,true,receipt,4);
   return query select is(private.agent_action_execution(activate),null::jsonb,'Unapproved activation cannot be claimed');
-  perform hub.decide_agent_action(activate,'approve','Synthetic final activation approval',(select input->>'bindingHash' from private.agent_actions where id=activate));
+  perform hub.decide_agent_action(activate,'approve','Synthetic final activation approval');
   perform private.agent_action_execution(activate);
   return query select is(private.intel_paid_release_context(activate,1)->>'phase','activate','Separately approved activation gets the same immutable binding');
   return query select is((select count(*)::integer from private.ads_launch_reservations where month='2026-12'),1,'Activation reuses the preparation allocation');
@@ -204,7 +173,7 @@ begin
   perform private.agent_action_executed(activate,false,'{"error":"synthetic_unconfirmed"}',1);
   return query select is(hub.review_intel_paid_video_step(rid,activate)->>'status','proposed','A failed step returns only to owner review');
   return query select is((select decided_by from private.agent_actions where id=activate),null::uuid,'Re-review requires a new explicit decision');
-  perform hub.decide_agent_action(activate,'approve','Synthetic readback reconciliation approval',(select input->>'bindingHash' from private.agent_actions where id=activate));
+  perform hub.decide_agent_action(activate,'approve','Synthetic readback reconciliation approval');
   perform private.agent_action_execution(activate);
   return query select is(private.intel_paid_release_checkpoint(activate,2,pg_temp.paid_event('creative_activated',b)),false,'A new execution cannot assert an old response without positive reconciliation');
   return query select is(private.intel_paid_release_checkpoint(activate,2,pg_temp.paid_event('creative_activated',b)||'{"reconciled":true}'),true,'Positive provider readback may reconcile the recorded intent');
@@ -217,10 +186,8 @@ begin
   return query select is(private.intel_paid_release_finish(activate,2,receipt)->>'recorded','true','Pending LinkedIn review is accurately recorded after activation');
   return query select is((select count(*)::integer from private.intel_paid_video_checkpoints where action_id=aid),18,'All provider stages remain on the original single reservation');
   return query select is((select count(*)::integer from private.audit_events where action='ads.intel_owner_video_checkpoint' and entity_id in (aid,activate)
-    and actor_id=owner_id and metadata->>'approvedAt' is not null),21,'Every checkpoint keeps its original owner approval');
-  return query select is((select count(*)::integer from private.audit_events where action='ads.intel_owner_video_checkpoint' and entity_id in (aid,activate)
     and actor_id=owner_id and metadata->>'bindingHash'=(select binding_hash from private.intel_paid_video_releases where id=rid)
-    and metadata->>'approvedAt' is not null),14,'Only later draft and activation events use the replacement schedule binding');
+    and metadata->>'approvedAt' is not null),20,'Every checkpoint identifies its exact owner approval and immutable binding');
   return query select is((hub.get_intel_paid_video_release()->'release'->'launchReceipt'->>'review'),'PENDING','Owner UI receives provider review status without implying delivery');
 end $test$;
 select * from pg_temp.paid_contract();

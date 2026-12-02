@@ -12,7 +12,7 @@ const drafts = [...uploaded, ...['group_create_attempted', 'group_created', 'cam
   'video_creative_create_attempted', 'video_creative_created', 'draft_verified'].map(stage => ({ stage, execution: 1,
   providerId: stage === 'group_created' ? '701' : stage === 'campaign_created' ? '702' : stage === 'video_creative_created' ? '703' : null }))];
 const html = () => new Response('<!doctype html><title>Intel</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
-function harness(phase = 'prepare', receipts = uploaded) {
+function harness(phase = 'prepare', receipts = uploaded, currentTime = now) {
   const store = {
     intelPaidReleaseContext: vi.fn(async () => ({ phase, binding: { ...binding }, receipts })),
     intelPaidReleaseFile: vi.fn(async () => Buffer.alloc(18_663_730)),
@@ -37,9 +37,18 @@ function harness(phase = 'prepare', receipts = uploaded) {
     activatePaidVideoRelease: vi.fn(async () => ({ postId, review: 'PENDING', providerServing: false })),
   };
   const fetchImpl = vi.fn(async () => html());
-  const execute = paidVideoReleaseExecutors({ store, linkedin, fetchImpl, now: () => now })[paidVideoActionKind];
+  const execute = paidVideoReleaseExecutors({ store, linkedin, fetchImpl, now: () => currentTime })[paidVideoActionKind];
   const action = { id: 'action', agentKey: 'social_manager', autoApproved: false, execution: 2, input: { phase } };
   return { store, linkedin, fetchImpl, action, execute };
+}
+
+const providerSchedule = Object.freeze({ id: '22222222-2222-4222-8222-222222222222', hash: 'b'.repeat(64),
+  originalBindingHash: 'a'.repeat(64), startAt: '2026-12-02T16:00:00.000Z', endAt: binding.endAt });
+function amendedHarness(phase = 'prepare', receipts = uploaded, currentTime = now) {
+  const h = harness(phase, receipts, currentTime);
+  h.action.input = { ...h.action.input, bindingHash: providerSchedule.originalBindingHash, scheduleHash: providerSchedule.hash };
+  h.store.intelPaidReleaseContext.mockResolvedValue({ phase, binding: { ...binding }, receipts, providerSchedule });
+  return h;
 }
 
 describe('the exact owner-reviewed paid release', () => {
@@ -48,24 +57,6 @@ describe('the exact owner-reviewed paid release', () => {
     for (const startAt of ['2026-12-02T10:00:00Z', '2026-12-25T15:00:00Z', '2026-12-02T15:00:00-05:00', 'invalid'])
       expect(() => paidVideoBinding({ assetId, startAt }, now)).toThrow();
     expect(() => paidVideoBinding({ assetId: 'other', startAt: binding.startAt }, now)).toThrow();
-  });
-  it('uses the frozen later start and original end in preparation and activation', async () => {
-    const shortened = { ...binding, startAt: '2026-12-03T15:00:00.000Z' };
-    const h = harness();
-    h.store.intelPaidReleaseContext.mockResolvedValue({ phase: 'prepare', binding: shortened, receipts: uploaded });
-    await h.execute(h.action);
-    for (const method of ['createPaidVideoDraft', 'verifyPaidVideoDraft', 'createPaidVideoCreativeDraft'])
-      expect(h.linkedin[method]).toHaveBeenCalledWith(expect.objectContaining({ startAt: shortened.startAt, endAt: binding.endAt }));
-    const a = harness('activate', drafts);
-    a.store.intelPaidReleaseContext.mockResolvedValue({ phase: 'activate', binding: shortened, receipts: drafts });
-    await a.execute(a.action);
-    expect(a.linkedin.activatePaidVideoRelease).toHaveBeenCalledWith(expect.objectContaining({ startAt: shortened.startAt, endAt: binding.endAt }));
-    for (const startAt of ['invalid', binding.endAt, '2026-12-01T06:00:00Z']) {
-      const invalid = harness();
-      invalid.store.intelPaidReleaseContext.mockResolvedValue({ phase: 'prepare', binding: { ...binding, startAt }, receipts: uploaded });
-      await expect(invalid.execute(invalid.action)).rejects.toMatchObject({ code: 'paid_video_binding_changed' });
-      expect(invalid.fetchImpl).not.toHaveBeenCalled();
-    }
   });
   it('refuses automatic approval, another agent or a changed immutable binding before provider work', async () => {
     const h = harness();
@@ -135,5 +126,75 @@ describe('the exact owner-reviewed paid release', () => {
     expect(fetchImpl.mock.calls[0][1]).toMatchObject({ method: 'GET', redirect: 'error' });
     await expect(paidVideoDestination(async () => new Response('{}', { headers: { 'content-type': 'application/json' } }))).rejects.toMatchObject({ code: 'paid_video_destination_unavailable' });
     await expect(paidVideoDestination(async () => { throw new Error('redirect'); })).rejects.toMatchObject({ code: 'paid_video_destination_unavailable' });
+  });
+
+  it('carries one separately approved later start through every draft step without changing the original binding or uploading again', async () => {
+    const h = amendedHarness();
+    await expect(h.execute(h.action)).resolves.toMatchObject({ prepared: true, launched: false, scheduleHash: providerSchedule.hash });
+    for (const method of ['createPaidVideoDraft', 'verifyPaidVideoDraft', 'createPaidVideoCreativeDraft', 'verifyPaidVideoCreative', 'verifyPaidVideoInventory']) {
+      expect(h.linkedin[method]).toHaveBeenCalledWith(expect.objectContaining({ startAt: binding.startAt, endAt: binding.endAt, providerSchedule }));
+    }
+    expect(h.linkedin.createPaidVideoDraft).toHaveBeenCalledWith(expect.objectContaining({ videoId: media }));
+    expect(h.linkedin.preparePaidVideo).not.toHaveBeenCalled();
+    expect(h.store.intelPaidReleaseFile).not.toHaveBeenCalled();
+    for (const [, , event] of h.store.intelPaidReleaseCheckpoint.mock.calls) expect(event.scheduleHash).toBe(providerSchedule.hash);
+    expect(h.store.intelPaidReleaseFinish).toHaveBeenCalledWith('action', 2, expect.objectContaining({ scheduleHash: providerSchedule.hash }));
+    expect(binding.startAt).toBe('2026-12-02T15:00:00.000Z');
+    expect(binding.endAt).toBe('2026-12-12T15:00:00.000Z');
+  });
+
+  it('refuses extended, shortened-end, earlier, unbound or changed schedule amendments before any destination or provider call', async () => {
+    for (const change of [
+      { endAt: '2026-12-12T16:00:00.000Z' }, { endAt: '2026-12-12T14:00:00.000Z' },
+      { startAt: binding.startAt }, { startAt: binding.endAt }, { startAt: 'invalid' },
+      { hash: 'c'.repeat(64) }, { originalBindingHash: 'd'.repeat(64) }, { id: 'unbound' },
+    ]) {
+      const h = amendedHarness();
+      h.store.intelPaidReleaseContext.mockResolvedValue({ phase: 'prepare', binding, receipts: uploaded, providerSchedule: { ...providerSchedule, ...change } });
+      await expect(h.execute(h.action)).rejects.toMatchObject({ code: 'paid_video_binding_changed' });
+      expect(h.fetchImpl).not.toHaveBeenCalled();
+      expect(h.linkedin.createPaidVideoDraft).not.toHaveBeenCalled();
+    }
+    const missingApproval = amendedHarness();
+    delete missingApproval.action.input.scheduleHash;
+    await expect(missingApproval.execute(missingApproval.action)).rejects.toMatchObject({ code: 'paid_video_binding_changed' });
+    const missingAmendment = amendedHarness();
+    missingAmendment.store.intelPaidReleaseContext.mockResolvedValue({ phase: 'prepare', binding, receipts: uploaded });
+    await expect(missingAmendment.execute(missingAmendment.action)).rejects.toMatchObject({ code: 'paid_video_binding_changed' });
+  });
+
+  it('stops a stale frozen start before new flight creation but permits verification and activation of recorded objects after it', async () => {
+    const later = new Date('2026-12-02T17:00:00Z');
+    const stale = amendedHarness('prepare', uploaded, later);
+    await expect(stale.execute(stale.action)).rejects.toMatchObject({ code: 'paid_video_start_elapsed' });
+    expect(stale.linkedin.createPaidVideoDraft).not.toHaveBeenCalled();
+    expect(stale.store.intelPaidReleaseCheckpoint).not.toHaveBeenCalled();
+    const prepared = amendedHarness('prepare', drafts, later);
+    await expect(prepared.execute(prepared.action)).resolves.toMatchObject({ prepared: true, launched: false, scheduleHash: providerSchedule.hash });
+    expect(prepared.linkedin.createPaidVideoDraft).not.toHaveBeenCalled();
+    const active = amendedHarness('activate', drafts, later);
+    await expect(active.execute(active.action)).resolves.toMatchObject({ launched: true, review: 'PENDING', deliveryObserved: false, scheduleHash: providerSchedule.hash });
+    expect(active.linkedin.activatePaidVideoRelease).toHaveBeenCalledWith(expect.objectContaining({ startAt: binding.startAt, endAt: binding.endAt, providerSchedule }));
+    expect(active.store.intelPaidReleaseFinish).toHaveBeenCalledWith('action', 2, expect.objectContaining({ scheduleHash: providerSchedule.hash }));
+  });
+
+  it('retains the immutable finalized-media prerequisite and refuses contradictory provider schedule checkpoints', async () => {
+    const missing = amendedHarness('prepare', []);
+    await expect(missing.execute(missing.action)).rejects.toMatchObject({ code: 'paid_video_reconciliation_required' });
+    expect(missing.linkedin.preparePaidVideo).not.toHaveBeenCalled();
+    for (const change of [{ startAt: binding.startAt }, { endAt: '2026-12-12T16:00:00.000Z' }, { scheduleHash: 'c'.repeat(64) }]) {
+      const h = amendedHarness();
+      h.linkedin.createPaidVideoDraft.mockImplementation(async ({ checkpoint }) => checkpoint({ stage: 'group_create_attempted', ...change }));
+      await expect(h.execute(h.action)).rejects.toMatchObject({ code: 'paid_video_binding_changed' });
+      expect(h.store.intelPaidReleaseCheckpoint).not.toHaveBeenCalled();
+    }
+    const complete = amendedHarness();
+    const proof = { inventorySha256: 'e'.repeat(64), checkedAt: now.toISOString() };
+    complete.linkedin.createPaidVideoDraft.mockImplementation(async ({ checkpoint }) => {
+      await checkpoint({ stage: 'group_create_attempted', startAt: providerSchedule.startAt, endAt: providerSchedule.endAt, inventoryProof: proof });
+    });
+    await expect(complete.execute(complete.action)).rejects.toMatchObject({ code: 'paid_video_reconciliation_required' });
+    expect(complete.store.intelPaidReleaseCheckpoint).toHaveBeenCalledWith('action', 2,
+      { stage: 'group_create_attempted', startAt: providerSchedule.startAt, endAt: providerSchedule.endAt, inventoryProof: proof, scheduleHash: providerSchedule.hash });
   });
 });

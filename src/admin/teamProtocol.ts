@@ -27,7 +27,6 @@ export const agentSchema = z.object({
 export const approvalSchema = z.object({
   id: z.uuid(), agentKey, agentName: z.string(), taskId: z.uuid().nullable(), kind: z.string(), targetKind: z.string().nullable(),
   targetId: z.string(), preview: z.string(), createdAt: instant, expiresAt: instant,
-  bindingHash: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
 });
 export const teamSchema = z.object({
   loadedAt: instant, dayStart: instant, agents: z.array(agentSchema), approvals: z.array(approvalSchema),

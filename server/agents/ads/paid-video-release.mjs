@@ -27,10 +27,29 @@ export function paidVideoBinding({ assetId, startAt }, now = new Date()) {
 
 function checkedBinding(binding, now) {
   if (!binding || !uuid.test(binding.assetId ?? '') || Object.entries(paidVideoTemplate).some(([key, value]) => binding[key] !== value) ||
-    !(Date.parse(binding.endAt) - Date.parse(binding.startAt) > 0 && Date.parse(binding.endAt) - Date.parse(binding.startAt) <= 10 * 86_400_000) ||
+    Date.parse(binding.endAt) - Date.parse(binding.startAt) !== 10 * 86_400_000 ||
     Date.parse(binding.startAt) < Date.parse('2026-12-01T05:00:00Z') ||
     Date.parse(binding.endAt) > Date.parse('2027-01-01T05:00:00Z') || !(Date.parse(binding.endAt) > now.getTime())) throw fail('paid_video_binding_changed');
   return binding;
+}
+
+// The original ten-day authorization remains immutable. This separately reviewed
+// start can only shorten its window; it is never recomputed by a worker retry.
+function checkedProviderSchedule(context, input, binding) {
+  const schedule = context.providerSchedule;
+  if (schedule == null) {
+    if (Object.hasOwn(input, 'scheduleHash')) throw fail('paid_video_binding_changed');
+    return null;
+  }
+  if (typeof schedule !== 'object' || Array.isArray(schedule) || !uuid.test(schedule.id ?? '') ||
+    !/^[a-f0-9]{64}$/.test(schedule.hash ?? '') || !/^[a-f0-9]{64}$/.test(schedule.originalBindingHash ?? '') ||
+    schedule.hash !== input.scheduleHash || schedule.originalBindingHash !== input.bindingHash ||
+    typeof schedule.startAt !== 'string' || !schedule.startAt.endsWith('Z') ||
+    !(Date.parse(schedule.startAt) > Date.parse(binding.startAt)) ||
+    !(Date.parse(schedule.startAt) < Date.parse(binding.endAt)) || schedule.endAt !== binding.endAt) {
+    throw fail('paid_video_binding_changed');
+  }
+  return Object.freeze({ ...schedule });
 }
 
 /** Check the exact approved destination without following redirects to another destination. */
@@ -56,10 +75,16 @@ export function paidVideoReleaseExecutors({ store, linkedin, fetchImpl = fetch, 
     const context = await store.intelPaidReleaseContext(execution.id, execution.execution);
     if (!context || context.phase !== execution.input.phase) throw fail('paid_video_binding_changed');
     const binding = checkedBinding(context.binding, now());
-    const parameters = { expectedPaidIdentity: binding.identity, states, startAt: binding.startAt, endAt: binding.endAt };
+    const providerSchedule = checkedProviderSchedule(context, execution.input, binding);
+    const scheduleReference = providerSchedule ? { scheduleHash: providerSchedule.hash } : {};
+    const parameters = { expectedPaidIdentity: binding.identity, states, startAt: binding.startAt, endAt: binding.endAt,
+      ...(providerSchedule ? { providerSchedule } : {}) };
     const receipts = new Map(context.receipts.map(item => [item.stage, item]));
     const checkpoint = async event => {
-      const accepted = await store.intelPaidReleaseCheckpoint(execution.id, execution.execution, event);
+      if (providerSchedule && ((Object.hasOwn(event, 'scheduleHash') && event.scheduleHash !== providerSchedule.hash) ||
+        (Object.hasOwn(event, 'startAt') && event.startAt !== providerSchedule.startAt) ||
+        (Object.hasOwn(event, 'endAt') && event.endAt !== providerSchedule.endAt))) throw fail('paid_video_binding_changed');
+      const accepted = await store.intelPaidReleaseCheckpoint(execution.id, execution.execution, { ...event, ...scheduleReference });
       if (accepted !== true) throw fail('paid_video_checkpoint_refused');
       receipts.set(event.stage, { stage: event.stage, execution: execution.execution, providerId: event.creativeId ?? event.campaignId ?? event.campaignGroupId ?? event.videoId ?? null });
       return true;
@@ -67,6 +92,7 @@ export function paidVideoReleaseExecutors({ store, linkedin, fetchImpl = fetch, 
     const id = stage => receipts.get(stage)?.providerId ?? null;
     await paidVideoDestination(fetchImpl);
     if (context.phase === 'prepare') {
+      if (providerSchedule && !receipts.has('video_finalized')) throw fail('paid_video_reconciliation_required');
       // The first provider mutation is preceded by a fresh account/Page/audience/inventory read,
       // then a durable intent. A half-finished upload is never uploaded again.
       if (!receipts.size) {
@@ -83,7 +109,10 @@ export function paidVideoReleaseExecutors({ store, linkedin, fetchImpl = fetch, 
         if (execution.execution >= 12) throw fail('paid_video_processing_timeout');
         throw deferred();
       }
-      if (!receipts.has('group_create_attempted')) await linkedin.createPaidVideoDraft({ ...parameters, checkpoint });
+      if (!receipts.has('group_create_attempted')) {
+        if (providerSchedule && !(Date.parse(providerSchedule.startAt) > now().getTime())) throw fail('paid_video_start_elapsed');
+        await linkedin.createPaidVideoDraft({ ...parameters, videoId, checkpoint });
+      }
       if (!receipts.has('campaign_created')) throw fail('paid_video_reconciliation_required');
       const campaignGroupId = id('group_created'), campaignId = id('campaign_created');
       await linkedin.verifyPaidVideoDraft({ ...parameters, campaignGroupId, campaignId });
@@ -97,7 +126,7 @@ export function paidVideoReleaseExecutors({ store, linkedin, fetchImpl = fetch, 
       await linkedin.verifyPaidVideoInventory({ ...parameters, campaignGroupId, campaignId, creativeId });
       if (!receipts.has('draft_verified')) await checkpoint({ stage: 'draft_verified', identity: binding.identity, campaignGroupId, campaignId, creativeId, videoId });
       const result = { campaignGroupId, campaignId, creativeId, videoId, postId: readback.postId,
-        prepared: true, launched: false, review: null, providerServing: false, deliveryObserved: false, checkedAt: now().toISOString() };
+        prepared: true, launched: false, review: null, providerServing: false, deliveryObserved: false, checkedAt: now().toISOString(), ...scheduleReference };
       const finished = await store.intelPaidReleaseFinish(execution.id, execution.execution, result);
       if (!finished?.activationActionId) throw fail('paid_video_checkpoint_refused');
       return { ...result, activationActionId: finished.activationActionId };
@@ -108,7 +137,7 @@ export function paidVideoReleaseExecutors({ store, linkedin, fetchImpl = fetch, 
       link: binding.link, cta: binding.cta, title: binding.title, message: binding.message,
       checkpoint, stages: [...receipts.keys()] });
     const receipt = { ...result, campaignGroupId, campaignId, creativeId, videoId,
-      prepared: true, launched: true, deliveryObserved: false, checkedAt: now().toISOString() };
+      prepared: true, launched: true, deliveryObserved: false, checkedAt: now().toISOString(), ...scheduleReference };
     if (!(await store.intelPaidReleaseFinish(execution.id, execution.execution, receipt))?.recorded) throw fail('paid_video_checkpoint_refused');
     return receipt;
   } };

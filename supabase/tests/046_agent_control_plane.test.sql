@@ -31,7 +31,7 @@ create temporary table agent_owner_changes(signature text primary key) on commit
 insert into agent_owner_changes values
   ('hub.set_agent_status(text,text,timestamp with time zone)'), ('hub.set_agent_autonomy(text,text,timestamp with time zone)'),
   ('hub.set_agent_budget(text,integer,timestamp with time zone)'), ('hub.decide_agent_action(uuid,text,text)'),
-  ('hub.request_agent_task(text,text)'), ('hub.cancel_agent_task(uuid)'), ('hub.decide_agent_action(uuid,text,text,text)');
+  ('hub.request_agent_task(text,text)'), ('hub.cancel_agent_task(uuid)');
 
 -- The boundary: closed tables, server-only operations, internal helpers, owner operations.
 select ok(bool_and(to_regclass(relation) is not null and (select relrowsecurity from pg_class where oid = to_regclass(relation))),
@@ -72,7 +72,7 @@ select ok(count(*) = 3 and bool_and(position('hub.authorize_app_admin()' in pg_g
   'Owner reads require the current administrator session')
 from agent_owner_reads;
 
-select ok(count(*) = 7 and bool_and(position('hub.authorize_app_command()' in pg_get_functiondef(to_regprocedure(signature))) > 0),
+select ok(count(*) = 6 and bool_and(position('hub.authorize_app_command()' in pg_get_functiondef(to_regprocedure(signature))) > 0),
   'Owner changes require the current administrator command session')
 from agent_owner_changes;
 
