@@ -3,7 +3,7 @@ import { actionExecutor } from '../actions.mjs';
 import { agentTeam } from '../index.mjs';
 import { creativeExecutors } from './executor.mjs';
 import { creativeConfig, creativeFeature, creativeTeam } from './index.mjs';
-import { creativeHandlers, currentVerdict } from './tasks.mjs';
+import { creativeHandlers } from './tasks.mjs';
 import { kit, syntheticPng } from './fixtures.mjs';
 
 const kinds = ['creative.plan', 'creative.refresh', 'creative.render', 'creative.report', 'creative.request'];
@@ -474,33 +474,22 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
 
 // Owner direction, December 2, 2026: "I don't want to approve anything."
 describe('creative that never waits for the owner', () => {
-  const warn = rule => ({ rule, level: 'warn', message: `${rule} said so` });
+  const stored = (id, compliance) => ({ id, product: 'caremetric-intel', platform: 'meta', placement: 'meta.feed_square', kind: 'static', layout: 'headline', width: 1080, height: 1080,
+    variantLabel: 'A', hookType: 'proof', ...copyOf('proof'), landingUrl: 'https://www.caremetricintel.com/', compliance });
 
-  it('judges a result stored with warnings under today\'s levels: delivery warnings become notes, a weak or unseen image blocks', () => {
-    expect(currentVerdict({ verdict: 'warn', reasons: [warn('text_heavy'), warn('platform'), warn('brand_deviation'), warn('vision_note')] })).toMatchObject({ verdict: 'pass' });
-    expect(currentVerdict({ verdict: 'warn', reasons: [warn('text_heavy'), warn('vision_weak')] }).verdict).toBe('block');
-    expect(currentVerdict({ verdict: 'warn', reasons: [warn('vision_unreviewed')] }).verdict).toBe('block');
-    expect(currentVerdict({ verdict: 'warn', reasons: [warn('personal_attributes')] }).verdict).toBe('block');
-    // The stored review stays with it, and no stored verdict reads as passed.
-    expect(currentVerdict({ verdict: 'warn', reasons: [warn('platform')], review: { score: 3 } })).toMatchObject({ verdict: 'pass', review: { score: 3 } });
-    expect(currentVerdict(null).verdict).toBe('pass');
-  });
-
-  it('proposes a stored asset that now passes as approved creative, leaves one that now blocks, and tells the owner only of work that waits', async () => {
-    const stored = (id, reasons) => ({ id, product: 'caremetric-intel', platform: 'meta', placement: 'meta.feed_square', kind: 'static', layout: 'headline', width: 1080, height: 1080,
-      variantLabel: 'A', hookType: 'proof', ...copyOf('proof'), landingUrl: 'https://www.caremetricintel.com/', compliance: { verdict: 'warn', reasons } });
+  it('proposes a stored asset with the verdict the database will check, and tells the owner only of work that waits', async () => {
     const h = harness({ autonomy: 'act' });
-    h.store.creativeReady.mockResolvedValueOnce([stored('11111111-1111-4111-8111-111111111111', [warn('text_heavy')]), stored('22222222-2222-4222-8222-222222222222', [warn('vision_weak')])]);
+    h.store.creativeReady.mockResolvedValueOnce([stored('11111111-1111-4111-8111-111111111111', { verdict: 'pass', reasons: [{ rule: 'text_heavy', level: 'note', message: 'n' }] })]);
     h.store.proposeAction.mockResolvedValue({ id: 'auto', status: 'auto_approved', created: true });
     const done = await h.handlers['creative.render'](h.task('creative.render'), { now });
-    expect(done.result).toMatchObject({ proposed: 1, held: 1 });
-    expect(h.store.proposeAction).toHaveBeenCalledTimes(1);
+    expect(done.result).toMatchObject({ proposed: 1 });
+    // private.creative_handoff hands over a creative.asset only when the stored verdict passed, so the proposal follows the stored verdict.
     expect(h.store.proposeAction.mock.calls[0][0]).toMatchObject({ kind: 'creative.asset', targetId: '11111111-1111-4111-8111-111111111111' });
     // Approved on its own: nothing for the owner to decide, so no "waiting for your approval" email.
     expect(h.notifier.send).not.toHaveBeenCalled();
 
     const waiting = harness({ autonomy: 'act' });
-    waiting.store.creativeReady.mockResolvedValueOnce([stored('33333333-3333-4333-8333-333333333333', [warn('platform')])]);
+    waiting.store.creativeReady.mockResolvedValueOnce([stored('33333333-3333-4333-8333-333333333333', { verdict: 'pass', reasons: [] })]);
     await waiting.handlers['creative.render'](waiting.task('creative.render'), { now });
     expect(waiting.notifier.send).toHaveBeenCalledWith(expect.objectContaining({ subject: 'New creative is waiting for your approval' }));
   });

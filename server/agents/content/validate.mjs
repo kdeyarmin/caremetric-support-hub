@@ -314,18 +314,25 @@ export const callsDataPublic = (product, words) => (product === 'caremetric-inte
  * A sentence that says no is not the claim it declines. In a written answer to one person, "we do not offer a sales call", "I cannot
  * guarantee more referrals" and "we do not have case studies yet" are the right answers to the questions prospects ask most, and each
  * was refused as the claim it turns down (review of December 2, 2026), which left the answer to the owner. So for these three rules,
- * and only when the caller says the text is an answer (`answer`), a match counts only when no "no" stands before it in its own clause.
- * "No problem, book a demo here" and "we never promise results, and our customers love it" are still refused. Text that is
- * published (an article, a post, an ad) is read as before.
+ * and only when the caller says the text is an answer (`answer`), a match is declined only when a "no" in its own clause stands right
+ * before it, with at most four words between them and each of those a word that carries the "no" over to the claim ("cannot
+ * guarantee", "do not offer a sales call", "no need to book a demo", "do not have case studies"). "No problem, book a demo here",
+ * "we never promise results, and our customers love it" and "we do not hesitate to guarantee more referrals" are still refused. Text
+ * that is published (an article, a post, an ad) is read as before.
  */
 const declinable = new Set(['guarantee', 'call_offer', 'testimonial']);
-const saysNo = /\b(?:no|not|never|without|nor|neither|cannot)\b|n['’]t\b/i;
+const negation = /^(?:no|not|never|without|nor|neither|cannot)$|n['’]t$/;
+const carriesNo = new Set(['a', 'an', 'any', 'the', 'to', 'need', 'have', 'has', 'had', 'offer', 'offers', 'give', 'provide', 'make', 'do',
+  'does', 'did', 'can', 'could', 'will', 'would', 'should', 'ever', 'really', 'currently', 'yet', 'be', 'been', 'is', 'are', 'able', 'you',
+  'free', 'live', 'personal', 'quick', 'sales']);
 const clauseBreak = /[.?!,;:\n—–]|\bbut\b|\band\b/i;
 function affirmed(pattern, text) {
   const all = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
   for (const match of text.matchAll(all)) {
-    const clause = text.slice(Math.max(0, match.index - 100), match.index).split(clauseBreak).at(-1);
-    if (!saysNo.test(clause)) return true;
+    const words = text.slice(Math.max(0, match.index - 100), match.index).split(clauseBreak).at(-1).toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) ?? [];
+    const at = words.findLastIndex(word => negation.test(word));
+    const declined = at >= 0 && words.length - at - 1 <= 4 && words.slice(at + 1).every(word => carriesNo.has(word));
+    if (!declined) return true;
   }
   return false;
 }

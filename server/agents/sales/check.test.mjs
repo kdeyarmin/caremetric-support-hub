@@ -82,7 +82,16 @@ describe('checking a sales reply', () => {
       ['We do not do demos, but give us a call any time.', 'call_offer'],
       ['You will not regret it: we guarantee more referrals.', 'guarantee'],
       ['We never promise results, and our customers love it.', 'testimonial'],
-      ['Results are not guaranteed, but our clients say it pays for itself.', 'testimonial']]) expect(intel(reply), reply).toMatchObject({ ok: false, reason });
+      ['Results are not guaranteed, but our clients say it pays for itself.', 'testimonial'],
+      // A "no" earlier in the clause that does not decline the claim itself (review of PR 390).
+      ['We do not hesitate to guarantee more referrals.', 'guarantee'],
+      ['We never fail to promise results.', 'guarantee'],
+      ['There is no reason to wait: book a demo today.', 'call_offer'],
+      ['Nobody regrets it because our customers love it.', 'testimonial'],
+      ['We do not doubt that our happy customers will tell you so.', 'testimonial']]) expect(intel(reply), reply).toMatchObject({ ok: false, reason });
+    // The declined forms with a few words between the "no" and the claim still pass.
+    for (const reply of ['We can\'t give you a guarantee of more referrals. The free trial shows you your own county.',
+      'We do not currently offer a sales call. Reply here with your questions.']) expect(intel(reply), reply).toMatchObject({ ok: true });
   });
 
   it('names the product\'s own AI Assistant and the county the prospect asked about, and still never speaks as an AI or echoes a person', () => {

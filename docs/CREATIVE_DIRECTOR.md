@@ -224,8 +224,8 @@ used. A note is kept beside the asset, shown on its card ("Passed every check, w
 platform may show or deliver the asset, which the weekly report and the retiring of tired creative already judge. Until that date these
 were warnings, and any warning sent the asset to you: you approved 85 of the 116 sent in the month before and rejected 21, mostly for a
 headline that did not say what the ad was about. An asset that passes is approved on its own under the "Creative approvals" step, so no
-creative waits for you, and "New creative is waiting for your approval" is sent only if one ever does. A result stored before that date is
-judged again under these levels before it is proposed (`currentVerdict` in `tasks.mjs`; `creative-compliance.5`).
+creative waits for you, and "New creative is waiting for your approval" is sent only if one ever does (`creative-compliance.5`). A render
+stores pass or block; an asset stored with warnings before that date would still be proposed for you, and on December 2 none was waiting.
 
 ### Checked again before it is used (2026-11-28)
 

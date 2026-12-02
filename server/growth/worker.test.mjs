@@ -509,8 +509,22 @@ describe('each cold touch to the organization\'s other decision-makers (20261115
   await sweep({...growth,signingReady:false});
   await sweep(growth,{on:new Set(['platform.agents.growth-autonomy.v1'])});
   await sweep(growth,{kind:'growth.success'});
+  // Nor while "Send growth email" is off: a copy could only wait unsent (December 2, 2026).
+  await sweep({...growth,enabled:false});
   expect(store.colleagueCandidates).not.toHaveBeenCalled();
   expect((await sweep(growth)).result.colleagues).toBe(2);
+ });
+ it('tells the owner of colleague copies only when they wait for the owner',async()=>{
+  const waitingFixture=fixture();
+  waitingFixture.store.propose=vi.fn(async()=>({id:'action',status:'proposed'}));
+  const told={send:vi.fn(async()=>[])};
+  await growthHandlers({growth:waitingFixture.growth,features,marketed:['caremetric-intel'],notifier:told})['growth.pipeline']({id:'task',agent:{autonomy:'act'},kind:'growth.pipeline'});
+  expect(told.send).toHaveBeenCalledWith(expect.objectContaining({subject:'Prospect emails are waiting on Growth',body:expect.stringMatching(/^2 emails wait for your approval on Growth, of 2 emails written\./)}));
+  const handed=fixture();
+  handed.store.propose=vi.fn(async()=>({id:'action',status:'auto_approved'}));
+  const quiet={send:vi.fn(async()=>[])};
+  await growthHandlers({growth:handed.growth,features,marketed:['caremetric-intel'],notifier:quiet})['growth.pipeline']({id:'task',agent:{autonomy:'act'},kind:'growth.pipeline'});
+  expect(quiet.send).not.toHaveBeenCalled();
  });
  it('a person who stopped being eligible since the list was read is skipped, and the sweep goes on',async()=>{
   const {store,growth}=fixture();

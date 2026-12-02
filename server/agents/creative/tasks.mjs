@@ -27,17 +27,6 @@ import { dueMoment, permanent, plural, recordRun } from '../tasks/shared.mjs';
 import { catalogBlocks, focusFor } from '../content/features.mjs';
 import { badgeText, checkCopy, checkData, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, verdictOf, withoutFigure } from './compliance.mjs';
 
-/**
- * A stored compliance result under today's levels (compliance.mjs, December 2, 2026): a warning that only said how a platform may show or
- * deliver the asset, or a soft note from the image review, is a note; a low image score, an image the review could not look at and words
- * about the reader's personal attributes block. Anything already a note or a block keeps its level.
- */
-const notes = new Set(['text_heavy', 'brand_deviation', 'platform', 'vision_note']);
-export function currentVerdict(compliance) {
-  const reasons = Array.isArray(compliance?.reasons) ? compliance.reasons : [];
-  if (!compliance?.verdict) return verdictOf([]);
-  return { ...compliance, ...verdictOf(reasons.map(item => (item?.level !== 'warn' ? item : { ...item, level: notes.has(item.rule) ? 'note' : 'block' }))) };
-}
 import { withFacts } from './data.mjs';
 import {
   audienceFor, namedSegment, segmentFor,
@@ -116,9 +105,8 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
   }
 
   /**
-   * Proposes a rendered asset: one that passed is approved on its own while the owner's "Creative approvals" step is automatic. One
-   * stored before December 2, 2026 with only warnings is judged again under today's levels (`currentVerdict`), so it is never sent to
-   * the owner; one that now blocks is not proposed. `counts.waiting` counts the proposals the owner would still have to decide.
+   * Proposes a rendered asset: one that passed is approved on its own while the owner's "Creative approvals" step is automatic.
+   * `counts.waiting` counts the proposals the owner would still have to decide.
    */
   async function propose(task, asset, verdict, counts = null) {
     const spec = placements[asset.placement];
@@ -415,13 +403,12 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       if (requeued) counts.requeued = requeued;
     }
     await collectJobs(task, counts, signal);
-    // Rendered before, not yet proposed (the agent was observing, or proposing failed). Judged under today's levels: one that now blocks
-    // stays where it is, unused.
+    // Rendered before, not yet proposed (the agent was observing, or proposing failed), with the verdict stored when it rendered: the
+    // database hands over only an asset whose stored verdict passed (private.creative_handoff). Since December 2, 2026 a render stores
+    // pass or block, never warn; on that day no rendered asset was waiting to be proposed.
     for (const asset of await store.creativeReady(10, offered)) {
       signal?.throwIfAborted();
-      const verdict = currentVerdict(asset.compliance);
-      if (verdict.verdict === 'block') { counts.held = (counts.held ?? 0) + 1; continue; }
-      if (await propose(task, asset, verdict, counts)) counts.proposed += 1;
+      if (await propose(task, asset, asset.compliance?.verdict ? asset.compliance : verdictOf([]), counts)) counts.proposed += 1;
     }
     // Every product has its theme, so nothing waits for the owner's brand kit: a blank field uses the theme.
     const ready = offered;

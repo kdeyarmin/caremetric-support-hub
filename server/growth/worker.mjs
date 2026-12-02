@@ -173,14 +173,14 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
    * each person again. Only counts are returned: never an address.
    */
   async function prepareColleagues(task,marketedList,{signal}) {
-    const counts={proposed:0,skipped:0};
+    const counts={proposed:0,skipped:0,waiting:0};
     for(const item of await growth.store.colleagueCandidates(colleagueLimit)) {
       signal?.throwIfAborted();
       if(!markets(marketedList,item.product)){counts.skipped++;continue;}
       let saved;
       try {saved=await growth.store.colleagueDraft(item.primaryId,item.contactId,growth.hash(growth.unsubscribeToken(colleagueUnsubscribeKey(item.workId,item.contactId))));}
       catch(error) {if(error?.code!=='22023'&&error?.code!=='40001')throw error; counts.skipped++; continue;}
-      if(saved?.id&&saved.status==='draft'&&!saved.actionId){await growth.store.propose(task.id,saved.id);counts.proposed++;}
+      if(saved?.id&&saved.status==='draft'&&!saved.actionId){if((await growth.store.propose(task.id,saved.id))?.status==='proposed')counts.waiting++;counts.proposed++;}
       else counts.skipped++;
     }
     return counts;
@@ -331,7 +331,8 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     }
     // The touches sent since the last sweep go to the organization's other decision-makers too.
     let colleagueEmails=0;
-    if(prospecting&&colleagues&&growth.signingReady&&!spent())colleagueEmails=(await prepareColleagues(task,marketedList,{signal})).proposed;
+    // Not while "Send growth email" is off: a copy could only wait unsent, like the touch it copies (December 2, 2026).
+    if(prospecting&&colleagues&&growth.signingReady&&growth.enabled!==false&&!spent()){const copied=await prepareColleagues(task,marketedList,{signal});colleagueEmails=copied.proposed;waiting+=copied.waiting;}
     // A few more discovered businesses' websites are read on every sweep, so a day's discoveries all get a contact search and a home
     // page summary the same day. No search provider is called here: only the business's own site is read.
     let contacts=null;
