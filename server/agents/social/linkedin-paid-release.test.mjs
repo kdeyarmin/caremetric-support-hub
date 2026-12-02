@@ -19,7 +19,6 @@ async function harness() {
     if (path.endsWith('/introspectToken')) return json({ active: true, client_id: 'ads-app', scope: 'rw_ads,r_ads_reporting' });
     if (path.endsWith('/adAccounts/561614589')) return json({ id: 561614589, reference: page, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
     if (path.endsWith('/adAccountUsers')) return json({ elements: [{ account, user: 'urn:li:person:paid-member', role: 'ACCOUNT_BILLING_ADMIN' }] });
-    if (path.startsWith('/rest/organizationalEntityCreateShareAuthorizations/')) return json({ status: { 'com.linkedin.sharingauth.Approved': {} } });
     if (path.endsWith('/adTargetingEntities')) {
       const facet = u.searchParams.get('facet');
       if (facet.endsWith(':locations')) return json({ elements: [{ name: 'Pennsylvania, United States', urn: 'urn:li:geo:101689' }] });

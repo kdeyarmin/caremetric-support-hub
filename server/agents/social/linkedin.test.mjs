@@ -7,7 +7,6 @@ const fresh = 'AQX-renewed-linkedin-token-abcdefghij';
 const org = 'urn:li:organization:5550001';
 const post = 'urn:li:share:7100000000000000001';
 const paidUser = { account: 'urn:li:sponsoredAccount:561614589', user: 'urn:li:person:paid-member', role: 'ACCOUNT_BILLING_ADMIN' };
-const paidApproval = { status: { 'com.linkedin.sharingauth.Approved': {} } };
 const comment = 'urn:li:comment:(urn:li:activity:7100000000000000009,7200000000000000002)';
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 /** Routes on the method and the decoded path, e.g. "GET /rest/socialActions/urn:li:share:1/comments". */
@@ -201,7 +200,6 @@ describe('LinkedIn approved videos', () => {
     const fetchImpl = vi.fn(async (url, init) => {
       if (new URL(url).pathname === '/rest/adAccounts/561614589') return json({ id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
       if (new URL(url).pathname === '/rest/adAccountUsers') return json({ elements: [paidUser] });
-      if (new URL(url).pathname.startsWith('/rest/organizationalEntityCreateShareAuthorizations/')) return json(paidApproval);
       return media(url, init);
     });
     const li = client(fetchImpl, { paidIdentity: identity, adsToken });
@@ -239,7 +237,6 @@ describe('LinkedIn approved videos', () => {
       const path = new URL(url).pathname;
       if (path === '/rest/adAccounts/561614589') return json({ id: 561614589, reference: paidOrg, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
       if (path === '/rest/adAccountUsers') return json({ elements: [paidUser] });
-      if (path.startsWith('/rest/organizationalEntityCreateShareAuthorizations/')) return json(paidApproval);
       return media(url, init);
     });
     const li = client(fetchImpl, { paidIdentity: identity });
@@ -1009,7 +1006,7 @@ describe('December paid video draft plan', () => {
     const page = 'urn:li:organization:147049306';
     const input = { expectedPaidIdentity: identity, states: [{ code: 'PA', name: 'Pennsylvania' }],
       startAt: '2026-12-02T15:00:00Z', endAt: '2026-12-12T15:00:00Z' };
-    let total = 600, draft = false, pageAllowed = true, scope = 'rw_ads,r_ads_reporting';
+    let total = 600, draft = false, memberAllowed = true, scope = 'rw_ads,r_ads_reporting';
     let groupBody, campaignBody, creativeBody;
     const videoId = 'urn:li:video:C5510AQEdAeAosOmbOw', creativeUrn = 'urn:li:sponsoredCreative:703';
     const fetchImpl = vi.fn(async (url, init = {}) => {
@@ -1023,7 +1020,7 @@ describe('December paid video draft plan', () => {
       if (path.endsWith('/audienceCounts')) return json({ elements: [{ total }] });
       if (path.endsWith('/introspectToken')) return json({ active: true, client_id: 'ads-app', scope });
       if (path.endsWith('/adAccounts/561614589')) return json({ id: 561614589, reference: page, currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'] });
-      if (path.endsWith('/adAccountUsers')) return json({ elements: [paidUser] });
+      if (path.endsWith('/adAccountUsers')) return json({ elements: [{ ...paidUser, user: memberAllowed ? paidUser.user : undefined }] });
       if (path.endsWith('/adCampaignGroups') && init.method === 'POST') {
         groupBody = JSON.parse(init.body); draft = true;
         return json({}, 201, { 'x-restli-id': '701' });
@@ -1051,7 +1048,6 @@ describe('December paid video draft plan', () => {
         return json({ elements: creativeBody ? [{ id: creativeUrn }] : [] });
       }
       if (path.endsWith('/adCampaigns')) return json({ elements: [] });
-      if (path.startsWith('/rest/organizationalEntityCreateShareAuthorizations/')) return json(pageAllowed ? paidApproval : { status: { 'com.linkedin.sharingauth.Denied': {} } });
       return json({}, 404);
     });
     const li = client(fetchImpl, { paidIdentity: identity, adsToken: 'synthetic-ads-token-0123456789', adsClientId: 'ads-app', adsClientSecret: 'synthetic-secret' });
@@ -1064,9 +1060,9 @@ describe('December paid video draft plan', () => {
       'urn:li:adTargetingFacet:jobFunctions': ['urn:li:function:20','urn:li:function:21'] });
     draft = true;
     await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_inventory_unread' });
-    draft = false; pageAllowed = false;
-    await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_paid_video_page_role_required' });
-    pageAllowed = true; total = 299;
+    draft = false; memberAllowed = false;
+    await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_account_role' });
+    memberAllowed = true; total = 299;
     await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_audience_too_small_or_unverified' });
     total = 600; scope = 'r_ads,r_ads_reporting';
     await expect(li.planPaidVideoDraft(input)).rejects.toMatchObject({ code: 'linkedin_missing_scopes' });
