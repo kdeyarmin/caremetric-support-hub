@@ -91,6 +91,6 @@ export const outreachDraft = Object.freeze({
 
 /** The Messages API answer the runtime reads for `output`. */
 export const completion = (output, over = {}) => ({
-  id: 'msg_content', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: JSON.stringify(output) }], stop_reason: 'end_turn', stop_sequence: null,
+  id: 'msg_content', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: JSON.stringify(output) }], stop_reason: 'end_turn', stop_sequence: null,
   usage: { input_tokens: 5200, output_tokens: 2400, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, ...over,
 });

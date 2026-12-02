@@ -5,15 +5,15 @@
  * holds while the call is in flight).
  *
  * Prices are US dollars per million tokens, from the published Claude 5.5 price list. The table
- * is keyed by literal model ids, not by whatever `aiModels` currently names: pointing a tier at a
+ * is keyed by literal model ids, not by whatever `agentModels` currently names: pointing a tier at a
  * new model must not quietly give it the old model's rates. A model that is not in the table is
- * refused, so changing a tier in `aiModels` without pricing it stops the agents instead of letting
+ * refused, so changing a tier in `agentModels` without pricing it stops the agents instead of letting
  * them spend unmetered, and a test holds the two together.
  *
  * Anthropic reports a call's prompt in three parts: `input_tokens` (not cached), the tokens read
  * from the cache and the tokens written to it. The first is billed at the input price, a cache
- * read at its own lower price and a five-minute cache write at 1.25 times the input price (the
- * one-hour kind, which this server never asks for, at twice). Haiku 5.5 is priced higher for the
+ * read at its own lower price, a five-minute cache write at 1.25 times the input price and a
+ * one-hour cache write (a system block marked `cache: '1h'`) at twice. Haiku 5.5 is priced higher for the
  * whole call when the prompt, all three parts together, is over 100,000 tokens.
  */
 import { aiError } from './errors.mjs';
@@ -64,14 +64,14 @@ export function costCents(model, usage = {}) {
 }
 
 /**
- * The most a call could cost: `inputTokens` (an upper bound on the prompt, see `inputTokenBound`) at the
- * cache-write price when the request asks for a cache breakpoint (the first call after a deploy writes
- * the cache), priced at the long-prompt rate when the bound crosses its threshold, and every output
- * token up to `maxTokens`.
+ * The most a call could cost: `inputTokens` (the most the prompt can be, see `promptTokens` in run.mjs) at the
+ * cache-write price when the request asks for a cache breakpoint (the first call after the cache lapsed writes
+ * it), priced at the long-prompt rate when the bound crosses its threshold, and every output
+ * token up to `maxTokens`. `cached` is false, true (the five-minute cache) or '1h' (the one-hour cache, written at twice the input price).
  */
 export function worstCaseCents(model, { inputTokens, maxTokens, cached = false }) {
   const tokens = count(inputTokens);
-  return costCents(model, { inputTokens: cached ? 0 : tokens, cacheWriteTokens: cached ? tokens : 0, outputTokens: maxTokens });
+  return costCents(model, { inputTokens: cached ? 0 : tokens, cacheWriteTokens: cached ? tokens : 0, cacheWriteOneHourTokens: cached === '1h' ? tokens : 0, outputTokens: maxTokens });
 }
 
 /** A web search's fee on top of tokens: $10 per 1,000 searches, one cent each. A web fetch costs only its tokens. */

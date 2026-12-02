@@ -106,7 +106,7 @@ export function strategistHandlers({ store, model = null, features = null, enabl
       });
       try {
         const answer = await model.run(task, { promptVersion: strategistVersion, system: [{ text: strategistSystem, cache: true }], user, schema: strategistSchema,
-          maxTokens: 3000, effort: 'high', tier: 'quality', timeoutMs: 120_000, validate: output => strategyProblem(output, list, numbers) ?? undefined,
+          maxTokens: 3000, effort: 'high', tier: 'quality', validate: output => strategyProblem(output, list, numbers) ?? undefined,
           describe: output => `Named last week's binding constraint: ${output.constraint}.` }, { signal });
         if (answer?.outcome === 'completed' && answer.output) {
           const { constraint, headline, why: reason, move, watch } = answer.output;

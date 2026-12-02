@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { digest } from './sms-auth.mjs';
-import { aiModels } from './ai-assistance.mjs';
+import { agentModels as aiModels } from './ai-assistance.mjs';
 import { sqlAiUsageRecorder } from './ai-usage.mjs';
 import { communications } from './communications.mjs';
 import { gateway } from './gateway.mjs';
@@ -111,6 +111,8 @@ const scripts = {
   auth: () => respond({ type: 'error', error: { type: 'authentication_error', message: 'The key is not valid.' } }, 401),
 };
 const provider = async (url, init) => {
+  // The token counting endpoint is down in this script, so each call is admitted against the bytes of its request.
+  if (String(url).endsWith('/count_tokens')) return new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'unavailable' } }), { status: 500, headers: { 'content-type': 'application/json' } });
   assert.equal(String(url), 'https://api.anthropic.com/v1/messages');
   const request = JSON.parse(init.body);
   const user = request.messages[0].content;

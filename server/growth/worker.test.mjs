@@ -204,15 +204,26 @@ it('discovery records every result ten at a time, keeps what it found when a lat
 it('a slow search provider cannot carry own-site research past the run\'s time: the searches not started wait for the next run',async()=>{
  const uncertain=index=>({...base,id:`slow-${index}`,product:'caremetric-intel',stage:'researched',fit:60,domain:`slow${index}.example`,tenant_id:null});
  const items=Array.from({length:10},(_,index)=>uncertain(index));
- const store={snapshot:vi.fn(async()=>({total:items.length,items})),discover:vi.fn(async(_product,rows)=>rows.length)};
- // Every answer arrives just inside the adapter's own fifteen-second limit.
- let at=0;
- const search=vi.fn(async(_product,options)=>{at+=14_500;return options.domain?[{name:'An operator',domain:options.domain,url:`https://${options.domain}/about`,claim:'Operates a hospice.'}]:[];});
- const outcome=await growthHandlers({growth:{store,research:{configured:true,search}},marketed:['caremetric-intel'],clock:()=>at})['growth.discovery']({id:'t',agent:{autonomy:'propose'}});
- // Six discovery searches (87 seconds), then own-site searches only until the 150 seconds are spent: five of the ten.
- expect(outcome.result).toEqual({candidates:0,searches:discoveryQueriesPerDay,stopped:'time',enrichment:{searched:5,evidenceRows:5}});
- expect(search).toHaveBeenCalledTimes(discoveryQueriesPerDay+5);
- expect(at).toBeLessThan(240_000);
+ const discovery=async step=>{
+  const store={snapshot:vi.fn(async()=>({total:items.length,items})),discover:vi.fn(async(_product,rows)=>rows.length)};
+  let at=0;
+  const search=vi.fn(async(_product,options)=>{at+=step;return options.domain?[{name:'An operator',domain:options.domain,url:`https://${options.domain}/about`,claim:'Operates a hospice.'}]:[];});
+  const outcome=await growthHandlers({growth:{store,research:{configured:true,search}},marketed:['caremetric-intel'],clock:()=>at})['growth.discovery']({id:'t',agent:{autonomy:'propose'}});
+  return {outcome,search,at:()=>at};
+ };
+ expect(workBudgetMs).toBe(300_000);
+ // Every answer arrives just inside the adapter's own fifteen-second limit: six discovery searches (87 seconds) and all ten own-site
+ // searches fit inside the run's five minutes.
+ const steady=await discovery(14_500);
+ expect(steady.outcome.result).toEqual({candidates:0,searches:discoveryQueriesPerDay,enrichment:{searched:10,evidenceRows:10}});
+ expect(steady.at()).toBeLessThan(workBudgetMs);
+ // A provider far slower than that: six discovery searches (240 seconds), then own-site searches only until the 300 seconds are spent,
+ // two of the ten.
+ const slow=await discovery(40_000);
+ expect(slow.outcome.result).toEqual({candidates:0,searches:discoveryQueriesPerDay,stopped:'time',enrichment:{searched:2,evidenceRows:2}});
+ expect(slow.search).toHaveBeenCalledTimes(discoveryQueriesPerDay+2);
+ // Well inside the scheduler's ten minutes for a task.
+ expect(slow.at()).toBeLessThan(360_000);
 });
 it('discovery reports what the search provider says the key may still use this month, when it says so',async()=>{
  const store={discover:vi.fn(async()=>0)};

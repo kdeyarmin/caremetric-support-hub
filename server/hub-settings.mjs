@@ -213,8 +213,6 @@ export const settingsCatalog = Object.freeze([
     label: 'Most account briefs a day', help: 'Per Eastern day (0 to 200). Agencies about to be emailed are briefed first. About 30 to 45 cents each.' },
   { key: 'growth.brief_cents', group: 'growth', kind: 'number', input: 'cents', default: 60, min: 20, max: 300, env: null, valid: wholeNumber(20, 300),
     label: 'Most to spend on one account brief', help: 'A ceiling for one brief\'s web research (20 to 300 cents); half of it goes to the search for dated triggers.' },
-  { key: 'growth.quality_writer', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
-    label: 'Write first emails on the top model', help: 'The first email to an Intel agency that has a brief is written on the top model, from the brief: its angle, its cited opening and one county figure for its own setting. Never the agency\'s own share, rank or ratings. Off: first emails are written as before.' },
   { key: 'growth.draft_critic', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
     label: 'Have a reader review each first email', help: 'Before a first email is kept, a second model reads it as the agency\'s owner would and scores it 1 to 5. Below 4 it is rewritten once around its weakest sentence. If it is still below 4, it waits for you even when cold email is handed over. The score is kept with the email. About a cent an email.' },
   { key: 'growth.email_one_fact', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
@@ -368,7 +366,9 @@ export const retiredVariables = Object.freeze(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKI
  * verification service checks a day") asked ZeroBounce or Bouncer about an address a business's mail server would not confirm: the Hub
  * uses no verification service (owner decision 2026-11-28), so only the mail server is asked.
  */
-export const retiredSettings = Object.freeze([Object.freeze({ key: 'growth.short_first_email', kind: 'flag' }),
+// growth.quality_writer ("Write first emails on the top model") was retired on December 2, 2026, when every email, first or not, moved
+// to the top model: there was nothing left for it to choose.
+export const retiredSettings = Object.freeze([Object.freeze({ key: 'growth.short_first_email', kind: 'flag' }), Object.freeze({ key: 'growth.quality_writer', kind: 'flag' }),
   Object.freeze({ key: 'creative.county_snapshots_per_week', kind: 'number' }),
   Object.freeze({ key: 'growth.address_service', kind: 'flag' }), Object.freeze({ key: 'growth.address_service_daily', kind: 'number' })]);
 const usable = (entry, value) => {

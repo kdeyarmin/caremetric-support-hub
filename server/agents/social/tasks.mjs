@@ -152,7 +152,8 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
   // The owner's switch (Settings → AI team), read each time it matters, so turning it off applies at once.
   const draftingOn = () => live(customerTextToAi) === true && model?.configured === true;
   const open = async () => new Set(await store.socialOpenTargets());
-  const effort = task => (['low', 'medium', 'high'].includes(task.agent?.config?.effort) ? task.agent.config.effort : 'medium');
+  // Posts, replies and ad copy the public reads: high effort unless the agent's own setting says otherwise.
+  const effort = task => (['low', 'medium', 'high'].includes(task.agent?.config?.effort) ? task.agent.config.effort : 'high');
   // Approved Creative Director images and videos, served from the Hub under each asset's public token (only while it is approved or live), so Meta and
   // LinkedIn can fetch them. Without the Creative Director, or without an https public origin, nothing changes.
   const assetOrigin = /^https:\/\//i.test(publicOrigin ?? '') ? publicOrigin.replace(/\/+$/, '') : null;
@@ -325,8 +326,11 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       // Leads count for more than engagement: write more like the posts that brought people to the website.
       ...(leadsByPost.length ? { postsThatBroughtLeads: leadsByPost } : {}),
     });
+    // One call writes the whole week (up to 14 posts): the longest answer the team asks for. It ran to 7,344 and 7,368 of its 8,000
+    // tokens in November 2026 with its reasoning counted in them, one long thought short of losing the week; the reasoning now has room
+    // of its own (run.mjs), and the call may take five minutes.
     const result = await runModel(task, { promptVersion: planPromptVersion, system: [{ text: planSystem, cache: true }, ...catalogBlocks(offered)], user, schema: planSchema, maxTokens: 8000, effort: effort(task),
-      describe: output => `Planned ${plural(output.posts.length, 'social post')} for the week of ${week}.` }, signal);
+      tier: 'quality', timeoutMs: 300_000, describe: output => `Planned ${plural(output.posts.length, 'social post')} for the week of ${week}.` }, signal);
     if (result.outcome !== 'completed') return { result: { skipped: result.outcome, week, ...(result.code ? { code: result.code } : {}) } };
 
     let founderRefusal = null;
@@ -554,7 +558,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     const text = redact(read.text, { limit: 2000 }).text;
     const history = (read.history ?? []).map(message => ({ direction: message.direction, text: redact(message.text, { limit: 600 }).text }));
     const result = await runModel(task, {
-      promptVersion: replyPromptVersion, system: [{ text: replySystem, cache: true }, ...catalogBlocks(offered)], schema: replySchema, maxTokens: 2000, effort: effort(task),
+      promptVersion: replyPromptVersion, system: [{ text: replySystem, cache: true }, ...catalogBlocks(offered)], schema: replySchema, maxTokens: 2000, effort: effort(task), tier: 'quality',
       user: replyUserMessage({ platform: labels[item.platform], kind: item.kind, words: item.kind === 'message' ? 100 : 50, links: offered.flatMap(product => socialLinks(product)), text, history }),
       describe: output => `Read a ${where}: ${output.intent}${output.needsOwner ? ', needs the owner' : ''}${output.hide ? ', hide' : ''}.`,
     }, signal);
@@ -713,7 +717,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       best: { copy: base.copy, results: thisWeek.get(base.id) ?? null }, others: peers.map(ad => ({ copy: ad.copy, active: ad.active, results: thisWeek.get(ad.id) ?? null })),
     });
     const result = await runModel(task, { promptVersion: adPromptVersion, system: [{ text: adSystem, cache: true }, ...catalogBlocks([product])], user, schema: adSchema, maxTokens: 3000, effort: effort(task),
-      describe: output => `Wrote ${plural(output.variants.length, 'ad variant')} for a ${source.name} ad set.` }, signal);
+      tier: 'quality', describe: output => `Wrote ${plural(output.variants.length, 'ad variant')} for a ${source.name} ad set.` }, signal);
     if (result.outcome !== 'completed') { skip(counts, `model_${/^[a-z_]{1,40}$/.test(result.outcome ?? '') ? result.outcome : 'error'}`); return 0; }
     let made = 0;
     const linkedinAd = source.platform === 'linkedin';

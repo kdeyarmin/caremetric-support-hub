@@ -412,6 +412,11 @@ const criticValid=output=>!['specific','relevant','clearAsk','wouldReply'].every
  * twice the room.
  */
 export const criticMaxTokens=4000;
+/**
+ * How long after its first draft began an email may still be rewritten for its reader. One minute until December 2, 2026, when a task
+ * had four minutes: a draft and its read at high effort often took that long, and the rewrite the reader asked for was skipped.
+ */
+export const rewriteWindowMs=150_000;
 /** One read as it is recorded (20261117160000_growth_diagnostics.sql): the four scores and the weakest sentence (at most 400 characters),
  * nothing else. The weakness code goes with the email's arms. */
 export const readerNotes=output=>({specific:output.specific,relevant:output.relevant,clearAsk:output.clearAsk,wouldReply:output.wouldReply,
@@ -422,7 +427,7 @@ const criticArms=(arms,review)=>{
   if(criticWeaknesses.includes(review.weakness))arms.weakness=review.weakness;else delete arms.weakness;
 };
 
-export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, quality=false, critic=false, views=false, releases=[], offers=null }) {
+export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, critic=false, views=false, releases=[], offers=null }) {
   const rejected=code=>{try{onReject?.(code);}catch{/* reporting never stops a draft */}return null;};
   const approved=o.policy?.approved_claim?.trim();
   if (!approved || screenIdentifiers(approved).flagged || !o.contact_id || !qualify(o.evidence).canDraft && work.kind==='outreach') return null;
@@ -586,14 +591,17 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
     formLinks:shortForm&&reportLink?[reportLink]:null,firstAsk:firstTouch&&(shortForm||nursingOutreach)};
   const learned=outreach?usableMemo(memo):null;
   // The product's catalog is its own cached block after the instructions, so they stay one cache entry; the memo, when there is one, comes last.
-  const system=[{text:growthSystem,cache:true},...catalogBlocks([o.product]),...(learned?[{text:memoBlock(learned),cache:true}]:[])];
+  // All three are the same for every email of a product, and a sweep writes a few emails every fifteen minutes. Under the five-minute
+  // cache nearly every email wrote these 45,000 tokens to the cache again and read nothing (135 of 145 first emails in the two weeks to
+  // December 1, 2026: most of what an email cost), so they are kept for an hour.
+  const system=[{text:growthSystem,cache:'1h'},...catalogBlocks([o.product],'1h'),...(learned?[{text:memoBlock(learned),cache:'1h'}]:[])];
   const promptVersion=learned?`${growthPromptVersion}-m${learned.version}`:growthPromptVersion;
-  // A first email from an account brief may be written on the quality tier (Settings → Customer growth → Write first emails on the top
-  // model); a repair pass stays on the agent's own tier.
-  const top=Boolean(quality&&briefed&&touch===1);
-  const write=async(user,version,what,onTop=false)=>{
-    const result=await model.run(task,{promptVersion:version,system,user,schema:draftSchema,maxTokens:onTop?6000:2000,effort:onTop?'high':'medium',
-      ...(onTop?{tier:'quality',timeoutMs:120_000}:{}),describe:()=>`${what} a ${work.kind}${touch?` (touch ${touch})`:''} message with source references.`},{signal});
+  // Every email is written on the top tier at high effort (owner direction, December 2, 2026: "the highest intelligence working on
+  // everything"): a first email, a follow-up, a customer email, and the repair and the rewrite of each, so a draft is never mended by
+  // less than wrote it. `maxTokens` is the email's own room; the runtime adds the room the model reasons in.
+  const write=async(user,version,what)=>{
+    const result=await model.run(task,{promptVersion:version,system,user,schema:draftSchema,maxTokens:2000,effort:'high',tier:'quality',
+      describe:()=>`${what} a ${work.kind}${touch?` (touch ${touch})`:''} message with source references.`},{signal});
     if (result.outcome!=='completed' || !result.output) return {problem:'no_answer'};
     const normalized={...result.output,subject:normalizeTerms(result.output.subject),body:normalizeTerms(result.output.body)};
     if (normalized.subject.ambiguous || normalized.body.ambiguous) return {problem:'vocabulary'};
@@ -601,7 +609,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
     return {answer,problem:draftProblem(answer,checks)};
   };
   const began=Date.now();
-  let draft=await write(JSON.stringify(input),promptVersion,'Drafted',top);
+  let draft=await write(JSON.stringify(input),promptVersion,'Drafted');
   // One repair pass: the same cached instructions, the draft and what to fix. A draft that asks for a person (needsHuman) is not repaired.
   if (draft.problem && draft.answer && draft.problem!=='needs_human' && problemHints[draft.problem]) {
     const first=draft.problem;
@@ -622,7 +630,9 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   const review=critic&&outreach&&touch===1&&!reask?async answer=>{
     for(const room of [criticMaxTokens,criticMaxTokens*2]) {
       try {
-        const reviewed=await model.run(task,{promptVersion:criticPromptVersion,system:[{text:criticSystem,cache:true}],schema:criticSchema,maxTokens:room,effort:'low',
+        // The reader decides whether an email goes out unreviewed, so it reads on the top tier with more than a glance (it read at low
+        // effort until December 2, 2026).
+        const reviewed=await model.run(task,{promptVersion:criticPromptVersion,system:[{text:criticSystem,cache:true}],schema:criticSchema,maxTokens:room,effort:'medium',tier:'quality',
           validate:criticValid,user:criticInput(answer),
           describe:output=>`Read a first email as its reader: ${output.wouldReply} of 5.`},{signal});
         return reviewed.outcome==='completed'?reviewed.output:null;
@@ -642,12 +652,12 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
       criticArms(arms,first);
       let outcome='not_needed',second=null,problem=null;
       if(first.wouldReply<criticThreshold) {
-        if(Date.now()-began>=60_000) outcome='no_time';
+        if(Date.now()-began>=rewriteWindowMs) outcome='no_time';
         else {
           const weakest=String(first.weakestSentence??'').slice(0,400);
           const weakness=first.weakness&&first.weakness!=='none'&&weaknessMeanings[first.weakness]?` What most held it back: ${weaknessMeanings[first.weakness]}.`:'';
           const again=await write(JSON.stringify({...input,previousDraft:{subject:kept.subject,body:kept.body,citations:kept.citations},
-            fix:`A reader who runs an agency like this one scored this email ${first.wouldReply} of 5 for whether they would reply.${weakness}${weakest?` The sentence that most made them stop reading: "${weakest}".`:''} Rewrite it so every sentence is specific to this agency and earns its place, with one plain next step${shortForm?', keeping it to the opening the plan asks for and the report\'s one link':''}.`}),`${promptVersion}-c`,'Rewrote',top);
+            fix:`A reader who runs an agency like this one scored this email ${first.wouldReply} of 5 for whether they would reply.${weakness}${weakest?` The sentence that most made them stop reading: "${weakest}".`:''} Rewrite it so every sentence is specific to this agency and earns its place, with one plain next step${shortForm?', keeping it to the opening the plan asks for and the report\'s one link':''}.`}),`${promptVersion}-c`,'Rewrote');
           // A rewrite refused for its words (vocabulary) comes back with no answer but a problem: only no_answer is the model's silence.
           if(again.problem==='no_answer'||(!again.answer&&!again.problem)) outcome='no_answer';
           else if(again.problem) {outcome='failed_checks';problem=again.problem;}

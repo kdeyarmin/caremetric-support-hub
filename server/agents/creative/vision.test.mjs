@@ -62,12 +62,12 @@ describe('the vision review', () => {
     expect(sent.furniture).toMatchObject({ logo: expect.stringMatching(/logo lockup/), siteAddress: expect.stringMatching(/footer/), band: expect.stringMatching(/fire band/) });
   });
 
-  it('shows the model the rendered PNG before the words, on the draft tier, and says when it could not look', async () => {
+  it('shows the model the rendered PNG before the words, on the quality tier, and says when it could not look', async () => {
     const png = Buffer.from('89504e470d0a1a0a', 'hex');
     const run = vi.fn(async () => ({ outcome: 'completed', output: answer() }));
     const reviewed = await reviewImage({ run, asset, png });
     const request = run.mock.calls[0][0];
-    expect(request).toMatchObject({ promptVersion: visionPromptVersion, tier: 'draft', images: [{ mediaType: 'image/png', data: png.toString('base64') }] });
+    expect(request).toMatchObject({ promptVersion: visionPromptVersion, tier: 'quality', images: [{ mediaType: 'image/png', data: png.toString('base64') }] });
     expect(request.validate({ ...answer(), defects: [{ kind: 'invented', element: 'headline', where: 'x' }] })).toBe('review_shape');
     expect(request.validate({ ...answer(), defects: [{ kind: 'crowded', element: 'invented', where: 'x' }] })).toBe('review_shape');
     expect(request.validate(answer())).toBeUndefined();

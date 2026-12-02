@@ -149,11 +149,13 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     // follow-up, one whose product the sender or the message gave reads that product's (product.mjs).
     try { guides = await drafting.guides.top(`${subject ?? ''} ${text.text}`, { productSlug: product.slug, ...(truth ? { anyProduct: true } : {}) }); } catch { return { state: 'no_guides' }; }
     if (!Array.isArray(guides) || guides.length === 0) return { state: 'no_guides' };
-    const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'low';
+    // An answer a customer reads, and the reading that decides whether it may be sent: the top tier, at high effort unless the agent's
+    // own setting says otherwise.
+    const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'high';
     let result;
     try {
       result = await drafting.model.run(task, {
-        promptVersion, system: [{ text: systemPrompt, cache: true }], schema: responseSchema, effort, maxTokens: 4000,
+        promptVersion, system: [{ text: systemPrompt, cache: true }], schema: responseSchema, effort, tier: 'quality', maxTokens: 4000,
         user: buildUserMessage({ channel: snapshot.channel, productSlug: product.slug, productSource: product.source, inboundCount: snapshot.inboundCount ?? 1, subject, text: text.text, guides, history }),
         describe: output => `Read CM-${snapshot.reference} (${channelWord(snapshot.channel)}): ${categoryWord(output.category)}, ${output.urgency}${output.possiblePhi ? ', possible identifiers' : ''}; ${plural(output.citations.length, 'guide')} cited.`,
       }, { signal });

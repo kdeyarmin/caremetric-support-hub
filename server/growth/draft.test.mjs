@@ -193,7 +193,10 @@ it('lets a message state the numbers its own product\'s catalog states, and give
   await draftMessage({opportunity:{...opportunity,product,stage:'trial',owner_agent:'account_manager'},work:customer,task:{},model});
   const system=model.run.mock.calls[0][1].system;
   expect(system,product).toHaveLength(2);
-  expect(system.every(block=>block.cache)).toBe(true);
+  // Kept for an hour: a sweep writes a few emails every fifteen minutes, so a five-minute cache was written again by almost every email.
+  expect(system.map(block=>block.cache)).toEqual(['1h','1h']);
+  // A customer email is written on the top tier at high effort, like every email.
+  expect(model.run.mock.calls[0][1]).toMatchObject({tier:'quality',effort:'high',maxTokens:2000});
   expect(system[0].text).toBe(growthSystem);
   expect(system[1].text).toMatch(heading);
   expect(system[1].text).toContain(phrase);
@@ -239,7 +242,7 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  const draft=await draftMessage({opportunity,work,task:{},model,memo});
  const request=model.run.mock.calls[0][1];
  expect(request.system).toHaveLength(3);
- expect(request.system.every(block=>block.cache)).toBe(true);
+ expect(request.system.map(block=>block.cache)).toEqual(['1h','1h','1h']);
  expect(request.system[0].text).toBe(growthSystem);
  expect(request.system[1].text).toMatch(/^CareMetric CareBase capabilities/);
  expect(request.system[2].text).toContain('memo 3');

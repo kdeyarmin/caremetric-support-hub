@@ -149,11 +149,11 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   deepResearch:{enabled:setting('growth.deep_research'),perDay:setting('growth.deep_research_per_day'),cents:setting('growth.deep_research_cents')},
   // The weekly "what is working" memo, used in drafts once the owner approves it (Settings → Customer growth → Write from what is working).
   learning:{enabled:setting('growth.learning_memo')},
-  // An account brief per agency, and first emails written from it on the quality tier with a reader's review (Settings → Customer growth).
+  // An account brief per agency, and first emails written from it with a reader's review (Settings → Customer growth).
   // Which agencies opened their market report, read from Intel with the feed's secret (Settings → Customer growth).
   views:{enabled:setting('growth.report_views'),feed:intelFeedReader({features,enabled:setting('growth.report_views'),key:intelFeedSecret})},
   briefs:{enabled:setting('growth.account_brief'),perDay:setting('growth.brief_per_day'),cents:setting('growth.brief_cents'),
-    qualityWriter:setting('growth.quality_writer'),critic:setting('growth.draft_critic')},
+    critic:setting('growth.draft_critic')},
   // First-email tests (Settings → Customer growth). Each stays off until the owner turns it on.
   offers:{oneFact:setting('growth.email_one_fact'),oneOffer:setting('growth.email_one_offer'),bookingUrl:setting('growth.booking_url')},
   // Stage 2 of the 2026-11-17 review (Settings → Customer growth): the best prospects first, a short first email as a test, and a

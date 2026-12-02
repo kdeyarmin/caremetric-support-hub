@@ -140,7 +140,8 @@ const unreviewed = reason => ({
  */
 export async function reviewImage({ run, asset, png, report = null, minScore = 3 }) {
   if (!png?.length || png.length > maxImageBytes) return unreviewed('image_too_large');
-  const result = await run({ promptVersion: visionPromptVersion, tier: 'draft', system: [{ text: visionSystem, cache: true }], schema: visionSchema,
+  // The look decides whether an ad is approved on its own, so it is the top tier's (the draft tier's until December 2, 2026).
+  const result = await run({ promptVersion: visionPromptVersion, tier: 'quality', system: [{ text: visionSystem, cache: true }], schema: visionSchema,
     maxTokens: 2000, effort: 'medium', validate, user: visionRequest(asset, report), images: [{ mediaType: 'image/png', data: Buffer.from(png).toString('base64') }],
     describe: output => `Looked at a rendered image: score ${output.score} of 5, ${output.defects.length} defect${output.defects.length === 1 ? '' : 's'}.` });
   if (result?.outcome !== 'completed') return unreviewed(/^[a-z][a-z_]{0,59}$/.test(result?.code ?? result?.outcome ?? '') ? (result.code ?? result.outcome) : 'review_failed');

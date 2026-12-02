@@ -121,11 +121,13 @@ describe('the work', () => {
     expect(new Set(focuses).size).toBe(4);
   });
 
-  it('drafts a brief: concept on the quality tier, variants on the draft tier, every word checked, a failing variant blocked', async () => {
+  it('drafts a brief: concept and variants on the quality tier, every word checked, a failing variant blocked', async () => {
     const model = modelOf();
     const { store, handlers, task: make } = harness({ model });
     const done = await handlers['creative.request'](make('creative.request', { payload: { briefId } }), { now });
-    expect(model.run.mock.calls.map(([, request]) => request.tier)).toEqual(['quality', 'draft']);
+    // The variants are four of the five ads the owner sees, so they are written on the top tier like the concept, at high effort.
+    expect(model.run.mock.calls.map(([, request]) => request.tier)).toEqual(['quality', 'quality']);
+    expect(model.run.mock.calls.map(([, request]) => request.effort)).toEqual(['high', 'high']);
     expect(done.result).toMatchObject({ briefId, variants: 4 });
     const rows = store.creativeDraftsSave.mock.calls[0][2];
     expect(rows.map(row => row.hookType)).toEqual(['proof', 'problem', 'curiosity', 'offer']);

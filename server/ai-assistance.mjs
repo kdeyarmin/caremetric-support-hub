@@ -2,12 +2,23 @@ import { HttpError } from './sms-auth.mjs';
 
 const apiOrigin = 'https://api.anthropic.com';
 
-// The current Claude 5.5 family, per the owner's direct-API directive. Fast is for
-// high-frequency staff actions and reply classification; draft is the default
-// writing tier; quality is the opt-in tier for drafts and automated attempts.
+// The current Claude 5.5 family, per the owner's direct-API directive. These are the support desk's own tiers (the case
+// assistant below): fast is for high-frequency staff actions and reply classification; draft is the standard writing tier;
+// quality is the tier that drafts support answers unless Settings → Customer support → "AI answer quality" says Standard.
 export const aiModels = Object.freeze({
   fast: 'claude-haiku-5-5',
   draft: 'claude-sonnet-5-5',
+  quality: 'claude-opus-5-5',
+});
+
+// The AI team's model for each of its tiers (server/agents/runtime). Owner direction, December 2, 2026: the highest intelligence
+// works on everything the team does, with Claude Opus 5.5 as the top tier. So every tier names it: research, scoring, checking
+// and reading replies as well as writing. The tier names stay (each agent has one, and a call may name one), so pointing a
+// tier at a cheaper model again is a change to one line here. A model named here must have a price in
+// server/agents/runtime/pricing.mjs, or the team refuses to call it.
+export const agentModels = Object.freeze({
+  fast: 'claude-opus-5-5',
+  draft: 'claude-opus-5-5',
   quality: 'claude-opus-5-5',
 });
 

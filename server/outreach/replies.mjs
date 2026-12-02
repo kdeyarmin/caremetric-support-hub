@@ -280,12 +280,16 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       try { guideList = guideLinks(await guides?.top?.(text, { productSlug: product }) ?? []); } catch { guideList = []; }
       const user = `${buildUserMessage({ product: 'CareMetric Intel', channel: 'email', stage: 'contacted', contacted: true, firstMessage: !thread.answeredBefore,
         words: wordLimits.email, links: replyLinks(product), guides: guideList, text, history })}\n\n<cold_email>\ncounty: ${county ? escapeMarkup(county) : 'unknown'}\ncounty_report: ${context.reportSent ? 'already_sent' : 'not_sent'}\n</cold_email>`;
-      const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'medium';
+      // An answer a prospect reads: the top tier, at high effort unless the agent's own setting says otherwise.
+      const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'high';
       let result;
       try {
         result = await model.run(task, {
-          promptVersion: replyPromptVersion, schema: replySchema, effort, maxTokens: 3000, user,
-          system: [{ text: systemPrompt, cache: true }, { text: coldEmailNote, cache: true }, ...catalogBlocks([product])],
+          promptVersion: replyPromptVersion, schema: replySchema, effort, tier: 'quality', maxTokens: 3000, user,
+          // The sales instructions and the catalog come first, exactly as a sales answer sends them (sales/reply.mjs), so the two kinds
+          // of answer read one cache entry; the note about cold email follows. It used to sit between them, which kept the catalog,
+          // the larger half, from ever being shared.
+          system: [{ text: systemPrompt, cache: true }, ...catalogBlocks([product]), { text: coldEmailNote, cache: true }],
           describe: output => `Read a reply to the ${context.state} ${context.segment} campaign: ${output.intent}${output.needsOwner ? ', needs the owner' : ''}${output.wantsReport ? ', wants the county report' : ''}; next step ${output.nextStep}.`,
         }, { signal });
       } catch (error) {

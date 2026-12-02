@@ -69,8 +69,13 @@ export const assessRetryMs=6*3_600_000;
 // How long a first email to an Intel agency waits for its account brief, from its last assessment, while briefs are on.
 export const briefWaitMs=24*3_600_000;
 // A sweep or a discovery run stops starting new model calls, searches and website reads this long after it began, and leaves the
-// rest for the next run, so it always ends inside the scheduler's four minutes.
-export const workBudgetMs=150_000;
+// rest for the next run, so it always ends inside the scheduler's ten minutes (two and a half minutes of four until December 2, 2026:
+// every email is now written on the top tier at high effort, which takes longer, and a sweep should still clear its queue).
+export const workBudgetMs=300_000;
+// A first email written from an account brief is the long one: its draft, its reader, and when the reader asks, a rewrite and a second
+// read. A sweep starts at most this many, none later than this long after it began, so it still ends inside the scheduler's limit.
+export const briefedDraftsPerSweep=3;
+export const briefedStartMs=180_000;
 // The database takes at most ten discovered rows in one call (private.growth_discover).
 const discoverBatch=10;
 const batches=(rows,size)=>Array.from({length:Math.ceil(rows.length/size)},(_,index)=>rows.slice(index*size,(index+1)*size));
@@ -189,8 +194,8 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     const rejected={};
     // First emails not drafted yet because they wait (an address not yet checked, the bounce guard, a brief), by reason.
     const held={};
-    // First emails written on the quality tier this sweep: one at most, started early, so the sweep ends inside the scheduler's limit.
-    let topDrafts=0;
+    // First emails written from a brief this sweep: a few at most, started early, so the sweep ends inside the scheduler's limit.
+    let briefedDrafts=0;
     // Each product's active memo, read once a sweep.
     const memos=new Map();
     const memoFor=async product=>{
@@ -250,24 +255,23 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
             if(hold){held[hold]=(held[hold]??0)+1;continue;}
           }
           // The agency's account brief, for its first cold email: while briefs are on, that email waits up to a day for one.
-          let brief=null,quality=false;
+          let brief=null;
           const critic=briefing&&live(growth.briefs?.critic)===true;
           if(briefing&&work.kind==='outreach'&&o.product==='caremetric-intel'&&Number(o.touches??0)===0&&!o.memory?.reengagedAt&&!o.memory?.lead) {
             brief=await growth.store.briefWriter(o.id);
             if(!brief&&live(growth.briefs?.enabled)===true&&now().getTime()-Date.parse(o.assessed_at??0)<briefWaitMs){held.brief_pending=(held.brief_pending??0)+1;continue;}
-            quality=Boolean(brief)&&live(growth.briefs?.qualityWriter)===true;
-            if(quality&&(topDrafts>=1||clock()-started>45_000)){held.top_model_later=(held.top_model_later??0)+1;continue;}
+            if(brief&&(briefedDrafts>=briefedDraftsPerSweep||clock()-started>briefedStartMs)){held.top_model_later=(held.top_model_later??0)+1;continue;}
           }
           const memo=work.kind==='outreach'?await memoFor(o.product):null;
           // The agency's own report, only once Intel has opened it (report-link.mjs checkedLinkFor); otherwise the free county report page.
           const report=work.kind==='outreach'&&growth.reports?(growth.reports.checkedLinkFor?await growth.reports.checkedLinkFor(o,{signal}):growth.reports.linkFor?.(o))??null:null;
-          if(quality)topDrafts++;
+          if(brief)briefedDrafts++;
           const views=viewing&&live(growth.views?.enabled)===true;
           // A first email to an Intel agency may name a new CMS release as its reason to answer now (reason-now.mjs): read from Intel's
           // feed at most every six hours, and none when the feed is off or does not answer.
           const releases=work.kind==='outreach'&&o.product==='caremetric-intel'&&Number(o.touches??0)===0&&!o.memory?.reengagedAt&&!o.memory?.lead
             ?await recentReleases(growth.roster?.feed,{signal}):[];
-          const draft=await oneAnswer(()=>draftMessage({opportunity:o,work,task,model,signal,memo,report,brief,quality,critic,views,releases,
+          const draft=await oneAnswer(()=>draftMessage({opportunity:o,work,task,model,signal,memo,report,brief,critic,views,releases,
             offers:{oneFact:live(growth.offers?.oneFact)===true,oneOffer:live(growth.offers?.oneOffer)===true,bookingUrl:live(growth.offers?.bookingUrl)??null},
             onReject:code=>{rejected[code]=(rejected[code]??0)+1;}}),signal);
           if(!draft){if(model?.configured){unanswered.set(wanted,clock());undrafted++;}continue;}

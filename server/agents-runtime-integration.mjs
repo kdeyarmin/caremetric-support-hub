@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { digest, withSession } from './sms-auth.mjs';
-import { aiModels } from './ai-assistance.mjs';
+import { agentModels as aiModels } from './ai-assistance.mjs';
 import { sqlAiUsageRecorder } from './ai-usage.mjs';
 import { agentTeam } from './agents/index.mjs';
 import { sqlAgentStore } from './agents/store.mjs';
 import { ownerNotifier } from './agents/notify.mjs';
-import { costCents, inputTokenBound, modelRuntime, requestBody, worstCaseCents } from './agents/runtime/index.mjs';
+import { costCents, inputTokenBound, modelRuntime, requestBody, thinkingRoomTokens, worstCaseCents } from './agents/runtime/index.mjs';
 import { inputOnlyCents } from './agents/runtime/pricing.mjs';
 import { testPhones } from './test-phones.mjs';
 const phones = testPhones(import.meta.url);
@@ -64,6 +64,8 @@ const usageOf = over => ({ input_tokens: 1000, output_tokens: 200, cache_creatio
 const completion = (over = {}) => ({ id: 'msg_it', type: 'message', role: 'assistant', model: aiModels.draft, content: [{ type: 'text', text: JSON.stringify({ category: 'general', urgent: false }) }], stop_reason: 'end_turn', stop_sequence: null, usage: usageOf(), ...over });
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'request-id': 'req_integration', ...headers } });
 const provider = async (url, init) => {
+  // The token counting endpoint is down in this script, so each call is admitted against the bytes of its request.
+  if (String(url).endsWith('/count_tokens')) return new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'unavailable' } }), { status: 500, headers: { 'content-type': 'application/json' } });
   assert.equal(String(url), 'https://api.anthropic.com/v1/messages');
   requests.push({ headers: Object.fromEntries(new Headers(init.headers).entries()), body: JSON.parse(init.body) });
   if (mode === 'ok') return json(completion());
@@ -84,9 +86,12 @@ const modelRequest = (over = {}) => ({
   user: `<customer_message>${customerText}</customer_message>`, schema, describe: output => `Classified as ${output.category}.`, ...over,
 });
 // What the runner reserves for this request: the byte length of the serialized request (no tokenizer can emit more tokens than bytes) plus a margin,
-// every output token up to max_tokens, and the input at the cache-write price because the request asks for a cache breakpoint.
+// every output token up to max_tokens (the answer's limit and the room for the model's reasoning), and the input at the cache-write price
+// because the request asks for a cache breakpoint.
 const inputBound = inputTokenBound(requestBody(aiModels.draft, { effort: 'medium', ...modelRequest() }));
-const reserve = worstCaseCents(aiModels.draft, { inputTokens: inputBound, maxTokens: 1000, cached: true });
+const reserve = worstCaseCents(aiModels.draft, { inputTokens: inputBound, maxTokens: 1000 + thinkingRoomTokens, cached: true });
+// Budgets in whole cents that hold exactly what a scenario needs, whatever a reserve comes to.
+const twoReserves = Math.ceil(reserve * 2);
 const oneCall = costCents(aiModels.draft, { inputTokens: 1000, outputTokens: 200 });
 
 const mail = [];
@@ -167,14 +172,15 @@ try {
 
   // ---- The budget: spent money and a reserve for the next call, per agent -------------------------------------------------------
   await clearWork();
-  await setBudget('support_concierge', 2);
+  // Enough for two calls: the first is admitted against the whole budget, the second against what the first left.
+  await setBudget('support_concierge', Math.ceil(reserve + oneCall));
   await setBudget('seo_analyst', 50);
   const spendOne = async agent => { const [task] = await claimed(agent); const outcome = await model.run(task, modelRequest(), {}); await finishTask(task); return outcome; };
   const calls = requests.length;
   const outcomes = [];
   for (let index = 0; index < 5; index += 1) outcomes.push((await spendOne('support_concierge')).outcome);
   const affordable = outcomes.indexOf('budget_exhausted');
-  assert.ok(affordable >= 2, `two cents buys at least two calls (${outcomes.join(', ')})`);
+  assert.ok(affordable >= 2 && affordable < 5, `the budget buys at least two calls and then runs out (${outcomes.join(', ')})`);
   assert.deepEqual(outcomes.slice(affordable), Array(5 - affordable).fill('budget_exhausted'), 'once it is out of money it stays out');
   assert.equal(requests.length - calls, affordable, 'a refused call is never made');
   const budgeted = await runsFor('support_concierge');
@@ -201,8 +207,8 @@ try {
 
   // ---- Simultaneous calls cannot overspend: the reserve is held until the cost is booked ------------------------------------------
   await clearWork();
-  await setBudget('support_concierge', 3);
-  assert.ok(reserve * 2 <= 3 && reserve * 3 > 3, `the fixture budget covers exactly two reserves (${reserve} each)`);
+  await setBudget('support_concierge', twoReserves);
+  assert.ok(reserve * 2 <= twoReserves && reserve * 3 > twoReserves, `the fixture budget covers exactly two reserves (${reserve} each)`);
   const three = await claimed('support_concierge', 3);
   mode = 'hold';
   held.length = 0;

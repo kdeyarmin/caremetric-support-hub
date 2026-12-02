@@ -89,7 +89,8 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
   const visionNow = () => settings.visionReview === true;
   const visionMinScore = () => (Number.isInteger(settings.visionMinScore) && settings.visionMinScore >= 1 && settings.visionMinScore <= 5 ? settings.visionMinScore : 3);
   const offeredNow = async () => { const list = await marketedNow(marketed); return creativeProducts.filter(product => markets(list, product)); };
-  const effort = task => (['low', 'medium', 'high'].includes(task.agent?.config?.effort) ? task.agent.config.effort : 'medium');
+  // Ad copy the public reads: high effort unless the agent's own setting says otherwise.
+  const effort = task => (['low', 'medium', 'high'].includes(task.agent?.config?.effort) ? task.agent.config.effort : 'high');
   const origin = /^https:\/\//i.test(publicOrigin ?? '') ? publicOrigin.replace(/\/+$/, '') : null;
   const useHeygen = kit => settings.videoProvider === 'heygen' && heygen?.configured === true && Boolean(kit?.videoAvatarId) && Boolean(kit?.videoVoiceId);
 
@@ -240,7 +241,9 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     // A county snapshot is drawn as its figure, whatever layout the model chose (data.mjs).
     const facts = brief.facts?.stat ? brief.facts : null;
     const hero = withFacts({ ...normalizeVariant(concept.output.hero, { screenshots, offer }), concept: String(concept.output.concept.bigIdea ?? '').slice(0, 500) }, facts);
-    const more = await runModel(task, { promptVersion: variantsPromptVersion, tier: 'draft', system: [{ text: variantsSystem, cache: true }, ...catalogBlocks([brief.product])], schema: variantsSchema, maxTokens: 5000, effort: effort(task),
+    // The variants are four of the five ads the owner sees, so they are written on the top tier like the concept (the draft tier until
+    // December 2, 2026).
+    const more = await runModel(task, { promptVersion: variantsPromptVersion, tier: 'quality', system: [{ text: variantsSystem, cache: true }, ...catalogBlocks([brief.product])], schema: variantsSchema, maxTokens: 5000, effort: effort(task),
       user: JSON.stringify({ ...JSON.parse(user), concept: concept.output.concept, hero: concept.output.hero, variantsWanted: 4 }),
       describe: output => `Wrote ${plural(output.variants.length, 'variant')} of the concept.` }, signal);
     if (more.outcome === 'budget_exhausted') { await store.creativeBriefFinish(briefId, 'open', null); return { status: 'queued', retryAt: nextBudgetDay(task, moment), result: { deferred: 'budget', briefId } }; }

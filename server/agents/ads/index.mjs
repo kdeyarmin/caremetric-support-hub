@@ -507,7 +507,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           } else {
             // Google search: written by the model, checked by code.
             const factsKey = playbookFor(product)?.factsKey ?? null;
-            const result = await model.run(task, { promptVersion: googlePromptVersion, system: [{ text: googleSystem, cache: true }], schema: googleSchema, maxTokens: 4000, effort: 'medium',
+            const result = await model.run(task, { promptVersion: googlePromptVersion, system: [{ text: googleSystem, cache: true }], schema: googleSchema, maxTokens: 4000, effort: 'high', tier: 'quality',
               user: JSON.stringify({ product: productNames[product], landingPage: page.label, competitorsAllowed: config().competitorKeywords, week: weekStart(moment) }),
               describe: output => `Wrote a Google search campaign with ${output.keywords?.length ?? 0} keywords.` }, { signal });
             if (result.outcome !== 'completed') { skip(result.outcome); continue; }
