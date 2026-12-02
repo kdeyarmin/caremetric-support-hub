@@ -359,7 +359,7 @@ export const writingCheckReasons: Record<string, string> = {
   prove_word: "it uses \"prove\", \"proof\" or \"evidence\" about CareBase",
   trial_terms: "it says the Intel trial needs a credit card to start (it needs none; a card added before it ends keeps the plan)",
   public_data: "it calls Intel's data public; it names the source instead (Medicare data, CMS ratings)",
-  retired_offer: "it offers CareMetric Intel the Founders Sale; Intel has founding member pricing instead",
+  retired_offer: "it states an offer CareMetric Intel no longer has (a percentage off, founding member pricing or a price lock) or one its pricing page does not confirm",
   retired_report_offer: "it offers the retired agency market review instead of Intel’s free county market report",
   personal_attribute: "it refers to the reader's personal attributes, which ads may not",
   ai_mention: "it mentions AI or how it was written",

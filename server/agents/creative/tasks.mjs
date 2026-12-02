@@ -46,11 +46,11 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const day = 86_400_000;
 const modelAttempts = 3;
 const platformNames = { meta: 'Meta', linkedin: 'LinkedIn', google: 'Google display', youtube: 'YouTube' };
-const goals = {
+export const creativeGoals = {
   tip: 'Earn attention with a practical tip and send people to the product page', capability: 'Show one capability and drive free-trial starts',
-  engagement: 'Build familiarity with the product among the people it is for', offer: 'Drive paid activations with the Founders Sale',
+  engagement: 'Build familiarity with the product among the people it is for', offer: 'Drive paid activations with the offer the fact sheet lists for this product, or its free trial when it lists none',
   resource: 'Send people to a useful resource page',
-  data: 'Share one piece of Medicare data news and send people to the free market report for their agency',
+  data: 'Share one piece of Medicare data news and send people to the free county report',
 };
 const socialPlatform = { facebook: 'meta', instagram: 'meta', linkedin: 'linkedin' };
 // A used-up budget waits for the next Eastern day, which is when the budget starts again.
@@ -177,14 +177,14 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     let focusTurn = turn;
     for (const [key, items] of chosen) {
       const first = items[0];
-      const pillar = goals[first.pillar] ? first.pillar : 'tip';
+      const pillar = creativeGoals[first.pillar] ? first.pillar : 'tip';
       const platforms = [...new Set(items.map(item => socialPlatform[item.platform]).filter(Boolean))];
       const segment = segmentFor(first.product, textOf(items), turn, used);
       if (segment) { used.add(segment); turn += 1; }
       const focus = focusFor(first.product, textOf(items), focusTurn, focused);
       if (focus) { focused.add(focus.title); focusTurn += 1; }
       const brief = {
-        product: first.product, goal: goals[pillar], audience: audienceFor(first.product, segment), offerCode: pillar === 'offer' && offerFor('FOUNDERS75')?.products.includes(first.product) ? 'FOUNDERS75' : null,
+        product: first.product, goal: creativeGoals[pillar], audience: audienceFor(first.product, segment), offerCode: pillar === 'offer' && offerFor('FOUNDERS75')?.products.includes(first.product) ? 'FOUNDERS75' : null,
         platforms: platforms.length ? platforms : ['meta', 'linkedin'], formats: ['capability', 'offer'].includes(pillar) ? ['static', 'video'] : ['static'], videoLengths: ['15s'],
         angle: `${focus ? `Feature focus: ${focus.title} (${focus.area}). ` : ''}From the ${first.source === 'social.plan' ? `week's ${pillar} posts` : 'approved content brief'}: ${items.map(item => item.text).join(' / ')}`.slice(0, 500),
         source: first.source === 'social.plan' ? 'social.plan' : 'growth.plan', planRef: first.ref, requestKey: `plan:${key}`,
@@ -251,7 +251,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     const others = more.outcome === 'completed' ? (more.output.variants ?? []).map(raw => withFacts({ ...normalizeVariant(raw, { screenshots, offer }), concept: hero.concept }, facts)) : [];
     const chosen = chooseVariants(hero, others);
     const provider = brief.formats.includes('video') && useHeygen(kit) ? 'heygen' : 'internal';
-    // A county snapshot goes to the page its facts name (the free market report for the reader's agency); other briefs to the concept's choice.
+    // A county snapshot goes to the page its facts name (Intel's free county report); other briefs to the concept's choice.
     const rows = planPlacements({ brief, variants: chosen, landingBase: landingFor(brief.product, facts?.landing ?? concept.output.concept.landingPageId), provider }).map(row => {
       const copy = { layout: row.layout, headline: row.headline, primaryText: row.primaryText, description: row.description, cta: row.cta, altText: row.altText, overlay: row.overlay };
       return { ...row, compliance: verdictOf([...copyFindings({ product: brief.product, platform: row.platform, copy, offerCode: brief.offerCode, kit, facts }), ...checkText(row.platform, copy)]) };
