@@ -32,11 +32,15 @@ const awaitingDecision = (asset: CreativeAsset) => asset.status === "proposed" &
 function ComplianceBadge({ asset }: { asset: CreativeAsset }) {
   const verdict = asset.compliance.verdict;
   const warnings = (asset.compliance.reasons ?? []).filter(reason => reason.level === "warn");
+  const notes = (asset.compliance.reasons ?? []).filter(reason => reason.level === "note");
   const review = asset.compliance.review;
   if (!verdict) return null;
   return <>
     {verdict === "pass"
-      ? <span className="creative-badge creative-badge-pass"><ShieldCheck size={14} aria-hidden="true" />Passed every check</span>
+      ? notes.length
+        ? <details className="creative-badge creative-badge-pass"><summary><ShieldCheck size={14} aria-hidden="true" />{`Passed every check, with ${plural(notes.length, "note")}`}</summary>
+          <ul>{notes.map(item => <li key={`${item.rule}:${item.message}`}>{item.message}</li>)}</ul></details>
+        : <span className="creative-badge creative-badge-pass"><ShieldCheck size={14} aria-hidden="true" />Passed every check</span>
       : <details className="creative-badge creative-badge-warn"><summary><ShieldAlert size={14} aria-hidden="true" />{plural(warnings.length, "warning")}</summary>
         <ul>{warnings.map(item => <li key={`${item.rule}:${item.message}`}>{item.message}</li>)}</ul></details>}
     {review?.score ? <p className="creative-review">Image review: {review.score} of 5 as its audience would see it.{review.reader ? ` ${review.reader}` : ""}</p> : null}

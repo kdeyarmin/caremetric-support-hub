@@ -17,28 +17,29 @@ describe('the vision review', () => {
     expect(sent).toMatchObject({ product: 'CareMetric Intel', size: '1080 x 1080', audience: asset.audience, postText: asset.primaryText });
   });
 
-  it('blocks a defect a reader would see, warns on a softer one or a weak score, and keeps the answer', () => {
+  // Since December 2, 2026 (owner direction: nothing waits for the owner) a softer defect is a note and a weak score blocks: both warned.
+  it('blocks a defect a reader would see or a weak score, notes a softer one, and keeps the answer', () => {
     const clean = visionFindings(answer());
     expect(clean.findings).toEqual([]);
     expect(clean.review).toMatchObject({ version: visionPromptVersion, score: 4, defects: [] });
     const cut = visionFindings(answer({ defects: [{ kind: 'text_cut_off', element: 'stat', where: 'the stat label, last line' }, { kind: 'crowded', element: 'body', where: 'lower half' }] }));
-    expect(cut.findings.map(item => [item.rule, item.level])).toEqual([['vision_defect', 'block'], ['vision_note', 'warn']]);
+    expect(cut.findings.map(item => [item.rule, item.level])).toEqual([['vision_defect', 'block'], ['vision_note', 'note']]);
     expect(cut.findings[0].message).toMatch(/text is cut off \(the stat label, last line\)/);
     const weak = visionFindings(answer({ score: 2, fix: 'Lead with the number.' }), { minScore: 3 });
-    expect(weak.findings).toEqual([{ rule: 'vision_weak', level: 'warn', message: 'The image review scored it 2 of 5 as its audience would. Lead with the number.' }]);
+    expect(weak.findings).toEqual([{ rule: 'vision_weak', level: 'block', message: 'The image review scored it 2 of 5 as its audience would, below the least score, so it is not used. Lead with the number.' }]);
     expect(visionFindings(answer({ score: 3 }), { minScore: 3 }).findings).toEqual([]);
   });
 
   // Review 2026-11-17: version 1 blocked 18 of 24 images, almost all for the footer's site address, the product name inside the logo, or
   // a supporting line it had not been told about.
-  it('never blocks on the brand\'s furniture, warns on small print, and blocks an unreadable word or wrong figure in the ad\'s own words', () => {
+  it('never blocks on the brand\'s furniture, notes small print, and blocks an unreadable word or wrong figure in the ad\'s own words', () => {
     const rules = defects => visionFindings(answer({ defects })).findings.map(item => [item.rule, item.level]);
     expect(rules([{ kind: 'text_unreadable', element: 'site_address', where: 'caremetricintel.com at bottom right is small' },
       { kind: 'text_unreadable', element: 'logo', where: 'Intel under the CareMetric logo is small' },
       { kind: 'other', element: 'background', where: 'the flame arc at the bottom is cut off' }])).toEqual([]);
     expect(rules([{ kind: 'figure_mismatch', element: 'site_address', where: 'x' }])).toEqual([]);
-    expect(rules([{ kind: 'text_unreadable', element: 'source', where: 'the source line' }])).toEqual([['vision_note', 'warn']]);
-    expect(rules([{ kind: 'text_overlap', element: 'site_address', where: 'the button covers the address' }])).toEqual([['vision_note', 'warn']]);
+    expect(rules([{ kind: 'text_unreadable', element: 'source', where: 'the source line' }])).toEqual([['vision_note', 'note']]);
+    expect(rules([{ kind: 'text_overlap', element: 'site_address', where: 'the button covers the address' }])).toEqual([['vision_note', 'note']]);
     expect(rules([{ kind: 'text_unreadable', element: 'headline', where: 'the headline' }])).toEqual([['vision_defect', 'block']]);
     expect(rules([{ kind: 'figure_mismatch', element: 'body', where: 'subline says 30 days' }])).toEqual([['vision_defect', 'block']]);
     expect(rules([{ kind: 'text_cut_off', element: 'checklist', where: 'item 4' }])).toEqual([['vision_defect', 'block']]);
@@ -62,19 +63,19 @@ describe('the vision review', () => {
     expect(sent.furniture).toMatchObject({ logo: expect.stringMatching(/logo lockup/), siteAddress: expect.stringMatching(/footer/), band: expect.stringMatching(/fire band/) });
   });
 
-  it('shows the model the rendered PNG before the words, on the draft tier, and says when it could not look', async () => {
+  it('shows the model the rendered PNG before the words, on the quality tier, and says when it could not look', async () => {
     const png = Buffer.from('89504e470d0a1a0a', 'hex');
     const run = vi.fn(async () => ({ outcome: 'completed', output: answer() }));
     const reviewed = await reviewImage({ run, asset, png });
     const request = run.mock.calls[0][0];
-    expect(request).toMatchObject({ promptVersion: visionPromptVersion, tier: 'draft', images: [{ mediaType: 'image/png', data: png.toString('base64') }] });
+    expect(request).toMatchObject({ promptVersion: visionPromptVersion, tier: 'quality', images: [{ mediaType: 'image/png', data: png.toString('base64') }] });
     expect(request.validate({ ...answer(), defects: [{ kind: 'invented', element: 'headline', where: 'x' }] })).toBe('review_shape');
     expect(request.validate({ ...answer(), defects: [{ kind: 'crowded', element: 'invented', where: 'x' }] })).toBe('review_shape');
     expect(request.validate(answer())).toBeUndefined();
     expect(reviewed.review.score).toBe(4);
     for (const result of [{ outcome: 'budget_exhausted' }, { outcome: 'unavailable', code: 'ai_unavailable' }, { outcome: 'refused' }]) {
       const missed = await reviewImage({ run: async () => result, asset, png });
-      expect(missed.findings.map(item => [item.rule, item.level])).toEqual([['vision_unreviewed', 'warn']]);
+      expect(missed.findings.map(item => [item.rule, item.level])).toEqual([['vision_unreviewed', 'block']]);
       expect(missed.review.skipped).toBe(result.code ?? result.outcome);
     }
     const huge = await reviewImage({ run, asset, png: Buffer.alloc(6 * 1024 * 1024) });

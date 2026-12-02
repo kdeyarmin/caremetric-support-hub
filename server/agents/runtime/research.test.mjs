@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { aiModels } from '../../ai-assistance.mjs';
 import { anthropicClient } from './client.mjs';
 import { costCents, searchCents, worstCaseCents } from './pricing.mjs';
-import { inputTokenBound, minResearchRoundTokens, modelRunner } from './run.mjs';
+import { inputTokenBound, minResearchRoundTokens, modelRunner, thinkingRoomTokens } from './run.mjs';
 import { serverTools, sourcesOf } from './tools.mjs';
 
 const usage = (over = {}) => ({ input_tokens: 2000, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, server_tool_use: { web_search_requests: 2, web_fetch_requests: 1 }, ...over });
@@ -15,9 +15,16 @@ const request = (over = {}) => ({ promptVersion: 'research.1', system: [{ text: 
   tools: ['web_search', 'web_fetch'], maxSearches: 4, maxFetches: 3, maxRounds: 3, maxTokens: 3000, ceilingCents: 30, ...over });
 const task = (over = {}) => ({ id: 't1', agentKey: 'marketing_manager', kind: 'growth.research', attempts: 1, agent: { modelTier: 'draft', toolAllowlist: ['growth_research', 'web_search', 'web_fetch'] }, ...over });
 
-function fixture({ remaining = 300, steps = [reply(message())] } = {}) {
-  const seen = [], runs = [];
+// The token counting endpoint is scripted apart (`count`: a number of tokens, or null for an endpoint that is down, when a round is
+// sized by the bytes of its request), and `seen` holds the calls to the model only.
+function fixture({ remaining = 300, steps = [reply(message())], count = null } = {}) {
+  const seen = [], runs = [], counts = [];
   const fetchImpl = async (url, init) => {
+    if (String(url).endsWith('/count_tokens')) {
+      counts.push(JSON.parse(init.body));
+      return new Response(JSON.stringify(count === null ? { type: 'error', error: { type: 'api_error', message: 'down' } } : { input_tokens: count }),
+        { status: count === null ? 500 : 200, headers: { 'content-type': 'application/json' } });
+    }
     seen.push(JSON.parse(init.body));
     const step = steps[Math.min(seen.length - 1, steps.length - 1)];
     return new Response(JSON.stringify(step.body), { status: step.status, headers: step.headers });
@@ -27,8 +34,8 @@ function fixture({ remaining = 300, steps = [reply(message())] } = {}) {
     startRun: vi.fn(async () => { runs.push({ id: `run-${runs.length + 1}` }); return runs.at(-1).id; }),
     finishRun: vi.fn(async (id, outcome, used, summary, errorCode) => { Object.assign(runs.find(run => run.id === id), { outcome, usage: used, summary, errorCode }); }),
   };
-  const runner = modelRunner({ client: anthropicClient({ apiKey: 'sk-test-key', fetchImpl }), store, log: () => {}, now: () => new Date('2026-11-13T15:00:00Z') });
-  return { runner, store, seen, runs };
+  const runner = modelRunner({ client: anthropicClient({ apiKey: 'sk-test-key', fetchImpl }), store, log: () => {}, now: () => new Date('2026-11-13T15:00:00Z'), models: aiModels });
+  return { runner, store, seen, runs, counts };
 }
 
 describe('server tools', () => {
@@ -83,7 +90,7 @@ describe('a research run', () => {
   });
 
   it('fits the first round into the ceiling too, with fewer output tokens and searches, and declines when not even that fits', async () => {
-    // The full caps could cost more than 6 cents (3,000 output tokens and four searches), so the first round asks for less.
+    // The full caps could cost more than 6 cents (3,000 output tokens, the room for reasoning and four searches), so the first round asks for less.
     const f = fixture();
     expect(await f.runner.research(task(), request({ ceilingCents: 6 }))).toMatchObject({ outcome: 'completed', rounds: 1 });
     const sent = f.seen[0];
@@ -96,15 +103,16 @@ describe('a research run', () => {
     const tiny = fixture();
     expect(await tiny.runner.research(task(), request({ ceilingCents: 1 }))).toMatchObject({ outcome: 'stopped', stopped: 'ceiling', rounds: 0, text: '', costCents: 0 });
     expect(tiny.seen).toHaveLength(0);
-    // When the full caps fit, the tool definitions are sent exactly as configured.
+    // When the full caps fit, the round is asked for its text and the room for the model's reasoning, and the tool definitions are sent
+    // exactly as configured.
     const roomy = fixture();
     await roomy.runner.research(task(), request());
-    expect(roomy.seen[0]).toMatchObject({ max_tokens: 3000, tools: serverTools(aiModels.draft, { tools: ['web_search', 'web_fetch'], maxSearches: 4, maxFetches: 3 }) });
+    expect(roomy.seen[0]).toMatchObject({ max_tokens: 3000 + thinkingRoomTokens, tools: serverTools(aiModels.draft, { tools: ['web_search', 'web_fetch'], maxSearches: 4, maxFetches: 3 }) });
   });
 
   it('sends every round the tool definitions of the first, trimming only output tokens, and stops rather than change them', async () => {
     const paused = message({ stop_reason: 'pause_turn' });
-    // The first round fits the full caps; its continuation, with a longer conversation, fits by asking for fewer output tokens only.
+    // The first round keeps its four searches; its continuation, with a longer conversation and less left, fits by asking for fewer output tokens only.
     const tight = fixture({ steps: [reply(paused), reply(message())] });
     expect(await tight.runner.research(task(), request({ ceilingCents: 9 }))).toMatchObject({ outcome: 'completed', rounds: 2 });
     expect(tight.seen).toHaveLength(2);
@@ -116,6 +124,22 @@ describe('a research run', () => {
     const short = fixture({ steps: [reply(paused), reply(message())] });
     expect(await short.runner.research(task(), request({ ceilingCents: 7.5 }))).toMatchObject({ outcome: 'stopped', stopped: 'ceiling', rounds: 1 });
     expect(short.seen).toHaveLength(1);
+  });
+
+  it('sizes each round by the provider\'s count of its prompt, so pages already read do not crowd out the next round', async () => {
+    // A paused turn comes back with the pages it read: about 60,000 bytes here, which the byte bound would price as 60,000 tokens
+    // (15 cents to write to the cache) and stop the research at its ceiling. Their real size is a fraction of that.
+    const pages = { type: 'web_fetch_tool_result', tool_use_id: 'srvtoolu_3', content: { type: 'web_fetch_result', url: 'https://valleyhospice.org/about',
+      content: { type: 'document', title: 'About', source: { type: 'text', media_type: 'text/plain', data: 'Valley Hospice has served the county since 1998. '.repeat(1200) } } } };
+    const paused = message({ stop_reason: 'pause_turn', content: [pages] });
+    const blind = fixture({ steps: [reply(paused), reply(message())] });
+    expect(await blind.runner.research(task(), request({ ceilingCents: 20 }))).toMatchObject({ outcome: 'stopped', stopped: 'ceiling', rounds: 1 });
+    const sized = fixture({ steps: [reply(paused), reply(message())], count: 900 });
+    expect(await sized.runner.research(task(), request({ ceilingCents: 20 }))).toMatchObject({ outcome: 'completed', rounds: 2 });
+    // One count per round, each of the conversation as it stood, with the tools and without max_tokens.
+    expect(sized.counts).toHaveLength(2);
+    expect(sized.counts[1].messages).toHaveLength(2);
+    expect(sized.counts.every(body => Array.isArray(body.tools) && !('max_tokens' in body))).toBe(true);
   });
 
   it('keeps the text of a paused turn with the text that finishes it', async () => {

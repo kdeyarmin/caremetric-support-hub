@@ -35,9 +35,9 @@ export const growthBriefFeature = 'platform.agents.growth-brief.v1';
 export const briefPromptVersion = 'brief.3';
 const product = 'caremetric-intel';
 const angles = experimentAngles[product];
-// Stop starting work this long into a run, so a brief always ends inside the scheduler's four minutes.
+// Stop starting work this long into a run, so a brief always ends inside the scheduler's limit for a task.
 const researchBudgetMs = 60_000;
-const synthesisTimeoutMs = 120_000;
+const synthesisTimeoutMs = 180_000;
 
 /** What each lead angle means, as the brief writer reads it. */
 export const angleMeanings = Object.freeze({
@@ -207,6 +207,9 @@ export function briefHandlers({ growth, model, features = null, marketed = null,
   async function brief(task, { signal } = {}) {
     const settings = growth.briefs ?? {};
     if (live(settings.enabled) !== true) return { result: { skipped: 'off' } };
+    // A brief is for a first email, and none is written while "Send growth email" is off (worker.mjs; December 2, 2026): a brief written
+    // now would only go stale.
+    if (growth.enabled === false) return { result: { skipped: 'sending_off' } };
     if (task.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
     if (!model?.configured || typeof model.run !== 'function') return { result: { skipped: 'model_not_configured' } };
     if (!markets(await marketedNow(marketed), product)) return { result: { skipped: 'not_marketed' } };
@@ -254,7 +257,10 @@ export function briefHandlers({ growth, model, features = null, marketed = null,
     if (!(left > 0)) return { result: { briefed: 0, outcome: 'over_ceiling', facts: fresh.length } };
     let answer;
     try {
-      answer = await model.run(task, { promptVersion: briefPromptVersion, system: [{ text: briefSystem, cache: true }], user, schema: briefSchema,
+      // The instructions are the same for every brief, and briefs are written about twenty minutes apart: under the five-minute cache
+      // every one of the 102 written in the two weeks to December 1, 2026 paid to write them to the cache and none read them, so they
+      // are kept for an hour.
+      answer = await model.run(task, { promptVersion: briefPromptVersion, system: [{ text: briefSystem, cache: '1h' }], user, schema: briefSchema,
         maxTokens: 6000, effort: 'high', tier: 'quality', timeoutMs: synthesisTimeoutMs, ceilingCents: left, describe: output => `Wrote an account brief (angle ${output.angle}).` }, { signal });
     } catch (error) {
       if (signal?.aborted || error?.transient === true) throw error;

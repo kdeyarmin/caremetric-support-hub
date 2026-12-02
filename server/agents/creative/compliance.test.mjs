@@ -33,10 +33,11 @@ describe('copy compliance', () => {
     expect(rulesOf(carebase({ primaryText: 'Keep resident records in one place for your homes.' }))).not.toContain('block:phi');
   });
 
-  it('personal_attributes: blocks on Meta, warns elsewhere, and allows talking about organizations', () => {
+  // Since December 2, 2026 (owner direction: nothing waits for the owner) it blocks everywhere: it used to warn outside Meta.
+  it('personal_attributes: blocks on every platform, and allows talking about organizations', () => {
     const copy = { headline: 'Are you struggling with your health?' };
     expect(rulesOf(intel(copy))).toContain('block:personal_attributes');
-    expect(rulesOf(checkCopy({ product: 'caremetric-intel', platform: 'linkedin', copy: { ...clean, ...copy } }))).toContain('warn:personal_attributes');
+    expect(rulesOf(checkCopy({ product: 'caremetric-intel', platform: 'linkedin', copy: { ...clean, ...copy } }))).toContain('block:personal_attributes');
     expect(rulesOf(intel({ headline: 'Tracking referrals across your branches?' }))).not.toContain('block:personal_attributes');
   });
 
@@ -141,15 +142,15 @@ describe('visual and video compliance', () => {
     expect(rulesOf(visual({ width: 1080, height: 1080, texts: [run({ color: '#BBBBBB' })] }))).toEqual(['block:contrast']);
   });
 
-  it('text_heavy: warns when text covers more than a fifth of the picture', () => {
-    expect(rulesOf(visual({ width: 1080, height: 1080, texts: [run({ area: 300_000 })] }))).toEqual(['warn:text_heavy']);
+  it('text_heavy: a note when text covers more than a fifth of the picture', () => {
+    expect(rulesOf(visual({ width: 1080, height: 1080, texts: [run({ area: 300_000 })] }))).toEqual(['note:text_heavy']);
     expect(visual({ width: 1080, height: 1080, texts: [run({ area: 100_000 })] })).toEqual([]);
   });
 
   it('text_heavy: a video is measured by its busiest picture, not the sum of every frame', () => {
     const frames = [run({ area: 150_000 }), run({ area: 150_000 }), run({ area: 150_000 })];
     expect(visual({ width: 1080, height: 1920, texts: frames, textArea: 150_000 })).toEqual([]);
-    expect(rulesOf(visual({ width: 1080, height: 1920, texts: frames, textArea: 500_000 }))).toEqual(['warn:text_heavy']);
+    expect(rulesOf(visual({ width: 1080, height: 1920, texts: frames, textArea: 500_000 }))).toEqual(['note:text_heavy']);
   });
 
   it('images: only the logo, the theme\'s brand imagery and attested screenshots', () => {
@@ -169,12 +170,12 @@ describe('visual and video compliance', () => {
 
   it('brand_deviation: says when the owner\'s logo was left out for this background', () => {
     const warned = visual({ logoMisfit: 'it has a solid #FFFFFF background of its own' });
-    expect(rulesOf(warned)).toEqual(['warn:brand_deviation']);
+    expect(rulesOf(warned)).toEqual(['note:brand_deviation']);
     expect(warned[0].message).toContain('transparent background');
   });
 
-  it('brand_deviation: warns when a kit color or font had to be replaced', () => {
-    expect(rulesOf(visual({ adjustments: ['textColor'], fonts: { substituted: true } }))).toEqual(['warn:brand_deviation']);
+  it('brand_deviation: a note when a kit color or font had to be replaced', () => {
+    expect(rulesOf(visual({ adjustments: ['textColor'], fonts: { substituted: true } }))).toEqual(['note:brand_deviation']);
   });
 
   it('captions: required on every video', () => {
@@ -183,15 +184,21 @@ describe('visual and video compliance', () => {
     expect(rulesOf(checkVideo({ burned: true, cues: 0 }))).toEqual(['block:captions']);
   });
 
-  it('platform: the specs decide hard limits and warnings', () => {
+  it('platform: the specs decide hard limits, and copy the feed cuts off is a note', () => {
     expect(checkPlatform({ placement: 'meta.feed_square', width: 1080, height: 1080, bytes: 1000, contentType: 'image/png', copy: {} })).toEqual([]);
     expect(rulesOf(checkPlatform({ placement: 'meta.feed_square', width: 1000, height: 1080, bytes: 1000, contentType: 'image/png', copy: {} }))).toEqual(['block:platform']);
     expect(rulesOf(checkText('google', { headline: 'x'.repeat(31) }))).toEqual(['block:platform']);
-    expect(rulesOf(checkText('meta', { primaryText: 'x'.repeat(130) }))).toEqual(['warn:platform']);
+    expect(rulesOf(checkText('meta', { primaryText: 'x'.repeat(130) }))).toEqual(['note:platform']);
   });
 
   it('the worst finding decides, and the badge says so', () => {
     expect(verdictOf([]).verdict).toBe('pass');
+    // A note holds nothing back: the asset passes, and the badge says it carries notes.
+    const noted = verdictOf([{ rule: 'text_heavy', level: 'note', message: 'n' }, { rule: 'platform', level: 'note', message: 'm' }]);
+    expect(noted.verdict).toBe('pass');
+    expect(badgeText(noted)).toBe('Passed every check, with 2 notes');
+    expect(verdictOf([{ rule: 'text_heavy', level: 'note', message: 'n' }, { rule: 'phi', level: 'block', message: 'b' }]).reasons.map(item => item.level)).toEqual(['block', 'note']);
+    // A warning stored before December 2, 2026 still reads as one.
     const warned = verdictOf([{ rule: 'text_heavy', level: 'warn', message: 'w' }]);
     expect(warned.verdict).toBe('warn');
     expect(badgeText(warned)).toBe('Passed with 1 warning');

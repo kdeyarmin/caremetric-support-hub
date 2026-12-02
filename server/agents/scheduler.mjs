@@ -31,7 +31,9 @@ const stepLabels = Object.freeze({
 
 export function agentScheduler({
   store, handlers = {}, actions = null, enabled = false, leaseSeconds = 600, claimLimit = 3, maxConcurrent = 10, heartbeatMs = 60_000,
-  taskTimeoutMs = 4 * 60_000, retryDelayMs = 5 * 60_000, maxRetryDelayMs = 30 * 60_000, maxPermanentAttempts = 3,
+  // Ten minutes (four until December 2, 2026): one model call may now take three minutes, or five when it asks to (the top model at
+  // high effort thinks before it writes), and a handler makes up to three in a row. The lease is renewed every minute while it works.
+  taskTimeoutMs = 10 * 60_000, retryDelayMs = 5 * 60_000, maxRetryDelayMs = 30 * 60_000, maxPermanentAttempts = 3,
   now = () => new Date(), log = line => console.warn(line), failures = null, notifier = null,
 }) {
   // Claiming is one at a time; running is not. Tasks a tick started keep running while the next ticks claim more, up to the number of

@@ -95,9 +95,10 @@ export const settingsCatalog = Object.freeze([
     label: 'Website chat', help: 'Shows the chat panel on every Help page. Conversations land in Communications.' },
   { key: 'support.ai_automation', group: 'support', kind: 'flag', input: 'toggle', default: false, env: 'HUB_AI_AUTOMATION_ENABLED', fromEnv: fromFlag,
     label: 'AI answers on new support cases', help: 'Drafts an answer for each new eligible case, asks the customer whether it fixed the problem, and follows up. Needs the Anthropic key.' },
-  { key: 'support.ai_draft_tier', group: 'support', kind: 'text', input: 'choice', default: 'draft', env: 'HUB_AI_DRAFT_TIER', fromEnv: fromText,
-    choices: [{ value: 'draft', label: 'Standard (faster, lower cost)' }, { value: 'quality', label: 'Best quality (slower, higher cost)' }], valid: value => value === 'draft' || value === 'quality',
-    label: 'AI answer quality', help: 'Which model drafts the answers on support cases.' },
+  // The default was Standard until December 2, 2026 (owner direction: the highest intelligence on everything, with Opus 5.5 as the top model).
+  { key: 'support.ai_draft_tier', group: 'support', kind: 'text', input: 'choice', default: 'quality', env: 'HUB_AI_DRAFT_TIER', fromEnv: fromText,
+    choices: [{ value: 'quality', label: 'Best quality (Claude Opus 5.5)' }, { value: 'draft', label: 'Standard (Claude Sonnet 5.5: faster, lower cost)' }], valid: value => value === 'draft' || value === 'quality',
+    label: 'AI answer quality', help: 'Which model drafts the answers on support cases. Best quality unless you choose otherwise.' },
   { key: 'support.ai_follow_up_hours', group: 'support', kind: 'number', input: 'number', default: 24, min: 1, max: 720, unit: 'hours', env: 'HUB_AI_FOLLOW_UP_DELAY_HOURS', fromEnv: fromNumber, valid: wholeNumber(1, 720),
     label: 'Follow up after', help: 'Hours to wait for the customer\'s answer before the AI checks in again (1 to 720).' },
   { key: 'support.unanswered_hours', group: 'support', kind: 'number', input: 'number', default: 8, min: 1, max: 72, unit: 'hours', env: null, valid: wholeNumber(1, 72),
@@ -129,7 +130,7 @@ export const settingsCatalog = Object.freeze([
   { key: 'sms.from_number', group: 'sms', kind: 'text', input: 'text', default: null, env: 'HUB_TWILIO_FROM_NUMBER', fromEnv: fromText, valid: matches(/^\+[1-9][0-9]{7,14}$/),
     label: 'Twilio sending number', help: 'In +1… form. Used only when no Messaging Service SID is set.' },
   { key: 'growth.send', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: 'HUB_GROWTH_SEND_ENABLED', fromEnv: fromFlag,
-    label: 'Send growth email', help: 'Master switch for sending reviewed prospecting and follow-up email. Off: messages are drafted and reviewed but never sent.' },
+    label: 'Send growth email', help: 'Master switch for the Hub\'s own prospecting and follow-up email. Off: nothing is sent, and no new prospect email or account brief is written, since it could only expire unsent. Instantly campaigns are not affected.' },
   { key: 'growth.cold_email_daily_cap', group: 'growth', kind: 'number', input: 'number', default: 10, min: 1, max: 100, unit: 'emails', env: null, valid: wholeNumber(1, 100),
     label: 'Most cold emails a day', help: 'First-contact and follow-up emails to businesses that have not replied, per Eastern day, across every product (1 to 100). Raise it in steps (25, then 50) only while bounces stay under 2% and nobody marks the email as spam. Each product\'s own daily limit on the Growth page still applies beneath it.' },
   { key: 'growth.people_per_organization', group: 'growth', kind: 'number', input: 'number', default: 3, min: 1, max: 5, unit: 'people', env: null, valid: wholeNumber(1, 5),
@@ -213,8 +214,6 @@ export const settingsCatalog = Object.freeze([
     label: 'Most account briefs a day', help: 'Per Eastern day (0 to 200). Agencies about to be emailed are briefed first. About 30 to 45 cents each.' },
   { key: 'growth.brief_cents', group: 'growth', kind: 'number', input: 'cents', default: 60, min: 20, max: 300, env: null, valid: wholeNumber(20, 300),
     label: 'Most to spend on one account brief', help: 'A ceiling for one brief\'s web research (20 to 300 cents); half of it goes to the search for dated triggers.' },
-  { key: 'growth.quality_writer', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
-    label: 'Write first emails on the top model', help: 'The first email to an Intel agency that has a brief is written on the top model, from the brief: its angle, its cited opening and one county figure for its own setting. Never the agency\'s own share, rank or ratings. Off: first emails are written as before.' },
   { key: 'growth.draft_critic', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
     label: 'Have a reader review each first email', help: 'Before a first email is kept, a second model reads it as the agency\'s owner would and scores it 1 to 5. Below 4 it is rewritten once around its weakest sentence. If it is still below 4, it waits for you even when cold email is handed over. The score is kept with the email. About a cent an email.' },
   { key: 'growth.email_one_fact', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
@@ -368,7 +367,9 @@ export const retiredVariables = Object.freeze(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKI
  * verification service checks a day") asked ZeroBounce or Bouncer about an address a business's mail server would not confirm: the Hub
  * uses no verification service (owner decision 2026-11-28), so only the mail server is asked.
  */
-export const retiredSettings = Object.freeze([Object.freeze({ key: 'growth.short_first_email', kind: 'flag' }),
+// growth.quality_writer ("Write first emails on the top model") was retired on December 2, 2026, when every email, first or not, moved
+// to the top model: there was nothing left for it to choose.
+export const retiredSettings = Object.freeze([Object.freeze({ key: 'growth.short_first_email', kind: 'flag' }), Object.freeze({ key: 'growth.quality_writer', kind: 'flag' }),
   Object.freeze({ key: 'creative.county_snapshots_per_week', kind: 'number' }),
   Object.freeze({ key: 'growth.address_service', kind: 'flag' }), Object.freeze({ key: 'growth.address_service_daily', kind: 'number' })]);
 const usable = (entry, value) => {

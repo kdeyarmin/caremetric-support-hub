@@ -2,12 +2,23 @@ import { HttpError } from './sms-auth.mjs';
 
 const apiOrigin = 'https://api.anthropic.com';
 
-// The current Claude 5.5 family, per the owner's direct-API directive. Fast is for
-// high-frequency staff actions and reply classification; draft is the default
-// writing tier; quality is the opt-in tier for drafts and automated attempts.
+// The current Claude 5.5 family, per the owner's direct-API directive. These are the support desk's own tiers (the case
+// assistant below): fast is for high-frequency staff actions and reply classification; draft is the standard writing tier;
+// quality is the tier that drafts support answers unless Settings → Customer support → "AI answer quality" says Standard.
 export const aiModels = Object.freeze({
   fast: 'claude-haiku-5-5',
   draft: 'claude-sonnet-5-5',
+  quality: 'claude-opus-5-5',
+});
+
+// The AI team's model for each of its tiers (server/agents/runtime). Owner direction, December 2, 2026: the highest intelligence
+// works on everything the team does, with Claude Opus 5.5 as the top tier. So every tier names it: research, scoring, checking
+// and reading replies as well as writing. The tier names stay (each agent has one, and a call may name one), so pointing a
+// tier at a cheaper model again is a change to one line here. A model named here must have a price in
+// server/agents/runtime/pricing.mjs, or the team refuses to call it.
+export const agentModels = Object.freeze({
+  fast: 'claude-opus-5-5',
+  draft: 'claude-opus-5-5',
   quality: 'claude-opus-5-5',
 });
 
@@ -22,6 +33,10 @@ const maxResponseCharacters = 262144;
 // max_tokens. Each call's own limit is for its answer, so room for the reasoning is added on top: without it a short limit
 // (120 tokens to classify a reply) can be spent before any answer is written, and the call would fail.
 const reasoningHeadroomTokens = 4096;
+// A reply drafted for a customer is asked for at high effort (the support desk's own default for its top tier is medium), so it gets
+// twice the room to reason and twice the time, and it must finish: a draft cut off at the limit is not a reply.
+const draftReasoningHeadroomTokens = 8192;
+const draftTimeoutMs = 90_000;
 const staffRoles = new Set(['support_agent', 'support_manager', 'platform_admin']);
 
 export class AiNotConfiguredError extends Error {
@@ -113,14 +128,14 @@ export function aiAssistance({ apiKey, fetchImpl = fetch, log = (line) => consol
     }
   }
 
-  async function request({ feature, model, system, prompt, maxTokens }, started) {
+  async function request({ feature, model, system, prompt, maxTokens, effort = null, headroom = reasoningHeadroomTokens, timeoutMs = 45000, whole = false }, started) {
     let response;
     try {
       response = await fetchImpl(`${apiOrigin}/v1/messages`, {
         method: 'POST',
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: maxTokens + reasoningHeadroomTokens, system, messages: [{ role: 'user', content: prompt }] }),
-        signal: AbortSignal.timeout(45000),
+        body: JSON.stringify({ model, max_tokens: maxTokens + headroom, system, messages: [{ role: 'user', content: prompt }], ...(effort ? { output_config: { effort } } : {}) }),
+        signal: AbortSignal.timeout(timeoutMs),
         redirect: 'error',
       });
     } catch {
@@ -142,6 +157,10 @@ export function aiAssistance({ apiKey, fetchImpl = fetch, log = (line) => consol
     if (!text.trim() || (parsed?.stop_reason !== 'end_turn' && parsed?.stop_reason !== 'max_tokens')) {
       throw providerError();
     }
+    // A summary cut off at its limit is still a summary. A reply to a customer is not: it would be posted without its last steps, the
+    // question that closes it or its signature (an automated reply was, until December 2, 2026). It is refused, and the automation
+    // tries again later like any other failed attempt.
+    if (whole && parsed.stop_reason === 'max_tokens') throw providerError({ transient: true });
     // Provenance only: feature, model and token counts. Never prompt or reply content.
     log(JSON.stringify({
       event: 'hub_ai_call',
@@ -190,6 +209,7 @@ export function aiAssistance({ apiKey, fetchImpl = fetch, log = (line) => consol
         context,
         model: tier === 'quality' ? aiModels.quality : aiModels.draft,
         maxTokens: 1100,
+        effort: 'high', headroom: draftReasoningHeadroomTokens, timeoutMs: draftTimeoutMs, whole: true,
         system: `${guardrails} Draft a support reply to the customer. Be concrete: give ordered steps they can follow, say what result to expect, and ask one clear question if information is missing. Use the guides when they are relevant and do not invent product behavior they do not describe. Write as the CareMetric support team ("we"), never claim to be a named person.${automated ? ' End by asking whether the steps fixed the problem, and sign exactly: "— CareMetric AI Assistant (automated reply)".' : ''}${attemptGuidance}`,
         prompt: `${formatThread({ subject, messages })}${guideText ? `\n\nRelevant guides:\n${guideText}` : ''}`,
       });

@@ -49,7 +49,8 @@ export function onOrAfterFirstWednesday(moment) {
   return day >= 1 + ((3 - firstWeekday + 7) % 7);
 }
 const monthKey = moment => { const { year, month } = easternDate(moment); return `${year}-${String(month).padStart(2, '0')}`; };
-const effortOf = task => (efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'medium');
+// Articles and pitches published under the company's name: high effort unless the agent's own setting says otherwise.
+const effortOf = task => (efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'high');
 // A used-up budget waits for the next Eastern day, which is when the budget starts again.
 const nextBudgetDay = (task, moment) => {
   const start = new Date(task.budget?.dayStart ?? NaN);
@@ -129,7 +130,8 @@ export function contentHandlers({ store, notifier, model = null, features = null
     let verdict = null;
     const ran = await model.run(task, {
       promptVersion, system: [{ text: systemPrompt, cache: true }, ...catalogBlocks([topic.product])], user: buildUserMessage(topic, { productName: products[topic.product].name }),
-      schema: responseSchema, maxTokens: 8000, effort: effortOf(task),
+      // A whole article is a long answer: it may take five minutes, on the top tier.
+      schema: responseSchema, maxTokens: 8000, effort: effortOf(task), tier: 'quality', timeoutMs: 300_000,
       // The run's summary names the topic and the checks, never the draft.
       describe: output => {
         verdict = checkDraft(output, { topic, promptVersion, features: featuresText(topic.product) });
@@ -176,7 +178,7 @@ export function contentHandlers({ store, notifier, model = null, features = null
     const label = monthLabel.format(due);
     const ran = await model.run(task, {
       promptVersion: outreachPromptVersion, system: [{ text: outreachSystemPrompt, cache: true }, ...catalogBlocks(marketedList)], user: outreachUserMessage(label, marketedList),
-      schema: outreachSchema, maxTokens: 6000, effort: effortOf(task),
+      schema: outreachSchema, maxTokens: 6000, effort: effortOf(task), tier: 'quality', timeoutMs: 300_000,
       describe: output => {
         summary = checkOutreach(output, { marketed: marketedList });
         return `Drafted outreach for ${month}: ${plural(summary.listings.length, 'listing')} and ${plural(summary.pitches.length, 'pitch').replace('pitchs', 'pitches')} passed the checks${summary.dropped ? `, ${summary.dropped} left out (${summary.reasons.join(', ')})` : ''}.`;

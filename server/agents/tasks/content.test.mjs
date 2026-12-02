@@ -74,8 +74,10 @@ describe('the weekly help article', () => {
     expect(store.contentState).toHaveBeenNthCalledWith(1, topics.map(topic => topic.slug));
     expect(requests).toHaveLength(1);
     // The prompt, then the product's own published catalog (content/features.mjs), each cached.
-    expect(requests[0]).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 8000, system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } },
+    // On Claude Opus 5.5, with 8,000 tokens for the article and the runtime's room for the model's reasoning on top.
+    expect(requests[0]).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 16_000, system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } },
       { type: 'text', text: featuresText('carebase'), cache_control: { type: 'ephemeral' } }] });
+    // The agent's own setting (medium in this fixture); without one an article is written at high effort.
     expect(requests[0].output_config.effort).toBe('medium');
     expect(requests[0].messages[0].content).toContain('Working title: Fire drill requirements');
     expect(requests[0].messages[0].content).toContain('An unannounced fire drill is held at least once a month (§ 2600.132(a), § 2800.132(a)).');
@@ -211,7 +213,7 @@ describe('the monthly outreach drafts', () => {
     const { handlers, notifier, requests, store } = fixture({ answer: () => completion(outreachDraft) });
     const outcome = await handlers['content.outreach'](outreach(), { now: () => tuesday });
     expect(requests).toHaveLength(1);
-    expect(requests[0].max_tokens).toBe(6000);
+    expect(requests[0].max_tokens).toBe(14_000);
     expect(notifier.send).toHaveBeenCalledTimes(1);
     const sent = notifier.send.mock.calls[0][0];
     expect(sent).toMatchObject({ severity: 'info', dedupeKey: 'content:outreach:run:t1', agentKey: 'content_marketer', taskId: 't1', subject: 'Outreach drafts for November 2026: 2 listings, 1 pitch' });

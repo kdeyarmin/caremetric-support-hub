@@ -52,8 +52,8 @@ select ok(hub.get_backend_contract() -> 'features' @> '["platform.agents.content
 select is((select array[status, autonomy, model_tier, display_name] from private.agents where key = 'content_marketer'),
   array['paused', 'propose', 'draft', 'Content Marketer'], 'The Content Marketer starts paused, in Propose, on the draft tier');
 select is((select daily_budget_cents from private.agents where key = 'content_marketer'), 150, 'It has a daily budget of $1.50');
-select is((select config from private.agents where key = 'content_marketer'), '{"effort": "medium", "auto_approve_kinds": []}'::jsonb,
-  'It approves nothing on its own and drafts at medium effort');
+select is((select config from private.agents where key = 'content_marketer'), '{"effort": "high", "auto_approve_kinds": []}'::jsonb,
+  'It approves nothing on its own and drafts at high effort (20261202120000_agent_effort.sql)');
 select ok((select char_length(role_summary) between 1 and 400 and role_summary like '%for you to approve before it is published%' from private.agents where key = 'content_marketer'),
   'Its role says that nothing is published without the owner');
 select ok((select count(*) = 1 from private.agent_schedules where agent_key = 'content_marketer' and task_kind = 'content.weekly' and cadence = 'daily'

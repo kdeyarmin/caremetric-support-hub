@@ -310,7 +310,34 @@ export const publicDataWords = /\bpublic(?:ly)?\s+(?:(?:available|published|repo
 /** `product` is the growth product slug ('caremetric-intel') or the fact sheet's key ('intel'). CareBase and the advisors are not read. */
 export const callsDataPublic = (product, words) => (product === 'caremetric-intel' || product === 'intel') && publicDataWords.test(String(words ?? ''));
 
-export function textProblems(value, { product = null, numbers = null, percents = null } = {}) {
+/**
+ * A sentence that says no is not the claim it declines. In a written answer to one person, "we do not offer a sales call", "I cannot
+ * guarantee more referrals" and "we do not have case studies yet" are the right answers to the questions prospects ask most, and each
+ * was refused as the claim it turns down (review of December 2, 2026), which left the answer to the owner. So for these three rules,
+ * and only when the caller says the text is an answer (`answer`), a match is declined only when a "no" in its own clause stands right
+ * before it, with at most four words between them and each of those a word that carries the "no" over to the claim ("cannot
+ * guarantee", "do not offer a sales call", "no need to book a demo", "do not have case studies"). "No problem, book a demo here",
+ * "we never promise results, and our customers love it" and "we do not hesitate to guarantee more referrals" are still refused. Text
+ * that is published (an article, a post, an ad) is read as before.
+ */
+const declinable = new Set(['guarantee', 'call_offer', 'testimonial']);
+const negation = /^(?:no|not|never|without|nor|neither|cannot)$|n['’]t$/;
+const carriesNo = new Set(['a', 'an', 'any', 'the', 'to', 'need', 'have', 'has', 'had', 'offer', 'offers', 'give', 'provide', 'make', 'do',
+  'does', 'did', 'can', 'could', 'will', 'would', 'should', 'ever', 'really', 'currently', 'yet', 'be', 'been', 'is', 'are', 'able', 'you',
+  'free', 'live', 'personal', 'quick', 'sales']);
+const clauseBreak = /[.?!,;:\n—–]|\bbut\b|\band\b/i;
+function affirmed(pattern, text) {
+  const all = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+  for (const match of text.matchAll(all)) {
+    const words = text.slice(Math.max(0, match.index - 100), match.index).split(clauseBreak).at(-1).toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) ?? [];
+    const at = words.findLastIndex(word => negation.test(word));
+    const declined = at >= 0 && words.length - at - 1 <= 4 && words.slice(at + 1).every(word => carriesNo.has(word));
+    if (!declined) return true;
+  }
+  return false;
+}
+
+export function textProblems(value, { product = null, numbers = null, percents = null, answer = false } = {}) {
   const text = String(value ?? '');
   const reasons = new Set();
   // Intel's product-specific rates cannot be inferred from another application's
@@ -320,7 +347,7 @@ export function textProblems(value, { product = null, numbers = null, percents =
   if (amountsIn(text).some(amount => !allowed.has(amount))) reasons.add('unlisted_price');
   if (percentsIn(text).some(percent => !sheet().percents.has(percent) && !percents?.has(percent))) reasons.add('unlisted_number');
   if (numbers && numbersIn(text).some(pair => !numbers.has(pair))) reasons.add('unlisted_number');
-  for (const [code, pattern] of claimRules) if (pattern.test(text)) reasons.add(code);
+  for (const [code, pattern] of claimRules) if (answer && declinable.has(code) ? affirmed(pattern, text) : pattern.test(text)) reasons.add(code);
   if (competitorPattern.test(text)) reasons.add('competitor_named');
   if ((product === 'carebase' || /\bcarebase\b/i.test(text)) && proveWords.test(text)) reasons.add('prove_word');
   if (forbiddenTerms.test(text)) reasons.add('vocabulary');

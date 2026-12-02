@@ -353,12 +353,13 @@ export function seoHandlers({
     const left = started + config.modelDeadlineMs - clock();
     if (left < config.modelMinimumMs) return { state: 'no_time', offered: candidates.length };
     const limit = AbortSignal.timeout(left);
-    const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'low';
+    // Titles and descriptions the public reads in search results: the top tier, at medium effort unless the agent's own setting says otherwise.
+    const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'medium';
     let result;
     try {
       result = await rewriter.run(task, {
         promptVersion: rewritePromptVersion, system: [{ text: systemPrompt, cache: true }], user: buildUserMessage(candidates), schema: responseSchema,
-        effort, maxTokens: 3000, validate: validateAnswer, describe: describeAnswer,
+        effort, tier: 'quality', maxTokens: 3000, validate: validateAnswer, describe: describeAnswer,
       }, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
     } catch (error) {
       const code = /^[a-z][a-z_]{0,59}$/.test(error?.code ?? '') ? error.code : 'ai_error';

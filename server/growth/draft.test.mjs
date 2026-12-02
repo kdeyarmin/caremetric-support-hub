@@ -1,7 +1,7 @@
 import {it,expect,vi, afterEach} from 'vitest';
 import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fixed-facts.mjs';
 afterEach(resetAppCatalogFacts);
-import {callsDataPublic,citesDataFile,criticMaxTokens,criticPromptVersion,criticRules,criticSchema,criticSystem,criticWeaknesses,draftMessage,draftProblem,growthPromptVersion,growthSystem,messageArms,namesCard,outdatedWords,problemHints,shortFormProblem,weaknessMeanings} from './draft.mjs';
+import {callsDataPublic,citesDataFile,criticFloor,criticMaxTokens,criticPromptVersion,criticRules,criticSchema,criticSystem,criticWeaknesses,draftMessage,draftProblem,foundersAgency,growthPromptVersion,growthSystem,messageArms,namesCard,outdatedWords,problemHints,shortFormProblem,weaknessMeanings} from './draft.mjs';
 import {nursingHomeAngles,offersMeeting,playbookFor,prospectKind,quietPlays,reasonNowRule,reportCloseAngle,reportTouchAngle,reviewFollowupAngle,reviewTouchAngle,shortFormLimits,touchAngle,unviewedTouchAngle,viewedTouchAngle} from './playbook.mjs';
 import {readCampaign,founderQuote} from './campaign.mjs';
 import {trialCardTerms} from '../agents/content/facts.mjs';
@@ -37,7 +37,7 @@ it('tells the writer which touch it is writing, the playbook angle for it and th
  expect(input.links.map(link=>link.url)).not.toContain('https://www.caremetricintel.com/');
  expect(request.system[0].text).toContain('CareMetric fact sheet');
  expect(request.system[0].text).toContain('sales playbook');
- expect(request.promptVersion).toBe('growth.22');
+ expect(request.promptVersion).toBe('growth.23');
  // No booking page is ever offered to the writer (no personal demos with anyone, owner decision 2026-11-09).
  expect(input.bookingUrl).toBeUndefined();
  expect(input.links.map(link=>link.url)).not.toContain(opportunity.policy.booking_url);
@@ -193,7 +193,10 @@ it('lets a message state the numbers its own product\'s catalog states, and give
   await draftMessage({opportunity:{...opportunity,product,stage:'trial',owner_agent:'account_manager'},work:customer,task:{},model});
   const system=model.run.mock.calls[0][1].system;
   expect(system,product).toHaveLength(2);
-  expect(system.every(block=>block.cache)).toBe(true);
+  // Kept for an hour: a sweep writes a few emails every fifteen minutes, so a five-minute cache was written again by almost every email.
+  expect(system.map(block=>block.cache)).toEqual(['1h','1h']);
+  // A customer email is written on the top tier at high effort, like every email.
+  expect(model.run.mock.calls[0][1]).toMatchObject({tier:'quality',effort:'high',maxTokens:2000});
   expect(system[0].text).toBe(growthSystem);
   expect(system[1].text).toMatch(heading);
   expect(system[1].text).toContain(phrase);
@@ -208,7 +211,7 @@ it('repairs a draft once, telling the writer what to fix, and reports why one wa
  const draft=await draftMessage({opportunity,work,task:{},model,onReject:code=>reasons.push(code)});
  expect(draft).toMatchObject({modelGenerated:true,body:'How do you track training hours today?'});
  const repair=model.run.mock.calls[1][1];
- expect(repair.promptVersion).toBe('growth.22-r');
+ expect(repair.promptVersion).toBe('growth.23-r');
  expect(repair.system[0].text).toBe(growthSystem);
  expect(JSON.parse(repair.user)).toMatchObject({previousDraft:{body:'A seamless way to train staff.'},fix:expect.stringMatching(/plain words/)});
  expect(reasons).toEqual([]);
@@ -239,12 +242,12 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  const draft=await draftMessage({opportunity,work,task:{},model,memo});
  const request=model.run.mock.calls[0][1];
  expect(request.system).toHaveLength(3);
- expect(request.system.every(block=>block.cache)).toBe(true);
+ expect(request.system.map(block=>block.cache)).toEqual(['1h','1h','1h']);
  expect(request.system[0].text).toBe(growthSystem);
  expect(request.system[1].text).toMatch(/^CareMetric CareBase capabilities/);
  expect(request.system[2].text).toContain('memo 3');
  expect(request.system[2].text).toContain('Too long');
- expect(request.promptVersion).toBe('growth.22-m3');
+ expect(request.promptVersion).toBe('growth.23-m3');
  expect(draft.memoVersion).toBe(3);
  // A customer's message and an unusable memo are written without it.
  model.run.mockClear();
@@ -254,7 +257,7 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  expect(customer?.memoVersion).toBeUndefined();
  model.run.mockClear();
  await draftMessage({opportunity,work,task:{},model,memo:{version:'3',memo:'x'}});
- expect(model.run.mock.calls[0][1].promptVersion).toBe('growth.22');
+ expect(model.run.mock.calls[0][1].promptVersion).toBe('growth.23');
 });
 
 it('records the applied report length without changing angle, subject or ordinary length treatments', async () => {
@@ -272,7 +275,7 @@ it('records the applied report length without changing angle, subject or ordinar
 });
 
 // The first email to a CareMetric Intel agency (owner decisions 2026-11-15 and 2026-11-17): its market report and nothing else, with the
-// trial moved to the second email. The reader's review (critic.6) reads it under that rule.
+// trial moved to the second email. The reader's review (critic.7) reads it under that rule.
 const intel={id:'oi',organization_id:'gi',product:'caremetric-intel',name:'Valley Home Health',version:1,contact_id:'c',stage:'qualified',touches:0,memory:{},
  policy:{approved_claim:'Intel shows every referral source in your county.',max_touches:3},
  evidence:[{id:'e1',source_url:'https://valleyhh.org/about',observed_at:now,claim:'Valley Home Health serves Allegheny County.',confidence:'high'}],events:[]};
@@ -295,10 +298,10 @@ const firstEmail=async(o,{offered=report,output=firstDraft,critic=false,views=fa
 };
 const wordsIn=text=>text.replace(/https?:\/\/\S+/g,' ').split(/\s+/).filter(word=>/[A-Za-z0-9]/.test(word)).length;
 
-it('bumps the writer to growth.22 and the reader to critic.6, with a weakness code from a fixed list and a scale a good email can reach',()=>{
+it('bumps the writer to growth.23 and the reader to critic.7, with a weakness code from a fixed list and a scale a good email can reach',()=>{
  expect(criticMaxTokens).toBe(4000);
- expect(growthPromptVersion).toBe('growth.22');
- expect(criticPromptVersion).toBe('critic.6');
+ expect(growthPromptVersion).toBe('growth.23');
+ expect(criticPromptVersion).toBe('critic.7');
  expect(criticWeaknesses).toEqual(['none','generic_opening','about_sender','too_long','too_many_asks','unclear_ask','wrong_problem','no_reason_now','reads_as_template']);
  expect(criticSchema.required).toEqual(['specific','relevant','clearAsk','wouldReply','weakness','weakestSentence']);
  expect(criticSchema.properties.weakness.enum).toEqual([...criticWeaknesses]);
@@ -338,17 +341,24 @@ it('gives the reader the brief\'s writer part and the writer\'s rules, keeps all
  expect(rewrite.fix).toContain('"Valley Home Health serves Allegheny County."');
  // The rewrite keeps the form: the report first and its one link.
  expect(rewrite.fix).toContain('keeping it to the opening the plan asks for and the report\'s one link');
- // A rewrite that scores lower keeps the first email and its scores.
- const worse=vi.fn(async(_task,request)=>{
+ // A rewrite that scores lower keeps the first email and its scores. A 3 goes on as the owner's hand-over says: nothing waits for the
+ // owner (December 2, 2026), where until then an email under 4 was held for them.
+ const worse=(first)=>vi.fn(async(_task,request)=>{
   if(request.promptVersion===criticPromptVersion)return {outcome:'completed',output:JSON.parse(request.user).email.subject===better.subject
    ?{specific:1,relevant:1,clearAsk:1,wouldReply:1,weakness:'too_long',weakestSentence:'x'}
-   :{specific:2,relevant:3,clearAsk:4,wouldReply:2,weakness:'no_reason_now',weakestSentence:''}};
+   :{specific:2,relevant:3,clearAsk:4,wouldReply:first,weakness:'no_reason_now',weakestSentence:''}};
   return {outcome:'completed',output:request.promptVersion.endsWith('-c')?better:draft};
  });
- const kept=await draftMessage({opportunity:o,work,task:{},model:{configured:true,run:worse},brief,critic:true});
+ expect(criticFloor).toBe(3);
+ const kept=await draftMessage({opportunity:o,work,task:{},model:{configured:true,run:worse(3)},brief,critic:true});
  expect(kept.subject).toBe(draft.subject);
- expect(kept.arms).toMatchObject({critic:'2',criticSpecific:'2',criticRelevant:'3',criticAsk:'4',weakness:'no_reason_now',hold_review:'critic'});
+ expect(kept.arms).toMatchObject({critic:'3',criticSpecific:'2',criticRelevant:'3',criticAsk:'4',weakness:'no_reason_now'});
  expect(kept.arms.rewritten).toBeUndefined();
+ expect(kept.arms.hold_review).toBeUndefined();
+ // Still under 3 after the rewrite: not kept at all, and the sweep counts why.
+ const refused=[];
+ expect(await draftMessage({opportunity:o,work,task:{},model:{configured:true,run:worse(2)},brief,critic:true,onReject:code=>refused.push(code)})).toBeNull();
+ expect(refused).toEqual(['reader_score']);
 });
 
 it('adds the trial, the sale and one allowed fact only when those settings are on, and follows the brief\'s angle', async () => {
@@ -557,6 +567,10 @@ it('gives the reader the whole email, and tells it which part the writer wrote',
  expect(nursingRead.rules.slice(0,-1)).toEqual([...criticRules]);
  expect(nursingRead.rules.at(-1)).toMatch(/^The writer wrote only this email's opening, on purpose/);
  expect(nursingRead.email.body).toContain('What CareMetric Intel does for your nursing home, every day');
+ // critic.7: the reader runs the kind of organization the email went to, so a nursing home's email is not read as a home health owner would.
+ expect(nursingRead.agency.setting).toBe('nursing home');
+ expect(criticSystem).toMatch(/Read as the person who runs your kind of organization: "agency\.setting", when set, says what it is/);
+ expect(criticSystem).not.toMatch(/^You are the owner or director of business development of a home health agency or hospice/);
  expect(nursingRead.email.body).not.toMatch(/market report|home health agenc|hospices? in your/);
  expect(nursingRead.email.body).toContain('Every nursing home in your territory, ranked by Medicare share');
 });
@@ -861,4 +875,15 @@ it('never has the founder own or run an agency of their own',()=>{
  const waiting={product:'caremetric-intel',subject:'Your market report',body:'I run a home health and hospice agency and a healthcare consulting company.'};
  expect(outdatedWords({...waiting,purpose:'marketing'})).toBe('founder_owns');
  expect(outdatedWords({...waiting,body:'I manage a home health and hospice company, and I run a healthcare consulting company.',purpose:'marketing'})).toBeNull();
+});
+
+// Workforce review, December 2, 2026: the writer's own example broke the rule its drafts are refused for, and its reader held it to a rule
+// it was never given.
+it('gives the writer a first-person example the founder check accepts, and the rule its reader holds it to',()=>{
+ expect(growthSystem).toContain('Write in the founder\'s first person ("I", "the company I manage").');
+ expect(growthSystem).not.toContain('"my agency"');
+ expect(foundersAgency.test('I manage a home health and hospice company, and the company I manage uses it every day.')).toBe(false);
+ expect(foundersAgency.test('At my agency we use it every day.')).toBe(true);
+ expect(growthSystem).toContain('In outreach, never name a physician, give an NPI or mention the Service and Spending Variation Index (SSVI).');
+ expect(criticRules).toContain('Never name a physician, give an NPI or mention the SSVI.');
 });

@@ -138,10 +138,13 @@ const intelWords = [
  */
 export const catalogGuidance = `What each product does: when a product's own published catalog follows these instructions ("CareMetric Intel features and data" or "CareMetric CareBase capabilities"), use it to be specific. Name the feature or capability that answers the reader, and say why it matters in the catalog's own terms: the decision it helps make, the work it saves, the record it keeps. Stay inside what it says: a feature with a plan or role label is not on every plan, and a module may not be in every subscription. Never present public data as confirmed referrals, a tool as making anyone compliant or survey-ready, or a readiness score as a prediction of survey results; never promise savings. Quote none of its percentages, and repeat none of its questions as claims. For Intel, never define the product by a single care setting: general descriptions must address healthcare organizations across specialties, while sector-specific examples remain relevant to their audience. Never let one feature stand for the whole product: across your work, show the range of what it does. For Intel, email campaigns are one feature on two plans, never the point of the product (the fact sheet's "How to present it"): do not lead with emailing referral sources or make email the whole subject; show it as one part of the workspace.`;
 
-/** The system-prompt blocks for these products' catalogs (cached; products without one are left out, each product once). */
-export function catalogBlocks(products = []) {
+/**
+ * The system-prompt blocks for these products' catalogs (cached; products without one are left out, each product once). `cache` is the
+ * blocks' cache: true for five minutes, or '1h' where the calls that share them start more than five minutes apart (run.mjs).
+ */
+export function catalogBlocks(products = [], cache = true) {
   const list = (Array.isArray(products) ? products : []).filter(product => typeof product === 'string');
-  return [...new Set(list.map(slugOf))].map(featuresText).filter(Boolean).map(text => ({ text, cache: true }));
+  return [...new Set(list.map(slugOf))].map(featuresText).filter(Boolean).map(text => ({ text, cache: cache === '1h' ? '1h' : true }));
 }
 
 /** Every catalog's text, for a vocabulary (the words a check treats as the products' own). */

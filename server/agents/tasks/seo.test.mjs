@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { composeSeoReport, seoHandlers } from './seo.mjs';
-import { aiModels } from '../../ai-assistance.mjs';
+import { agentModels as aiModels } from '../../ai-assistance.mjs';
 import { modelRuntime } from '../runtime/index.mjs';
 import { searchInsights } from '../seo/insights.mjs';
 import { promptVersion as rewriteVersion, responseSchema, systemPrompt } from '../seo/rewrite.mjs';
@@ -411,8 +411,8 @@ describe('the weekly task with Search Console and suggestions', () => {
     expect(harness.store.finishRun.mock.calls.at(-1)[3]).toMatch(/1 suggested title for 2 pages\.$/);
   });
 
-  it('uses the agent\'s effort when it is a known one, and low otherwise', async () => {
-    for (const [config, effort] of [[{ effort: 'high' }, 'high'], [{ effort: 'extreme' }, 'low'], [undefined, 'low']]) {
+  it('uses the agent\'s effort when it is a known one, and medium otherwise', async () => {
+    for (const [config, effort] of [[{ effort: 'high' }, 'high'], [{ effort: 'extreme' }, 'medium'], [undefined, 'medium']]) {
       const model = fakeModel(completed());
       await team({ model }).run(task({ agent: { config } }));
       expect(model.run.mock.calls[0][1].effort, String(config?.effort)).toBe(effort);

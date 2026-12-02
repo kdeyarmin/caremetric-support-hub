@@ -168,7 +168,7 @@ export function liveEvaluationHandlers({ growth, model, notifier = null, feature
   if (!growth || !hasGrowthReach(features) || typeof growth.store?.liveEvalState !== 'function' || typeof growth.store?.liveEvalRecord !== 'function'
     || typeof growth.store?.evaluate !== 'function') return {};
 
-  async function writeCase(item, task, { signal, memo, quality, releases }) {
+  async function writeCase(item, task, { signal, memo, releases }) {
     let exhausted = false;
     // The real model, watched for a day's budget running out (the draft then comes back empty and would read as a failed check).
     const watched = { configured: true, run: async (...args) => {
@@ -179,7 +179,8 @@ export function liveEvaluationHandlers({ growth, model, notifier = null, feature
     const problems = [];
     const draft = await draftMessage({ opportunity: item.opportunity, work: { kind: 'outreach', key: 'outreach:0', action: 'Offer one relevant next step based on verified product fit.',
       success: 'A qualified reply, trial or explicit disposition is recorded.' }, task, model: watched, signal, memo, report: item.report,
-      brief: item.briefPart, quality: Boolean(item.briefPart) && quality, critic: true, releases, onReject: code => problems.push(code) });
+      // floor 0: an email under the sending floor (draft.mjs `criticFloor`) is still read and scored here, since this measures the writer.
+      brief: item.briefPart, critic: true, releases, floor: 0, onReject: code => problems.push(code) });
     return { exhausted, grade: gradeCase(item, draft, problems) };
   }
 
@@ -201,7 +202,6 @@ export function liveEvaluationHandlers({ growth, model, notifier = null, feature
     const cases = liveEvaluationCases(moment, policy);
     const memo = live(growth.learning?.enabled) === true && typeof growth.store.learningActive === 'function'
       ? await growth.store.learningActive(product).catch(() => null) : null;
-    const quality = live(growth.briefs?.qualityWriter) === true;
     // The CMS releases the sweep would name, from the same feed (none when the feed is off or does not answer).
     const releases = await recentReleases(growth.roster?.feed, { signal });
     const started = clock();
@@ -216,7 +216,7 @@ export function liveEvaluationHandlers({ growth, model, notifier = null, feature
       for (let at = 0; at < pending.length && !exhausted && !retry; at += liveConcurrency) {
         if (clock() - started > liveStartBudgetMs) break;
         const batch = pending.slice(at, at + liveConcurrency);
-        const outcomes = await Promise.all(batch.map(item => writeCase(item, task, { signal: caseSignal, memo, quality, releases }).then(outcome => ({ item, outcome }), error => ({ item, error }))));
+        const outcomes = await Promise.all(batch.map(item => writeCase(item, task, { signal: caseSignal, memo, releases }).then(outcome => ({ item, outcome }), error => ({ item, error }))));
         signal?.throwIfAborted();
         for (const { item, outcome, error } of outcomes) {
           if (error) {

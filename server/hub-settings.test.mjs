@@ -28,7 +28,7 @@ describe('the settings catalog', () => {
     const rows = [...migration.matchAll(/\('([a-z_]+\.[a-z_]+)', '(flag|text|number|list)'\)/g)].map(match => [match[1], match[2]]);
     // A retired setting keeps its row (the release gates still check for it) and leaves the catalog, so no page shows it.
     expect([...settingsCatalog, ...retiredSettings].map(item => [item.key, item.kind]).sort()).toEqual(rows.sort());
-    expect(retiredSettings.map(item => item.key)).toEqual(['growth.short_first_email', 'creative.county_snapshots_per_week', 'growth.address_service',
+    expect(retiredSettings.map(item => item.key)).toEqual(['growth.short_first_email', 'growth.quality_writer', 'creative.county_snapshots_per_week', 'growth.address_service',
       'growth.address_service_daily']);
     for (const retired of retiredSettings) expect(settingsCatalog.some(item => item.key === retired.key), retired.key).toBe(false);
     // The release gate refuses a database without the first release's 32 rows.
@@ -240,7 +240,8 @@ describe('settings in the database', () => {
     expect(all).toHaveLength(settingsCatalog.length);
     expect(all.find(item => item.key === 'support.chat')).toMatchObject({ value: true, effective: true, source: 'copied', variable: 'HUB_CHAT_ENABLED', variableSet: true, input: 'toggle' });
     expect(all.find(item => item.key === 'agents.owner_email')).toMatchObject({ value: 'owner@caremetric.test', source: 'hub', variableSet: false });
-    expect(all.find(item => item.key === 'support.ai_draft_tier')).toMatchObject({ value: null, effective: 'draft', source: 'default', changedAt: null, choices: expect.any(Array) });
+    // Support answers are drafted on the top model unless the owner chooses Standard (the default was Standard until December 2, 2026).
+    expect(all.find(item => item.key === 'support.ai_draft_tier')).toMatchObject({ value: null, effective: 'quality', source: 'default', changedAt: null, choices: expect.any(Array) });
   });
 
   it('delivers the full server catalog and database-sized lists to the browser, including paid ads', async () => {

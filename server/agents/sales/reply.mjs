@@ -78,12 +78,13 @@ export function salesReplyHandler({ store, notifier = null, drafting: draftingOp
     // The published guides that match the question, as manuals the prospect can read on their own (public ones only).
     let guides = [];
     try { guides = guideLinks(await drafting.guides?.top?.(text, { productSlug: payload.product }) ?? []); } catch { guides = []; }
-    const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'medium';
+    // An answer a prospect reads: the top tier, at high effort unless the agent's own setting says otherwise.
+    const effort = efforts.has(task.agent?.config?.effort) ? task.agent.config.effort : 'high';
     const account = await accountFor(payload);
     let result;
     try {
       result = await drafting.model.run(task, {
-        promptVersion: salesPromptVersion, system: [{ text: systemPrompt, cache: true }, ...catalogBlocks([payload.product])], schema: responseSchema, effort, maxTokens: 3000,
+        promptVersion: salesPromptVersion, system: [{ text: systemPrompt, cache: true }, ...catalogBlocks([payload.product])], schema: responseSchema, effort, tier: 'quality', maxTokens: 3000,
         user: buildUserMessage({
           product: products[payload.product], channel: snapshot.channel, stage: payload.opportunity?.stage ?? null, contacted: payload.opportunity?.contacted === true,
           firstMessage: (snapshot.outboundCount ?? 0) === 0, words: wordLimits[route], links, guides, text, history, account,

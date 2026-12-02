@@ -69,8 +69,13 @@ export const assessRetryMs=6*3_600_000;
 // How long a first email to an Intel agency waits for its account brief, from its last assessment, while briefs are on.
 export const briefWaitMs=24*3_600_000;
 // A sweep or a discovery run stops starting new model calls, searches and website reads this long after it began, and leaves the
-// rest for the next run, so it always ends inside the scheduler's four minutes.
-export const workBudgetMs=150_000;
+// rest for the next run, so it always ends inside the scheduler's ten minutes (two and a half minutes of four until December 2, 2026:
+// every email is now written on the top tier at high effort, which takes longer, and a sweep should still clear its queue).
+export const workBudgetMs=300_000;
+// A first email written from an account brief is the long one: its draft, its reader, and when the reader asks, a rewrite and a second
+// read. A sweep starts at most this many, none later than this long after it began, so it still ends inside the scheduler's limit.
+export const briefedDraftsPerSweep=3;
+export const briefedStartMs=180_000;
 // The database takes at most ten discovered rows in one call (private.growth_discover).
 const discoverBatch=10;
 const batches=(rows,size)=>Array.from({length:Math.ceil(rows.length/size)},(_,index)=>rows.slice(index*size,(index+1)*size));
@@ -168,14 +173,14 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
    * each person again. Only counts are returned: never an address.
    */
   async function prepareColleagues(task,marketedList,{signal}) {
-    const counts={proposed:0,skipped:0};
+    const counts={proposed:0,skipped:0,waiting:0};
     for(const item of await growth.store.colleagueCandidates(colleagueLimit)) {
       signal?.throwIfAborted();
       if(!markets(marketedList,item.product)){counts.skipped++;continue;}
       let saved;
       try {saved=await growth.store.colleagueDraft(item.primaryId,item.contactId,growth.hash(growth.unsubscribeToken(colleagueUnsubscribeKey(item.workId,item.contactId))));}
       catch(error) {if(error?.code!=='22023'&&error?.code!=='40001')throw error; counts.skipped++; continue;}
-      if(saved?.id&&saved.status==='draft'&&!saved.actionId){await growth.store.propose(task.id,saved.id);counts.proposed++;}
+      if(saved?.id&&saved.status==='draft'&&!saved.actionId){if((await growth.store.propose(task.id,saved.id))?.status==='proposed')counts.waiting++;counts.proposed++;}
       else counts.skipped++;
     }
     return counts;
@@ -184,13 +189,13 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
   async function sweep(task,{signal,now=()=>new Date()}={}) {
     await growth.store.maintenance?.();
     const started=clock(),spent=()=>clock()-started>=workBudgetMs;
-    const owner=task.kind==='growth.success'?'account_manager':'marketing_manager'; let inspected=0,planned=0,drafted=0,offset=0,total=1,assessed=0,undrafted=0,reengaged=0,unreviewed=0,heldReview=0;
+    const owner=task.kind==='growth.success'?'account_manager':'marketing_manager'; let inspected=0,planned=0,drafted=0,offset=0,total=1,assessed=0,undrafted=0,reengaged=0,unreviewed=0,waiting=0;
     // Why drafts were not kept, by check (draft.mjs codes), so the run shows which rule throws good openings away.
     const rejected={};
     // First emails not drafted yet because they wait (an address not yet checked, the bounce guard, a brief), by reason.
     const held={};
-    // First emails written on the quality tier this sweep: one at most, started early, so the sweep ends inside the scheduler's limit.
-    let topDrafts=0;
+    // First emails written from a brief this sweep: a few at most, started early, so the sweep ends inside the scheduler's limit.
+    let briefedDrafts=0;
     // Each product's active memo, read once a sweep.
     const memos=new Map();
     const memoFor=async product=>{
@@ -237,6 +242,10 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           // withdrawn message (the owner took the hand-over back), or a change of the opportunity, contact or policy, opens the work
           // again. A database that does not report these fields yet keeps the old behaviour.
           if(unchangedSinceCancelled(existing,o))continue;
+          // While "Send growth email" is off (Settings → Customer growth), a prospect's email could only wait unsent, expire after a week
+          // and be written again: none is written (owner direction, December 2, 2026: nobody reviews drafts that cannot be sent). The
+          // work stays planned, and the first sweep after sending is turned on writes it.
+          if(owner==='marketing_manager'&&growth.enabled===false){held.sending_off=(held.sending_off??0)+1;continue;}
           // Out of time: the work is planned, and the next sweep writes its message.
           if(spent())continue;
           // A draft the model could not give, or that failed its checks, under exactly this opportunity, contact and policy: not paid
@@ -250,24 +259,23 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
             if(hold){held[hold]=(held[hold]??0)+1;continue;}
           }
           // The agency's account brief, for its first cold email: while briefs are on, that email waits up to a day for one.
-          let brief=null,quality=false;
+          let brief=null;
           const critic=briefing&&live(growth.briefs?.critic)===true;
           if(briefing&&work.kind==='outreach'&&o.product==='caremetric-intel'&&Number(o.touches??0)===0&&!o.memory?.reengagedAt&&!o.memory?.lead) {
             brief=await growth.store.briefWriter(o.id);
             if(!brief&&live(growth.briefs?.enabled)===true&&now().getTime()-Date.parse(o.assessed_at??0)<briefWaitMs){held.brief_pending=(held.brief_pending??0)+1;continue;}
-            quality=Boolean(brief)&&live(growth.briefs?.qualityWriter)===true;
-            if(quality&&(topDrafts>=1||clock()-started>45_000)){held.top_model_later=(held.top_model_later??0)+1;continue;}
+            if(brief&&(briefedDrafts>=briefedDraftsPerSweep||clock()-started>briefedStartMs)){held.top_model_later=(held.top_model_later??0)+1;continue;}
           }
           const memo=work.kind==='outreach'?await memoFor(o.product):null;
           // The agency's own report, only once Intel has opened it (report-link.mjs checkedLinkFor); otherwise the free county report page.
           const report=work.kind==='outreach'&&growth.reports?(growth.reports.checkedLinkFor?await growth.reports.checkedLinkFor(o,{signal}):growth.reports.linkFor?.(o))??null:null;
-          if(quality)topDrafts++;
+          if(brief)briefedDrafts++;
           const views=viewing&&live(growth.views?.enabled)===true;
           // A first email to an Intel agency may name a new CMS release as its reason to answer now (reason-now.mjs): read from Intel's
           // feed at most every six hours, and none when the feed is off or does not answer.
           const releases=work.kind==='outreach'&&o.product==='caremetric-intel'&&Number(o.touches??0)===0&&!o.memory?.reengagedAt&&!o.memory?.lead
             ?await recentReleases(growth.roster?.feed,{signal}):[];
-          const draft=await oneAnswer(()=>draftMessage({opportunity:o,work,task,model,signal,memo,report,brief,quality,critic,views,releases,
+          const draft=await oneAnswer(()=>draftMessage({opportunity:o,work,task,model,signal,memo,report,brief,critic,views,releases,
             offers:{oneFact:live(growth.offers?.oneFact)===true,oneOffer:live(growth.offers?.oneOffer)===true,bookingUrl:live(growth.offers?.bookingUrl)??null},
             onReject:code=>{rejected[code]=(rejected[code]??0)+1;}}),signal);
           if(!draft){if(model?.configured){unanswered.set(wanted,clock());undrafted++;}continue;}
@@ -283,8 +291,8 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
             if(error?.code==='40001')continue;
             throw error;
           }
-          if(saved.status==='draft')await growth.store.propose(task.id,saved.id);drafted++;
-          if(message.arms?.hold_review==='critic')heldReview++;
+          if(saved.status==='draft'&&(await growth.store.propose(task.id,saved.id))?.status==='proposed')waiting++;
+          drafted++;
           // A review that cannot be recorded never holds the email: it is counted, and the email goes on as proposed.
           if(review&&diagnosing&&saved?.id) {
             try {await growth.store.reviewRecord(saved.id,review);}
@@ -297,7 +305,7 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     // Customer growth → Follow up when a prospect who replied goes quiet; private.growth_quiet_candidates), drafted, checked, claimed and
     // opted out of like every growth email. A customer email (purpose 'success'), so it is the Sales follow-ups step's to hand over.
     let quietFollowups=0;
-    if(quieting&&prospecting&&growth.signingReady&&live(growth.priority?.quietFollowup)===true&&!spent()) {
+    if(quieting&&prospecting&&growth.signingReady&&growth.enabled!==false&&live(growth.priority?.quietFollowup)===true&&!spent()) {
       for(const item of await growth.store.quietCandidates(quietLimit)) {
         signal?.throwIfAborted(); if(spent())break;
         const o=read.get(item.opportunityId);
@@ -318,12 +326,13 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           if(error?.code==='40001')continue;
           throw error;
         }
-        if(saved?.status==='draft'){await growth.store.propose(task.id,saved.id);quietFollowups++;}
+        if(saved?.status==='draft'){if((await growth.store.propose(task.id,saved.id))?.status==='proposed')waiting++;quietFollowups++;}
       }
     }
     // The touches sent since the last sweep go to the organization's other decision-makers too.
     let colleagueEmails=0;
-    if(prospecting&&colleagues&&growth.signingReady&&!spent())colleagueEmails=(await prepareColleagues(task,marketedList,{signal})).proposed;
+    // Not while "Send growth email" is off: a copy could only wait unsent, like the touch it copies (December 2, 2026).
+    if(prospecting&&colleagues&&growth.signingReady&&growth.enabled!==false&&!spent()){const copied=await prepareColleagues(task,marketedList,{signal});colleagueEmails=copied.proposed;waiting+=copied.waiting;}
     // A few more discovered businesses' websites are read on every sweep, so a day's discoveries all get a contact search and a home
     // page summary the same day. No search provider is called here: only the business's own site is read.
     let contacts=null;
@@ -332,8 +341,9 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     // 2026-11-17: this notice came eleven times in a week, at midnight, with "312 follow-up tasks reviewed; 0 message drafts prepared").
     const written=drafted+quietFollowups+colleagueEmails;
     const count=(n,one,many)=>`${n} ${n===1?one:many}`;
-    if(written && notifier)await notifier.send({severity:'info',subject:owner==='account_manager'?'Customer emails are ready on Growth':'Prospect emails are ready on Growth',
-      body:`${count(drafted+quietFollowups,'email','emails')} written${colleagueEmails?`, and ${count(colleagueEmails,'copy','copies')} for other people at the same organizations`:''}. Open Growth to approve ${written===1?'it':'them'}, unless you handed that kind of email over on the AI team page.${heldReview?` ${count(heldReview,'email','emails')} scored under 4 after a rewrite, so ${heldReview===1?'it waits':'they wait'} for you even when cold email is handed over.`:''}`,
+    // The owner hears only of emails that wait for them: one handed over goes on its own and needs nothing from them (December 2, 2026).
+    if(waiting && notifier)await notifier.send({severity:'info',subject:owner==='account_manager'?'Customer emails are waiting on Growth':'Prospect emails are waiting on Growth',
+      body:`${count(waiting,'email waits','emails wait')} for your approval on Growth, of ${count(written,'email','emails')} written. Each kind of email you hand over on the AI team page goes on its own.`,
       dedupeKey:`growth:${owner}:${growthDay(now())}`,agentKey:owner,taskId:task.id,attention:'decision'});
     return {result:{inspected,planned,drafted,...(undrafted?{undrafted}:{}),...(Object.keys(rejected).length?{rejected}:{}),...(Object.keys(held).length?{held}:{}),...(reengaged?{reengaged}:{}),...(unreviewed?{unreviewed}:{}),...(colleagueEmails?{colleagues:colleagueEmails}:{}),...(quietFollowups?{quietFollowups}:{}),...(contacts?.searched?{contacts}:{})}};
   }

@@ -397,7 +397,7 @@ The playbook keeps the vendor detail and figures for people, not for prompts.
 
 **Why now** (market context; check any rule, model or date on cms.gov before you state it):
 
-- CMS froze new home health and hospice Medicare enrollments nationwide in May, so most agencies grow by winning referral sources in the markets they already serve. Check cms.gov or the Federal Register for the freeze's current status before you mention it.
+- CMS froze new home health and hospice Medicare enrollments nationwide in May and extended the freeze in November. No new agency can enroll, and an agency that is already enrolled may again add a branch or a practice location, so agencies grow by winning referral sources in the markets they serve and by choosing well where to open next. If you mention the freeze, say that CMS extended it in November, never say when it ends (CMS can extend it again or lift it early), and never tell a reader what it allows their own agency to do.
 - Hospitals in CMS's TEAM model answer for what happens to patients after discharge, so they look for post-acute partners who answer referrals quickly and can show their CMS quality scores.
 - CMS now publishes a Service and Spending Variation Index for each hospice. It is an outlier index, not a quality rating, and is always described that way.
 - Field marketers now expect software to help them prepare for visits and write up notes. Say in plain words what Intel's AI does for the marketer, and that a person checks every draft.
@@ -581,6 +581,54 @@ and the currency and tax basis in [the pricing review](PRICING_RESEARCH_AND_FOUN
 Use the current Intel catalog and this sheet's reviewed terms over older onboarding-fee examples in that historical pricing review.
 The evaluation and rollout suggestions are planning guidance; they do not add contractual commitments or new approved marketing claims.
 
+## The reader's world
+
+**Added 2026-12-02** by the AI workforce review ([AI_WORKFORCE_REVIEW_2026-12-02.md](AI_WORKFORCE_REVIEW_2026-12-02.md)), and approved by the owner the same
+day. It is not part of what the owner confirmed on 2026-11-08. Everything above this section is about CareMetric. This section is about the people
+the team writes to: how patients and residents reach each kind of provider, who the reader is in each role, and what shapes their
+year. Every writer on the AI team reads it at the end of the fact sheet (`server/agents/content/market.mjs`, included by
+`factSheetText()`), so an email, a post, an ad, an article and a written answer can each speak to the reader's own work.
+
+It is background for choosing what to say, never something to state. It holds no number, date or price (the checks would let a
+writer quote any figure written here), no claim, no competitor's name and no billing, legal or compliance advice;
+`server/agents/content/market.test.mjs` holds it to that and keeps this copy and the code together. To change it, edit
+`market.mjs` and this section in the same pull request.
+
+**How the team may use it:** This part is about the industry, not about CareMetric and not about any one reader. Use it to choose the problem, the feature and the words that fit the reader's role and care setting, and to ask a question they would recognize from their own week. Never state any of it as a fact about the reader's own organization. Never explain Medicare payment, a regulation or a quality program to a provider, who knows it better than we do, and give no billing, legal or compliance advice. It adds no claim, number or date you may state: those still come from the fact sheet above, the product's catalog and the request's own sources, and from nowhere else.
+
+**How patients and residents reach each kind of provider**
+
+- Home health agencies: a physician or another allowed practitioner orders and certifies the care, so patients arrive through hospital case managers and discharge planners, physician practices, and nursing and rehabilitation facilities at discharge, and from assisted living and personal care homes. The patient chooses the agency and the hospital offers a list, so an agency grows by being known and trusted by the people who work from that list and by the physicians who certify. How fast an agency answers a referral and starts care is a common reason a source keeps sending or stops.
+- Hospices: referrals come from hospitals, physician practices (primary care, oncology, cardiology, pulmonology, hospitalists and palliative care teams), nursing homes, assisted living and personal care homes, home health agencies and families. Patients are often referred late in an illness, and a hospice works to be called earlier. The relationships are with physicians, discharge planners, and the administrators and directors of nursing of facilities.
+- Nursing homes and skilled nursing facilities: short-stay patients come mostly from hospital discharges, and long-stay residents through families, physicians and other facilities. Many hospitals and health plans keep a short list of the facilities they prefer and watch readmissions and published quality ratings. The admissions director and a clinical liaison work with the hospital's case managers, and a fast answer on a referral often decides where the patient goes.
+- Assisted living, personal care homes and memory care: the resident and the family choose, often an adult son or daughter. Inquiries come from families, hospital and rehabilitation discharge planners, physicians, home health and hospice staff, senior placement advisors and the community around the home. The community is judged on occupancy and move-ins.
+- Every other setting (a hospital, a physician practice, a medical equipment supplier, a rehabilitation or long-term care hospital) has its own path. When you are not sure, ask how new patients reach them today rather than assume.
+
+**Who the reader is, and what they are judged on**
+
+- Owner, administrator or executive director: census or occupancy, growth without adding staff, where a small marketing team spends its time, what the marketing program costs, and what competitors are doing. They are short on time and want to see that the work led to admissions. A question they recognize: do they know which competitors are winning referrals in their counties?
+- Director of business development, or of sales and marketing: the territory plan, which accounts each marketer owns, goals and coverage, coaching, expense approval and the report they bring to leadership. A question they recognize: how do they decide which physicians and facilities their marketers call on this month?
+- Marketer, community liaison, account executive or clinical liaison: the day's visit list and route, a reason for each stop, knowing a source before walking in, writing the visit up quickly from a phone, and follow-ups that do not slip. They are judged on the referrals and admissions that come from their accounts. A question they recognize: how long does it take to write up a day of visits?
+- Admissions director (nursing homes, assisted living and personal care homes): answering referrals and inquiries fast, open beds, the hospital relationships that fill the building, and turning inquiries into move-ins. A question they recognize: which hospitals and discharge planners send them the most, and which have gone quiet?
+- Growth or strategy lead: which counties and service lines deserve more of the team's time next year, and where a new location would find demand. A question they recognize: which counties deserve more of the team's time next year?
+- Clinical leaders (a director of nursing, a clinical director): rarely the buyer of marketing software. They care that referrals are appropriate and that the team can staff them. If one answers, be useful, and ask who leads outreach.
+
+Their words: referral sources, referrals, admissions, census, start of care, discharge planner, case manager, liaison, account, territory, payer mix, occupancy, move-ins, length of stay. Use them as they do, and prefer them to marketing words.
+
+**What shapes their year** (context for timing and relevance, never something to explain to them)
+
+- Medicare sets each setting's payment rates once a year in a final rule: home health for the calendar year, hospice and nursing homes for the fiscal year that begins in October. Leaders look again at budgets and census goals when a rule comes out.
+- Medicare publishes quality ratings for home health agencies, hospices and nursing homes on Care Compare, where families and referral sources can see them. Part of what Medicare pays home health agencies and nursing homes depends on quality measures.
+- A large share of Medicare patients are in Medicare Advantage plans, which authorize care and contract with the providers they choose. Medicare fee-for-service data does not show those patients, which is why a figure always says which population it covers.
+- Staffing limits what a provider can accept, and turning a referral away costs a relationship. So the goal is rarely just more referrals: it is the right referrals, from sources worth the visits.
+- Many organizations plan the coming year between November and January. A new marketer or liaison, a new director of business development, a new location or service line, a slow quarter, a lost referral source or a change of ownership are the moments a team rethinks where it calls.
+
+**How to use the reader's role**
+
+- When the request says who the reader is (a role or a title), write to that role's concerns. When it does not, write to the owner or administrator.
+- One reader, one problem they would recognize, and the one feature from the catalog that answers it, in their words.
+- Never make up the reader's own numbers, sources or results. Ask.
+
 ## Claims
 
 **We may say** (confirmed 2026-11-08):
@@ -693,6 +741,16 @@ Confirmed by the owner on 2026-11-08 from the review copy of this sheet.
   trial. Add a card in Billing before the trial ends to keep your plan; it then bills automatically after the trial unless you cancel.
   Without a card, the trial simply ends." and "No credit card needed to start." The team may say the short form unasked; saying a card is
   required to start is refused; the end-of-trial terms are stated when asked.
+- [ ] 2026-12-02: the enrollment freeze line under "Why now". CMS's freeze on new home health and hospice Medicare enrollments began on
+  May 13, 2026, and CMS extended it from November 12, 2026 (Federal Register, November 16, 2026) for six more months, to about mid-May
+  2027; the notices give no end date, and CMS can extend it again or lift it early. Agencies already enrolled may again add a branch
+  (home health) or a practice location (hospice); new enrollments and some ownership changes stay blocked. The line used to tell the
+  writer to check the freeze's status first, which a writer with no way to look anything up cannot do. It now says what changed, in
+  words only, and tells the writer never to say when the freeze ends. Check it again in May 2027. Tick this box when you approve the
+  pull request that changes it.
+- [x] 2026-12-02: [The reader's world](#the-readers-world), background about the people the team writes to: how patients and residents
+  reach each kind of provider, who the reader is by role and what they are judged on, and what shapes their year. The owner approved it
+  on 2026-12-02. It stays the owner's to correct: change `market.mjs` and that section together.
 - [ ] 2026-11-16: CareBase's home-page figures (12–16 hrs of annual training tracked per direct care worker, by facility type;
   Ch. 2600 + 2800 linked to supporting records; 60+ survey-ready form templates; 1 record with access by role), read into the CareBase
   catalog the AI team writes from and listed under "CareBase by the numbers". Tick this box when you approve the pull request that adds them.

@@ -121,11 +121,13 @@ describe('the work', () => {
     expect(new Set(focuses).size).toBe(4);
   });
 
-  it('drafts a brief: concept on the quality tier, variants on the draft tier, every word checked, a failing variant blocked', async () => {
+  it('drafts a brief: concept and variants on the quality tier, every word checked, a failing variant blocked', async () => {
     const model = modelOf();
     const { store, handlers, task: make } = harness({ model });
     const done = await handlers['creative.request'](make('creative.request', { payload: { briefId } }), { now });
-    expect(model.run.mock.calls.map(([, request]) => request.tier)).toEqual(['quality', 'draft']);
+    // The variants are four of the five ads the owner sees, so they are written on the top tier like the concept, at high effort.
+    expect(model.run.mock.calls.map(([, request]) => request.tier)).toEqual(['quality', 'quality']);
+    expect(model.run.mock.calls.map(([, request]) => request.effort)).toEqual(['high', 'high']);
     expect(done.result).toMatchObject({ briefId, variants: 4 });
     const rows = store.creativeDraftsSave.mock.calls[0][2];
     expect(rows.map(row => row.hookType)).toEqual(['proof', 'problem', 'curiosity', 'offer']);
@@ -215,7 +217,8 @@ describe('the work', () => {
     expect(plain.result.requeued).toBeUndefined();
   });
 
-  it('has a model look at each finished image while the review is on: a visible defect blocks it, a weak one warns, an unreviewed one warns', async () => {
+  // Since December 2, 2026 (owner direction: nothing waits for the owner) a weak or unreviewed image is not used: both used to warn.
+  it('has a model look at each finished image while the review is on: a visible defect, a weak score or no look at all blocks it', async () => {
     const asset = { id: assetId, product: 'caremetric-intel', platform: 'meta', placement: 'meta.feed_square', kind: 'static', layout: 'checklist', width: 1080, height: 1080,
       variantLabel: 'A', hookType: 'proof', ...copyOf('proof'), overlay: copyOf('proof').overlay, offerCode: null, brandKit: fullKit, landingUrl: 'https://www.caremetricintel.com/?utm_content=x' };
     const review = output => ({ configured: true, run: vi.fn(async () => (output instanceof Error ? Promise.reject(output) : { outcome: 'completed', output })) });
@@ -235,18 +238,26 @@ describe('the work', () => {
     expect(cut.store.proposeAction).not.toHaveBeenCalled();
 
     const weak = await go(review({ ...ok, score: 2 }));
-    expect(weak.finish[1]).toBe('ready');
-    expect(weak.finish[4]).toMatchObject({ verdict: 'warn', review: { score: 2 } });
-    expect(weak.store.proposeAction.mock.calls[0][0].kind).toBe('creative.asset_review');
+    expect(weak.finish[1]).toBe('blocked');
+    expect(weak.finish[4]).toMatchObject({ verdict: 'block', review: { score: 2 } });
+    expect(weak.store.proposeAction).not.toHaveBeenCalled();
 
     const failed = await go(review(Object.assign(new Error('x'), { code: 'ai_unavailable', transient: true })));
+    expect(failed.finish[1]).toBe('blocked');
     expect(failed.finish[4].reasons.map(item => item.rule)).toContain('vision_unreviewed');
-    expect(failed.store.proposeAction.mock.calls[0][0].kind).toBe('creative.asset_review');
+    expect(failed.store.proposeAction).not.toHaveBeenCalled();
 
-    // On with no model to look: shown with a warning, never passed unseen (a pass could be approved on its own).
+    // On with no model to look: never passed unseen (a pass is approved on its own), and nobody else looks, so it is not used.
     const unconfigured = await go({ configured: false, run: vi.fn() });
-    expect(unconfigured.finish[4]).toMatchObject({ verdict: 'warn', review: { skipped: 'model_not_configured' } });
-    expect(unconfigured.store.proposeAction.mock.calls[0][0].kind).toBe('creative.asset_review');
+    expect(unconfigured.finish[4]).toMatchObject({ verdict: 'block', review: { skipped: 'model_not_configured' } });
+    expect(unconfigured.store.proposeAction).not.toHaveBeenCalled();
+
+    // A soft defect on small print is a note: the image passes and goes as approved creative.
+    const noted = await go(review({ ...ok, defects: [{ kind: 'text_unreadable', element: 'source', where: 'the footnote' }] }));
+    expect(noted.finish[1]).toBe('ready');
+    expect(noted.finish[4]).toMatchObject({ verdict: 'pass' });
+    expect(noted.finish[4].reasons.map(item => `${item.level}:${item.rule}`)).toEqual(['note:vision_note']);
+    expect(noted.store.proposeAction.mock.calls[0][0].kind).toBe('creative.asset');
 
     const model = review(ok);
     const off = await go(model, false);
@@ -458,5 +469,28 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
       { assetId: briefId, product: 'carebase', placement: 'meta.story', headline: 'x', expiresAt: '2026-11-11T02:00:00Z' }]);
     expect((await h.handlers['creative.plan'](h.task('creative.plan'), { now })).result).toEqual({ skipped: 'model_not_configured', expiring: 2 });
     expect(h.notifier.send.mock.calls[0][0].subject).toBe('2 images with a warning expire soon');
+  });
+});
+
+// Owner direction, December 2, 2026: "I don't want to approve anything."
+describe('creative that never waits for the owner', () => {
+  const stored = (id, compliance) => ({ id, product: 'caremetric-intel', platform: 'meta', placement: 'meta.feed_square', kind: 'static', layout: 'headline', width: 1080, height: 1080,
+    variantLabel: 'A', hookType: 'proof', ...copyOf('proof'), landingUrl: 'https://www.caremetricintel.com/', compliance });
+
+  it('proposes a stored asset with the verdict the database will check, and tells the owner only of work that waits', async () => {
+    const h = harness({ autonomy: 'act' });
+    h.store.creativeReady.mockResolvedValueOnce([stored('11111111-1111-4111-8111-111111111111', { verdict: 'pass', reasons: [{ rule: 'text_heavy', level: 'note', message: 'n' }] })]);
+    h.store.proposeAction.mockResolvedValue({ id: 'auto', status: 'auto_approved', created: true });
+    const done = await h.handlers['creative.render'](h.task('creative.render'), { now });
+    expect(done.result).toMatchObject({ proposed: 1 });
+    // private.creative_handoff hands over a creative.asset only when the stored verdict passed, so the proposal follows the stored verdict.
+    expect(h.store.proposeAction.mock.calls[0][0]).toMatchObject({ kind: 'creative.asset', targetId: '11111111-1111-4111-8111-111111111111' });
+    // Approved on its own: nothing for the owner to decide, so no "waiting for your approval" email.
+    expect(h.notifier.send).not.toHaveBeenCalled();
+
+    const waiting = harness({ autonomy: 'act' });
+    waiting.store.creativeReady.mockResolvedValueOnce([stored('33333333-3333-4333-8333-333333333333', { verdict: 'pass', reasons: [] })]);
+    await waiting.handlers['creative.render'](waiting.task('creative.render'), { now });
+    expect(waiting.notifier.send).toHaveBeenCalledWith(expect.objectContaining({ subject: 'New creative is waiting for your approval' }));
   });
 });

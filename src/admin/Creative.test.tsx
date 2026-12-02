@@ -45,6 +45,15 @@ const clientOf = (data = studio()): CreativeClient & { [K in keyof CreativeClien
 }) as never;
 
 describe("the Creative screen", () => {
+  // Since December 2, 2026 a finding that only says how a platform may show an asset is a note, and the asset passes (compliance.mjs).
+  it("shows a passed asset's notes, which hold nothing back", async () => {
+    const noted = studio({ assets: [asset({ compliance: { verdict: "pass", reasons: [{ rule: "text_heavy", level: "note", message: "Text covers about 30% of the picture." }] } })],
+      total: 1, statusCounts: { proposed: 1 } });
+    render(<Creative client={clientOf(noted)} />);
+    expect(await screen.findByText("Passed every check, with 1 note")).toBeTruthy();
+    expect(screen.getByText("Text covers about 30% of the picture.")).toBeTruthy();
+  });
+
   it("shows the gallery with previews, compliance badges and the blocked count, never a blocked asset", async () => {
     render(<Creative client={clientOf()} />);
     expect(await screen.findAllByText("Territory plans from public data")).toHaveLength(3);

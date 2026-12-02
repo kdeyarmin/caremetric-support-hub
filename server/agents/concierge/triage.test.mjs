@@ -421,7 +421,8 @@ describe('triaging with the model', () => {
     expect(harness.model.run).toHaveBeenCalledTimes(1);
     const [task, request, context] = harness.model.run.mock.calls[0];
     expect(task).toMatchObject({ id: 't1', agentKey: 'support_concierge' });
-    expect(request).toMatchObject({ promptVersion, schema: responseSchema, effort: 'low', maxTokens: 4000 });
+    // An answer a customer reads: the top tier, at high effort unless the agent's own setting says otherwise.
+    expect(request).toMatchObject({ promptVersion, schema: responseSchema, effort: 'high', tier: 'quality', maxTokens: 4000 });
     expect(request.system).toEqual([{ text: systemPrompt, cache: true }]);
     expect(Object.keys(context)).toEqual(['signal']);
     expect(request.user).toContain('How do I export the staff roster by month?');
@@ -482,7 +483,7 @@ describe('triaging with the model', () => {
     for (const effort of ['max', 'xhigh', undefined, 7]) {
       const odd = withModel();
       await odd.run(taskOf({ agent: { autonomy: 'propose', config: { effort } } }));
-      expect(odd.model.run.mock.calls[0][1].effort, String(effort)).toBe('low');
+      expect(odd.model.run.mock.calls[0][1].effort, String(effort)).toBe('high');
     }
     const text = withModel({ snapshot: snapshotOf('How do I export the staff roster by month?', { channel: 'sms', canText: true, canEmail: false, subject: null }), result: done(reading({ reply: 'Open Reports, pick a month and select Export.' })) });
     await text.run(taskOf({ agent: { autonomy: 'propose', config: { channels: ['sms'] } } }));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { anthropicClient, apiOrigin, requestTimeoutMs } from './client.mjs';
+import { anthropicClient, apiOrigin, countTimeoutMs, requestTimeoutMs } from './client.mjs';
 import { aiError, classify, permanentCodes, transientCodes } from './errors.mjs';
 
 // The real SDK against a fake network: what the Hub would send, and what a failure looks like when it comes back.
@@ -51,6 +51,44 @@ describe('the Anthropic client', () => {
     expect(result.message.content[0].text).toBe('{"ok":true}');
     expect(result.message.usage.input_tokens).toBe(10);
     expect(result.requestId).toBe('req_test1');
+  });
+
+  it('counts a request\'s prompt tokens at the counting endpoint, sending only what shapes the prompt', async () => {
+    const full = {
+      model: 'claude-opus-5-5', max_tokens: 11_000, system: [{ type: 'text', text: 'Rules', cache_control: { type: 'ephemeral', ttl: '1h' } }],
+      messages: [{ role: 'user', content: 'hello' }], output_config: { effort: 'high', format: { type: 'json_schema', schema: { type: 'object', properties: {}, additionalProperties: false } } },
+      tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 2 }],
+    };
+    const { client, seen } = clientFor([respond({ input_tokens: 4321 })]);
+    expect(await client.count(full)).toBe(4321);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe(`${apiOrigin}/v1/messages/count_tokens`);
+    // No max_tokens: nothing is generated, and nothing is billed for a count.
+    expect(Object.keys(seen[0].body).sort()).toEqual(['messages', 'model', 'output_config', 'system', 'tools']);
+    expect(seen[0].body).toMatchObject({ model: full.model, system: full.system, messages: full.messages, tools: full.tools, output_config: full.output_config });
+    // A request without system blocks, tools or a format sends none.
+    const bare = clientFor([respond({ input_tokens: 7 })]);
+    expect(await bare.client.count(request)).toBe(7);
+    expect(Object.keys(bare.seen[0].body).sort()).toEqual(['messages', 'model']);
+    expect(countTimeoutMs).toBe(8_000);
+  });
+
+  it('gives no count for an answer without one, rejects like any call when the endpoint fails, and never retries a count', async () => {
+    for (const body of [{}, { input_tokens: 0 }, { input_tokens: -4 }, { input_tokens: '12' }, { input_tokens: 1.5 }]) {
+      expect(await clientFor([respond(body)]).client.count(request), JSON.stringify(body)).toBeNull();
+    }
+    const down = clientFor([failure(529, 'overloaded_error'), respond({ input_tokens: 9 })]);
+    expect(classify(await rejection(down.client.count(request))).code).toBe('provider_outage');
+    expect(down.seen).toHaveLength(1);
+    await expect(anthropicClient({}).count(request)).rejects.toMatchObject({ code: 'ai_not_configured' });
+    // A stand-in client without the endpoint has no count to give.
+    expect(await anthropicClient({ client: { messages: { create: async () => ({}) } } }).count(request)).toBeNull();
+    const controller = new AbortController();
+    const hangs = init => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+    const waiting = clientFor([hangs]);
+    const pending = rejection(waiting.client.count(request, { signal: controller.signal }));
+    controller.abort();
+    expect(classify(await pending).code).toBe('run_aborted');
   });
 
   it('keeps the origin when the host sets a different base URL', async () => {

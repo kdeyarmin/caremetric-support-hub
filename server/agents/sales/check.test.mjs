@@ -69,6 +69,45 @@ describe('checking a sales reply', () => {
     expect(ok('Plans start at 10% off.')).toMatchObject({ ok: false });
   });
 
+  it('lets it say no: an answer that declines a demo, a guarantee or a case study is not the claim it turns down', () => {
+    // Each of these is the right answer to a question prospects ask, and each was refused as the claim it declines until December 2,
+    // 2026, which left the answer to the owner.
+    const intel = (reply, text = '') => checkSalesReply({ reply, product: 'caremetric-intel', route: 'email', text, prospect: text });
+    for (const reply of ['We sell without demos or calls, so there is no need to book a demo. The free trial shows you the whole product.',
+      'We do not offer a sales call. Reply here with your questions and I will answer in writing.',
+      'We do not have case studies yet, because the product is new. The free trial lets you judge it on your own county.',
+      'I cannot guarantee more referrals. Intel shows you which physicians and hospitals send patients in your county.']) expect(intel(reply), reply).toMatchObject({ ok: true });
+    // The claim itself is still refused, with or without a "no" elsewhere in the answer.
+    for (const [reply, reason] of [['No problem, book a demo here and we will show you everything.', 'call_offer'],
+      ['We do not do demos, but give us a call any time.', 'call_offer'],
+      ['You will not regret it: we guarantee more referrals.', 'guarantee'],
+      ['We never promise results, and our customers love it.', 'testimonial'],
+      ['Results are not guaranteed, but our clients say it pays for itself.', 'testimonial'],
+      // A "no" earlier in the clause that does not decline the claim itself (review of PR 390).
+      ['We do not hesitate to guarantee more referrals.', 'guarantee'],
+      ['We never fail to promise results.', 'guarantee'],
+      ['There is no reason to wait: book a demo today.', 'call_offer'],
+      ['Nobody regrets it because our customers love it.', 'testimonial'],
+      ['We do not doubt that our happy customers will tell you so.', 'testimonial']]) expect(intel(reply), reply).toMatchObject({ ok: false, reason });
+    // The declined forms with a few words between the "no" and the claim still pass.
+    for (const reply of ['We can\'t give you a guarantee of more referrals. The free trial shows you your own county.',
+      'We do not currently offer a sales call. Reply here with your questions.']) expect(intel(reply), reply).toMatchObject({ ok: true });
+  });
+
+  it('names the product\'s own AI Assistant and the county the prospect asked about, and still never speaks as an AI or echoes a person', () => {
+    const intel = (reply, text = '') => checkSalesReply({ reply, product: 'caremetric-intel', route: 'email', text, prospect: text });
+    // The Team plan's own description on the fact sheet ends "and the AI Assistant".
+    expect(intel('The Team plan adds seats for your marketers and the AI Assistant.')).toMatchObject({ ok: true });
+    for (const reply of ['I am an AI assistant, so I can answer at any hour.', 'Our AI assistant wrote this answer for you.', 'This is an automated reply.']) {
+      expect(intel(reply), reply).toMatchObject({ ok: false, reason: 'ai_mention' });
+    }
+    // A county is a place, not a person: Intel is a product about counties.
+    expect(intel('Yes, Intel covers Lancaster County. The free county report shows the hospitals its residents use most.', 'Do you cover Lancaster County?')).toMatchObject({ ok: true });
+    expect(intel('Intel covers St. Clair County and Prince George\'s County.', 'Do you cover St. Clair County or Prince George\'s County?')).toMatchObject({ ok: true });
+    expect(intel('Thanks, Pat Example. The free trial shows you the whole product.', 'This is Pat Example from Lancaster County.')).toMatchObject({ ok: false, reason: 'name_echo' });
+    expect(intel('Maple Grove would fit well.', 'We run Maple Grove in Lancaster County.')).toMatchObject({ ok: false, reason: 'name_echo' });
+  });
+
   it('fixes the vocabulary it can and refuses markup, identifiers, names and quotations', () => {
     expect(ok('It suits every Assisted Living Residence and helps you get ready for the auditor.')).toMatchObject({ ok: true, reply: 'It suits every Assisted Living Facility and helps you get ready for the surveyor.' });
     expect(ok('It is **simple** to start.')).toMatchObject({ ok: false, reason: 'markup' });
@@ -96,7 +135,7 @@ describe('checking a sales reply', () => {
 
 describe('the Sales Executive prompt', () => {
   it('is a constant that carries the fact sheet and the playbook and nothing per request', () => {
-    expect(salesPromptVersion).toBe('sales.9');
+    expect(salesPromptVersion).toBe('sales.10');
     // How to use the product catalog that follows as its own block (content/features.mjs).
     expect(systemPrompt).toContain('when a product\'s own published catalog follows these instructions');
     expect(systemPrompt).toContain('never offer or suggest a demo, a call or a meeting');

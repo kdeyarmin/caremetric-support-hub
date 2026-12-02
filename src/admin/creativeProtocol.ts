@@ -12,7 +12,8 @@ export const creativePlatforms = ["meta", "linkedin", "google", "youtube"] as co
 export const creativeStatuses = ["draft", "rendering", "ready", "proposed", "approved", "rejected", "expired", "live", "retired", "failed"] as const;
 export const videoLengthKeys = ["6s", "15s", "30s", "45-60s"] as const;
 
-const reason = z.object({ rule: z.string(), level: z.enum(["warn", "block"]), message: z.string() });
+// "note" since December 2, 2026: a finding that holds nothing back (server/agents/creative/compliance.mjs).
+const reason = z.object({ rule: z.string(), level: z.enum(["note", "warn", "block"]), message: z.string() });
 // The vision review's answer (server/agents/creative/vision.mjs), when it looked at the image: its score as the ad's audience and one sentence.
 const reviewSchema = z.object({ score: z.number().int().min(1).max(5).optional(), reader: z.string().optional(), fix: z.string().optional(), skipped: z.string().optional() });
 export const complianceSchema = z.object({ verdict: z.enum(["pass", "warn", "block"]).optional(), reasons: z.array(reason).optional(), version: z.string().optional(),

@@ -70,6 +70,8 @@ const requests = [];
 let referralScript = 'good';
 const respond = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', 'request-id': 'req_content_it' } });
 const provider = async (url, init) => {
+  // The token counting endpoint is down in this script, so each call is admitted against the bytes of its request.
+  if (String(url).endsWith('/count_tokens')) return new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'unavailable' } }), { status: 500, headers: { 'content-type': 'application/json' } });
   assert.equal(String(url), 'https://api.anthropic.com/v1/messages');
   const request = JSON.parse(init.body);
   const user = request.messages[0].content;
@@ -151,7 +153,7 @@ try {
   assert.equal(first.status, 'awaiting_approval');
   assert.deepEqual(first.result, { outcome: 'proposed', topic: 'pa-fire-drill-requirements', slug: slugs.fire, url: `https://help.caremetric.ai/help/articles/${slugs.fire}`, actionId: first.result.actionId, rewrites: 0 });
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].model, 'claude-sonnet-5-5');
+  assert.equal(requests[0].model, 'claude-opus-5-5');
   assert.match(requests[0].user, /Working title: Fire drill requirements/);
   const proposed = await row('select * from private.agent_actions where id = $1', [first.result.actionId]);
   assert.deepEqual([proposed.kind, proposed.target_kind, proposed.target_id, proposed.status, proposed.agent_key], ['content.publish', 'content_item', slugs.fire, 'proposed', 'content_marketer']);
@@ -159,7 +161,7 @@ try {
   assert.ok(proposed.preview.startsWith(`Publish on the public help center: https://help.caremetric.ai/help/articles/${slugs.fire}\nProduct: CareMetric CareBase\nTitle: ${fireDrillDraft.title}`));
   assert.ok(proposed.preview.endsWith(proposed.input.body) && proposed.input.body.includes(fireDrillDraft.body), 'the preview is the whole article');
   const firstRun = await row('select * from private.agent_runs where task_id = $1', [first.id]);
-  assert.deepEqual([firstRun.model, firstRun.prompt_version, firstRun.outcome, firstRun.summary], ['claude-sonnet-5-5', promptVersion, 'completed', 'Drafted the pa-fire-drill-requirements article: it passed the checks.']);
+  assert.deepEqual([firstRun.model, firstRun.prompt_version, firstRun.outcome, firstRun.summary], ['claude-opus-5-5', promptVersion, 'completed', 'Drafted the pa-fire-drill-requirements article: it passed the checks.']);
   assert.ok(Number(firstRun.cost_cents) > 0);
   assert.equal(Number((await row("select count(*) from private.ai_usage where feature = 'agent_content_marketer'")).count), 1, 'the call is in the usage ledger');
   const overview = await team.admin.overview(ownerToken, {});

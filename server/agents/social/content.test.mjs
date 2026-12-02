@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adSystem, checkSocialText, planSystem, replySystem, replyUserMessage, socialLinks, withHashtags } from './content.mjs';
+import { adSystem, checkSocialText, planPromptVersion, planSystem, replySystem, replyUserMessage, socialLinks, withHashtags } from './content.mjs';
 
 import { intelContentMix, intelEditorialGuidance, intelWeeklyThemes } from '../content/intel-editorial.mjs';
 import { conceptSystem, variantsSystem } from '../creative/copy.mjs';
@@ -160,5 +160,38 @@ describe('the Social Media Manager prompts', () => {
     expect(user.indexOf('<context>')).toBe(0);
     expect(user).toContain('type: public comment');
     expect(user).toContain('<their_message>\nHow much &lt;is&gt; it?\n</their_message>');
+  });
+});
+
+// Owner direction, December 2, 2026 ("fix it"): Instagram posts said "the link is in the bio", and nothing sets that link.
+describe('where an Instagram post sends its reader', () => {
+  const opener = 'Which hospitals do your county\'s residents use? ';
+  const tags = ' #homehealth #hospice #seniorcare';
+  const instagram = text => checkSocialText(`${opener}${text}${tags}`, { surface: 'instagram', product: 'caremetric-intel' });
+
+  it('tells the planner to name the site in words and never the bio', () => {
+    expect(planPromptVersion).toBe('social-plan.14');
+    expect(planSystem).toContain('A link in an Instagram caption cannot be tapped, so it carries none: name where to go in words instead');
+    expect(planSystem).toContain('caremetricintel.com/county-report');
+    expect(planSystem).toContain('Never say that a link is in the bio.');
+    expect(planSystem).not.toContain('say the link is in the bio');
+  });
+
+  it('accepts the product\'s site or one of its pages named in words, and refuses the bio', () => {
+    expect(instagram('Get the free county report at caremetricintel.com/county-report.').ok).toBe(true);
+    expect(instagram('See how it works at caremetricintel.com.').ok).toBe(true);
+    for (const words of ['The link is in the bio.', 'Find the link in our bio.', 'Links are in my profile.']) expect(instagram(words), words).toEqual({ ok: false, reason: 'link' });
+    // A link is still not a caption's to carry.
+    expect(instagram('See https://www.caremetricintel.com/county-report')).toEqual({ ok: false, reason: 'link' });
+  });
+
+  it('holds a page named in words to the pages a link may go to, on every surface', () => {
+    // The company's sites answer for any address, so an invented path would show the home page.
+    expect(instagram('See caremetricintel.com/pricing for prices.')).toEqual({ ok: false, reason: 'link' });
+    expect(checkSocialText(`${opener}See caremetricintel.com/pricing for prices.`, { surface: 'facebook', product: 'caremetric-intel' })).toEqual({ ok: false, reason: 'link' });
+    expect(checkSocialText(`${opener}See caremetricintel.com/#how-it-works, or write to support@caremetric.ai.`, { surface: 'facebook', product: 'caremetric-intel' }).ok).toBe(true);
+    expect(checkSocialText('Survey season is coming. See how records stay ready at cmcarebase.com/features.', { surface: 'facebook', product: 'carebase' }).ok).toBe(true);
+    // Another product's page is not this product's.
+    expect(checkSocialText('Survey season is coming. See caremetricintel.com/county-report.', { surface: 'facebook', product: 'carebase' })).toEqual({ ok: false, reason: 'link' });
   });
 });

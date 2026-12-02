@@ -16,9 +16,13 @@
  * written by hand rather than handed to the SDK's tool runner because the Hub keeps its own budget,
  * deadline and accounting between calls.)
  *
+ * Thinking room: the Claude 5 models reason before they answer, and that reasoning is counted in `max_tokens`. A caller's
+ * `maxTokens` is therefore the limit for its ANSWER, and every call is sent with `thinkingRoomTokens` on top, so a hard question
+ * is not cut off before the answer starts (critics and the weekly social plan were, in November 2026).
+ *
  * Budget: a call is allowed only if the agent's remaining cents for the Eastern day, less what
  * other calls in this process have reserved and not yet booked, cover the worst case of this one
- * (an upper bound on the prompt, see `inputTokenBound`, and every output token up to max_tokens).
+ * (the most its prompt can be, see `promptTokens`, and every output token up to max_tokens).
  * The cost reaches the database only when the run row is closed, so the row is closed immediately
  * after the response, before anything else can go wrong, and a call whose outcome is unknown (a
  * timeout, an abort, a dropped connection) is booked at its input bound rather than at nothing.
@@ -33,7 +37,7 @@
  * can quote a request) are dropped by errors.mjs. Summaries come from the caller's `describe`,
  * which must return counts and enums only.
  */
-import { aiModels } from '../../ai-assistance.mjs';
+import { agentModels } from '../../ai-assistance.mjs';
 import { aiError, classify, permanentCodes, transientCodes } from './errors.mjs';
 import { costCents, inputOnlyCents, prices, searchCents, worstCaseCents } from './pricing.mjs';
 import { researchToolNames, serverTools, sourcesOf } from './tools.mjs';
@@ -44,7 +48,16 @@ const efforts = new Set(['low', 'medium', 'high']);
 // A request may name a tier for one call (the Creative Director writes concepts on quality and variants on draft); otherwise the agent's own.
 const tiers = new Set(['fast', 'draft', 'quality']);
 const reasonPattern = /^[a-z_]{1,40}$/;
+// The most a caller may ask for its answer.
 const maxTokensCeiling = 8000;
+/**
+ * Added to every call's `max_tokens` for the model's reasoning, which is counted there with the answer. With the largest answer
+ * (8,000) a call asks for 16,000 tokens, the most a request that is not streamed should.
+ */
+export const thinkingRoomTokens = 8000;
+// How long one call may take unless it says otherwise: the top model at high effort thinks for a while before it writes.
+export const runTimeoutMs = 180_000;
+const cacheKinds = new Set([undefined, null, false, true, '1h']);
 const configurationAlerts = {
   ai_auth_failed: { subject: 'The AI team\'s model key was refused', body: 'Anthropic refused the API key (HTTP 401). Check ANTHROPIC_API_KEY on the Hub service. Work that needs the model is waiting and will be retried.' },
   ai_not_permitted: { subject: 'The AI team\'s model account is not permitted', body: 'Anthropic refused the request for permission reasons (HTTP 403). Check the account\'s access and billing. Work that needs the model is waiting and will be retried.' },
@@ -57,6 +70,8 @@ const writeAttempts = 5;
 
 // What the provider wraps around a request (role markers, the structured-output instructions): a fixed margin on top of the bytes.
 const requestOverheadTokens = 512;
+// The provider's token count is its own estimate of what a call will be billed for; a twentieth is added before it is relied on.
+const countMargin = 1.05;
 
 /**
  * An upper bound on the tokens in a request. No tokenizer produces more tokens than the text has bytes
@@ -84,10 +99,22 @@ export const imageTokenCeiling = 5000;
 const imageMaxBase64 = Math.floor((5 * 1024 * 1024 * 4) / 3);
 const imageTypes = new Set(['image/png', 'image/jpeg']);
 
+/**
+ * A system block as the API takes it. `cache: true` asks for the five-minute prompt cache and `cache: '1h'` for the one-hour one:
+ * a large prefix whose calls start more than five minutes apart (a prospect's first email, an account brief) is otherwise written
+ * to the cache again on every call and never read.
+ */
+const systemBlock = block => ({ type: 'text', text: block.text,
+  ...(block.cache === '1h' ? { cache_control: { type: 'ephemeral', ttl: '1h' } } : block.cache ? { cache_control: { type: 'ephemeral' } } : {}) });
+/** What a request's cache breakpoints cost to write, for its worst case: false, true (five minutes) or '1h'. */
+export const cacheOf = spec => (spec.system.some(block => block.cache === '1h') ? '1h' : spec.system.some(block => block.cache));
+/** A one-hour breakpoint may not follow a five-minute one: the API refuses the request. */
+const cacheOrderProblem = system => { let short = false; for (const block of system) { if (block?.cache === '1h' && short) return true; if (block?.cache === true) short = true; } return false; };
+
 /** The request sent to the Messages API for a checked spec: one user message, a closed JSON schema for the answer, no tools. */
 export const requestBody = (model, spec) => ({
-  model, max_tokens: spec.maxTokens,
-  system: spec.system.map(block => ({ type: 'text', text: block.text, ...(block.cache ? { cache_control: { type: 'ephemeral' } } : {}) })),
+  model, max_tokens: spec.maxTokens + thinkingRoomTokens,
+  system: spec.system.map(systemBlock),
   // Images, when a call looks at one (a rendered ad), go before the words that ask about them.
   messages: [{ role: 'user', content: spec.images?.length
     ? [...spec.images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } })), { type: 'text', text: spec.user }]
@@ -103,7 +130,8 @@ function checkRequest(request) {
   const { promptVersion, system, user, schema, maxTokens = 3000, effort = 'medium', tier = null, timeoutMs = null, images = null, ceilingCents = null } = request ?? {};
   if (typeof promptVersion !== 'string' || !versionPattern.test(promptVersion)) reject();
   if (!Array.isArray(system) || system.length === 0 || system.length > 4) reject();
-  if (system.some(block => typeof block?.text !== 'string' || block.text.length === 0)) reject();
+  if (system.some(block => typeof block?.text !== 'string' || block.text.length === 0 || !cacheKinds.has(block.cache))) reject();
+  if (cacheOrderProblem(system)) reject();
   if (typeof user !== 'string' || user.length === 0) reject();
   // At most two images, each a PNG or JPEG in base64 within the API's size limit.
   if (images !== null && (!Array.isArray(images) || images.length === 0 || images.length > 2
@@ -113,8 +141,8 @@ function checkRequest(request) {
   if (!efforts.has(effort)) reject();
   if (schemaDefects(schema).length > 0) reject();
   if (tier !== null && !tiers.has(tier)) reject();
-  // A longer wait for one call (an account brief or a first email on the quality tier), never past the run's own deadline.
-  if (timeoutMs !== null && (!Number.isInteger(timeoutMs) || timeoutMs < 10_000 || timeoutMs > 180_000)) reject();
+  // A wait of its own for one call (the week's social plan is a long answer), never past the run's own deadline.
+  if (timeoutMs !== null && (!Number.isInteger(timeoutMs) || timeoutMs < 10_000 || timeoutMs > 300_000)) reject();
   // A ceiling for this one call, in cents (an account brief's write-up holds what is left of "Most to spend on one account brief").
   if (ceilingCents !== null && (!Number.isFinite(ceilingCents) || ceilingCents <= 0 || ceilingCents > 500)) reject();
   return { ...request, maxTokens, effort, tier, timeoutMs, ceilingCents };
@@ -124,15 +152,16 @@ function checkRequest(request) {
 export const ceilingFloorTokens = 1500;
 
 /**
- * The longest answer a call may ask for and stay within its own ceiling (`spec.ceilingCents`) at worst case, or null when even
- * `ceilingFloorTokens` (or the call's own smaller limit) would not fit. Without a ceiling the call's own limit stands.
+ * The `max_tokens` a call is sent with: its answer's limit and the thinking room, or as much of that as stays within the call's own
+ * ceiling (`spec.ceilingCents`) at worst case. Null when even `ceilingFloorTokens` (or the call's own smaller limit) would not fit.
  */
 export function tokensWithinCeiling(model, spec, inputTokens) {
-  if (spec.ceilingCents === null || spec.ceilingCents === undefined) return spec.maxTokens;
-  const cached = spec.system.some(block => block.cache);
+  const wanted = spec.maxTokens + thinkingRoomTokens;
+  if (spec.ceilingCents === null || spec.ceilingCents === undefined) return wanted;
+  const cached = cacheOf(spec);
   const cost = tokens => worstCaseCents(model, { inputTokens, maxTokens: tokens, cached });
-  if (cost(spec.maxTokens) <= spec.ceilingCents) return spec.maxTokens;
-  let low = 0, high = spec.maxTokens;
+  if (cost(wanted) <= spec.ceilingCents) return wanted;
+  let low = 0, high = wanted;
   while (low < high) { const mid = Math.ceil((low + high) / 2); if (cost(mid) <= spec.ceilingCents) low = mid; else high = mid - 1; }
   return low >= Math.min(spec.maxTokens, ceilingFloorTokens) ? low : null;
 }
@@ -178,7 +207,8 @@ function checkResearch(request, agent) {
   const reject = () => { throw aiError('request_rejected'); };
   const { promptVersion, system, user, tools, maxSearches = 5, maxFetches = 3, maxRounds = 3, maxTokens = 4000, effort = 'medium', tier = null, ceilingCents } = request ?? {};
   if (typeof promptVersion !== 'string' || !versionPattern.test(promptVersion)) reject();
-  if (!Array.isArray(system) || system.length === 0 || system.length > 4 || system.some(block => typeof block?.text !== 'string' || !block.text)) reject();
+  if (!Array.isArray(system) || system.length === 0 || system.length > 4 || system.some(block => typeof block?.text !== 'string' || !block.text || !cacheKinds.has(block.cache))) reject();
+  if (cacheOrderProblem(system)) reject();
   if (typeof user !== 'string' || !user) reject();
   if (!Array.isArray(tools) || !tools.length || tools.some(name => !researchToolNames.includes(name))) reject();
   const allowed = Array.isArray(agent?.toolAllowlist) ? agent.toolAllowlist : [];
@@ -200,7 +230,7 @@ export const minResearchRoundTokens = 1024;
  * take the run past its ceiling.
  */
 export function fitResearchRound(model, spec, inputTokens, leftCents, lockedSearches = null) {
-  const cached = spec.system.some(block => block.cache);
+  const cached = cacheOf(spec);
   const searching = spec.tools.includes('web_search');
   const worst = (maxTokens, searches) => worstCaseCents(model, { inputTokens, maxTokens, cached }) + searches * searchCents;
   // After the first round the tool definitions are fixed (lockedSearches): a later round may only ask for fewer output tokens. Changing
@@ -225,8 +255,22 @@ const serverCounts = message => {
 };
 
 export function modelRunner({
-  client, store, record = null, notifier = null, models = aiModels, log = line => console.warn(line), now = () => new Date(), callDeadlineMs = 200_000,
+  client, store, record = null, notifier = null, models = agentModels, log = line => console.warn(line), now = () => new Date(), callDeadlineMs = 310_000,
 }) {
+  /**
+   * The most tokens a request's prompt can be: the provider's own count with a margin when it answers (the token counting endpoint;
+   * nothing is generated), and never more than the byte bound, which stands whenever the count cannot be had. A real count is about
+   * a quarter of the bound for English, so a call is no longer admitted against several times what it can cost.
+   */
+  async function promptTokens(body, signal) {
+    const bound = inputTokenBound(body);
+    if (typeof client.count !== 'function') return bound;
+    try {
+      const counted = await client.count(body, { signal });
+      if (Number.isInteger(counted) && counted > 0) return Math.min(bound, Math.ceil(counted * countMargin) + requestOverheadTokens);
+    } catch { /* the bound stands */ }
+    return bound;
+  }
   // Cents reserved by calls in flight in this process, per agent. The database only learns a call's cost when its run is closed.
   const held = new Map();
   const heldFor = agentKey => held.get(agentKey) ?? 0;
@@ -330,15 +374,17 @@ export function modelRunner({
     if (signal?.aborted) throw aiError('run_aborted', true);
 
     const asked = requestBody(model, spec);
-    const inputBound = inputTokenBound(asked);
-    // A call with its own ceiling asks for no longer an answer than the ceiling pays for at worst case; one that cannot fit is not made.
+    const inputBound = await promptTokens(asked, signal);
+    // The count may have taken a moment: the scheduler may have given up meanwhile.
+    if (signal?.aborted) throw aiError('run_aborted', true);
+    // A call with its own ceiling asks for no more than the ceiling pays for at worst case; one that cannot fit is not made.
     const fitted = tokensWithinCeiling(model, spec, inputBound);
     if (fitted === null) {
       return { outcome: 'over_ceiling', neededCents: worstCaseCents(model, { inputTokens: inputBound, maxTokens: Math.min(spec.maxTokens, ceilingFloorTokens),
-        cached: spec.system.some(block => block.cache) }), ceilingCents: spec.ceilingCents };
+        cached: cacheOf(spec) }), ceilingCents: spec.ceilingCents };
     }
-    const body = fitted === spec.maxTokens ? asked : { ...asked, max_tokens: fitted };
-    const reserve = worstCaseCents(model, { inputTokens: inputBound, maxTokens: fitted, cached: spec.system.some(block => block.cache) });
+    const body = fitted === asked.max_tokens ? asked : { ...asked, max_tokens: fitted };
+    const reserve = worstCaseCents(model, { inputTokens: inputBound, maxTokens: fitted, cached: cacheOf(spec) });
     // Alone among this agent's calls: settle what is still owed, read the budget, and reserve. Nothing can finish and release between the
     // read and the reservation, so no call is judged against money another call has already spent or is holding.
     const admission = await exclusive(agentKey, async () => {
@@ -383,7 +429,7 @@ export function modelRunner({
       let reply = null;
       let failure = null;
       try {
-        reply = await client.create(body, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline, ...(spec.timeoutMs ? { timeoutMs: spec.timeoutMs } : {}) });
+        reply = await client.create(body, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline, timeoutMs: spec.timeoutMs ?? runTimeoutMs });
       } catch (error) {
         failure = classify(error);
         // Fixed fields and the provider's request id only: never the message, which can quote the request.
@@ -450,10 +496,12 @@ export function modelRunner({
     if (!client.configured) throw aiError('ai_not_configured');
     if (signal?.aborted) throw aiError('run_aborted', true);
     const tools = serverTools(model, spec);
-    const system = spec.system.map(block => ({ type: 'text', text: block.text, ...(block.cache ? { cache_control: { type: 'ephemeral' } } : {}) }));
+    const system = spec.system.map(systemBlock);
     const messages = [{ role: 'user', content: spec.user }];
-    // A round trimmed to fit the ceiling asks for fewer output tokens and searches; the full caps keep the cached tool definitions as they are.
-    const bodyNow = (fit = { maxTokens: spec.maxTokens, searches: spec.maxSearches }) => ({
+    // A round is asked for its text and the thinking room, as a run is; a round trimmed to fit the ceiling asks for fewer output tokens
+    // and searches. The full caps keep the cached tool definitions as they are.
+    const sized = { ...spec, maxTokens: spec.maxTokens + thinkingRoomTokens };
+    const bodyNow = (fit = { maxTokens: sized.maxTokens, searches: spec.maxSearches }) => ({
       model, max_tokens: fit.maxTokens, system, messages,
       tools: fit.searches === spec.maxSearches ? tools : serverTools(model, { ...spec, maxSearches: Math.max(fit.searches, 1) }),
       output_config: { effort: spec.effort },
@@ -506,8 +554,9 @@ export function modelRunner({
       // The search allowance the first round was sent with; every later round sends the same tool definitions.
       let lockedSearches = null;
       for (let round = 0; round < spec.maxRounds; round++) {
-        // Every round, the first included, fits what the ceiling leaves (the bound of the untrimmed body is the larger one).
-        const fit = fitResearchRound(model, spec, inputTokenBound(bodyNow()), spec.ceilingCents - totals.cents, lockedSearches);
+        // Every round, the first included, fits what the ceiling leaves (the size of the untrimmed body is the larger one).
+        const size = await promptTokens(bodyNow(), signal);
+        const fit = fitResearchRound(model, sized, size, spec.ceilingCents - totals.cents, lockedSearches);
         if (!fit) { stopped = 'ceiling'; break; }
         if (lockedSearches === null) lockedSearches = fit.searches;
         const body = bodyNow(fit);
@@ -519,7 +568,7 @@ export function modelRunner({
           log(JSON.stringify({ event: 'hub_agent_model_error', agent: agentKey, kind: task.kind, code: failure.code, status: failure.status, request_id: failure.requestId }));
         }
         if (failure) {
-          if (failure.status === null) totals.cents += inputOnlyCents(model, inputTokenBound(body));
+          if (failure.status === null) totals.cents += inputOnlyCents(model, size);
           totals.rounds += 1;
           await finish(failure.code === 'run_aborted' ? 'cancelled' : 'failed', `The research call failed (${failure.code.replaceAll('_', ' ')}).`, failure.code);
           await afterwards({ task, model, outcome: 'failed', usage: null, latencyMs: Date.now() - startedAt, failure });

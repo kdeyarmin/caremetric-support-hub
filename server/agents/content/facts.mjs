@@ -30,9 +30,17 @@
  * On 2026-11-23 (owner decision) Intel's trial no longer needs a credit card to start (`trialCardTerms`, `trialMention`): it starts at
  * sign-up, a card added in Billing before it ends keeps the plan, and without one the trial simply ends. "No credit card needed to start"
  * may now be said, and saying a card is required to start is refused instead (validate.mjs `trial_terms`).
+ * On 2026-12-02 (workforce review, docs/AI_WORKFORCE_REVIEW_2026-12-02.md) two things changed: the first is for the owner to confirm, and
+ * the owner approved the second that day. The
+ * enrollment freeze line in `whyNow` follows CMS's extension (in force from November 12, 2026, published in the Federal Register on
+ * November 16, 2026): it told a writer with no way to look anything up to check the freeze's status first. And the fact sheet now ends
+ * with the reader's world (market.mjs): how patients reach each kind of provider, who the reader is by role, and what shapes their year.
+ * It is background for choosing what to say, in words only, and it adds no fact about CareMetric.
  */
 
-export const factsVersion = '2026-11-29.2';
+import { readersWorldText } from './market.mjs';
+
+export const factsVersion = '2026-12-02.1';
 
 /** Owner-directed default marketing segments; never use these as a product-access or sending authorization rule. */
 export const intelPrimaryMarketingSegments = Object.freeze(['home health agencies', 'hospice agencies', 'nursing homes', 'personal care homes', 'assisted living facilities']);
@@ -326,7 +334,7 @@ export const products = deepFreeze({
       'Showing what the work led to: the referral funnel, response time and a quarterly outcomes packet for a hospital, with hospitals in CMS\'s TEAM model flagged.',
     ],
     whyNow: [
-      'CMS froze new home health and hospice Medicare enrollments nationwide in May, so most agencies grow by winning referral sources in the markets they already serve. Check cms.gov or the Federal Register for the freeze\'s current status before you mention it.',
+      'CMS froze new home health and hospice Medicare enrollments nationwide in May and extended the freeze in November. No new agency can enroll, and an agency that is already enrolled may again add a branch or a practice location, so agencies grow by winning referral sources in the markets they serve and by choosing well where to open next. If you mention the freeze, say that CMS extended it in November, never say when it ends (CMS can extend it again or lift it early), and never tell a reader what it allows their own agency to do.',
       'Hospitals in CMS\'s TEAM model answer for what happens to patients after discharge, so they look for post-acute partners who answer referrals quickly and can show their CMS quality scores.',
       'CMS now publishes a Service and Spending Variation Index for each hospice. It is an outlier index, not a quality rating, and is always described that way.',
       'Field marketers now expect software to help them prepare for visits and write up notes. Say in plain words what Intel\'s AI does for the marketer, and that a person checks every draft.',
@@ -667,5 +675,7 @@ export function factSheetText() {
   lines.push('', 'You may never say:', ...claims.mayNot.map(line => `- ${line}`));
   lines.push('', 'Vocabulary:', ...vocabulary.rules.map(line => `- ${line}`));
   lines.push('', 'Pages you may link to (use the id in internalLinks):', ...productPages.map(page => `- ${page.id}: ${page.label} (${page.url})`));
+  // Last, and marked as background: the reader's world (market.mjs). It adds no fact about CareMetric, no number and no claim.
+  lines.push('', readersWorldText());
   return lines.join('\n');
 }

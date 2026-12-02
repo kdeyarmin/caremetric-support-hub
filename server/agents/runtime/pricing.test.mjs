@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { aiModels } from '../../ai-assistance.mjs';
+import { agentModels, aiModels } from '../../ai-assistance.mjs';
 import { charsPerToken, costCents, estimateTokens, inputOnlyCents, prices, worstCaseCents } from './pricing.mjs';
 
 const { fast, draft, quality } = aiModels;
 
 describe('model prices', () => {
   it('has a price for every model the AI tiers can name, so an unpriced model cannot run', () => {
-    for (const model of Object.values(aiModels)) expect(prices[model], model).toBeDefined();
-    expect(Object.keys(prices).sort()).toEqual(Object.values(aiModels).sort());
+    for (const model of [...Object.values(agentModels), ...Object.values(aiModels)]) expect(prices[model], model).toBeDefined();
+    // Nothing is priced that no tier names: the AI team's ladder and the support desk's between them use the whole table.
+    expect(Object.keys(prices).sort()).toEqual([...new Set([...Object.values(agentModels), ...Object.values(aiModels)])].sort());
   });
 
   it('is keyed by the model ids themselves, so pointing a tier at a new model cannot inherit the old model\'s rates', () => {
-    // If the keys followed `aiModels`, a new model name would arrive already priced (at the old rates) and the test above would still pass.
+    // If the keys followed the ladders, a new model name would arrive already priced (at the old rates) and the test above would still pass.
     expect(Object.keys(prices).sort()).toEqual(['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']);
     expect(prices['claude-sonnet-5-5'].short).toMatchObject({ input: 2, output: 10 });
     expect(() => costCents('claude-sonnet-5-6', { inputTokens: 1 })).toThrow(expect.objectContaining({ code: 'unknown_model' }));
@@ -81,6 +82,14 @@ describe('the worst case a call is reserved at', () => {
     expect(worstCaseCents(draft, { inputTokens: 4_800, maxTokens: 3000, cached: true })).toBe(4.2);
     expect(worstCaseCents(draft, { inputTokens: 4_800, maxTokens: 3000 })).toBe(3.96);
     expect(worstCaseCents(fast, { inputTokens: 4_800, maxTokens: 3000, cached: true })).toBe(0.21);
+  });
+
+  it('reserves a one-hour cache write at twice the input price, the most the first call of the hour can cost', () => {
+    // 4,800 input tokens written to the one-hour cache at $4 per million are 1.92 cents, plus 3,000 output tokens at $10 per million.
+    expect(worstCaseCents(draft, { inputTokens: 4_800, maxTokens: 3000, cached: '1h' })).toBe(4.92);
+    // Opus 5.5: $8 per million for the write and $20 per million for the output.
+    expect(worstCaseCents(quality, { inputTokens: 45_000, maxTokens: 14_000, cached: '1h' })).toBe(64);
+    expect(worstCaseCents(quality, { inputTokens: 45_000, maxTokens: 14_000, cached: true })).toBe(50.5);
   });
 
   it('prices a prompt bound that crosses Haiku\'s long-prompt threshold at the long rate, so the reserve cannot be too low', () => {

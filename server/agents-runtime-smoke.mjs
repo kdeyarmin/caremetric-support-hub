@@ -11,7 +11,7 @@
 // It uses an in-memory stand-in for the database (a five cent budget, no ledger), sends only invented text, and prints the outcome,
 // the token counts, the cost and the provider's request id. In concierge mode it also prints the model's draft, which answers the
 // invented question and nothing real. It never prints the key.
-import { aiModels } from './ai-assistance.mjs';
+import { agentModels as aiModels } from './ai-assistance.mjs';
 import { modelRuntime } from './agents/runtime/index.mjs';
 import { checkDraft } from './agents/concierge/draft.mjs';
 import { buildUserMessage, promptVersion, responseSchema, systemPrompt } from './agents/concierge/prompt.mjs';

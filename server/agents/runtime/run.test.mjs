@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { aiModels } from '../../ai-assistance.mjs';
+import { agentModels, aiModels } from '../../ai-assistance.mjs';
 import { anthropicClient } from './client.mjs';
 import { costCents, inputOnlyCents, worstCaseCents } from './pricing.mjs';
-import { ceilingFloorTokens, inputTokenBound, modelRunner, requestBody } from './run.mjs';
+import { ceilingFloorTokens, inputTokenBound, modelRunner, requestBody, runTimeoutMs, thinkingRoomTokens } from './run.mjs';
 
 const CANARY = 'Pat Example 555-0142 canary-8841';
 const schema = {
@@ -21,15 +21,25 @@ const request = (over = {}) => ({
   describe: output => `Classified as ${output.category}.`, ...over,
 });
 
-/** The real SDK against a scripted network. Each step is a description, or a function of the request init (it may return a promise). */
-function fixture({ remaining = 300, steps = [ok()], record = true, notifier = false, options = {}, taskOver = {} } = {}) {
+/**
+ * The real SDK against a scripted network. Each step is a description, or a function of the request init (it may return a promise).
+ * The token counting endpoint is scripted apart (`count`: a step, or a function of the request's body): unless a test says otherwise it
+ * is down, so a call is admitted against the byte bound, and `seen` holds the calls to the model only.
+ */
+function fixture({ remaining = 300, steps = [ok()], record = true, notifier = false, options = {}, taskOver = {}, count = fail(500, 'api_error') } = {}) {
   const seen = [];
+  const counts = [];
   const logs = [];
   const runs = [];
   const ledger = [];
   const alerts = [];
   let runCount = 0;
   const fetchImpl = async (url, init) => {
+    if (String(url).endsWith('/count_tokens')) {
+      counts.push({ url: String(url), body: JSON.parse(init.body) });
+      const step = typeof count === 'function' ? await count(JSON.parse(init.body), init) : count;
+      return step instanceof Response ? step : new Response(JSON.stringify(step.body), { status: step.status, headers: step.headers });
+    }
     seen.push({ url: String(url), body: JSON.parse(init.body) });
     const step = steps[Math.min(seen.length - 1, steps.length - 1)];
     if (typeof step === 'function') return step(init);
@@ -40,13 +50,18 @@ function fixture({ remaining = 300, steps = [ok()], record = true, notifier = fa
     startRun: vi.fn(async (taskId, model, promptVersion) => { const id = `run-${++runCount}`; runs.push({ id, taskId, model, promptVersion, finished: false }); return id; }),
     finishRun: vi.fn(async (id, outcome, used, summary, errorCode) => { Object.assign(runs.find(run => run.id === id), { finished: true, outcome, usage: used, summary, errorCode }); }),
   };
+  // The support desk's three different models stand in for the tiers here, so a test can tell which tier a call ran on.
   const runner = modelRunner({
-    client: anthropicClient({ apiKey: 'sk-test-key', fetchImpl, maxRetries: 0, ...options.client }),
+    client: anthropicClient({ apiKey: 'sk-test-key', fetchImpl, maxRetries: 0, ...options.client }), models: aiModels,
     store, record: record ? async entry => { ledger.push(entry); } : null, notifier: notifier ? { send: async entry => { alerts.push(entry); return []; } } : null,
     log: line => logs.push(line), now: () => new Date('2026-11-02T15:00:00Z'), ...options.runner,
   });
-  return { runner, store, seen, logs, runs, ledger, alerts, run: (req = request(), context) => runner.run(task(taskOver), req, context) };
+  return { runner, store, seen, counts, logs, runs, ledger, alerts, run: (req = request(), context) => runner.run(task(taskOver), req, context) };
 }
+/** The token counting endpoint answering with `tokens`. */
+const counted = tokens => ok({ input_tokens: tokens });
+// Every call is sent with room for the model's reasoning on top of its answer's limit.
+const sent = tokens => tokens + thinkingRoomTokens;
 const rejection = async promise => { try { await promise; } catch (error) { return error; } throw new Error('Expected the run to fail.'); };
 /** The most prompt tokens the runner will assume for a request, computed the way the runner does (3,000 tokens and medium effort are its defaults). */
 const boundOf = (req = request()) => inputTokenBound(requestBody(aiModels.draft, { maxTokens: 3000, effort: 'medium', ...req }));
@@ -60,7 +75,9 @@ describe('one model run', () => {
     const body = f.seen[0].body;
     expect(Object.keys(body).sort()).toEqual(['max_tokens', 'messages', 'model', 'output_config', 'system']);
     expect(body.model).toBe(aiModels.draft);
-    expect(body.max_tokens).toBe(3000);
+    // 3,000 tokens for the answer (the default) and the room for the model's reasoning, which is counted in max_tokens too.
+    expect(thinkingRoomTokens).toBe(8000);
+    expect(body.max_tokens).toBe(11_000);
     expect(body.messages).toEqual([{ role: 'user', content: request().user }]);
     expect(body.system).toEqual([{ type: 'text', text: request().system[0].text, cache_control: { type: 'ephemeral' } }]);
     expect(body.output_config).toEqual({ effort: 'medium', format: { type: 'json_schema', schema } });
@@ -77,13 +94,30 @@ describe('one model run', () => {
     expect(g.seen).toHaveLength(0);
   });
 
+  it('runs every tier of the AI team on Claude Opus 5.5 unless it is given another ladder', async () => {
+    // Owner direction, December 2, 2026: the highest intelligence works on everything, with Opus 5.5 as the top tier.
+    expect(agentModels).toEqual({ fast: 'claude-opus-5-5', draft: 'claude-opus-5-5', quality: 'claude-opus-5-5' });
+    const create = vi.fn(async () => ({ message: message(), requestId: null }));
+    const runner = modelRunner({ client: { configured: true, create }, store: fixture().store, log: () => {} });
+    for (const modelTier of ['fast', 'draft', 'quality']) await runner.run(task({ agent: { modelTier } }), request());
+    await runner.run(task({ agent: { modelTier: 'quality' } }), request({ tier: 'fast' }));
+    expect(create.mock.calls.map(call => call[0].model)).toEqual(Array(4).fill('claude-opus-5-5'));
+  });
+
   it('waits longer for one call that asks for it, never sends the wait to the provider, and refuses a wait out of range', async () => {
     const f = fixture();
     await f.run(request({ timeoutMs: 120_000 }));
     expect(f.seen[0].body).not.toHaveProperty('timeoutMs');
     const g = fixture();
-    for (const timeoutMs of [5_000, 200_000, 1.5]) expect(await rejection(g.run(request({ timeoutMs }))), String(timeoutMs)).toMatchObject({ code: 'request_rejected' });
+    for (const timeoutMs of [5_000, 300_001, 1.5]) expect(await rejection(g.run(request({ timeoutMs }))), String(timeoutMs)).toMatchObject({ code: 'request_rejected' });
     expect(g.seen).toHaveLength(0);
+    // A call waits three minutes unless it asks for its own wait: the model reasons before it writes, and a call given up on is paid for and lost.
+    const create = vi.fn(async () => ({ message: message(), requestId: null }));
+    const runner = modelRunner({ client: { configured: true, create }, store: fixture().store, log: () => {}, models: aiModels });
+    await runner.run(task(), request());
+    await runner.run(task(), request({ timeoutMs: 300_000 }));
+    expect(runTimeoutMs).toBe(180_000);
+    expect(create.mock.calls.map(call => call[1].timeoutMs)).toEqual([180_000, 300_000]);
   });
 
   it('shows the model an image before the words that ask about it, counts it at its token ceiling not its bytes, and refuses a bad one before calling', async () => {
@@ -106,10 +140,30 @@ describe('one model run', () => {
     const f = fixture({ taskOver: { agent: { modelTier: 'fast' } }, steps: [ok(message({ model: aiModels.fast }))] });
     await f.run(request({ system: [{ text: 'Static rules', cache: true }, { text: 'Per-product notes' }], effort: 'low', maxTokens: 1200 }));
     expect(f.seen[0].body.model).toBe(aiModels.fast);
-    expect(f.seen[0].body.max_tokens).toBe(1200);
+    expect(f.seen[0].body.max_tokens).toBe(sent(1200));
     expect(f.seen[0].body.output_config.effort).toBe('low');
     expect(f.seen[0].body.system.map(block => 'cache_control' in block)).toEqual([true, false]);
     expect(f.runs[0].model).toBe(aiModels.fast);
+  });
+
+  it('asks for the one-hour cache on a block marked for it, reserves its write at twice the input price, and refuses an order the API would', async () => {
+    // A large prefix whose calls start more than five minutes apart (a prospect's first email) is written again on every call under the
+    // five-minute cache and never read; the one-hour cache costs twice the input price to write and is then read for an hour.
+    const hourly = request({ system: [{ text: 'The fact sheet every writer reads.', cache: '1h' }, { text: 'This week\'s notes.', cache: true }, { text: 'About this reader.' }] });
+    const f = fixture();
+    expect((await f.run(hourly)).outcome).toBe('completed');
+    expect(f.seen[0].body.system.map(block => block.cache_control ?? null)).toEqual([{ type: 'ephemeral', ttl: '1h' }, { type: 'ephemeral' }, null]);
+    const bound = boundOf(hourly);
+    const poor = fixture({ remaining: 0.01 });
+    expect((await poor.run(hourly)).neededCents).toBe(worstCaseCents(aiModels.draft, { inputTokens: bound, maxTokens: sent(3000), cached: '1h' }));
+    expect(worstCaseCents(aiModels.draft, { inputTokens: bound, maxTokens: 0, cached: '1h' })).toBeCloseTo(worstCaseCents(aiModels.draft, { inputTokens: bound, maxTokens: 0, cached: true }) * 1.6, 3);
+    // A one-hour block after a five-minute one, or a cache value the runtime does not know, is refused before anything is sent.
+    const g = fixture();
+    for (const system of [[{ text: 'a', cache: true }, { text: 'b', cache: '1h' }], [{ text: 'a', cache: '5m' }], [{ text: 'a', cache: 'forever' }], [{ text: 'a', cache: 1 }]]) {
+      expect(await rejection(g.run(request({ system }))), JSON.stringify(system)).toMatchObject({ code: 'request_rejected' });
+    }
+    expect(g.seen).toHaveLength(0);
+    expect(g.counts).toHaveLength(0);
   });
 
   it('closes the run with the real usage and cost, and writes one ledger row for the call', async () => {
@@ -140,7 +194,7 @@ describe('one model run', () => {
 });
 
 describe('the budget', () => {
-  const reserve = () => worstCaseCents(aiModels.draft, { inputTokens: boundOf(), maxTokens: 3000, cached: true });
+  const reserve = () => worstCaseCents(aiModels.draft, { inputTokens: boundOf(), maxTokens: sent(3000), cached: true });
 
   it('makes no call and records a budget_exhausted run when the day\'s money does not cover the worst case', async () => {
     const f = fixture({ remaining: reserve() - 0.0001 });
@@ -158,8 +212,13 @@ describe('the budget', () => {
   it('holds one call inside its own ceiling: a shorter answer when that fits, no call when even the floor does not', async () => {
     const cost = tokens => worstCaseCents(aiModels.draft, { inputTokens: boundOf(), maxTokens: tokens, cached: true });
     const roomy = fixture();
-    expect((await roomy.run({ ...request(), ceilingCents: cost(3000) })).outcome).toBe('completed');
-    expect(roomy.seen[0].body.max_tokens).toBe(3000);
+    expect((await roomy.run({ ...request(), ceilingCents: cost(sent(3000)) })).outcome).toBe('completed');
+    expect(roomy.seen[0].body.max_tokens).toBe(sent(3000));
+    // A ceiling that does not pay for all of the reasoning room gives up some of it; the answer's own limit is given up last.
+    const snug = fixture();
+    expect((await snug.run({ ...request(), ceilingCents: cost(5000) })).outcome).toBe('completed');
+    expect(snug.seen[0].body.max_tokens).toBeLessThanOrEqual(5000);
+    expect(snug.seen[0].body.max_tokens).toBeGreaterThan(3000);
     const tight = fixture();
     expect((await tight.run({ ...request(), ceilingCents: cost(2000) })).outcome).toBe('completed');
     expect(tight.seen[0].body.max_tokens).toBeLessThanOrEqual(2000);
@@ -224,6 +283,74 @@ describe('the budget', () => {
     expect(await rejection(f.runner.run(task(), undefined))).toMatchObject({ code: 'request_rejected' });
     expect(f.seen).toHaveLength(0);
     expect(f.runs).toHaveLength(0);
+  });
+});
+
+describe('the size a call is admitted against', () => {
+  it('asks the provider for the prompt\'s token count and reserves for that, with a margin, instead of the bytes', async () => {
+    const f = fixture({ count: counted(100), remaining: 300 });
+    const result = await f.run();
+    expect(result.outcome).toBe('completed');
+    // Only what shapes the prompt is counted: no max_tokens, and the answer's format with it.
+    expect(f.counts).toHaveLength(1);
+    expect(f.counts[0].url).toBe('https://api.anthropic.com/v1/messages/count_tokens');
+    expect(Object.keys(f.counts[0].body).sort()).toEqual(['messages', 'model', 'output_config', 'system']);
+    expect(f.counts[0].body.model).toBe(aiModels.draft);
+    expect(f.counts[0].body.messages).toEqual(f.seen[0].body.messages);
+    expect(f.counts[0].body.system).toEqual(f.seen[0].body.system);
+    // 100 counted tokens are reserved as 105 and the fixed margin of 512: below the bytes of even this short request.
+    const size = 100 * 1.05 + 512;
+    expect(size).toBeLessThan(boundOf());
+    const tight = fixture({ count: counted(100), remaining: worstCaseCents(aiModels.draft, { inputTokens: size, maxTokens: sent(3000), cached: true }) });
+    expect((await tight.run()).outcome).toBe('completed');
+    const short = fixture({ count: counted(100), remaining: worstCaseCents(aiModels.draft, { inputTokens: size, maxTokens: sent(3000), cached: true }) - 0.0001 });
+    const refused = await short.run();
+    expect(refused).toMatchObject({ outcome: 'budget_exhausted' });
+    expect(refused.neededCents).toBe(worstCaseCents(aiModels.draft, { inputTokens: size, maxTokens: sent(3000), cached: true }));
+    expect(short.seen).toHaveLength(0);
+  });
+
+  it('never reserves more than the bytes of the request, and falls back to them when the count cannot be had', async () => {
+    const byBytes = worstCaseCents(aiModels.draft, { inputTokens: boundOf(), maxTokens: sent(3000), cached: true });
+    // A count above the byte bound cannot be right (no tokenizer makes more tokens than bytes): the bound stands.
+    const inflated = fixture({ count: counted(10_000_000), remaining: 0.01 });
+    expect((await inflated.run()).neededCents).toBe(byBytes);
+    // An endpoint that is down, answers nonsense or never answers leaves the bound, and the call is still made.
+    for (const count of [fail(500, 'api_error'), fail(429, 'rate_limit_error'), ok({ input_tokens: 'many' }), ok({ input_tokens: 0 }), ok({}), () => { throw new TypeError('fetch failed'); }]) {
+      const poor = fixture({ count, remaining: 0.01 });
+      expect((await poor.run()).neededCents).toBe(byBytes);
+      const f = fixture({ count });
+      expect((await f.run()).outcome).toBe('completed');
+      expect(f.seen).toHaveLength(1);
+    }
+    // A client without the endpoint (a test double) is sized by the bytes too.
+    const create = vi.fn(async () => ({ message: message(), requestId: null }));
+    const plain = modelRunner({ client: { configured: true, create }, store: fixture({ remaining: 0.01 }).store, log: () => {}, models: aiModels });
+    expect((await plain.run(task(), request())).neededCents).toBe(byBytes);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('books a call whose outcome is unknown at the counted size, and fits a call under its own ceiling by it', async () => {
+    const dropped = fixture({ count: counted(100), steps: [() => { throw new TypeError(`fetch failed ${CANARY}`); }] });
+    expect(await rejection(dropped.run())).toMatchObject({ code: 'provider_unreachable', transient: true });
+    expect(dropped.runs[0].usage.costCents).toBe(inputOnlyCents(aiModels.draft, 100 * 1.05 + 512));
+    // A ceiling the byte bound could not fit is met by the real size: a long shared prompt no longer crowds out the answer.
+    const long = request({ system: [{ text: 'Reference material. '.repeat(4000), cache: true }], ceilingCents: 14 });
+    expect(worstCaseCents(aiModels.draft, { inputTokens: boundOf(long), maxTokens: ceilingFloorTokens, cached: true })).toBeGreaterThan(14);
+    const blind = fixture();
+    expect(await blind.run(long)).toMatchObject({ outcome: 'over_ceiling' });
+    const sized = fixture({ count: counted(18_000) });
+    expect((await sized.run(long)).outcome).toBe('completed');
+    expect(sized.seen[0].body.max_tokens).toBeGreaterThan(3000);
+  });
+
+  it('does not start a call the scheduler gave up on while the prompt was being counted', async () => {
+    const controller = new AbortController();
+    const f = fixture({ count: () => { controller.abort(); return counted(100); } });
+    expect(await rejection(f.run(request(), { signal: controller.signal }))).toMatchObject({ code: 'run_aborted', transient: true });
+    expect(f.seen).toHaveLength(0);
+    expect(f.store.startRun).not.toHaveBeenCalled();
+    expect(f.runner.reserved('support_concierge')).toBe(0);
   });
 });
 
@@ -302,7 +429,7 @@ describe('what a response can mean', () => {
     const f = fixture({ steps: [ok(message({ usage: undefined }))] });
     const result = await f.run();
     expect(result.outcome).toBe('completed');
-    expect(result.costCents).toBe(worstCaseCents(aiModels.draft, { inputTokens: boundOf(), maxTokens: 3000, cached: true }));
+    expect(result.costCents).toBe(worstCaseCents(aiModels.draft, { inputTokens: boundOf(), maxTokens: sent(3000), cached: true }));
     expect(f.ledger[0]).toMatchObject({ inputTokens: 0, outputTokens: 0 });
   });
 });
@@ -414,7 +541,7 @@ describe('failures', () => {
 });
 
 describe('the budget cannot be spent twice', () => {
-  const reserve = () => worstCaseCents(aiModels.draft, { inputTokens: boundOf(), maxTokens: 3000, cached: true });
+  const reserve = () => worstCaseCents(aiModels.draft, { inputTokens: boundOf(), maxTokens: sent(3000), cached: true });
   const oneCall = () => costCents(aiModels.draft, { inputTokens: 1000, outputTokens: 200 });
 
   it('judges a call by the money another call spent while its budget read was in flight, not by a stale snapshot', async () => {
@@ -482,7 +609,7 @@ describe('the budget cannot be spent twice', () => {
     const f = fixture({ remaining: 0.01 });
     const refused = await f.run(dense);
     expect(refused).toMatchObject({ outcome: 'budget_exhausted' });
-    expect(refused.neededCents).toBe(worstCaseCents(aiModels.draft, { inputTokens: bound, maxTokens: 3000, cached: true }));
+    expect(refused.neededCents).toBe(worstCaseCents(aiModels.draft, { inputTokens: bound, maxTokens: sent(3000), cached: true }));
     expect(f.seen).toHaveLength(0);
   });
 

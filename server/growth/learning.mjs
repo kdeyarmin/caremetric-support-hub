@@ -83,7 +83,8 @@ export const weaknessNotes = {
     remedy: 'Start with the agency and its problem; the product comes after, in one sentence.' },
   too_long: { finding: 'it is too long', remedy: 'Keep only the one point that matters most to this agency, and cut every sentence that does not serve it.' },
   too_many_asks: { finding: 'it asks for too much at once', remedy: 'Ask for one thing only.' },
-  unclear_ask: { finding: 'what it asks for is unclear', remedy: 'End with one plain question the reader can answer in a line.' },
+  // Never "end with a question": a first email asks none (draft.mjs `first_question`), and a draft that follows such advice is refused.
+  unclear_ask: { finding: 'what it asks for is unclear', remedy: 'Make the one next step plain: one short line that says what the reader gets and how, then the link on its own line.' },
   wrong_problem: { finding: 'it is aimed at a problem the agency may not have',
     remedy: 'Lead with a problem an agency of this setting plausibly has, as the sources describe it, not a general one.' },
   no_reason_now: { finding: 'it gives no reason to read it now', remedy: 'Say why it matters now: the dated event or the county figure from the sources.' },

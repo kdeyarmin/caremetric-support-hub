@@ -16,7 +16,7 @@
  */
 import { checkSocialText, adCopyFromCreative, adImagePlacements } from './content.mjs';
 import { metaFailureDetails, metaId } from './meta.mjs';
-import { linkedinComment, linkedinPost } from './linkedin.mjs';
+import { linkedinComment, linkedinPost, memberRefusal } from './linkedin.mjs';
 import { publishApprovedVideo } from './video.mjs';
 import { termsHold } from '../creative/compliance.mjs';
 import { intelArticleDestinations, intelArticleReady } from './article-ready.mjs';
@@ -205,7 +205,9 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
         // "Share on LinkedIn" token has no renewal (LinkedIn's member tokens last 60 days), so a refused one is the owner's to replace:
         // the post comes to paste on the profile, as for a refused Page post, and still fails here with LinkedIn's code.
         if (settings.reach === true && ['linkedin_token_invalid', 'linkedin_permission'].includes(error?.code) && notifier) {
-          const why = `LinkedIn refused your personal LinkedIn token (${error.code.replaceAll('_', ' ')}) when this approved post for your profile was due, so here it is to paste yourself. LinkedIn's personal tokens last 60 days: make a new one and save it on the LinkedIn connection card (Settings → Social media), and the next posts for your profile go out at their time slots again.`;
+          // LinkedIn's own reason, when it gave one we know (linkedin.mjs memberRefusal; December 2, 2026).
+          const reason = memberRefusal(error);
+          const why = `LinkedIn refused your personal LinkedIn token (${error.code.replaceAll('_', ' ')}) when this approved post for your profile was due, so here it is to paste yourself.${reason ? ` ${reason}` : ''} LinkedIn's personal tokens last 60 days: make a new one and save it on the LinkedIn connection card (Settings → Social media), and the next posts for your profile go out at their time slots again.`;
           try {
             await notifier.send({ severity: 'warning', subject: 'A post for your LinkedIn profile to paste: LinkedIn refused your personal token', body: why,
               blocks: [{ type: 'paragraph', text: why }, { type: 'paragraph', text: 'Paste this on your LinkedIn profile:' }, { type: 'message', text: input.message }],

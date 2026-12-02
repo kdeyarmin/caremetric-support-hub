@@ -26,6 +26,7 @@ import { reviewImage } from './vision.mjs';
 import { dueMoment, permanent, plural, recordRun } from '../tasks/shared.mjs';
 import { catalogBlocks, focusFor } from '../content/features.mjs';
 import { badgeText, checkCopy, checkData, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, verdictOf, withoutFigure } from './compliance.mjs';
+
 import { withFacts } from './data.mjs';
 import {
   audienceFor, namedSegment, segmentFor,
@@ -46,11 +47,11 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const day = 86_400_000;
 const modelAttempts = 3;
 const platformNames = { meta: 'Meta', linkedin: 'LinkedIn', google: 'Google display', youtube: 'YouTube' };
-const goals = {
+export const creativeGoals = {
   tip: 'Earn attention with a practical tip and send people to the product page', capability: 'Show one capability and drive free-trial starts',
-  engagement: 'Build familiarity with the product among the people it is for', offer: 'Drive paid activations with the Founders Sale',
+  engagement: 'Build familiarity with the product among the people it is for', offer: 'Drive paid activations with the offer the fact sheet lists for this product, or its free trial when it lists none',
   resource: 'Send people to a useful resource page',
-  data: 'Share one piece of Medicare data news and send people to the free market report for their agency',
+  data: 'Share one piece of Medicare data news and send people to the free county report',
 };
 const socialPlatform = { facebook: 'meta', instagram: 'meta', linkedin: 'linkedin' };
 // A used-up budget waits for the next Eastern day, which is when the budget starts again.
@@ -89,7 +90,8 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
   const visionNow = () => settings.visionReview === true;
   const visionMinScore = () => (Number.isInteger(settings.visionMinScore) && settings.visionMinScore >= 1 && settings.visionMinScore <= 5 ? settings.visionMinScore : 3);
   const offeredNow = async () => { const list = await marketedNow(marketed); return creativeProducts.filter(product => markets(list, product)); };
-  const effort = task => (['low', 'medium', 'high'].includes(task.agent?.config?.effort) ? task.agent.config.effort : 'medium');
+  // Ad copy the public reads: high effort unless the agent's own setting says otherwise.
+  const effort = task => (['low', 'medium', 'high'].includes(task.agent?.config?.effort) ? task.agent.config.effort : 'high');
   const origin = /^https:\/\//i.test(publicOrigin ?? '') ? publicOrigin.replace(/\/+$/, '') : null;
   const useHeygen = kit => settings.videoProvider === 'heygen' && heygen?.configured === true && Boolean(kit?.videoAvatarId) && Boolean(kit?.videoVoiceId);
 
@@ -102,7 +104,11 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     }
   }
 
-  async function propose(task, asset, verdict) {
+  /**
+   * Proposes a rendered asset: one that passed is approved on its own while the owner's "Creative approvals" step is automatic.
+   * `counts.waiting` counts the proposals the owner would still have to decide.
+   */
+  async function propose(task, asset, verdict, counts = null) {
     const spec = placements[asset.placement];
     const lines = [
       `${platformNames[asset.platform]} ${spec?.label ?? asset.placement} for ${productNames[asset.product]} (${asset.width} x ${asset.height}${asset.kind === 'video' ? `, ${Number(asset.durationSeconds ?? 0).toFixed(1)}-second video` : ''}), variant ${asset.variantLabel}, ${asset.hookType} hook.`,
@@ -118,6 +124,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
         input: { assetId: asset.id, product: asset.product, platform: asset.platform, placement: asset.placement, kind: asset.kind, compliance: verdict.verdict, headline: String(asset.headline).slice(0, 200) } });
       if (!proposal) return false;
       await store.creativeAssetProposed(asset.id, proposal.id);
+      if (counts && proposal.status === 'proposed') counts.waiting = (counts.waiting ?? 0) + 1;
       return true;
     } catch (error) {
       // An observe-only agent cannot propose: the asset waits, rendered, until the owner lets it.
@@ -176,14 +183,14 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     let focusTurn = turn;
     for (const [key, items] of chosen) {
       const first = items[0];
-      const pillar = goals[first.pillar] ? first.pillar : 'tip';
+      const pillar = creativeGoals[first.pillar] ? first.pillar : 'tip';
       const platforms = [...new Set(items.map(item => socialPlatform[item.platform]).filter(Boolean))];
       const segment = segmentFor(first.product, textOf(items), turn, used);
       if (segment) { used.add(segment); turn += 1; }
       const focus = focusFor(first.product, textOf(items), focusTurn, focused);
       if (focus) { focused.add(focus.title); focusTurn += 1; }
       const brief = {
-        product: first.product, goal: goals[pillar], audience: audienceFor(first.product, segment), offerCode: pillar === 'offer' && offerFor('FOUNDERS75')?.products.includes(first.product) ? 'FOUNDERS75' : null,
+        product: first.product, goal: creativeGoals[pillar], audience: audienceFor(first.product, segment), offerCode: pillar === 'offer' && offerFor('FOUNDERS75')?.products.includes(first.product) ? 'FOUNDERS75' : null,
         platforms: platforms.length ? platforms : ['meta', 'linkedin'], formats: ['capability', 'offer'].includes(pillar) ? ['static', 'video'] : ['static'], videoLengths: ['15s'],
         angle: `${focus ? `Feature focus: ${focus.title} (${focus.area}). ` : ''}From the ${first.source === 'social.plan' ? `week's ${pillar} posts` : 'approved content brief'}: ${items.map(item => item.text).join(' / ')}`.slice(0, 500),
         source: first.source === 'social.plan' ? 'social.plan' : 'growth.plan', planRef: first.ref, requestKey: `plan:${key}`,
@@ -240,7 +247,9 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     // A county snapshot is drawn as its figure, whatever layout the model chose (data.mjs).
     const facts = brief.facts?.stat ? brief.facts : null;
     const hero = withFacts({ ...normalizeVariant(concept.output.hero, { screenshots, offer }), concept: String(concept.output.concept.bigIdea ?? '').slice(0, 500) }, facts);
-    const more = await runModel(task, { promptVersion: variantsPromptVersion, tier: 'draft', system: [{ text: variantsSystem, cache: true }, ...catalogBlocks([brief.product])], schema: variantsSchema, maxTokens: 5000, effort: effort(task),
+    // The variants are four of the five ads the owner sees, so they are written on the top tier like the concept (the draft tier until
+    // December 2, 2026).
+    const more = await runModel(task, { promptVersion: variantsPromptVersion, tier: 'quality', system: [{ text: variantsSystem, cache: true }, ...catalogBlocks([brief.product])], schema: variantsSchema, maxTokens: 5000, effort: effort(task),
       user: JSON.stringify({ ...JSON.parse(user), concept: concept.output.concept, hero: concept.output.hero, variantsWanted: 4 }),
       describe: output => `Wrote ${plural(output.variants.length, 'variant')} of the concept.` }, signal);
     if (more.outcome === 'budget_exhausted') { await store.creativeBriefFinish(briefId, 'open', null); return { status: 'queued', retryAt: nextBudgetDay(task, moment), result: { deferred: 'budget', briefId } }; }
@@ -248,7 +257,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     const others = more.outcome === 'completed' ? (more.output.variants ?? []).map(raw => withFacts({ ...normalizeVariant(raw, { screenshots, offer }), concept: hero.concept }, facts)) : [];
     const chosen = chooseVariants(hero, others);
     const provider = brief.formats.includes('video') && useHeygen(kit) ? 'heygen' : 'internal';
-    // A county snapshot goes to the page its facts name (the free market report for the reader's agency); other briefs to the concept's choice.
+    // A county snapshot goes to the page its facts name (Intel's free county report); other briefs to the concept's choice.
     const rows = planPlacements({ brief, variants: chosen, landingBase: landingFor(brief.product, facts?.landing ?? concept.output.concept.landingPageId), provider }).map(row => {
       const copy = { layout: row.layout, headline: row.headline, primaryText: row.primaryText, description: row.description, cta: row.cta, altText: row.altText, overlay: row.overlay };
       return { ...row, compliance: verdictOf([...copyFindings({ product: brief.product, platform: row.platform, copy, offerCode: brief.offerCode, kit, facts }), ...checkText(row.platform, copy)]) };
@@ -285,7 +294,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     return context?.brief?.facts?.stat ? context.brief.facts : null;
   }
 
-  async function renderOne(task, asset, signal) {
+  async function renderOne(task, asset, signal, counts = null) {
     const kit = asset.brandKit ?? {};
     const content = contentOf(asset);
     // The same checks the draft passed: a county snapshot's figure against its data, the copy rules on the words around it (review
@@ -348,7 +357,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     }
     await store.creativeRenderFinish(asset.id, 'ready', file, type, verdict, meta);
     if (signal?.aborted) throw aborted();
-    return (await propose(task, { ...asset, durationSeconds: meta.durationSeconds ?? null }, verdict)) ? 'proposed' : 'ready';
+    return (await propose(task, { ...asset, durationSeconds: meta.durationSeconds ?? null }, verdict, counts)) ? 'proposed' : 'ready';
   }
 
   async function collectJobs(task, counts, signal) {
@@ -377,7 +386,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       const durationSeconds = Number((info.durationSeconds ?? state.durationSeconds ?? 0).toFixed(2));
       await store.creativeRenderFinish(asset.id, 'ready', bytes, 'video/mp4', verdict, { provider: 'heygen', durationSeconds,
         captions: captionsVtt({ scenes: [{ text: script, start: 0, end: durationSeconds }] }) });
-      if (await propose(task, { ...asset, durationSeconds }, verdict)) counts.proposed += 1;
+      if (await propose(task, { ...asset, durationSeconds }, verdict, counts)) counts.proposed += 1;
     }
   }
 
@@ -394,10 +403,12 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       if (requeued) counts.requeued = requeued;
     }
     await collectJobs(task, counts, signal);
-    // Rendered before, not yet proposed (the agent was observing, or proposing failed).
+    // Rendered before, not yet proposed (the agent was observing, or proposing failed), with the verdict stored when it rendered: the
+    // database hands over only an asset whose stored verdict passed (private.creative_handoff). Since December 2, 2026 a render stores
+    // pass or block, never warn; on that day no rendered asset was waiting to be proposed.
     for (const asset of await store.creativeReady(10, offered)) {
       signal?.throwIfAborted();
-      if (await propose(task, asset, asset.compliance?.verdict ? asset.compliance : verdictOf([]))) counts.proposed += 1;
+      if (await propose(task, asset, asset.compliance?.verdict ? asset.compliance : verdictOf([]), counts)) counts.proposed += 1;
     }
     // Every product has its theme, so nothing waits for the owner's brand kit: a blank field uses the theme.
     const ready = offered;
@@ -408,13 +419,14 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       renderedToday = claim.renderedToday;
       const asset = claim.claimed?.[0];
       if (!asset) break;
-      const outcome = await renderOne(task, asset, signal);
+      const outcome = await renderOne(task, asset, signal, counts);
       if (outcome === 'proposed') { counts.rendered += 1; counts.proposed += 1; }
       else if (outcome === 'ready') counts.rendered += 1;
       else if (outcome === 'submitted') counts.submitted += 1;
       else counts[outcome] = (counts[outcome] ?? 0) + 1;
     }
-    if (counts.proposed && notifier) {
+    // Only work that waits for the owner is announced: creative approved on its own needs nothing from them.
+    if (counts.waiting && notifier) {
       const sent = await notifier.send({ severity: 'info', subject: 'New creative is waiting for your approval',
         body: `The Creative Director finished new ads that passed the compliance checks. Review, approve or ask for changes on the Creative screen${origin ? `: ${origin}/admin/creative` : ''}. Anything that failed a check was blocked and is not shown.`,
         dedupeKey: `creative:ready:${easternDate(now())}`, agentKey: task.agentKey, taskId: task.id, attention: 'decision' });

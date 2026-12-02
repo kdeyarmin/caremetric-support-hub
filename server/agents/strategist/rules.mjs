@@ -12,7 +12,10 @@
  */
 
 // strategist.4 (2026-11-19): Intel is described as for every kind of organization that depends on referrals, not home health and hospice alone.
-export const strategistVersion = 'strategist.4';
+// strategist.5 (workforce review, 2026-12-02): the strategist is told how CareMetric sells (self-serve, in writing), and a move that
+// proposes a call, a meeting, a demo or a personal walkthrough is refused: the note for the week of November 23 advised offering "to walk
+// the agency through its own report".
+export const strategistVersion = 'strategist.5';
 
 /** The constraints the strategist can name, in funnel order, with the label the scorecard shows. */
 export const constraintLabels = Object.freeze({

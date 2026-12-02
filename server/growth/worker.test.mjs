@@ -204,15 +204,26 @@ it('discovery records every result ten at a time, keeps what it found when a lat
 it('a slow search provider cannot carry own-site research past the run\'s time: the searches not started wait for the next run',async()=>{
  const uncertain=index=>({...base,id:`slow-${index}`,product:'caremetric-intel',stage:'researched',fit:60,domain:`slow${index}.example`,tenant_id:null});
  const items=Array.from({length:10},(_,index)=>uncertain(index));
- const store={snapshot:vi.fn(async()=>({total:items.length,items})),discover:vi.fn(async(_product,rows)=>rows.length)};
- // Every answer arrives just inside the adapter's own fifteen-second limit.
- let at=0;
- const search=vi.fn(async(_product,options)=>{at+=14_500;return options.domain?[{name:'An operator',domain:options.domain,url:`https://${options.domain}/about`,claim:'Operates a hospice.'}]:[];});
- const outcome=await growthHandlers({growth:{store,research:{configured:true,search}},marketed:['caremetric-intel'],clock:()=>at})['growth.discovery']({id:'t',agent:{autonomy:'propose'}});
- // Six discovery searches (87 seconds), then own-site searches only until the 150 seconds are spent: five of the ten.
- expect(outcome.result).toEqual({candidates:0,searches:discoveryQueriesPerDay,stopped:'time',enrichment:{searched:5,evidenceRows:5}});
- expect(search).toHaveBeenCalledTimes(discoveryQueriesPerDay+5);
- expect(at).toBeLessThan(240_000);
+ const discovery=async step=>{
+  const store={snapshot:vi.fn(async()=>({total:items.length,items})),discover:vi.fn(async(_product,rows)=>rows.length)};
+  let at=0;
+  const search=vi.fn(async(_product,options)=>{at+=step;return options.domain?[{name:'An operator',domain:options.domain,url:`https://${options.domain}/about`,claim:'Operates a hospice.'}]:[];});
+  const outcome=await growthHandlers({growth:{store,research:{configured:true,search}},marketed:['caremetric-intel'],clock:()=>at})['growth.discovery']({id:'t',agent:{autonomy:'propose'}});
+  return {outcome,search,at:()=>at};
+ };
+ expect(workBudgetMs).toBe(300_000);
+ // Every answer arrives just inside the adapter's own fifteen-second limit: six discovery searches (87 seconds) and all ten own-site
+ // searches fit inside the run's five minutes.
+ const steady=await discovery(14_500);
+ expect(steady.outcome.result).toEqual({candidates:0,searches:discoveryQueriesPerDay,enrichment:{searched:10,evidenceRows:10}});
+ expect(steady.at()).toBeLessThan(workBudgetMs);
+ // A provider far slower than that: six discovery searches (240 seconds), then own-site searches only until the 300 seconds are spent,
+ // two of the ten.
+ const slow=await discovery(40_000);
+ expect(slow.outcome.result).toEqual({candidates:0,searches:discoveryQueriesPerDay,stopped:'time',enrichment:{searched:2,evidenceRows:2}});
+ expect(slow.search).toHaveBeenCalledTimes(discoveryQueriesPerDay+2);
+ // Well inside the scheduler's ten minutes for a task.
+ expect(slow.at()).toBeLessThan(360_000);
 });
 it('discovery reports what the search provider says the key may still use this month, when it says so',async()=>{
  const store={discover:vi.fn(async()=>0)};
@@ -317,15 +328,27 @@ it('assesses a bounded number of prospects per sweep and does not pay again for 
  expect((await growthHandlers({growth:{store:late,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token'},model:idle,clock:()=>now})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'})).result).toMatchObject({inspected:2,planned:2,drafted:0});
  expect(idle.run).not.toHaveBeenCalled();
 });
-it('dedupes growth notices on the Eastern day, including after UTC midnight, and tells the owner only when an email was written',async()=>{
+it('dedupes growth notices on the Eastern day, including after UTC midnight, and tells the owner only when an email waits for them',async()=>{
  expect(growthDay(new Date('2026-11-08T03:30:00Z'))).toBe('2026-11-07');
  expect(growthDay(new Date('2026-07-15T03:30:00Z'))).toBe('2026-07-14');
  const o={...base,version:4,contact_id:'contact',contact_version:7,eligibility:'permitted',policy:{version:9,approved_claim:'Discuss staff training.'},evidence:[{id:'source',source_url:'https://example.org',claim:'Care operator.',observed_at:new Date().toISOString()}]};
- const store={snapshot:vi.fn(async()=>({total:1,items:[o]})),plan:vi.fn(async()=>'work'),draft:vi.fn(async()=>({id:'message',status:'draft'})),propose:vi.fn()};
+ const store={snapshot:vi.fn(async()=>({total:1,items:[o]})),plan:vi.fn(async()=>'work'),draft:vi.fn(async()=>({id:'message',status:'draft'})),propose:vi.fn(async()=>({id:'action',status:'proposed'}))};
  const notifier={send:vi.fn(async()=>[])};
  await growthHandlers({growth:{store,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token'},notifier})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'},{now:()=>new Date('2026-11-08T03:30:00Z')});
- expect(notifier.send.mock.calls[0][0]).toMatchObject({dedupeKey:'growth:marketing_manager:2026-11-07',subject:'Prospect emails are ready on Growth',
-   body:'1 email written. Open Growth to approve it, unless you handed that kind of email over on the AI team page.'});
+ expect(notifier.send.mock.calls[0][0]).toMatchObject({dedupeKey:'growth:marketing_manager:2026-11-07',subject:'Prospect emails are waiting on Growth',
+   body:'1 email waits for your approval on Growth, of 1 email written. Each kind of email you hand over on the AI team page goes on its own.'});
+ // An email handed over goes on its own: written, approved by the database, and nothing for the owner to hear about (December 2, 2026).
+ const handed={...store,propose:vi.fn(async()=>({id:'action',status:'auto_approved'}))};
+ const unbothered={send:vi.fn(async()=>[])};
+ expect((await growthHandlers({growth:{store:handed,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token'},notifier:unbothered})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'})).result).toMatchObject({drafted:1});
+ expect(unbothered.send).not.toHaveBeenCalled();
+ // While "Send growth email" is off, no prospect email is written at all: it could only wait unsent and expire (December 2, 2026).
+ const off={snapshot:vi.fn(async()=>({total:1,items:[o]})),plan:vi.fn(async()=>'work'),draft:vi.fn(),propose:vi.fn()};
+ const offModel={configured:true,run:vi.fn()};
+ const paused=await growthHandlers({growth:{store:off,signingReady:true,enabled:false,hash:x=>x,unsubscribeToken:()=>'token'},model:offModel,notifier:unbothered})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'});
+ expect(paused.result).toMatchObject({planned:1,drafted:0,held:{sending_off:1}});
+ expect(offModel.run).not.toHaveBeenCalled();
+ expect(off.draft).not.toHaveBeenCalled();
  // Work items planned again with nothing written: no email (email review 2026-11-17).
  const quiet={snapshot:vi.fn(async()=>({total:1,items:[base]})),plan:vi.fn(async()=>'work')};
  const silent={send:vi.fn(async()=>[])};
@@ -449,14 +472,14 @@ it('drafts outreach with the active memo while the owner\'s setting is on, readi
  const on=await sweep(true);
  expect(on.store.learningActive).toHaveBeenCalledTimes(1);
  expect(on.store.learningActive).toHaveBeenCalledWith('caremetric-intel');
- expect(on.model.run.mock.calls[0][1].promptVersion).toBe('growth.22-m5');
+ expect(on.model.run.mock.calls[0][1].promptVersion).toBe('growth.23-m5');
  expect(on.store.draft).toHaveBeenCalledWith('opp','work',expect.objectContaining({memoVersion:5}));
  // The report-only form needs no switch: the sweep hands the writer none, and the email records its form.
  expect(on.store.draft.mock.calls[0][2].arms).toMatchObject({form:'short',length:'report'});
  expect(JSON.parse(on.model.run.mock.calls[0][1].user).style).toBe('Write two or three sentences, never more than 120 words.');
  const off=await sweep(false);
  expect(off.store.learningActive).not.toHaveBeenCalled();
- expect(off.model.run.mock.calls[0][1].promptVersion).toBe('growth.22');
+ expect(off.model.run.mock.calls[0][1].promptVersion).toBe('growth.23');
  expect(off.store.draft.mock.calls[0][2].memoVersion).toBeUndefined();
 });
 
@@ -486,8 +509,22 @@ describe('each cold touch to the organization\'s other decision-makers (20261115
   await sweep({...growth,signingReady:false});
   await sweep(growth,{on:new Set(['platform.agents.growth-autonomy.v1'])});
   await sweep(growth,{kind:'growth.success'});
+  // Nor while "Send growth email" is off: a copy could only wait unsent (December 2, 2026).
+  await sweep({...growth,enabled:false});
   expect(store.colleagueCandidates).not.toHaveBeenCalled();
   expect((await sweep(growth)).result.colleagues).toBe(2);
+ });
+ it('tells the owner of colleague copies only when they wait for the owner',async()=>{
+  const waitingFixture=fixture();
+  waitingFixture.store.propose=vi.fn(async()=>({id:'action',status:'proposed'}));
+  const told={send:vi.fn(async()=>[])};
+  await growthHandlers({growth:waitingFixture.growth,features,marketed:['caremetric-intel'],notifier:told})['growth.pipeline']({id:'task',agent:{autonomy:'act'},kind:'growth.pipeline'});
+  expect(told.send).toHaveBeenCalledWith(expect.objectContaining({subject:'Prospect emails are waiting on Growth',body:expect.stringMatching(/^2 emails wait for your approval on Growth, of 2 emails written\./)}));
+  const handed=fixture();
+  handed.store.propose=vi.fn(async()=>({id:'action',status:'auto_approved'}));
+  const quiet={send:vi.fn(async()=>[])};
+  await growthHandlers({growth:handed.growth,features,marketed:['caremetric-intel'],notifier:quiet})['growth.pipeline']({id:'task',agent:{autonomy:'act'},kind:'growth.pipeline'});
+  expect(quiet.send).not.toHaveBeenCalled();
  });
  it('a person who stopped being eligible since the list was read is skipped, and the sweep goes on',async()=>{
   const {store,growth}=fixture();
