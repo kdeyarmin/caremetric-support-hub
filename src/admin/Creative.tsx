@@ -6,6 +6,7 @@ import { timeLabel } from "./readState";
 import { useAdminRead } from "./useAdminRead";
 import { TeamApiError } from "./teamClient";
 import { creativeClient, fileAsBase64 } from "./creativeClient";
+import { PaidVideoRelease } from "./PaidVideoRelease";
 import type { CreativeClient, NewBrief, StudioFilter } from "./creativeClient";
 import {
   creativePlatforms, creativeProducts, creativeStatuses, fileUrl, fittingPlacements, healthWords, hookLabels, placementLabel, platformLabels, productLabels, renderErrorLabel, sizeLabel,
@@ -486,6 +487,7 @@ export function Creative({ client = creativeClient }: { client?: CreativeClient 
         <span className="muted">{filter.offset + 1}–{Math.min(filter.offset + pageSize, shown.total)} of {shown.total}</span>
         <button type="button" className="button button-secondary button-small" disabled={filter.offset + pageSize >= shown.total} onClick={() => setFilter(previous => ({ ...previous, offset: previous.offset + pageSize }))}>Older</button>
       </div>}
+      <PaidVideoRelease />
       <BriefForm client={client} busy={busy} change={change} />
       <ReplacementImport client={client} busy={busy} change={change} />
       <VideoUpload client={client} busy={busy} change={change} />

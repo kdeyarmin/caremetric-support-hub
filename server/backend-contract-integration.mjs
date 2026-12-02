@@ -116,9 +116,11 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.intel-industry-sync.v1','20261201033829_intel_industry_sync.sql'],
   ['platform.agents.intel-paid-video-ledger.v1','20261201180000_intel_paid_video_checkpoints.sql'],
   ['platform.agents.intel-feature-evidence.v1',featureContractFiles[0]],
+  ['platform.agents.intel-paid-video-release.v1','20261202003000_intel_paid_video_release.sql'],
 ].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8').then(sql=>
   feature==='platform.agents.intel-industry-sync.v1'?sql.slice(sql.indexOf('-- Only advertise the additive contract'))
-  :feature==='platform.agents.intel-paid-video-ledger.v1'?sql.slice(sql.indexOf('-- Advertise only the ledger capability')):sql)})));
+  :feature==='platform.agents.intel-paid-video-ledger.v1'?sql.slice(sql.indexOf('-- Advertise only the ledger capability'))
+  :feature==='platform.agents.intel-paid-video-release.v1'?sql.slice(sql.indexOf('-- Advertise the owner-reviewed release capability')):sql)})));
 // The owner's 2026-11-15 hand-over (20261115200000_autonomy_handover.sql) lifted two refusals the founder post and paid ads gates read
 // when they were declared: any automatic approval of those kinds, and any autonomy step naming a founder post. Their replays run against
 // that earlier state, restored only inside the rolled-back replay below; the hand-over migration (idempotent) is applied again before

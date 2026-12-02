@@ -6,7 +6,7 @@ import { syntheticMp4, syntheticPng } from './fixtures.mjs';
 
 const token = 'a'.repeat(43);
 // A fake session: records each operation and its arguments, as the hub.* operations would receive them.
-function harness() {
+function harness(options = {}) {
   const calls = [];
   const session = vi.fn(async (sessionToken, work) => work({ query: async (sql, args) => {
     calls.push({ sql, args, sessionToken });
@@ -14,10 +14,30 @@ function harness() {
     return { rows: [{ result: { ok: true } }] };
   } }));
   const kick = vi.fn();
-  return { calls, kick, admin: creativeAdmin({ pool: null, kick, session }) };
+  return { calls, kick, admin: creativeAdmin({ pool: null, kick, session, ...options }) };
 }
 
 describe('the Creative screen\'s operations', () => {
+  it('proposes paid work only through the feature-gated owner command with fixed copy and budget', async () => {
+    const off = harness();
+    await expect(off.admin.paidVideoState(token)).rejects.toMatchObject({ status: 503 });
+    expect(off.calls).toHaveLength(0);
+    vi.setSystemTime(new Date('2026-12-02T12:00:00Z'));
+    try {
+      const { admin, calls, kick } = harness({ paidVideoEnabled: true });
+      const input = { assetId: '11111111-1111-4111-8111-111111111111', startAt: '2026-12-02T15:00:00Z', requestKey: '22222222-2222-4222-8222-222222222222' };
+      await admin.paidVideoRequest(token, input);
+      expect(calls[0].sql).toContain('hub.request_intel_paid_video_release');
+      expect(calls[0].sessionToken).toBe(token);
+      expect(JSON.parse(calls[0].args[0])).toMatchObject({ identity: '561614589:147049306', assetId: input.assetId, endAt: '2026-12-12T15:00:00.000Z',
+        sha256: '6fecde562eac35074c882c509c15c14251f4f22f3bf71c5cbda832cc4b73b3ee' });
+      await expect(admin.paidVideoRequest(token, { ...input, budgetCents: 20000 })).rejects.toMatchObject({ status: 400 });
+      await expect(admin.paidVideoRequest(token, { ...input, startAt: '2026-12-25T15:00:00Z' })).rejects.toMatchObject({ status: 400 });
+      await admin.paidVideoReview(token, { releaseId: input.requestKey, actionId: input.assetId });
+      expect(calls[1].sql).toContain('hub.review_intel_paid_video_step');
+      expect(kick).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
   it('passes a filtered studio read to the owner operation', async () => {
     const { admin, calls } = harness();
     const studio = await admin.studio(token, { product: 'carebase', status: 'proposed', limit: 24 });

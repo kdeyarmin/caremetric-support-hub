@@ -11,6 +11,7 @@ import { learningHandlers } from '../growth/learning.mjs';
 import { liveEvaluationHandlers } from '../growth/live-evaluation.mjs';
 import { siteSearchHandlers } from '../growth/site-search.mjs';
 import { adsTeam } from './ads/index.mjs';
+import { paidVideoReleaseExecutors, paidVideoReleaseFeature } from './ads/paid-video-release.mjs';
 import { handoverFeature } from './handover.mjs';
 import { defaultMarketed, marketingFeature } from './marketing.mjs';
 import { reachFeature, sqlAgentStore, workRecoveryFeature } from './store.mjs';
@@ -82,6 +83,7 @@ export function agentTeam({
   const store = givenStore ?? sqlAgentStore(pool, { fenced: features?.has?.('platform.agents.hardening.v1') === true, growthPriority: features?.has?.('platform.agents.growth-priority.v1') === true, trialPath: features?.has?.('platform.agents.trial-path.v1') === true, growth: features?.has?.('platform.agents.customer-growth.v1') === true,
     social: socialDeclared(features), socialVideo: features?.has?.('platform.agents.social-video.v1') === true,
     intelPaidVideo: features?.has?.('platform.agents.intel-paid-video-ledger.v1') === true,
+    intelPaidRelease: features?.has?.(paidVideoReleaseFeature) === true,
     marketing, scorecard: scorecardDeclared(features), creative: creativeOn, creativeData: features?.has?.('platform.agents.creative-data.v1') === true,
     creativeReview: features?.has?.('platform.agents.creative-review.v1') === true,
     ads: features?.has?.('platform.agents.ads.v1') === true, watchdog: features?.has?.('platform.agents.watchdog.v1') === true,
@@ -124,6 +126,7 @@ export function agentTeam({
     ...offerExecutors({ store, features, billing: offerBilling, notifier, log }),
     ...contentExecutors({ store, features, log }), ...externalEmailExecutors({ store, features, email, log }), ...socialWork.executors({ notifier, log, creative: creativeLink, store, publicOrigin }),
     ...adsWork.executors({ meta: socialWork.meta, linkedin: socialWork.linkedin, social: socialWork.ads?.settings ?? {}, notifier, store, creative: creativeLink, publicOrigin, log }),
+    ...(features?.has?.(paidVideoReleaseFeature) === true ? paidVideoReleaseExecutors({ store, linkedin: socialWork.linkedin, fetchImpl, now }) : {}),
     ...(creativeOn && typeof store.creativeHandoff === 'function' ? creativeExecutors({ store }) : {}),
     ...launchExecutors({ launches: growth?.launches, store }),
     ...(typeof executors === 'function' ? executors(shared) : executors),

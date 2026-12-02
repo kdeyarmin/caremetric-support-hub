@@ -19,7 +19,7 @@ export const workRecoveryFeature = 'platform.agents.work-recovery.v1';
 /** Reach outside cold email (20261117250000_reach.sql, team review 2026-11-17, stage 6). */
 export const reachFeature = 'platform.agents.reach.v1';
 
-export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false } = {}) {
+export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false } = {}) {
   const call = (operation, args = []) => transaction(pool, async client =>
     (await client.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result);
   return {
@@ -27,7 +27,9 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
     // A deferred growth message waits 15 minutes, or, with its reason (platform.agents.growth-priority.v1), until the next Eastern day
     // over the cap with "Send to the best prospects first" on, or the next opening of the send hours; a social post waits for its time
     // slot (platform.agents.social.v1).
-    ...(growth || social || trialPath ? { deferExecution:(actionId,execution,kind=null,reason=null)=>(String(kind??'').startsWith('social.')
+    ...(growth || social || trialPath || intelPaidRelease ? { deferExecution:(actionId,execution,kind=null,reason=null)=>(kind==='social.intel_paid_video'
+      ? (intelPaidRelease ? call('private.intel_paid_release_defer',[actionId,execution]) : false)
+      : String(kind??'').startsWith('social.')
       ? (social ? call('private.social_schedule',[actionId,execution]) : false)
       // A customer email refused for the day's cap or the growth contact gap waits (platform.agents.trial-path.v1).
       : kind === 'email.send' ? (trialPath ? call('private.agent_lifecycle_defer',[actionId,execution,reason]) : false)
@@ -49,6 +51,12 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
     ...(intelPaidVideo && handover && fenced ? {
       intelPaidVideoCheckpoint: (actionId, execution, event) => call('private.intel_paid_video_checkpoint', [actionId, execution, JSON.stringify(event)]),
       intelPaidVideoReceipts: (actionId, execution) => call('private.intel_paid_video_receipts', [actionId, execution]),
+    } : {}),
+    ...(intelPaidRelease && handover && fenced ? {
+      intelPaidReleaseContext: (actionId, execution) => call('private.intel_paid_release_context', [actionId, execution]),
+      intelPaidReleaseFile: (actionId, execution) => call('private.intel_paid_release_file', [actionId, execution]),
+      intelPaidReleaseCheckpoint: (actionId, execution, event) => call('private.intel_paid_release_checkpoint', [actionId, execution, JSON.stringify(event)]),
+      intelPaidReleaseFinish: (actionId, execution, receipt) => call('private.intel_paid_release_finish', [actionId, execution, JSON.stringify(receipt)]),
     } : {}),
     ...(socialVideo ? {
       /** Durable upload/publish intent, fenced by the current action execution and its approved video asset. */

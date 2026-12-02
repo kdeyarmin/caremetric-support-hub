@@ -13,8 +13,9 @@ import { mp4Info } from './mp4.mjs';
 import { placements as allPlacements, platforms, uploadPlacements, validateAsset } from './specs.mjs';
 import { themeSummaries } from './themes.mjs';
 import { validateReplacementImport } from './replacement-import.mjs';
+import { paidVideoBinding } from '../ads/paid-video-release.mjs';
 
-export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts']);
+export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts', 'paidVideoState', 'paidVideoRequest', 'paidVideoReview']);
 /** An uploaded video is stored in the database (private.creative_files), which keeps files of at most 60 MB. */
 export const videoUploadLimit = 62_914_560;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -45,12 +46,32 @@ export function imageKind(bytes) {
   return null;
 }
 
-export function creativeAdmin({ pool, kick = null, session = (token, work) => withSession(pool, token, work) }) {
+export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, session = (token, work) => withSession(pool, token, work) }) {
   const query = (token, operation, args = []) => session(token, async db =>
     (await db.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result).catch(error => { throw reviewed(error); });
   const soon = () => { if (kick) setImmediate(() => { Promise.resolve(kick()).catch(() => {}); }); };
 
   return {
+    async paidVideoState(token, input = {}) {
+      exactly(input, []);
+      if (!paidVideoEnabled) throw new HttpError(503, 'The reviewed paid video release is not installed yet.');
+      return query(token, 'hub.get_intel_paid_video_release');
+    },
+
+    async paidVideoRequest(token, input) {
+      exactly(input, ['assetId', 'startAt', 'requestKey']);
+      if (!paidVideoEnabled) throw new HttpError(503, 'The reviewed paid video release is not installed yet.');
+      if (!uuid.test(input.requestKey ?? '')) throw new HttpError(400, 'Invalid request key.');
+      let binding;
+      try { binding = paidVideoBinding(input); } catch { throw new HttpError(400, 'Choose the approved flagship and a future UTC start time with ten days remaining in December.'); }
+      return query(token, 'hub.request_intel_paid_video_release', [JSON.stringify(binding), input.requestKey]);
+    },
+    async paidVideoReview(token, input) {
+      exactly(input, ['releaseId', 'actionId']);
+      if (!paidVideoEnabled) throw new HttpError(503, 'The reviewed paid video release is not installed yet.');
+      if (!uuid.test(input.releaseId ?? '') || !uuid.test(input.actionId ?? '')) throw new HttpError(400, 'Invalid release step.');
+      return query(token, 'hub.review_intel_paid_video_step', [input.releaseId, input.actionId]);
+    },
     /** The gallery, filtered by product, platform and status, with the briefs, the brand kits and the learnings. */
     async studio(token, input = {}) {
       exactly(input, [], ['product', 'platform', 'status', 'offset', 'limit']);
