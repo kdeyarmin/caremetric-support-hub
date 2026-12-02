@@ -1,0 +1,155 @@
+begin;
+select no_plan();
+select ok(hub.get_backend_contract()->'features' ? 'platform.agents.intel-paid-video-release.v1','Owner release capability is declared');
+select ok((select relrowsecurity from pg_class where oid='private.intel_paid_video_releases'::regclass),'Release table has RLS');
+select ok(not bool_or(has_table_privilege(role_name,'private.intel_paid_video_releases','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')),'No application role can directly alter release bindings')
+from unnest(array['anon','authenticated','service_role','hub_app_server']) role_name;
+select ok(has_function_privilege('authenticated','hub.request_intel_paid_video_release(jsonb,uuid)','execute')
+  and not has_function_privilege('anon','hub.request_intel_paid_video_release(jsonb,uuid)','execute'),'Only an authenticated owner command may propose');
+select ok(not bool_or(has_function_privilege(role_name,'private.intel_paid_release_checkpoint(uuid,integer,jsonb)','execute')),'Browser and service roles cannot append provider checkpoints')
+from unnest(array['anon','authenticated','service_role']) role_name;
+select throws_ok($q$select private.intel_paid_release_context(gen_random_uuid(),1)$q$,'42501',null,'Real runtime connection guard is enforced');
+set local request.jwt.claims='{"sub":"09990002-0000-4000-8000-000000000001","role":"authenticated","sms_session_id":"09990002-0000-4000-8000-000000000003"}';
+select throws_ok($q$select hub.request_intel_paid_video_release('{}',gen_random_uuid())$q$,'28000',null,'Forged session cannot propose paid work');
+select throws_ok($q$select hub.review_intel_paid_video_step(gen_random_uuid(),gen_random_uuid())$q$,'28000',null,'Forged session cannot reopen paid work');
+
+-- The disposable test administrator cannot become session_user=hub_app_server.
+-- Verify those real guards above, then replace only the connection-verification
+-- predicates inside this rolled-back test. The real owner permission/session,
+-- normal decide/execute operations and every paid binding/checkpoint remain in use.
+create or replace function private.require_hub_app_server() returns void language plpgsql stable set search_path='' as $f$ begin return; end $f$;
+create or replace function private.current_app_session_verified() returns boolean language sql stable set search_path='' as $f$ select true $f$;
+insert into auth.users(id,email,is_anonymous) values('09990002-0000-4000-8000-000000000001','paid-owner@test.invalid',false);
+insert into private.staff_permissions(user_id,permission,granted_by) values('09990002-0000-4000-8000-000000000001','platform.admin','09990002-0000-4000-8000-000000000001');
+insert into private.sms_identities(user_id,phone_e164,identity_version,verified_at)
+values('09990002-0000-4000-8000-000000000001','+12025550179','09990002-0000-4000-8000-000000000002',now());
+insert into private.sms_sessions(id,user_id,identity_version,token_hash,expires_at)
+values('09990002-0000-4000-8000-000000000003','09990002-0000-4000-8000-000000000001','09990002-0000-4000-8000-000000000002','synthetic-not-a-token',now()+interval '1 hour');
+
+create function pg_temp.paid_event(p_stage text,p_binding jsonb) returns jsonb language sql immutable as $f$
+  select (p_binding-'assetId')||jsonb_build_object('stage',p_stage,'videoId','urn:li:video:synthetic','campaignGroupId','701','campaignId','702','creativeId','703');
+$f$;
+create function pg_temp.paid_contract() returns setof text language plpgsql as $test$
+declare b jsonb; proposed jsonb; aid uuid; rid uuid; activate uuid; asset uuid; request_id uuid:=gen_random_uuid();
+  receipt jsonb; stage text; initial_input jsonb; owner_id uuid:='09990002-0000-4000-8000-000000000001';
+begin
+  if now()<'2026-12-01 05:00+00' or now()+interval '10 days 1 hour'>'2027-01-01 05:00+00' then
+    return query select * from skip('The real December ten-day release calendar is closed',1); return;
+  end if;
+  update private.hub_settings set value='10000' where key='ads.monthly_budget_cents';
+  update private.hub_settings set value='10' where key='ads.flight_days';
+  update private.hub_settings set value='0' where key='social.max_daily_budget_cents';
+  update private.hub_settings set value='"561614589:147049306"' where key='ads.linkedin_intel_identity';
+  update private.hub_settings set value='["PA"]' where key='growth.roster_states';
+  update private.hub_settings set value='true' where key='agents.enabled';
+  update private.agents set status='active' where key='social_manager';
+  update private.marketing_products set marketed=true where product='caremetric-intel';
+  -- Synthetic database metadata fixture; these are NOT playable approved media.
+  -- The executor test separately proves that forged cached metadata cannot upload
+  -- these bytes: it hashes the complete master before the first provider write.
+  proposed:=private.creative_video_store_scoped(owner_id,array['linkedin.video_landscape'],'Synthetic paid contract',
+    decode('0000001866747970','hex')||convert_to(repeat('0',18663722),'UTF8'),133,1920,1080,true,gen_random_uuid(),'all_markets');
+  asset:=(proposed->'assets'->0->>'id')::uuid;
+  b:=private.intel_paid_release_template()||jsonb_build_object('assetId',asset,'startAt',now()+interval '1 hour','endAt',now()+interval '10 days 1 hour');
+  return query select is(private.intel_paid_release_asset_ok(b),false,'A different cached file hash cannot qualify');
+  update private.creative_assets set intel_video_sha256=b->>'sha256' where id=asset;
+  update private.creative_files set sha256=b->>'sha256' where asset_id=asset;
+  return query select is(private.intel_paid_release_asset_ok(b),true,'Exact all-markets metadata qualifies for owner review');
+  proposed:=hub.request_intel_paid_video_release(b,request_id); aid:=(proposed->>'actionId')::uuid; rid:=(proposed->>'id')::uuid;
+  return query select is((select status from private.agent_actions where id=aid),'proposed','Request creates a normal proposal, not approval');
+  return query select is((select count(*)::integer from private.ads_launch_reservations where action_id=aid),0,'Proposing does not spend or reserve');
+  return query select is(hub.request_intel_paid_video_release(b,request_id)->>'already','true','An identical request returns its original release');
+  return query select throws_ok(format('select hub.request_intel_paid_video_release(%L::jsonb,gen_random_uuid())',b),'55000',null,'A second December release is refused');
+  return query select throws_ok(format('select hub.request_intel_paid_video_release(%L::jsonb,gen_random_uuid())',b||'{"message":"different copy"}'),'22023',null,'Changed copy cannot enter the fixed release');
+  return query select throws_ok(format('update private.agent_actions set status=''auto_approved'' where id=%L',aid),'23514',null,'Automatic approval is structurally forbidden');
+  return query select throws_ok(format('update private.agent_actions set status=''executing'' where id=%L',aid),'23514',null,'Execution requires an explicit recorded owner');
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Unapproved work has no execution context');
+  return query select is(hub.decide_agent_action(aid,'approve','Synthetic owner review')->>'status','approved','The standard owner decide operation approves preparation');
+  return query select is((select decided_by from private.agent_actions where id=aid),owner_id,'The exact approver is retained');
+  return query select is(private.agent_action_execution(aid)->>'execution','1','The standard runtime claims the first execution');
+  return query select is(private.intel_paid_release_context(aid,2),null::jsonb,'A stale execution is refused');
+  return query select is(private.intel_paid_release_context(aid,1)->>'phase','prepare','Approved exact preparation obtains its fenced context');
+  return query select is((select committed_cents from private.ads_launch_reservations where action_id=aid),10000,'The single full allocation is reserved before provider work');
+  perform private.intel_paid_release_context(aid,1);
+  return query select is((select count(*)::integer from private.ads_launch_reservations where month='2026-12'),1,'Repeated reads never reserve another flight');
+  return query select throws_ok(format('select private.ads_launch_release(%L,1)',aid),'55000',null,'Even the old generic release operation cannot free this allocation');
+
+  update private.agents set status='paused' where key='social_manager';
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Pausing the agent overrides earlier manual approval');
+  return query select is(private.intel_paid_release_checkpoint(aid,1,pg_temp.paid_event('video_upload_attempted',b)),false,'A paused agent cannot record the next provider intent');
+  update private.agents set status='active' where key='social_manager';
+  update private.hub_settings set value='false' where key='agents.enabled';
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'The global team pause stops this release');
+  update private.hub_settings set value='true' where key='agents.enabled';
+  update private.marketing_products set marketed=false where product='caremetric-intel';
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Turning off Intel marketing stops this release');
+  update private.marketing_products set marketed=true where product='caremetric-intel';
+  update private.agent_actions set expires_at=now()-interval '1 second' where id=aid;
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Expired approval cannot advance a provider write');
+  update private.agent_actions set expires_at=now()+interval '2 days',not_before=now()+interval '1 hour' where id=aid;
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'A future not-before fence is checked at checkpoints');
+  update private.agent_actions set not_before=null where id=aid;
+  select input into initial_input from private.agent_actions where id=aid;
+  update private.agent_actions set input=jsonb_set(input,'{bindingHash}','"changed"') where id=aid;
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Mutating the approved action binding is refused');
+  update private.agent_actions set input=initial_input where id=aid;
+  update private.creative_assets set intel_video_scope='hospice' where id=asset;
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Changing the video to a sector scope stops broad activation');
+  update private.creative_assets set intel_video_scope='all_markets' where id=asset;
+  update private.hub_settings set value='5000' where key='ads.monthly_budget_cents';
+  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Changing the budget invalidates the exact release');
+  update private.hub_settings set value='10000' where key='ads.monthly_budget_cents';
+
+  return query select is(private.intel_paid_release_checkpoint(aid,1,pg_temp.paid_event('campaign_created',b)),false,'Out-of-order provider receipts are refused');
+  return query select is(private.intel_paid_release_checkpoint(aid,1,pg_temp.paid_event('video_upload_attempted',b)||'{"uploadUrl":"https://test.invalid"}'),false,'Provider URLs and arbitrary fields never enter the ledger');
+  return query select is(private.intel_paid_release_checkpoint(aid,1,pg_temp.paid_event('video_upload_attempted',b)||'{"sha256":"wrong"}'),false,'Different video bytes cannot start the sequence');
+  foreach stage in array array['video_upload_attempted','video_upload_initialized','video_finalize_attempted','video_finalized'] loop
+    return query select is(private.intel_paid_release_checkpoint(aid,1,pg_temp.paid_event(stage,b)),true,'Ordered checkpoint '||stage);
+  end loop;
+  return query select is(private.intel_paid_release_defer(aid,1),true,'Processing can defer without clearing uploaded media');
+  return query select is((select status from private.agent_actions where id=aid),'approved','Processing defer preserves manual approval');
+  return query select is((select decided_by from private.agent_actions where id=aid),owner_id,'Processing defer retains its original approver');
+  return query select is(private.agent_action_execution(aid),null::jsonb,'Deferred processing cannot be claimed before its backoff');
+  update private.agent_actions set not_before=now() where id=aid;
+  return query select is(private.agent_action_execution(aid)->>'execution','2','The next processing check gets a new fence');
+  foreach stage in array array['group_create_attempted','group_created','campaign_create_attempted','campaign_created','video_creative_create_attempted','video_creative_created','draft_verified'] loop
+    return query select is(private.intel_paid_release_checkpoint(aid,2,pg_temp.paid_event(stage,b)),true,'Ordered checkpoint '||stage);
+  end loop;
+  return query select is(private.intel_paid_release_checkpoint(aid,2,pg_temp.paid_event('draft_verified',b)),false,'A durable receipt cannot be replayed');
+  return query select is(private.intel_paid_release_checkpoint(aid,2,pg_temp.paid_event('creative_activate_attempted',b)),false,'Preparation cannot activate creative');
+  receipt:=jsonb_build_object('campaignGroupId','701','campaignId','702','creativeId','703','videoId','urn:li:video:synthetic','postId','urn:li:share:7100000000000000001',
+    'prepared',true,'launched',false,'review',null,'providerServing',false,'deliveryObserved',false,'checkedAt',now());
+  return query select is(private.intel_paid_release_finish(aid,2,receipt||'{"campaignId":"999"}'),null::jsonb,'A different provider object cannot be recorded as the draft');
+  proposed:=private.intel_paid_release_finish(aid,2,receipt); activate:=(proposed->>'activationActionId')::uuid;
+  return query select ok(activate is not null,'Verified draft creates a second normal owner proposal');
+  return query select is((select status from private.agent_actions where id=activate),'proposed','Activation remains unapproved');
+  perform private.agent_action_executed(aid,true,receipt,2);
+  return query select is(private.agent_action_execution(activate),null::jsonb,'Unapproved activation cannot be claimed');
+  perform hub.decide_agent_action(activate,'approve','Synthetic final activation approval');
+  perform private.agent_action_execution(activate);
+  return query select is(private.intel_paid_release_context(activate,1)->>'phase','activate','Separately approved activation gets the same immutable binding');
+  return query select is((select count(*)::integer from private.ads_launch_reservations where month='2026-12'),1,'Activation reuses the preparation allocation');
+  return query select is(private.intel_paid_release_checkpoint(activate,1,pg_temp.paid_event('creative_activate_attempted',b)),true,'Activation intent records the second approver');
+  perform private.agent_action_executed(activate,false,'{"error":"synthetic_unconfirmed"}',1);
+  return query select is(hub.review_intel_paid_video_step(rid,activate)->>'status','proposed','A failed step returns only to owner review');
+  return query select is((select decided_by from private.agent_actions where id=activate),null::uuid,'Re-review requires a new explicit decision');
+  perform hub.decide_agent_action(activate,'approve','Synthetic readback reconciliation approval');
+  perform private.agent_action_execution(activate);
+  return query select is(private.intel_paid_release_checkpoint(activate,2,pg_temp.paid_event('creative_activated',b)),false,'A new execution cannot assert an old response without positive reconciliation');
+  return query select is(private.intel_paid_release_checkpoint(activate,2,pg_temp.paid_event('creative_activated',b)||'{"reconciled":true}'),true,'Positive provider readback may reconcile the recorded intent');
+  foreach stage in array array['group_activate_attempted','group_activated','campaign_activate_attempted','campaign_activated','launch_verified'] loop
+    return query select is(private.intel_paid_release_checkpoint(activate,2,pg_temp.paid_event(stage,b)),true,'Ordered activation checkpoint '||stage);
+  end loop;
+  receipt:=receipt||'{"launched":true,"review":"PENDING"}';
+  return query select is(private.intel_paid_release_finish(activate,2,receipt||'{"review":null}'),null::jsonb,'An absent review status cannot become an activation receipt');
+  return query select is(private.intel_paid_release_finish(activate,2,receipt||'{"deliveryObserved":true}'),null::jsonb,'Activation cannot claim observed delivery');
+  return query select is(private.intel_paid_release_finish(activate,2,receipt)->>'recorded','true','Pending LinkedIn review is accurately recorded after activation');
+  return query select is((select count(*)::integer from private.intel_paid_video_checkpoints where action_id=aid),18,'All provider stages remain on the original single reservation');
+  return query select is((select count(*)::integer from private.audit_events where action='ads.intel_owner_video_checkpoint' and entity_id in (aid,activate)
+    and actor_id=owner_id and metadata->>'bindingHash'=(select binding_hash from private.intel_paid_video_releases where id=rid)
+    and metadata->>'approvedAt' is not null),18,'Every checkpoint identifies its exact owner approval and immutable binding');
+  return query select is((hub.get_intel_paid_video_release()->'release'->'launchReceipt'->>'review'),'PENDING','Owner UI receives provider review status without implying delivery');
+end $test$;
+select * from pg_temp.paid_contract();
+select * from finish();
+rollback;

@@ -78,7 +78,7 @@ describe('December executive or marketing audience', () => {
     expect(writes()).toBe(before);
     await expect(li.startCampaign(start)).rejects.toMatchObject({ code: 'linkedin_audience_changed' });
     await expect(li.startCampaign({ ...start, audience: null })).rejects.toMatchObject({ code: 'linkedin_audience_unresolved' });
-    await expect(li.verifyPaidVideoDraft(check)).resolves.toEqual({ verified: true, campaignGroupId: '701', campaignId: '702', audience, total: 1200 });
+    await expect(li.verifyPaidVideoDraft(check)).resolves.toEqual({ verified: true, campaignGroupId: '701', campaignId: '702', groupStatus: 'DRAFT', campaignStatus: 'DRAFT', audience, total: 1200 });
     group.totalBudget.amount = '101.00';
     await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
     group.totalBudget.amount = '100.00';
