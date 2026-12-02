@@ -312,7 +312,7 @@ export function linkedinClient({
   }
 
   // Shared transport only. Paid preparation is intentionally separate from organic publication.
-  async function uploadVideoBytes(bytes, owner, auth, signal, record = null) {
+  async function uploadVideoBytes(bytes, owner, auth, signal, record = null, verifyInitialized = null) {
     // Paid callers supply durable one-shot receipts; never persist tokens, signed upload URLs or ETags.
     if (record) await record('video_upload_attempted');
     const started = await call('POST', 'videos', { query: 'action=initializeUpload', signal, auth,
@@ -321,6 +321,8 @@ export function linkedinClient({
     if (!linkedinVideo(video) || typeof uploadToken !== 'string' || uploadToken.length > 10_000
       || !Array.isArray(uploadInstructions) || !uploadInstructions.length || uploadInstructions.length > 64) throw failure('linkedin_unconfirmed');
     if (record) await record('video_upload_initialized', { videoId: video });
+    // Paid media must positively read back the same id and owner before any bytes leave the Hub.
+    if (verifyInitialized) await verifyInitialized(video);
     // Validate every destination and range before sending any bytes or credential. Parts must cover the entire file exactly once.
     let nextByte = 0;
     const parts = uploadInstructions.map(part => {
@@ -351,27 +353,18 @@ export function linkedinClient({
     return { id: video };
   }
 
-  // A paid token need not have organization-administration scopes. Verify the exact dark-video
-  // permission with LinkedIn's rw_ads resource, using the member returned for this same token/account.
-  // https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/account-access-controls
-  async function paidVideoPageRole({ expectedPaidIdentity, signal } = {}) {
+  // This proves the authenticated ad-account role, not a Page grant. The Videos API enforces owner
+  // ADMIN/DSC authorization at initializeUpload; its migration guide removes the legacy sharing precheck.
+  // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/contentapi-migration-guide
+  async function paidVideoAccountAccess({ expectedPaidIdentity, signal } = {}) {
     needAds();
     if (!dedicated || !expectedPaidIdentity || expectedPaidIdentity !== paidIdentity) throw failure('linkedin_identity_changed');
     const users = await get('adAccountUsers', 'q=authenticatedUser', { signal, auth: adsAuth });
     const mine = elements(users).filter(item => item?.account === accountUrn);
     if (mine.length !== 1 || !campaignRoles.includes(mine[0]?.role) ||
-      !/^urn:li:person:[A-Za-z0-9_-]{1,100}$/.test(mine[0]?.user ?? '')) return { authorization: null, canUploadPaidVideo: false };
-    // This endpoint's documented owner type is company, while media/post ownership remains organization.
-    const owner = `urn:li:company:${paidOrganization}`;
-    if (!/^urn:li:company:[0-9]{1,30}$/.test(owner) || !/^urn:li:sponsoredAccount:[0-9]{1,30}$/.test(accountUrn)) throw failure('linkedin_identity_changed');
-    // Rest.li 2.0 association keys use literal object delimiters and individually encoded scalar values.
-    // The account-access example still prints the incompatible 1.0 key syntax; follow the protocol specification.
-    const tuple = `(owner:${enc(owner)},loggedInMember:${enc(mine[0].user)},agent:${enc(accountUrn)})`;
-    const data = await get(`organizationalEntityCreateShareAuthorizations/${tuple}`, '', { signal, auth: adsAuth });
-    const status = data?.status, approved = status?.['com.linkedin.sharingauth.Approved'];
-    const allowed = status !== null && typeof status === 'object' && !Array.isArray(status) && Object.keys(status).length === 1 &&
-      approved !== null && typeof approved === 'object' && !Array.isArray(approved) && Object.keys(approved).length === 0;
-    return { authorization: allowed ? 'APPROVED' : null, canUploadPaidVideo: allowed };
+      !/^urn:li:person:[A-Za-z0-9_-]{1,100}$/.test(mine[0]?.user ?? '')) return { verified: false };
+    if (!/^urn:li:organization:[0-9]{1,30}$/.test(paidOrg) || !/^urn:li:sponsoredAccount:[0-9]{1,30}$/.test(accountUrn)) throw failure('linkedin_identity_changed');
+    return { verified: true };
   }
 
   // Paid video upload takes already-read private-store bytes, never a caller-provided remote URL.
@@ -384,12 +377,15 @@ export function linkedinClient({
     if (snapshot.toString('ascii', 4, 8) !== 'ftyp' || createHash('sha256').update(snapshot).digest('hex') !== sha256) throw failure('linkedin_invalid_video');
     if (typeof checkpoint !== 'function') throw failure('linkedin_video_checkpoint_required');
     if (!(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
-    if (!(await paidVideoPageRole({ expectedPaidIdentity, signal })).canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
+    if (!(await paidVideoAccountAccess({ expectedPaidIdentity, signal })).verified) throw failure('linkedin_account_role');
     const record = async (stage, extra = {}) => {
       if (await checkpoint({ identity: expectedPaidIdentity, sha256, ...extra, stage }) !== true)
         throw failure('linkedin_video_checkpoint_required');
     };
-    return uploadVideoBytes(snapshot, paidOrg, adsAuth, signal, record);
+    return uploadVideoBytes(snapshot, paidOrg, adsAuth, signal, record, async video => {
+      const media = await readPaidVideo(video, { expectedPaidIdentity, signal });
+      if (media.failed) throw failure('linkedin_invalid_video');
+    });
   }
 
   async function readPaidVideo(id, { expectedPaidIdentity, signal } = {}) {
@@ -499,7 +495,7 @@ export function linkedinClient({
     configured,
     tier: development ? 'development' : 'standard',
     ids: { organization, account, ...(dedicated ? { paidOrganization } : {}) },
-    prepareVideo, readVideo, publishVideo, preparePaidVideo, readPaidVideo, paidVideoPageRole,
+    prepareVideo, readVideo, publishVideo, preparePaidVideo, readPaidVideo, paidVideoAccountAccess,
 
     /** Read-only setup check; publishing and ad changes retain their normal approval path. */
     async checkConnection({ signal, includeAds = true } = {}) {
@@ -879,7 +875,7 @@ export function linkedinClient({
       const readiness = await client.advertisingReadiness({ signal });
       if (!readiness.ready) throw failure(readiness.code ?? 'linkedin_account_not_ready');
       if (readiness.inventory?.clear !== true) throw failure('linkedin_inventory_unread');
-      if (!(await paidVideoPageRole({ expectedPaidIdentity, signal })).canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
+      if (!(await paidVideoAccountAccess({ expectedPaidIdentity, signal })).verified) throw failure('linkedin_account_role');
       const total = await countIntelAudience(targetingCriteria, signal);
       const name = 'CareMetric Intel 2026-12 video';
       const runSchedule = { start, end };
@@ -972,13 +968,13 @@ export function linkedinClient({
         !['SIGN_UP', 'LEARN_MORE'].includes(cta) || typeof title !== 'string' || !title.trim() || title.length > 200 ||
         typeof message !== 'string' || !message.trim() || message.length > 600) throw failure('linkedin_invalid_request');
       await client.verifyPaidVideoDraft({ campaignGroupId, campaignId: id, expectedPaidIdentity, states, startAt, endAt }, { signal });
-      const [role, scopes, pageRole, media] = await Promise.all([
+      const [role, scopes, accountAccess, media] = await Promise.all([
         client.adAccountRole({ signal }), client.adTokenStatus({ signal }),
-        paidVideoPageRole({ expectedPaidIdentity, signal }), readPaidVideo(videoId, { expectedPaidIdentity, signal }),
+        paidVideoAccountAccess({ expectedPaidIdentity, signal }), readPaidVideo(videoId, { expectedPaidIdentity, signal }),
       ]);
       if (!role.canCreateCampaigns || !scopes.verified || !scopes.active || !scopes.canWrite || !scopes.canReport)
         throw failure('linkedin_account_not_ready');
-      if (!pageRole.canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
+      if (!accountAccess.verified) throw failure('linkedin_account_role');
       if (!media.ready || media.failed) throw failure('linkedin_invalid_video');
       // The dedicated test account must have no other creative, even a prior partial draft.
       const inventory = await get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'FINDER' } });
@@ -1075,12 +1071,12 @@ export function linkedinClient({
       if (typeof checkpoint !== 'function' || !Array.isArray(stages) || !stages.includes('draft_verified')) throw failure('linkedin_video_checkpoint_required');
       const savedStages = new Set(stages);
       const common = { campaignGroupId: String(campaignGroupId), campaignId: String(id), creativeId: String(creativeId), videoId, expectedPaidIdentity };
-      const [accountStatus, role, scopes, pageRole, media] = await Promise.all([
+      const [accountStatus, role, scopes, accountAccess, media] = await Promise.all([
         client.adAccountStatus({ signal }), client.adAccountRole({ signal }), client.adTokenStatus({ signal }),
-        paidVideoPageRole({ expectedPaidIdentity, signal }), readPaidVideo(videoId, { expectedPaidIdentity, signal }),
+        paidVideoAccountAccess({ expectedPaidIdentity, signal }), readPaidVideo(videoId, { expectedPaidIdentity, signal }),
       ]);
       if (!accountStatus.ready || !role.canCreateCampaigns || !scopes.verified || !scopes.active || !scopes.canWrite || !scopes.canReport) throw failure('linkedin_account_not_ready');
-      if (!pageRole.canUploadPaidVideo) throw failure('linkedin_paid_video_page_role_required');
+      if (!accountAccess.verified) throw failure('linkedin_account_role');
       if (!media.ready || media.failed) throw failure('linkedin_invalid_video');
       if (!(Date.parse(endAt) > Date.now())) throw failure('linkedin_invalid_request');
       const read = async () => {
