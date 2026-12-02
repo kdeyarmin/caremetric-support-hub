@@ -77,6 +77,20 @@ describe("paid release review", () => {
     await waitFor(() => expect(h.client.review).toHaveBeenCalledWith({ releaseId: prepareId, actionId: prepareId }));
     expect(h.client.decide).not.toHaveBeenCalled();
   });
+  it("explains an elapsed start and proposes new dates before any approval", async () => {
+    const h = harness();
+    const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
+    h.change({ release: { id: prepareId, binding, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null, activation: null,
+      prepare: { id: prepareId, status: "failed", decidedAt: binding.startAt,
+        result: { error: "linkedin_invalid_request", linkedin: { method: "POST", status: 400, resource: "adCampaignGroups",
+          errorCode: "DATE_TOO_EARLY", fieldErrors: [{ code: "DATE_TOO_EARLY", fieldPath: "/CampaignGroup/runSchedule/start" }] } } } } });
+    render(<PaidVideoRelease client={h.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("elapsed start time"));
+    fireEvent.click(screen.getByRole("button", { name: "Propose a fresh 10-day schedule" }));
+    await waitFor(() => expect(h.client.review).toHaveBeenCalledWith({ releaseId: prepareId, actionId: prepareId }));
+    expect(h.client.decide).not.toHaveBeenCalled();
+  });
   it("blocks proposal when current controls have changed", async () => {
     const h = harness(); h.change({ settingsReady: false }); render(<PaidVideoRelease client={h.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));

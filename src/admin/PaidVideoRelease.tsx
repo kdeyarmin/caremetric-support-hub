@@ -15,6 +15,15 @@ function campaignGroupCreationDenied(result: unknown) {
     "method" in detail && detail.method === "POST" && "resource" in detail && detail.resource === "adCampaignGroups";
 }
 
+function campaignGroupStartRejected(result: unknown) {
+  if (!result || typeof result !== "object" || !("error" in result) || result.error !== "linkedin_invalid_request" || !("linkedin" in result)) return false;
+  const detail = result.linkedin;
+  return detail !== null && typeof detail === "object" && "status" in detail && detail.status === 400 &&
+    "method" in detail && detail.method === "POST" && "resource" in detail && detail.resource === "adCampaignGroups" &&
+    "errorCode" in detail && detail.errorCode === "DATE_TOO_EARLY" && "fieldErrors" in detail && Array.isArray(detail.fieldErrors) &&
+    detail.fieldErrors.some(item => item?.code === "DATE_TOO_EARLY" && item?.fieldPath === "/CampaignGroup/runSchedule/start");
+}
+
 export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVideoClient }) {
   const [state, setState] = useState<PaidVideoState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,6 +46,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
   const release = state?.release;
   const current = release?.activation ?? release?.prepare;
   const groupDenied = current?.status === "failed" && !release?.activation && campaignGroupCreationDenied(current.result);
+  const startRejected = current?.status === "failed" && !release?.activation && campaignGroupStartRejected(current.result);
   const asset = state?.assets.find(item => item.id === (release?.binding.assetId ?? assetId));
   const approve = async () => {
     if (!current || current.status !== "proposed") return;
@@ -79,7 +89,8 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
           <p>Check the advertising app’s access to ad account 561614589. For a Development-tier app, open Products → Advertising API → View ad accounts and verify this account is on the list for edits. After restoring access, return this flight to review. A new approval rechecks LinkedIn for an existing group or campaign before creating a draft.</p>
           <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer">Open LinkedIn Developer Portal</a>
         </div>}
-        {!groupDenied && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
+        {startRejected && <p className="form-message form-error" role="alert">LinkedIn rejected the campaign’s elapsed start time. Propose a new ten-day schedule starting about 30 minutes from now, then review the displayed dates before approving draft preparation. This uses the existing video and $100 allocation.</p>}
+        {!groupDenied && !startRejected && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
         {release.draftReceipt && <p>Verified draft campaign {release.draftReceipt.campaignId}; creative {release.draftReceipt.creativeId}. The unchanged flagship and exact copy are bound to this release.</p>}
         {current?.status === "proposed" && <div className="button-row">
           <button type="button" className="button button-primary button-small" disabled={busy || !state.settingsReady} onClick={() => void run(approve)}>
@@ -94,8 +105,8 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
           <p>The December allocation stays reserved while this result is reviewed, preventing a duplicate flight. A partial provider creation must be reconciled before it can continue.</p>
           <button type="button" className="button button-secondary button-small" disabled={busy || !state.settingsReady} onClick={() => void run(async () => {
             await client.review({ releaseId: release.id, actionId: current.id }); await refresh();
-            setNotice("The same immutable step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
-          })}>{groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>
+            setNotice(startRejected ? "New dates are proposed below. Review and approve the updated ten-day schedule." : "The same step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
+          })}>{startRejected ? "Propose a fresh 10-day schedule" : groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>
         </>}
       </>}
     </>}
