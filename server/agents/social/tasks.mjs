@@ -329,6 +329,15 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       describe: output => `Planned ${plural(output.posts.length, 'social post')} for the week of ${week}.` }, signal);
     if (result.outcome !== 'completed') return { result: { skipped: result.outcome, week, ...(result.code ? { code: result.code } : {}) } };
 
+    let founderRefusal = null;
+    if (counts.founder && li.configured.member && result.output.posts?.some(draft => draft.platform === 'founder')) {
+      try { await li.member({ signal, fresh: true }); }
+      catch (error) {
+        if (signal?.aborted) throw error;
+        // Only a definite credential refusal diverts a draft to the owner's manual copy.
+        if (['linkedin_token_invalid', 'linkedin_permission'].includes(error?.code)) founderRefusal = error.code;
+      }
+    }
     const targets = await open();
     const used = { facebook: 0, instagram: 0, linkedin: 0 };
     const rejected = {};
@@ -350,11 +359,10 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
         const founderChecked = checkSocialText(founderText, { surface: 'linkedin', product: draft.product, extraLinks: articleUrls(draft.product) });
         if (!founderChecked.ok) { rejected[founderChecked.reason] = (rejected[founderChecked.reason] ?? 0) + 1; continue; }
         founderPosts += 1;
-        // Without the founder's own token the post is emailed to copy and post by hand.
-        if (!li.configured.member) { founder.push({ product: draft.product, text: founderChecked.text }); continue; }
-        const founderSlot = slotFor({ week, day: draft.day, platform: 'founder', index: founderPosts, now: moment });
         const founderTarget = `founder:${week}:${founderPosts}`;
         if (targets.has(`social.founder_post:${founderTarget}`)) continue;
+        if (!li.configured.member || founderRefusal) { founder.push({ product: draft.product, text: founderChecked.text }); continue; }
+        const founderSlot = slotFor({ week, day: draft.day, platform: 'founder', index: founderPosts, now: moment });
         const founderProposal = await propose(task, { kind: 'social.founder_post', targetKind: 'social_item', targetId: founderTarget,
           preview: `Post for your own LinkedIn profile (${productNames[draft.product]}), to publish ${when(founderSlot)} ${founderOnItsOwn ? 'on its own (you handed founder posts over)' : 'once you approve it'}:\n\n${founderChecked.text}`,
           input: { product: draft.product, pillar: draft.pillar, message: founderChecked.text, scheduledFor: founderSlot,
@@ -441,6 +449,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       ...(performance === 'read' ? [] : [{ type: 'paragraph', text: performance === 'not_connected' ? 'No social account is connected, so this plan could not learn from past posts.' : `Some past posts could not be read (${performance.replaceAll('_', ' ')}).` }]),
       ...(linkedinRefused && linkedin.length ? [{ type: 'paragraph', text: 'LinkedIn is refusing the team\'s connection, so this week\'s LinkedIn posts are here to paste instead of waiting to fail. Reconnect LinkedIn (Settings → Social media) and next week\'s go out on their own again.' }] : []),
       ...linkedin.flatMap((post, index) => [{ type: 'paragraph', text: `LinkedIn post ${index + 1} (${productNames[post.product]}, ${post.pillar})` }, { type: 'message', text: post.text }]),
+      ...(founderRefusal && founder.length ? [{ type: 'paragraph', text: 'LinkedIn refused your personal profile credential. In Social connections, open Personal LinkedIn profile, replace your personal access token and choose Save and check.' }] : []),
       ...(founder.length ? [{ type: 'paragraph', text: `Posts for your own LinkedIn profile, to copy and post yourself (save your personal LinkedIn token on the connection card and they ${founderOnItsOwn ? 'publish at their time slots on their own instead' : 'wait for your approval instead'}):` }] : []),
       ...founder.flatMap((post, index) => [{ type: 'paragraph', text: `Your post ${index + 1} (${productNames[post.product]})` }, { type: 'message', text: post.text }]),
       ...(/^https:\/\//i.test(publicOrigin ?? '') && proposed ? [{ type: 'button', label: 'Open the AI team', url: `${publicOrigin.replace(/\/+$/, '')}/admin/team` }] : []),
@@ -454,7 +463,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     }
     return { status: proposed ? 'awaiting_approval' : 'done', result: { week, proposed, ...(stories ? { stories } : {}), ...(events ? { events: events.releases.length + events.observances.length } : {}),
       linkedin: linkedin.length, ...(linkedinRefused ? { linkedinRefused: true } : {}), ...(leadsByPost.length ? { postsWithLeads: leadsByPost.length } : {}),
-      ...(founderPosts ? { founder: founderPosts } : {}), rejected, performance, delivery: results.map(item => `${item.channel}:${item.delivery}`) } };
+      ...(founderPosts ? { founder: founderPosts } : {}), ...(founderRefusal ? { founderRefusal } : {}), rejected, performance, delivery: results.map(item => `${item.channel}:${item.delivery}`) } };
   }
 
   // ---- The inbox ----------------------------------------------------------------------------------------------------------------------

@@ -799,12 +799,24 @@ describe('posts for the founder\'s own profile', () => {
   const texts = ['Most agencies I talk to plan visits from memory. Writing down which referral sources you saw last month, and which you did not, changes the week.',
     'Building CareMetric taught me that a marketer needs one list for the day, not ten reports. That is what we keep trying to make simpler.',
     'Public Medicare data shows where people live and who serves them. It does not show who refers, so record your own referrals as they come in.'];
-  const setup = ({ member = true, founderPosts = true, perWeek = 2 } = {}) => {
+  const setup = ({ member = true, founderPosts = true, perWeek = 2, readMember = vi.fn(async () => 'urn:li:person:founder') } = {}) => {
     const model = modelReturning({ posts: texts.map((text, index) => founderDraft(index + 2, text)) });
-    const linkedin = linkedinOf({ configured: { page: true, ads: true, member } });
+    const linkedin = linkedinOf({ configured: { page: true, ads: true, member }, member: readMember });
     const h = harness({ model, linkedin, settings: { founderPosts, founderPostsPerWeek: perWeek }, marketed: ['caremetric-intel'] });
     return { ...h, model };
   };
+
+  it.each(['linkedin_permission', 'linkedin_token_invalid', 'linkedin_unavailable'])('handles a personal profile read failure (%s) once per plan', async code => {
+    const readMember = vi.fn().mockRejectedValue(Object.assign(new Error('provider failure'), { code }));
+    const h = setup({ readMember });
+    const done = await h.handlers['social.plan'](task('social.plan'), { now });
+    expect(readMember).toHaveBeenCalledTimes(1);
+    expect(readMember).toHaveBeenCalledWith(expect.objectContaining({ fresh: true }));
+    const refused = code !== 'linkedin_unavailable';
+    expect(done.result.founderRefusal).toBe(refused ? code : undefined);
+    expect(h.store.proposeAction.mock.calls.some(([item]) => item.kind === 'social.founder_post')).toBe(!refused);
+    if (refused) expect(JSON.stringify(h.sent[0].blocks)).toContain(texts[0]);
+  });
 
   it('asks for the week\'s number and proposes each as its own post to approve, never automatically', async () => {
     const h = setup();

@@ -30,7 +30,7 @@ const advanced: Record<SocialProvider, Field[]> = {
     { key: "adsClientId", label: "LinkedIn advertising client ID", hint: "Optional client ID for the separate advertising app." },
     { key: "adsClientSecret", label: "LinkedIn advertising client secret", hint: "Optional renewal secret for the advertising app.", secret: true },
     { key: "adsRefreshToken", label: "LinkedIn advertising refresh token", hint: "Optional refresh token for the advertising app.", secret: true },
-    { key: "memberToken", label: "Your personal LinkedIn access token", hint: "Optional. Lets the posts written for your own LinkedIn profile publish once you approve each one. Generate it in OAuth Token Tools for an app with the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products (scopes openid, profile and w_member_social). It lasts about 60 days; without it the posts are emailed for you to copy.", secret: true },
+    { key: "memberToken", label: "Your personal LinkedIn access token", hint: "Used for posts on your own profile. Choose your personal account in LinkedIn and grant openid, profile and w_member_social. Your AI team’s founder-post approval settings apply.", secret: true },
   ],
 };
 
@@ -46,6 +46,8 @@ function ConnectionCard({ initial, editable, client }: { initial: SocialConnecti
   const [verification, setVerification] = useState<"unchecked" | "verified" | "rejected">("unchecked");
   const provider = connection.provider;
   const name = provider === "meta" ? "Meta" : "LinkedIn";
+  const credentialSaved = connection.secrets.token || (provider === "linkedin" &&
+    (connection.secrets.memberToken || connection.secrets.adsToken || connection.secrets.refreshToken || connection.secrets.adsRefreshToken));
   const pageKey = provider === "meta" ? "pageId" : "organizationId";
   const emailInPageField = /^[^\s/@]+@[^\s/@]+$/.test((fields[pageKey] ?? "").trim());
   const pageError = emailInPageField ? `That looks like an email address. Enter your ${name === "Meta" ? "Facebook Page’s numeric ID" : "Company Page’s numeric ID or admin address"}. Keep your sign-in email and password on ${name}.` : null;
@@ -101,8 +103,8 @@ function ConnectionCard({ initial, editable, client }: { initial: SocialConnecti
     </div>;
   }
   return <form className="social-connection-card" autoComplete="off" data-lpignore="true" data-1p-ignore="true" aria-label={`${name} connection`} onSubmit={event => { event.preventDefault(); void run(true); }}>
-    <div className="social-connection-heading"><div><h3>{name === "Meta" ? "Meta · Facebook & Instagram" : "LinkedIn · Company Page"}</h3>
-      <p className="muted">{verification === "verified" ? "Read access verified" : verification === "rejected" ? "Connection needs attention" : connection.secrets.token ? "Access token saved · connection not checked" : "Connection not set up"}</p></div></div>
+    <div className="social-connection-heading"><div><h3>{name === "Meta" ? "Meta · Facebook & Instagram" : "LinkedIn · Company Page, profile and ads"}</h3>
+      <p className="muted">{verification === "verified" ? "Read access verified" : verification === "rejected" ? "Connection needs attention" : credentialSaved ? "Access token saved · connection not checked" : "Connection not set up"}</p></div></div>
     <SocialSetupGuide provider={provider} onEnterDetails={() => pageInput.current?.focus()} />
     <h4 className="social-connection-details">Enter connection details</h4>
     {(provider === "meta" ? meta : linkedin).map(field)}
@@ -117,6 +119,10 @@ function ConnectionCard({ initial, editable, client }: { initial: SocialConnecti
         {advanced.meta.filter(item => item.key === "adAccountId").map(field)}
       </details>
     </> : <>
+      <details className="social-advanced"><summary>Personal LinkedIn profile</summary>
+        <p>Open <a href="https://www.linkedin.com/developers/tools/oauth" target="_blank" rel="noreferrer">LinkedIn’s personal token generator</a> and select an app with Share on LinkedIn and Sign In with LinkedIn using OpenID Connect. Paste the token here and choose <strong>Save and check</strong>.</p>
+        {advanced.linkedin.filter(item => item.key === "memberToken").map(field)}
+      </details>
       <details className="social-advanced"><summary>Optional: renew LinkedIn tokens automatically</summary>
         <p>Fill in all three values only if LinkedIn has issued a refresh token for this app. A client ID and secret alone do not enable renewal. Otherwise, generate a replacement access token before its expiry date.</p>
         {advanced.linkedin.filter(item => ["clientId", "clientSecret", "refreshToken"].includes(item.key)).map(field)}
@@ -125,7 +131,7 @@ function ConnectionCard({ initial, editable, client }: { initial: SocialConnecti
         <p>First obtain <strong>Advertising API</strong> approval for your app and access to the ad account in Campaign Manager. For an app with Development access, add the ad account under <strong>Products → Advertising API → View settings</strong>.</p>
         <p>Generate a token with <code>r_ads</code>, <code>rw_ads</code>, <code>r_ads_reporting</code>, <code>r_organization_social</code> and <code>w_organization_social</code>. A separate advertising app can use the fields below.</p>
         <p>To report leads to LinkedIn, the advertising token also needs Conversions API approval and <code>rw_conversions</code>. A successful Page check does not verify this access.</p>
-        {advanced.linkedin.filter(item => !["clientId", "clientSecret", "refreshToken"].includes(item.key)).map(field)}
+        {advanced.linkedin.filter(item => ["adAccountId", "adsToken", "adsClientId", "adsClientSecret", "adsRefreshToken"].includes(item.key)).map(field)}
       </details>
     </>}
     <div className="button-row">
@@ -143,7 +149,7 @@ export function SocialConnections({ client = socialConnectionsClient }: { client
   return <div className="social-connections">
     <p><LockKeyhole size={16} aria-hidden="true" /> Connect your business Pages so the Social Media Manager can use them. Start with either provider’s setup instructions below.</p>
     <p className="muted">Each connection needs a Page ID (the number identifying your business Page) and an access token (a secret code issued by the provider). These are different from your sign-in email and password. Provider app approval may be required before a usable token can be issued.</p>
-    <p className="muted">The Hub encrypts saved tokens. Save and check tests Page access and advertising data separately. It does not publish, start an ad, or verify campaign-write permissions, conversion reporting or delivery.</p>
+    <p className="muted">The Hub encrypts saved tokens. Save and check tests the saved Page, personal LinkedIn profile and advertising credentials separately. It does not publish, start an ad, or verify campaign-write permissions, conversion reporting or delivery.</p>
     <button type="button" className="button button-secondary button-small" onClick={() => setRefresh(value => value + 1)} disabled={state.status === "loading"}><RefreshCw size={14} aria-hidden="true" /> Refresh connections</button>
     {state.status === "loading" && <Loading label="Loading social connections" app="Hub" />}
     {state.status === "error" && <ReadFailure error={state.error} retry={() => setRefresh(value => value + 1)} />}

@@ -109,6 +109,22 @@ it("keeps credential storage separate from verified access and clears verificati
   expect(within(form).queryByText("Read access verified")).toBeNull();
 });
 
+it("provides a dedicated personal profile setup and saves only the replacement personal token", async () => {
+  const api = client();
+  render(<SocialConnections client={api} />);
+  const form = await screen.findByRole("form", { name: "LinkedIn connection" });
+  const personal = within(form).getByLabelText("Your personal LinkedIn access token");
+  const section = personal.closest("details")!;
+  expect(section.querySelector("summary")?.textContent).toBe("Personal LinkedIn profile");
+  expect(personal).toHaveProperty("type", "password");
+  fireEvent.click(section.querySelector("summary")!);
+  fireEvent.change(personal, { target: { value: "synthetic-personal-replacement-token" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save and check LinkedIn" }));
+  await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+  expect(api.save.mock.calls[0][0].secrets).toEqual({ memberToken: "synthetic-personal-replacement-token" });
+  await waitFor(() => expect(personal).toHaveProperty("value", ""));
+});
+
 it("guides setup without saving credentials and sends the owner to the correct token tool", async () => {
   const api = client(); render(<SocialConnections client={api} />);
   const form = await screen.findByRole("form", { name: "LinkedIn connection" });
