@@ -84,7 +84,8 @@ describe('exact Intel organic release', () => {
   it('issues a server proof only after all reads, then creates proposed actions through the owner command', async () => {
     const h = harness();
     expect(await h.admin.prepare('session', input())).toEqual({ created: 24, actions: [] });
-    for (const client of Object.values(h.clients)) expect(client.client.checkConnection).toHaveBeenCalledWith({ includeAds: false });
+    for (const [platform, client] of Object.entries(h.clients)) expect(client.client.checkConnection)
+      .toHaveBeenCalledWith({ includeAds: false, ...(platform === 'linkedin' ? {} : { platform }) });
     expect(h.serverCall).toHaveBeenCalledWith('private.intel_organic_destination_proof', [actor, expect.any(String)]);
     expect(h.calls.at(-1)).toMatchObject({ sql: 'select hub.prepare_intel_organic_release($1,$2,$3) as result', args: [JSON.stringify(input().assets), proof, 'https://help.caremetric.ai'] });
     expect(h.calls.some(call => /decide|update|insert/.test(call.sql))).toBe(false);
@@ -140,19 +141,20 @@ describe('exact Intel organic release', () => {
 });
 
 describe('release execution uses existing durable video mutations', () => {
-  function videoHarness({ ready = true, autoApproved = false, trusted = true, mismatch = false } = {}) {
+  function videoHarness({ ready = true, autoApproved = false, trusted = true, mismatch = false, platform = 'linkedin' } = {}) {
     const post = catalog.posts[0];
     const token = 'a'.repeat(64);
-    const client = { configured: { page: true }, checkConnection: vi.fn(async () => {}),
+    const destinationId = catalog.destinations[platform];
+    const client = { configured: { page: true, pages: true, instagram: true }, checkConnection: vi.fn(async () => {}),
       prepareVideo: vi.fn(async () => ({ id: 'urn:li:video:123' })), readVideo: vi.fn(async () => ({ ready: true })), publishVideo: vi.fn(async () => ({ id: 'urn:li:share:456' })) };
     const legacy = { configured: { page: true }, prepareVideo: vi.fn(), publishVideo: vi.fn() };
-    const store = { actionTrusted: vi.fn(async () => trusted), socialReleaseReady: vi.fn(async () => ({ ready, destinationId: mismatch ? '111034576' : '147049306', platform: 'linkedin', sha256: post.sha256 })),
+    const store = { actionTrusted: vi.fn(async () => trusted), socialReleaseReady: vi.fn(async () => ({ ready, destinationId: mismatch ? '111034576' : destinationId, platform, sha256: post.sha256 })),
       socialVideoStage: vi.fn(async (_, __, phase, providerId) => phase === 'read' ? { phase: 'new' } : { phase, providerId, createdAt: '2026-12-02T00:00:00Z' }) };
     const execution = { id: actor, execution: 1, kind: 'social.post', agentKey: 'social_manager', autoApproved, input: {
-      platform: 'linkedin', product: catalog.product, message: post.messages.linkedin, scheduledFor: '2026-12-02T00:00:00Z',
+      platform, product: catalog.product, message: post.messages[platform], scheduledFor: '2026-12-02T00:00:00Z',
       videoUrl: `https://help.caremetric.ai/api/creative/a/${token}.mp4`, creativeAssetId: asset,
-      organicRelease: catalog.id, destinationId: '147049306', creativeSha256: post.sha256 } };
-    const executors = socialExecutors({ linkedin: legacy, store, organicClients: () => ({ client, destinationId: '147049306' }), publicOrigin: 'https://help.caremetric.ai', now: () => new Date('2026-12-02T00:00:00Z') });
+      organicRelease: catalog.id, destinationId, creativeSha256: post.sha256 } };
+    const executors = socialExecutors({ linkedin: legacy, store, organicClients: () => ({ client, destinationId }), publicOrigin: 'https://help.caremetric.ai', now: () => new Date('2026-12-02T00:00:00Z') });
     return { client, legacy, store, execution, run: () => executors['social.post'](execution) };
   }
   it('checks the release and specific destination before upload and final publication, never uses the legacy client', async () => {
@@ -168,6 +170,15 @@ describe('release execution uses existing durable video mutations', () => {
     await expect(h.run()).rejects.toMatchObject({ code: 'action_deferred' });
     expect(h.store.socialVideoStage.mock.calls.map(call => call[2])).toEqual(['read']);
     expect(h.client.prepareVideo).not.toHaveBeenCalled();
+  });
+  it.each(['facebook', 'instagram'])('verifies only the selected %s destination before both video mutations', async platform => {
+    const h = videoHarness({ platform });
+    h.client.checkConnection.mockImplementation(async options => {
+      if (options.platform !== platform) throw Object.assign(new Error('Unrelated connection unavailable'), { code: 'meta_permission' });
+    });
+    await expect(h.run()).resolves.toMatchObject({ published: true });
+    expect(h.client.checkConnection).toHaveBeenCalledTimes(2);
+    expect(h.client.checkConnection).toHaveBeenCalledWith({ platform, includeAds: false });
   });
   it('refuses a changed destination binding or withdrawn automatic trust', async () => {
     const changed = videoHarness({ mismatch: true });

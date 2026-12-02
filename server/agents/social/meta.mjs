@@ -229,10 +229,12 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
     ids: { page, instagram, account },
 
     /** Read-only setup check. Never publish, send a message or change an ad. */
-    async checkConnection({ signal, includeAds = true } = {}) {
-      if (!configured.pages) throw failure('meta_not_configured');
-      await get(`${page}/posts`, { fields: 'id', limit: 1 }, { as: 'page', signal });
-      if (configured.instagram) await get(`${instagram}/media`, { fields: 'id', limit: 1 }, { signal });
+    async checkConnection({ signal, includeAds = true, platform = null } = {}) {
+      if (platform !== null && !['facebook', 'instagram'].includes(platform)) throw failure('meta_invalid_request');
+      if (!configured.pages || (platform === 'instagram' && !configured.instagram)) throw failure('meta_not_configured');
+      // Explicit release checks are independent. The unscoped setup check retains its existing all-connection behavior.
+      if (platform !== 'instagram') await get(`${page}/posts`, { fields: 'id', limit: 1 }, { as: 'page', signal });
+      if (platform !== 'facebook' && configured.instagram) await get(`${instagram}/media`, { fields: 'id', limit: 1 }, { signal });
       if (includeAds && configured.ads) await get(`act_${account}`, { fields: 'id' }, { signal });
     },
 

@@ -128,7 +128,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
           // Verify the specific product Page with the organic credential immediately before a provider mutation.
           const current = organicClients(input);
           if (current.destinationId !== productDestination.destinationId) throw failure('organic_destination_changed');
-          await current.client.checkConnection({ includeAds: false });
+          await current.client.checkConnection({ includeAds: false, ...(input.platform === 'linkedin' ? {} : { platform: input.platform }) });
         }
       };
       // A story: an approved image alone, no text and no link, on Instagram or the Facebook Page.

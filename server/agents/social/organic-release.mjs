@@ -63,7 +63,7 @@ export async function verifyOrganicDestinations(resolveClient, selected) {
     try {
       const { client, destinationId } = resolveClient({ product: catalog.product, platform });
       if (typeof client?.checkConnection !== 'function') throw fail('organic_destination_unverified');
-      await client.checkConnection({ includeAds: false });
+      await client.checkConnection({ includeAds: false, ...(platform === 'linkedin' ? {} : { platform }) });
       return { platform, destinationId, verified: true };
     } catch (error) {
       return { platform, destinationId: catalog.destinations[platform], verified: false,
