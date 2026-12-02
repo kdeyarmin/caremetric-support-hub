@@ -14,9 +14,11 @@ The ordinary owner approver and approval timestamp are retained and audited agai
 
 ## Recovery and bounded processing
 
+Apply `20261202030000_intel_paid_group_refusal_review.sql` after the base paid-video migration and before deploying the updated review controls. It installs the guarded review function and restricted prior-decision history.
+
 Each provider intent is stored before its request. An uncertain creation is never repeated. An uncertain activation can be reconciled only when a fresh read positively confirms ACTIVE on the same recorded object. The reservation cannot be freed through the older generic release operation, including after a preflight failure. A second December release is refused.
 
-Video processing polls use increasing delays (1, 2, 4, 8, then 10 minutes), with at most 12 automatic attempts. Uploaded media and budget remain reserved. A failed read/preflight or an activation reconciliation can return the same immutable action for a new normal owner review; returning it to review never approves or sends. Partial provider creations remain blocked for inventory reconciliation.
+Video processing polls use increasing delays (1, 2, 4, 8, then 10 minutes), with at most 12 automatic attempts. Uploaded media and budget remain reserved. A failed read/preflight or an activation reconciliation can return the same immutable action for a new normal owner review; returning it to review never approves or sends. A recorded HTTP 403 on the campaign-group creation POST can return to owner review after restoring account access. The original intent and refusal are archived together in the audit trail. A new approval uses the existing video and allocation, reads the provider inventory again and stops if it finds a conflicting group or campaign. Partial or uncertain creations remain blocked for inventory reconciliation.
 
 Resuming the same release after its scheduled start does not invoke the future-start check used when first proposing it. Its original start, end and $100 allocation stay unchanged, and its end must still be in the future. Later activation leaves less time for actual delivery; it does not extend the flight. Provider schedule validation may still refuse the original dates, and that refusal is reported without changing them.
 
