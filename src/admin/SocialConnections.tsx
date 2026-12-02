@@ -120,7 +120,7 @@ function ConnectionCard({ initial, editable, client }: { initial: SocialConnecti
       </details>
     </> : <>
       <details className="social-advanced"><summary>Personal LinkedIn profile</summary>
-        <p>Open <a href="https://www.linkedin.com/developers/tools/oauth" target="_blank" rel="noreferrer">LinkedIn’s personal token generator</a> and select an app with Share on LinkedIn and Sign In with LinkedIn using OpenID Connect. Paste the token here and choose <strong>Save and check</strong>.</p>
+        <p>Open <a href="https://www.linkedin.com/developers/tools/oauth" target="_blank" rel="noreferrer">LinkedIn’s personal token generator</a> and select a dedicated personal-posting app with Share on LinkedIn and Sign In with LinkedIn using OpenID Connect. Changing the permissions requested by your advertising or Company Page app can invalidate its existing tokens. Paste the token here and choose <strong>Save and check</strong>.</p>
         {advanced.linkedin.filter(item => item.key === "memberToken").map(field)}
       </details>
       <details className="social-advanced"><summary>Optional: renew LinkedIn tokens automatically</summary>
