@@ -49,6 +49,24 @@ describe('the exact owner-reviewed paid release', () => {
       expect(() => paidVideoBinding({ assetId, startAt }, now)).toThrow();
     expect(() => paidVideoBinding({ assetId: 'other', startAt: binding.startAt }, now)).toThrow();
   });
+  it('uses the frozen later start and original end in preparation and activation', async () => {
+    const shortened = { ...binding, startAt: '2026-12-03T15:00:00.000Z' };
+    const h = harness();
+    h.store.intelPaidReleaseContext.mockResolvedValue({ phase: 'prepare', binding: shortened, receipts: uploaded });
+    await h.execute(h.action);
+    for (const method of ['createPaidVideoDraft', 'verifyPaidVideoDraft', 'createPaidVideoCreativeDraft'])
+      expect(h.linkedin[method]).toHaveBeenCalledWith(expect.objectContaining({ startAt: shortened.startAt, endAt: binding.endAt }));
+    const a = harness('activate', drafts);
+    a.store.intelPaidReleaseContext.mockResolvedValue({ phase: 'activate', binding: shortened, receipts: drafts });
+    await a.execute(a.action);
+    expect(a.linkedin.activatePaidVideoRelease).toHaveBeenCalledWith(expect.objectContaining({ startAt: shortened.startAt, endAt: binding.endAt }));
+    for (const startAt of ['invalid', binding.endAt, '2026-12-01T06:00:00Z']) {
+      const invalid = harness();
+      invalid.store.intelPaidReleaseContext.mockResolvedValue({ phase: 'prepare', binding: { ...binding, startAt }, receipts: uploaded });
+      await expect(invalid.execute(invalid.action)).rejects.toMatchObject({ code: 'paid_video_binding_changed' });
+      expect(invalid.fetchImpl).not.toHaveBeenCalled();
+    }
+  });
   it('refuses automatic approval, another agent or a changed immutable binding before provider work', async () => {
     const h = harness();
     for (const change of [{ autoApproved: true }, { agentKey: 'creative_director' }, { input: { phase: 'launch' } }])

@@ -905,7 +905,7 @@ export function linkedinClient({
       needAds();
       if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306') throw failure('linkedin_identity_changed');
       const start = Date.parse(startAt), end = Date.parse(endAt);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end - start !== 10 * 86_400_000 ||
+      if (!Number.isFinite(start) || !Number.isFinite(end) || !(end > start && end - start <= 10 * 86_400_000) ||
         start < Date.parse('2026-12-01T05:00:00Z') || end > Date.parse('2027-01-01T05:00:00Z')) throw failure('linkedin_invalid_request');
       const targetingCriteria = await intelAudienceCriteria(states, signal);
       const readiness = await client.advertisingReadiness({ signal });
@@ -962,7 +962,7 @@ export function linkedinClient({
       if ([groupStatuses, campaignStatuses].some(list => !Array.isArray(list) || !list.length || list.length > 2 || list.some(status => !['DRAFT', 'ACTIVE'].includes(status)))) throw failure('linkedin_invalid_request');
       const start = Date.parse(startAt), end = Date.parse(endAt);
       if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? '')) ||
-        !Number.isFinite(start) || !Number.isFinite(end) || end - start !== 10 * 86_400_000 ||
+        !Number.isFinite(start) || !Number.isFinite(end) || !(end > start && end - start <= 10 * 86_400_000) ||
         start < Date.parse('2026-12-01T05:00:00Z') || end > Date.parse('2027-01-01T05:00:00Z')) throw failure('linkedin_invalid_request');
       if (!(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
       const criteria = await intelAudienceCriteria(states, signal);

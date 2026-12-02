@@ -1063,6 +1063,9 @@ describe('December paid video draft plan', () => {
       return json({}, 404);
     });
     const li = client(fetchImpl, { paidIdentity: identity, adsToken: 'synthetic-ads-token-0123456789', adsClientId: 'ads-app', adsClientSecret: 'synthetic-secret' });
+    const shorter = await li.planPaidVideoDraft({ ...input, startAt: '2026-12-03T15:00:00Z' });
+    expect(shorter.group.runSchedule).toEqual({ start: Date.parse('2026-12-03T15:00:00Z'), end: Date.parse(input.endAt) });
+    expect(shorter.campaign.runSchedule).toEqual(shorter.group.runSchedule);
     const plan = await li.planPaidVideoDraft(input);
     expect(plan).toMatchObject({ audience: 'pa-healthcare-executive-marketing-v1', total: 600,
       group: { account, name: 'CareMetric Intel 2026-12 video', status: 'DRAFT', totalBudget: { amount: '100.00', currencyCode: 'USD' } },

@@ -27,7 +27,7 @@ export function paidVideoBinding({ assetId, startAt }, now = new Date()) {
 
 function checkedBinding(binding, now) {
   if (!binding || !uuid.test(binding.assetId ?? '') || Object.entries(paidVideoTemplate).some(([key, value]) => binding[key] !== value) ||
-    Date.parse(binding.endAt) - Date.parse(binding.startAt) !== 10 * 86_400_000 ||
+    !(Date.parse(binding.endAt) - Date.parse(binding.startAt) > 0 && Date.parse(binding.endAt) - Date.parse(binding.startAt) <= 10 * 86_400_000) ||
     Date.parse(binding.startAt) < Date.parse('2026-12-01T05:00:00Z') ||
     Date.parse(binding.endAt) > Date.parse('2027-01-01T05:00:00Z') || !(Date.parse(binding.endAt) > now.getTime())) throw fail('paid_video_binding_changed');
   return binding;

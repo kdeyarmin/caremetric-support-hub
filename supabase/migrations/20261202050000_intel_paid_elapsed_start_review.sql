@@ -51,9 +51,9 @@ begin
   end if;
   if refused.action_id is not null and (r.binding->>'startAt')::timestamptz<now()
     and a.result @> '{"error":"linkedin_invalid_request","linkedin":{"method":"POST","status":400,"resource":"adCampaignGroups","errorCode":"DATE_TOO_EARLY","fieldErrors":[{"code":"DATE_TOO_EARLY","fieldPath":"/CampaignGroup/runSchedule/start"}]}}'::jsonb then
-    new_start:=date_trunc('minute',now())+interval '30 minutes'; new_end:=new_start+interval '10 days';
-    if new_end>'2027-01-01 05:00:00+00' then
-      raise exception 'A new ten-day flight must fit within December.' using errcode='55000';
+    new_start:=date_trunc('minute',now())+interval '30 minutes'; new_end:=(r.binding->>'endAt')::timestamptz;
+    if new_start>=new_end or new_end>'2027-01-01 05:00:00+00' then
+      raise exception 'The remaining authorized flight must have a future start before its unchanged end.' using errcode='55000';
     end if;
     if (select count(*) from private.intel_paid_video_checkpoints c where c.action_id=a.id)<>4
       or exists(select 1 from private.intel_paid_video_checkpoints c where c.action_id=a.id
@@ -71,7 +71,7 @@ begin
     a.preview:=replace(replace(a.preview,previous_binding->>'startAt',r.binding->>'startAt'),previous_binding->>'endAt',r.binding->>'endAt');
     insert into private.audit_events(actor_id,action,entity_type,entity_id,metadata)
       values((actor->>'user_id')::uuid,'ads.intel_video_dates_reproposed','agent_action',a.id,
-        jsonb_build_object('releaseId',r.id,'decisionHistoryId',history_id,'previousBindingHash',previous_hash,'bindingHash',r.binding_hash,
+        jsonb_build_object('releaseId',r.id,'decisionHistoryId',history_id,'previousBinding',previous_binding,'previousBindingHash',previous_hash,'bindingHash',r.binding_hash,
           'previousStartAt',previous_binding->>'startAt','previousEndAt',previous_binding->>'endAt',
           'startAt',r.binding->>'startAt','endAt',r.binding->>'endAt'));
   end if;
@@ -117,7 +117,11 @@ begin
     perform private.agent_close_task_if_settled(v_action.task_id);
   elsif v_action.status = 'proposed' then
     if v_action.kind='social.intel_paid_video' and
-      (p_expected_binding_hash is null or p_expected_binding_hash!~'^[0-9a-f]{64}    update private.agent_actions
+      (p_expected_binding_hash is null or p_expected_binding_hash!~'^[0-9a-f]{64}$'
+       or p_expected_binding_hash is distinct from v_action.input->>'bindingHash') then
+      raise exception 'Refresh this paid video proposal and review its current dates before deciding.' using errcode='40001';
+    end if;
+    update private.agent_actions
     set status = case p_decision when 'approve' then 'approved' else 'rejected' end,
         decided_by = (v_actor ->> 'user_id')::uuid, decided_at = now(),
         decision_note = nullif(btrim(p_note), ''), updated_at = now()
@@ -136,30 +140,7 @@ begin
     'targetKind', v_action.target_kind, 'targetId', v_action.target_id, 'agentKey', v_action.agent_key,
     'taskId', v_action.task_id, 'requestKey', v_action.request_key);
 end;
-$function$
-
-       or p_expected_binding_hash is distinct from v_action.input->>'bindingHash') then
-      raise exception 'Refresh this paid video proposal and review its current dates before deciding.' using errcode='40001';
-    end if;
-    update private.agent_actions
-    set status = case p_decision when 'approve' then 'approved' else 'rejected' end,
-        decided_by = (v_actor ->> 'user_id')::uuid, decided_at = now(),
-        decision_note = nullif(btrim(p_note), ''), updated_at = now()
-    where id = p_action_id returning * into v_action;
-    v_decided := true;
-    insert into private.audit_events (actor_id, action, entity_type, entity_id, metadata)
-    values ((v_actor ->> 'user_id')::uuid, 'agent.action.decided', 'agent_action', v_action.id,
-            jsonb_build_object('agent', v_action.agent_key, 'kind', v_action.kind, 'decision', p_decision));
-    if p_decision = 'reject' then
-      perform private.agent_close_task_if_settled(v_action.task_id);
-    end if;
-  end if;
-  return jsonb_build_object(
-    'id', v_action.id, 'status', v_action.status, 'decided', v_decided, 'kind', v_action.kind,
-    'targetKind', v_action.target_kind, 'targetId', v_action.target_id, 'agentKey', v_action.agent_key,
-    'taskId', v_action.task_id, 'requestKey', v_action.request_key);
-end;
-$function$
+$function$;
 
 revoke all on function hub.decide_agent_action(uuid,text,text,text) from public,anon,service_role,hub_app_server;
 grant execute on function hub.decide_agent_action(uuid,text,text,text) to authenticated;
@@ -187,7 +168,7 @@ begin
       from private.creative_assets a where a.intel_video_sha256=private.intel_paid_release_template()->>'sha256'
       and private.intel_paid_release_asset_ok(private.intel_paid_release_template()||jsonb_build_object('assetId',a.id))), '[]'::jsonb),
     'release',release);
-end $function$
+end $function$;
 CREATE OR REPLACE FUNCTION hub.get_agent_team()
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -220,4 +201,4 @@ begin
     'approvalCount', (select count(*) from private.agent_actions ac where ac.status = 'proposed' and ac.expires_at > now()),
     'awaitingSessionCount', (select count(*) from private.agent_tasks t where t.status = 'awaiting_session'));
 end;
-$function$
+$function$;

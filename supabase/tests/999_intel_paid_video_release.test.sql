@@ -33,7 +33,7 @@ create function pg_temp.paid_event(p_stage text,p_binding jsonb) returns jsonb l
 $f$;
 create function pg_temp.paid_contract() returns setof text language plpgsql as $test$
 declare b jsonb; proposed jsonb; aid uuid; rid uuid; activate uuid; asset uuid; request_id uuid:=gen_random_uuid();
-  receipt jsonb; stage text; initial_input jsonb; owner_id uuid:='09990002-0000-4000-8000-000000000001';
+  receipt jsonb; stage text; initial_input jsonb; original_end text; owner_id uuid:='09990002-0000-4000-8000-000000000001';
 begin
   if now()<'2026-12-01 05:00+00' or now()+interval '10 days 1 hour'>'2027-01-01 05:00+00' then
     return query select * from skip('The real December ten-day release calendar is closed',1); return;
@@ -162,6 +162,7 @@ begin
   select input into initial_input from private.agent_actions where id=aid;
   return query select is(private.intel_paid_release_checkpoint(aid,4,pg_temp.paid_event('group_create_attempted',b)),true,'The elapsed start request remains bound to its original dates');
   perform private.agent_action_executed(aid,false,'{"error":"linkedin_invalid_request","linkedin":{"method":"POST","status":400,"resource":"adCampaignGroups","errorCode":"DATE_TOO_EARLY","fieldErrors":[{"code":"DATE_TOO_EARLY","fieldPath":"/CampaignGroup/runSchedule/start"}]}}',4);
+  original_end:=b->>'endAt';
   return query select is(hub.review_intel_paid_video_step(rid,aid)->>'status','proposed','An explicitly rejected elapsed start proposes future dates');
   return query select throws_ok(format('select hub.decide_agent_action(%L,%L,%L,%L)',aid,'approve','Stale displayed dates',initial_input->>'bindingHash'),'40001',null,'An old tab cannot approve a replacement schedule');
   return query select throws_ok(format('select hub.decide_agent_action(%L,%L,%L)',aid,'approve','Missing displayed version'),'40001',null,'A legacy request cannot approve unseen replacement dates');
@@ -170,7 +171,9 @@ begin
   return query select is((select item->>'bindingHash' from jsonb_array_elements(hub.get_agent_team()->'approvals') item where item->>'id'=aid::text),(select binding_hash from private.intel_paid_video_releases where id=rid),'AI Workforce approvals receive their schedule version');
   select binding into b from private.intel_paid_video_releases where id=rid;
   return query select ok((b->>'startAt')::timestamptz>now(),'The replacement start is in the future');
-  return query select is((b->>'endAt')::timestamptz-(b->>'startAt')::timestamptz,interval '10 days','The replacement flight stays ten days');
+  return query select is(b->>'endAt',original_end,'The original authorized end is unchanged');
+  return query select ok((b->>'endAt')::timestamptz-(b->>'startAt')::timestamptz<interval '10 days','A later start shortens the original flight');
+  return query select is((select metadata->'previousBinding'->>'endAt' from private.audit_events where entity_id=aid and action='ads.intel_video_dates_reproposed'),original_end,'The complete original binding remains in the audit');
   return query select is(b-array['assetId','startAt','endAt'],private.intel_paid_release_template(),'Media identity, copy and destination retain the approved template');
   return query select is((select input->>'bindingHash' from private.agent_actions where id=aid),(select binding_hash from private.intel_paid_video_releases where id=rid),'The next decision binds the replacement dates');
   return query select is((select count(*)::int from private.intel_paid_video_checkpoints c where c.action_id=aid and c.binding_hash=(select binding_hash from private.intel_paid_video_releases where id=rid)),4,'Only the original finalized media carries forward');
@@ -178,7 +181,7 @@ begin
   return query select ok((select position(b->>'startAt' in preview)>0 and position(b->>'endAt' in preview)>0 from private.agent_actions where id=aid),'The approval preview shows the new dates');
   return query select is((select committed_cents from private.ads_launch_reservations where action_id=aid),10000,'Rescheduling retains the original allocation');
   return query select is(private.agent_action_execution(aid),null::jsonb,'Replacement dates cannot execute before fresh approval');
-  perform hub.decide_agent_action(aid,'approve','Review the future ten-day schedule',(select input->>'bindingHash' from private.agent_actions where id=aid));
+  perform hub.decide_agent_action(aid,'approve','Review the future start and unchanged end',(select input->>'bindingHash' from private.agent_actions where id=aid));
   return query select is(private.agent_action_execution(aid)->>'execution','5','Future dates execute under their fresh approval');
   foreach stage in array array['group_create_attempted','group_created','campaign_create_attempted','campaign_created','video_creative_create_attempted','video_creative_created','draft_verified'] loop
     return query select is(private.intel_paid_release_checkpoint(aid,5,pg_temp.paid_event(stage,b)),true,'Ordered checkpoint '||stage);

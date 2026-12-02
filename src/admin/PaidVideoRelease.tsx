@@ -58,7 +58,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
   };
   return <section className="panel" aria-labelledby="paid-video-title">
     <div className="admin-section-title"><div><h2 id="paid-video-title">December Intel video campaign</h2>
-      <p>One Pennsylvania LinkedIn flight using the approved 133-second flagship: $100 total, $10 per day, ten days.</p></div>
+      <p>One Pennsylvania LinkedIn flight using the approved 133-second flagship: up to $100 total, $10 per day, within the original ten-day window.</p></div>
       <button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => void run(refresh)}>{busy ? "Checking…" : "Review paid video release"}</button></div>
     {error && <p className="form-message form-error" role="alert">{error}</p>}
     {notice && <p className="form-message" role="status">{notice}</p>}
@@ -89,7 +89,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
           <p>Check the advertising app’s access to ad account 561614589. For a Development-tier app, open Products → Advertising API → View ad accounts and verify this account is on the list for edits. After restoring access, return this flight to review. A new approval rechecks LinkedIn for an existing group or campaign before creating a draft.</p>
           <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer">Open LinkedIn Developer Portal</a>
         </div>}
-        {startRejected && <p className="form-message form-error" role="alert">LinkedIn rejected the campaign’s elapsed start time. Propose a new ten-day schedule starting about 30 minutes from now, then review the displayed dates before approving draft preparation. This uses the existing video and $100 allocation.</p>}
+        {startRejected && <p className="form-message form-error" role="alert">LinkedIn rejected the campaign’s elapsed start time. Propose a later start about 30 minutes from now, keeping the original end date, then review the displayed dates before approving draft preparation. This uses the existing video and $100 allocation.</p>}
         {!groupDenied && !startRejected && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
         {release.draftReceipt && <p>Verified draft campaign {release.draftReceipt.campaignId}; creative {release.draftReceipt.creativeId}. The unchanged flagship and exact copy are bound to this release.</p>}
         {current?.status === "proposed" && <div className="button-row">
@@ -106,7 +106,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
           <button type="button" className="button button-secondary button-small" disabled={busy || !state.settingsReady} onClick={() => void run(async () => {
             await client.review({ releaseId: release.id, actionId: current.id }); await refresh();
             setNotice(startRejected ? "New dates are proposed below. Review and approve the updated ten-day schedule." : "The same step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
-          })}>{startRejected ? "Propose a fresh 10-day schedule" : groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>
+          })}>{startRejected ? "Propose a later start" : groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>
         </>}
       </>}
     </>}

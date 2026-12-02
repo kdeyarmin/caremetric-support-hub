@@ -87,7 +87,7 @@ describe("paid release review", () => {
     render(<PaidVideoRelease client={h.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("elapsed start time"));
-    fireEvent.click(screen.getByRole("button", { name: "Propose a fresh 10-day schedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Propose a later start" }));
     await waitFor(() => expect(h.client.review).toHaveBeenCalledWith({ releaseId: prepareId, actionId: prepareId }));
     expect(h.client.decide).not.toHaveBeenCalled();
   });
