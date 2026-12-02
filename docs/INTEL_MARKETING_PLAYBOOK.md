@@ -88,10 +88,13 @@ goal, a lost referral source, and annual planning. November through January is p
 
 **2026 market forces that shape every message:**
 
-- **Growth means taking share.** CMS froze new Medicare enrollment of home health agencies and hospices on May 13, 2026, including new
-  branches and some ownership changes. The freeze was set to run through November 13, 2026, and can be extended in six-month blocks. New
-  agencies are rare, so most growth must come from winning referral sources in existing markets. Check the Federal Register or cms.gov
-  before saying anything about the freeze's current status.
+- **Growth means taking share.** CMS froze new Medicare enrollment of home health agencies and hospices on May 13, 2026. It extended the
+  freeze from November 12, 2026 for six more months, to about mid-May 2027 (Federal Register, November 16, 2026); the notices give no end
+  date, and CMS can extend it again in six-month blocks or lift it early. Since the extension, an agency that is already enrolled may again
+  add a branch (home health) or a practice location (hospice); new enrollments and some ownership changes stay blocked. New agencies are
+  rare, so most growth comes from winning referral sources in existing markets and from choosing well where to open next. Checked on
+  December 2, 2026. Check the Federal Register or cms.gov again in May 2027, and update the fact sheet's line when the status changes: the
+  writers cannot look it up themselves.
 - **Hospitals are choosing partners on outcomes.** CMS's TEAM model began January 1, 2026, and participating hospitals answer for what
   happens after discharge. Agencies that can show response time and quality scores have a stronger story.
 - **Hospice scores are now public.** The FY2027 hospice rule publishes each hospice's Service and Spending Variation Index (SSVI). It is
@@ -388,7 +391,8 @@ before posting.
 
 | When | Hook | Angle | Who uses it |
 | --- | --- | --- | --- |
-| November 13, 2026 | The enrollment freeze reached its scheduled end date; an extension is possible | Growth comes from winning sources in existing markets: pillars 1 and 2. Do not state the freeze's status until it is confirmed. | Content Marketer, Marketing Manager |
+| November 12, 2026 | CMS extended the enrollment freeze for six more months and let enrolled agencies add branches and practice locations again | Growth comes from winning sources in existing markets and choosing where to open next: pillars 1 and 2, and the Site finder. Say CMS extended it in November; never say when it ends. | Content Marketer, Marketing Manager |
+| May 2027 (verify) | The extended freeze reaches six months; CMS can extend it again or lift it | Check the Federal Register, then update the fact sheet's line before anyone writes about it | Owner |
 | November to January | Annual marketing and budget planning | "Plan next year county by county": territory research, goals, Site finder | All |
 | November (verify) | The calendar-year 2027 home health payment rule | Explainer article that cites the CMS fact sheet | Content Marketer, Social Media Manager |
 | January 1, 2027 (verify) | TEAM hospitals take on downside risk | The outcomes packet and TEAM target list: pillar 5 | Creative Director, Content Marketer |
@@ -430,7 +434,9 @@ The biggest gap against the leaders is proof: they show scale numbers and custom
 - [ ] **Fix the trial eyebrow on Intel's home page.** `src/content/marketingCopy.json` in the Intel repository still says "YOUR FIRST 14
   DAYS" above a 30-day trial.
 - [ ] **Pick one support address.** Intel's site and README use support@caremetricintel.com; the fact sheet uses support@caremetric.ai.
-- [ ] **Confirm the enrollment freeze status** after November 13 and update Intel's dated CMS notices.
+- [ ] **Update Intel's dated CMS notices for the extended freeze.** The status is confirmed: CMS extended the freeze from November 12,
+  2026 (checked December 2, 2026), and the fact sheet's line now follows it. Intel's own dated notices are in the Intel repository
+  and still need the update. Check the status again in May 2027.
 - [ ] **Consider a public score lookup** (Hospice Care Index, SSVI and home health value-based purchasing by agency) as a lead magnet.
   Intel already shows these on facility pages.
 - [ ] **Consider allowing one public county figure in outreach.** Today county numbers appear only in snapshot images.

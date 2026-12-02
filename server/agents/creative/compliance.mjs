@@ -82,7 +82,7 @@ const personalAttributes = new RegExp([
   String.raw`\b(?:other|meet)\s+(?:seniors|singles|christians|muslims|veterans|diabetics|patients)\s+(?:like you|near you)\b`,
   String.raw`\b(?:people|those) (?:like you|your age)\b`,
 ].join('|'), 'i');
-const claimPatterns = [
+export const claimPatterns = [
   ['guarantee', /\bguarantee[sd]?\b|\bguaranteeing\b|\bwarrant(?:y|ies|ed)\b|\brisk[- ]free\b|\bmoney[- ]back\b|\bno risk\b/gi],
   ['compliance_assurance', /\b100\s?%\s+(?:compliant|compliance|accurate|success|ready|survey[- ]ready)\b|\b(?:fully|always|automatically|totally|completely)\s+compliant\b|\bensur(?:e|es|ed|ing)\s+(?:\w+\s+){0,2}compliance\b|\b(?:keeps?|make[s]?|stay[s]?)\s+(?:you\s+|your\s+(?:\w+\s+){0,2})?compliant\b|\bcompliance\s+(?:is\s+)?(?:guaranteed|assured|automatic)\b|\bpass(?:es|ed|ing)?\s+(?:\w+\s+){0,3}(?:inspections?|surveys?|audits?)\b|\b(?:survey|inspection|audit|citation|deficiency)[- ](?:proof|free)\b|\b(?:zero|no more)\s+(?:citations|deficiencies|violations|fines)\b|\b(?:keep|keeps|keeping|stay|stays|staying|remain|remains|remaining)\s+(?:\w+[\s-]+){0,3}compliant\b|\bcompliant\s+(?:automatically|always|every time|guaranteed)\b|\b(?:stark|anti-?kickback)[- ](?:compliant|safe|proof)\b|\bnever\s+(?:exceed|break|violate|go over|cross)\s+(?:\w+\s+){0,2}(?:stark|anti-?kickback|limits?)\b|\b(?:avoid|avoids|prevent|prevents|eliminate|eliminates|stop|stops)\s+(?:\w+[\s-]+){0,2}(?:stark|anti-?kickback|compliance|regulatory)\s+(?:violations?|risks?|issues?|problems?|penalties|fines)\b/gi],
   ['certification', /\b(?:hipaa|soc\s?2|hitrust|iso\s?27001)[- ]?(?:certified|certification|compliant|accredited)\b|\b(?:certified|accredited)\s+(?:by|under)\b/gi],
