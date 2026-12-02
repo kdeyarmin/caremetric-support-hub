@@ -257,6 +257,7 @@ it('reports the role on the LinkedIn ad account and whether it can create campai
   state.values.push({ key: 'ads.monthly_budget_cents', value: 10000, changedAt: version });
   const roleIs = (role, scope = 'rw_ads,r_ads_reporting') => fetchImpl.mockImplementation(async url => new Response(JSON.stringify(new URL(url).pathname === '/rest/adAccountUsers'
     ? { elements: role ? [{ account: 'urn:li:sponsoredAccount:559389115', role, user: 'urn:li:person:x' }] : [] }
+    : new URL(url).pathname === '/rest/adAccounts/559389115' ? { id: 559389115, type: 'BUSINESS' }
     : new URL(url).pathname === '/oauth/v2/introspectToken' ? { active: true, client_id: 'ads-app', scope } : { elements: [] }), { status: 200 }));
   roleIs('CAMPAIGN_MANAGER');
   const able = await service.check('owner', 'linkedin');
@@ -285,4 +286,43 @@ it('reports the role on the LinkedIn ad account and whether it can create campai
   expect(none.message).toContain('has no role on ad account 559389115');
   // Meta has no such check.
   expect((await service.check('owner', 'meta')).message).not.toContain('Ad account role');
+});
+
+it.each(['BUSINESS', 'ENTERPRISE', null, 'private-unrecognized-type'])('reports strict account type %s through the ordinary owner connection check', async type => {
+  const adsToken = 'synthetic-distinct-advertising-token';
+  const { service, state, fetchImpl } = harness({ environment: { HUB_LINKEDIN_ACCESS_TOKEN: token,
+    HUB_LINKEDIN_ADS_ACCESS_TOKEN: adsToken, HUB_LINKEDIN_ADS_CLIENT_SECRET: 'synthetic-ads-secret' } });
+  state.values.find(row => row.key === 'social.linkedin_ads_client_id').value = 'ads-app';
+  state.values.push({ key: 'ads.linkedin_intel_identity', value: '561614589:147049306', changedAt: version },
+    { key: 'ads.monthly_budget_cents', value: 10000, changedAt: version });
+  fetchImpl.mockImplementation(async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path === '/rest/adAccounts/561614589') {
+      expect(options.headers.Authorization).toBe(`Bearer ${adsToken}`);
+      return Response.json({ id: 561614589, reference: 'urn:li:organization:147049306', type });
+    }
+    if (path === '/rest/adAccountUsers') return Response.json({ elements: [{ account: 'urn:li:sponsoredAccount:561614589', role: 'ACCOUNT_BILLING_ADMIN' }] });
+    if (path === '/oauth/v2/introspectToken') return Response.json({ active: true, client_id: 'ads-app', scope: 'rw_ads,r_ads_reporting' });
+    return Response.json({ elements: [] });
+  });
+  const result = await service.admin('owner', { action: 'check', provider: 'linkedin' });
+  expect(result.ok).toBe(['BUSINESS', 'ENTERPRISE'].includes(type));
+  expect(result.message).toContain(['BUSINESS', 'ENTERPRISE'].includes(type)
+    ? `Ad account type: ${type} for account 561614589.` : 'Ad account type is unknown');
+  expect(result.message).toContain('actual campaign-write permission');
+  for (const secret of [token, adsToken, 'private-unrecognized-type']) expect(result.message).not.toContain(secret);
+  expect(state.queries).toContain('select hub.authorize_app_command()');
+  expect(state.queries.some(query => query.includes('save_social_connection'))).toBe(false);
+  expect(fetchImpl.mock.calls.every(([url, options]) => options.method === 'GET' || new URL(url).pathname === '/oauth/v2/introspectToken')).toBe(true);
+});
+
+it('does not label a different provider account as the configured account type', async () => {
+  const { service, state, fetchImpl } = harness({ environment: { HUB_LINKEDIN_ADS_ACCESS_TOKEN: token } });
+  state.values.find(row => row.key === 'social.linkedin_ad_account_id').value = '559389115';
+  fetchImpl.mockImplementation(async url => Response.json(new URL(url).pathname === '/rest/adAccounts/559389115'
+    ? { id: 999, type: 'ENTERPRISE' } : { elements: [] }));
+  const result = await service.check('owner', 'linkedin');
+  expect(result.ok).toBe(false);
+  expect(result.message).toContain('Ad account type is unknown: LinkedIn did not confirm the configured identity');
+  expect(result.message).not.toContain('Ad account type: ENTERPRISE');
 });

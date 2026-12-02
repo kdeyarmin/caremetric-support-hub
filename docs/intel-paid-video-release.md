@@ -14,6 +14,10 @@ The ordinary owner approver and approval timestamp are retained and audited agai
 
 ## Recovery and bounded processing
 
+The normal owner Settings → Social media → LinkedIn → Check saved connection reads the configured advertising account and reports only a verified `BUSINESS` or `ENTERPRISE` type, or explicitly says that the type is unknown. It uses the existing advertising credential and does not create or change a campaign. The same strict type is included in the existing advertising-readiness account summary; it does not establish campaign-write permission.
+
+New advertising API failures retain only fixed documented validation codes and up to eight allowlisted schema field paths, alongside the existing HTTP status, method, resource and numeric service error code. Provider messages, submitted values, entity IDs, credentials and arbitrary paths are excluded. These diagnostics cannot reconstruct a previously discarded response or authorize retrying a failed write. See the official [account schema](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-accounts?view=li-lms-2026-09) and [validation error schema](https://learn.microsoft.com/en-us/linkedin/marketing/error-responses?view=li-lms-2026-09).
+
 Apply `20261202030000_intel_paid_group_refusal_review.sql` after the base paid-video migration and before deploying the updated review controls. It installs the guarded review function and restricted prior-decision history.
 
 Each provider intent is stored before its request. An uncertain creation is never repeated. An uncertain activation can be reconciled only when a fresh read positively confirms ACTIVE on the same recorded object. The reservation cannot be freed through the older generic release operation, including after a preflight failure. A second December release is refused.

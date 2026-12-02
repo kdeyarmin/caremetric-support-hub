@@ -88,6 +88,17 @@ const roleMessage = account => ({ role, canCreateCampaigns }) => {
   return { ok: true, message: `Ad account role: ${adAccountRoles[role]} on ad account${where}, which can create campaigns.` };
 };
 
+const accountTypeMessage = account => status => {
+  const where = /^[0-9]{1,30}$/.test(String(account ?? '')) ? ` ${account}` : '';
+  if (status.accountMatches !== true || status.organizationMatches === false) {
+    return { ok: false, message: `Ad account type is unknown: LinkedIn did not confirm the configured identity for account${where}.` };
+  }
+  if (!['BUSINESS', 'ENTERPRISE'].includes(status.type)) {
+    return { ok: false, message: `Ad account type is unknown: LinkedIn did not return a recognized type for account${where}.` };
+  }
+  return { ok: true, message: `Ad account type: ${status.type} for account${where}. This read does not verify campaign creation permission.` };
+};
+
 const tokenStatusMessage = status => {
   if (!status.verified) return { ok: false, message: status.reason === 'app_credentials_missing'
     ? 'Advertising token scopes not verified: enter the advertising app’s client ID and client secret in Settings → Social media. Do not replace a working Page token.'
@@ -236,6 +247,7 @@ export function socialConnections({ pool, features, settings, env = process.env,
         return 'The personal profile read could not be verified. Try checking the saved connection again.';
       } }] : []),
       ...(client.configured.ads ? [{ label: 'Advertising data', advertising: true, read: () => client.adsOverview({ signal }) }] : []),
+      ...(provider === 'linkedin' && client.configured.ads ? [{ label: 'Ad account type', advertising: true, read: () => client.adAccountStatus({ signal }), describe: accountTypeMessage(client.ids?.account) }] : []),
       ...(roleCheck ? [{ label: 'Ad account role', advertising: true, read: () => client.adAccountRole({ signal }), describe: roleMessage(client.ids?.account) }] : []),
       ...(provider === 'linkedin' && client.configured.ads ? [{ label: 'Advertising token', advertising: true, read: () => client.adTokenStatus({ signal }), describe: tokenStatusMessage }] : []),
     ].map(async ({ label, advertising, read, describe, failure }) => {

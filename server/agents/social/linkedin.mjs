@@ -90,14 +90,42 @@ function codeFor(status) {
 // Only fixed resource names cross the worker/log boundary, never paths, queries, credentials or provider text.
 const diagnosticResources = Object.freeze(['adCampaignGroups', 'adCampaigns', 'creatives', 'posts', 'adTargetingEntities',
   'adAccounts', 'adAccountUsers', 'organizationAcls', 'organizationalEntityCreateShareAuthorizations', 'audienceCounts', 'videos', 'other']);
+// Fixed, documented validation categories and schema fields only. Never retain provider descriptions,
+// submitted values, entity IDs or arbitrary field/parameter paths in the action result or logs.
+// https://learn.microsoft.com/en-us/linkedin/marketing/error-responses?view=li-lms-2026-09
+const validationResources = new Set(['adCampaignGroups', 'adCampaigns', 'adAccounts']);
+const validationCodes = new Set([
+  'BILLING_NOT_EDITABLE_FOR_LMS_ENTERPRISE', 'CAMPAIGN_GROUP_CREATION_NOT_ALLOWED', 'CANNOT_UPDATE_BACKFILLED_CAMPAIGN_GROUPS',
+  'CONDITIONAL_FIELD_NOT_ALLOWED', 'CONDITIONAL_INVALID_VALUE', 'CONDITIONAL_MISSING_FIELD',
+  'CONDITIONAL_VALUE_TOO_HIGH', 'CONDITIONAL_VALUE_TOO_LOW', 'DATE_IMMUTABLE_WHEN_PASSED', 'DATE_TOO_EARLY',
+  'ENTITY_WITH_SAME_KEY_ALREADY_EXISTS', 'FIELD_LENGTH_TOO_LONG', 'FIELD_NOT_ALLOWED_FOR_ENTERPRISE_LMS_ACCOUNTS',
+  'FIELD_NOT_ALLOWED', 'FIELD_VALUE_DOES_NOT_EXIST', 'FIELD_VALUE_NOT_ACTIVE', 'FIELD_VALUE_TOO_HIGH', 'FIELD_VALUE_TOO_LOW',
+  'INSUFFICIENT_CAMPAIGN_GROUP_BUDGET', 'INVALID_BILLING_REFERENCE', 'INVALID_BILLING_PARENT_REFERENCE',
+  'INVALID_VALUE_BLANK_FIELD', 'INVALID_VALUE_DUPLICATE_EXIST', 'INVALID_VALUE_FOR_FIELD', 'MISMATCH_FIELDS',
+  'MISSING_FIELD', 'MISSING_POSITIVE_OPTION', 'MULTIPLE_VALIDATIONS_FAILED', 'MULTIPLE_VALUES_NOT_ALLOWED',
+]);
+const validationFieldPaths = new Set(['', '/CampaignGroup', '/Campaign', '/AdAccount'].flatMap(root => [
+  'account', 'name', 'status', 'type', 'reference', 'currency', 'test', 'objectiveType', 'format', 'costType',
+  'optimizationTargetType', 'associatedEntity', 'campaignGroup', 'audienceExpansionEnabled', 'offsiteDeliveryEnabled',
+  'runSchedule/start', 'runSchedule/end', 'totalBudget/amount', 'totalBudget/currencyCode',
+  'dailyBudget/amount', 'dailyBudget/currencyCode', 'beneficiaryReference', 'billingReference', 'billingParentReference',
+  'buyingType', 'budgetOptimization/bidStrategy', 'budgetOptimization/budgetOptimizationStrategy',
+].map(field => `${root}/${field}`)));
 // Only structured, bounded diagnostics cross the worker/log boundary; response text may contain tokens or member data.
 export function linkedinFailureDetails(error) {
   const detail = error?.linkedin;
   if (!/^linkedin_/.test(error?.code ?? '') || !Number.isInteger(detail?.status) || detail.status < 400 || detail.status > 599
     || !['GET', 'POST', 'PUT', 'DELETE'].includes(detail.method)
     || !diagnosticResources.includes(detail.resource)) return {};
+  const validation = validationResources.has(detail.resource);
+  const fieldErrors = validation && Array.isArray(detail.fieldErrors) ? detail.fieldErrors.slice(0, 8)
+    .filter(item => validationCodes.has(item?.code) && validationFieldPaths.has(item?.fieldPath))
+    .map(item => ({ code: item.code, fieldPath: item.fieldPath })) : [];
   return { linkedin: { status: detail.status, method: detail.method, resource: detail.resource,
-    ...(Number.isSafeInteger(detail.serviceErrorCode) && detail.serviceErrorCode >= 0 ? { serviceErrorCode: detail.serviceErrorCode } : {}) } };
+    ...(Number.isSafeInteger(detail.serviceErrorCode) && detail.serviceErrorCode >= 0 ? { serviceErrorCode: detail.serviceErrorCode } : {}),
+    ...(validation && validationCodes.has(detail.errorCode) ? { errorCode: detail.errorCode } : {}),
+    ...(fieldErrors.length ? { fieldErrors } : {}),
+  } };
 }
 
 /**
@@ -229,7 +257,13 @@ export function linkedinClient({
       let data;
       try { data = JSON.parse(text); } catch { data = null; }
       const resource = path.split('/').findLast(part => diagnosticResources.includes(part)) ?? 'other';
-      Object.assign(error, linkedinFailureDetails({ code: error.code, linkedin: { status: response.status, method, resource, serviceErrorCode: data?.serviceErrorCode } }));
+      const inputs = data?.errorDetailType === 'com.linkedin.common.error.BadRequest'
+        ? [data?.errorDetails?.inputErrors, data?.errorDetails?.conditionalInputErrors]
+          .flatMap(items => Array.isArray(items) ? items.slice(0, 8) : []).slice(0, 8) : [];
+      Object.assign(error, linkedinFailureDetails({ code: error.code, linkedin: {
+        status: response.status, method, resource, serviceErrorCode: data?.serviceErrorCode, errorCode: data?.code,
+        fieldErrors: inputs.map(item => ({ code: item?.code, fieldPath: item?.input?.inputPath?.fieldPath })),
+      } }));
       throw error;
     }
     let data = {};
@@ -532,10 +566,11 @@ export function linkedinClient({
       const allowed = ['RUNNABLE', 'STOPPED', 'BILLING_HOLD', 'ACCOUNT_TOTAL_BUDGET_HOLD', 'ACCOUNT_END_DATE_HOLD', 'RESTRICTED_HOLD', 'INTERNAL_HOLD'];
       const holds = Array.isArray(data?.servingStatuses) ? data.servingStatuses.map(value => allowed.includes(value) ? value : 'UNKNOWN').slice(0, 10) : [];
       const status = ['ACTIVE', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'].includes(data?.status) ? data.status : null;
+      const type = ['BUSINESS', 'ENTERPRISE'].includes(data?.type) ? data.type : null;
       const currency = typeof data?.currency === 'string' && /^[A-Z]{3}$/.test(data.currency) ? data.currency : null;
       const accountMatches = String(data?.id ?? '') === account;
       const organizationMatches = data?.reference === paidOrg;
-      return { status, holds, currency, test: data?.test === true, accountMatches,
+      return { status, type, holds, currency, test: data?.test === true, accountMatches,
         ...(dedicated ? { accountId: account, organizationId: paidOrganization, organizationMatches } : {}),
         ready: accountMatches && (!dedicated || organizationMatches) && status === 'ACTIVE' && currency === 'USD' && data?.test === false && holds.length === 1 && holds[0] === 'RUNNABLE' };
     },
