@@ -4,6 +4,8 @@ select ok(hub.get_backend_contract()->'features' ? 'platform.agents.intel-paid-v
 select ok((select relrowsecurity from pg_class where oid='private.intel_paid_video_releases'::regclass),'Release table has RLS');
 select ok(not bool_or(has_table_privilege(role_name,'private.intel_paid_video_releases','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')),'No application role can directly alter release bindings')
 from unnest(array['anon','authenticated','service_role','hub_app_server']) role_name;
+select ok(not bool_or(has_table_privilege(role_name,'private.intel_paid_video_review_history','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')),'Prior owner rationale is private')
+from unnest(array['anon','authenticated','service_role','hub_app_server']) role_name;
 select ok(has_function_privilege('authenticated','hub.request_intel_paid_video_release(jsonb,uuid)','execute')
   and not has_function_privilege('anon','hub.request_intel_paid_video_release(jsonb,uuid)','execute'),'Only an authenticated owner command may propose');
 select ok(not bool_or(has_function_privilege(role_name,'private.intel_paid_release_checkpoint(uuid,integer,jsonb)','execute')),'Browser and service roles cannot append provider checkpoints')
@@ -118,8 +120,16 @@ begin
   update private.agent_actions set result='{"error":"linkedin_permission","linkedin":{"method":"GET","status":403,"resource":"adCampaignGroups"}}' where id=aid;
   return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A refused read cannot clear a write intent');
   update private.agent_actions set result='{"error":"linkedin_permission","linkedin":{"method":"POST","status":403,"resource":"adCampaignGroups"}}' where id=aid;
+  update private.intel_paid_video_checkpoints set execution=1 where action_id=aid and stage='group_create_attempted';
+  return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A refusal for a different execution leaves the intent in place');
+  update private.intel_paid_video_checkpoints set execution=2,binding_hash=repeat('b',64) where action_id=aid and stage='group_create_attempted';
+  return query select throws_ok(format('select hub.review_intel_paid_video_step(%L,%L)',rid,aid),'55000',null,'A refusal for a different binding leaves the intent in place');
+  update private.intel_paid_video_checkpoints set binding_hash=initial_input->>'bindingHash' where action_id=aid and stage='group_create_attempted';
   return query select is(hub.review_intel_paid_video_step(rid,aid)->>'status','proposed','An explicitly refused group write can return to review');
   return query select is((select metadata->'checkpoint'->>'execution' from private.audit_events where entity_id=aid and action='ads.intel_video_group_refusal_reconciled'),'2','The rejected intent and its execution remain audited');
+  return query select is((select h.decision_note from private.intel_paid_video_review_history h join private.audit_events e
+    on e.metadata->>'decisionHistoryId'=h.id::text where e.entity_id=aid and e.action='ads.intel_video_group_refusal_reconciled'
+    and h.action_id=aid and h.decided_by=owner_id and h.execution=2),'Synthetic owner review','The refusal audit references the restricted original decision');
   return query select is((select count(*)::int from private.intel_paid_video_checkpoints where action_id=aid),4,'Only the denied write moves to the audit trail; the original upload stays recorded');
   return query select is(private.agent_action_execution(aid),null::jsonb,'Reconciliation cannot approve or execute the release');
   perform hub.decide_agent_action(aid,'approve','Review reconciled synthetic draft');

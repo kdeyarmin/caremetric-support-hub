@@ -1,9 +1,22 @@
 -- Reconcile an explicit LinkedIn campaign group refusal during normal owner review.
 -- The execution path rechecks the full provider inventory before its next write.
+create table private.intel_paid_video_review_history (
+  id uuid primary key default gen_random_uuid(),
+  action_id uuid not null references private.agent_actions(id),
+  execution integer not null,
+  decided_by uuid not null,
+  decided_at timestamptz not null,
+  decision_note text,
+  archived_at timestamptz not null default now()
+);
+alter table private.intel_paid_video_review_history enable row level security;
+revoke all on private.intel_paid_video_review_history from public,anon,authenticated,service_role,hub_app_server;
+
 create or replace function hub.review_intel_paid_video_step(p_release uuid,p_action uuid) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare actor jsonb; r private.intel_paid_video_releases%rowtype; a private.agent_actions%rowtype; last_stage text;
   refused private.intel_paid_video_checkpoints%rowtype;
+  history_id uuid;
 begin
   actor:=hub.authorize_app_command();
   perform pg_advisory_xact_lock(hashtextextended('ads.launch',0));
@@ -20,6 +33,9 @@ begin
   select c.stage into last_stage from private.intel_paid_video_checkpoints c where c.action_id=r.prepare_action
     order by array_position(array['video_upload_attempted','video_upload_initialized','video_finalize_attempted','video_finalized',
       'group_create_attempted','group_created','campaign_create_attempted','campaign_created','video_creative_create_attempted','video_creative_created','draft_verified'],c.stage) desc nulls first limit 1;
+  -- A failed review rolls this history entry back with the rest of the transaction.
+  insert into private.intel_paid_video_review_history(action_id,execution,decided_by,decided_at,decision_note)
+    values(a.id,a.executions,a.decided_by,a.decided_at,a.decision_note) returning id into history_id;
   -- A confirmed 403 from this exact POST is different from a timeout or a missing receipt.
   -- Move the refused intent into the permanent audit trail within this transaction.
   if p_action=r.prepare_action and last_stage='group_create_attempted'
@@ -33,7 +49,9 @@ begin
     if found then
       insert into private.audit_events(actor_id,action,entity_type,entity_id,metadata)
         values((actor->>'user_id')::uuid,'ads.intel_video_group_refusal_reconciled','agent_action',a.id,
-          jsonb_build_object('releaseId',r.id,'checkpoint',to_jsonb(refused),'providerResult',a.result,
+          jsonb_build_object('releaseId',r.id,'decisionHistoryId',history_id,'providerResult',a.result,
+            'checkpoint',jsonb_build_object('action_id',refused.action_id,'stage',refused.stage,'execution',refused.execution,
+              'binding_hash',refused.binding_hash,'provider_id',refused.provider_id,'created_at',refused.created_at),
             'previousApprover',a.decided_by,'previousApprovedAt',a.decided_at));
       last_stage:='video_finalized';
     end if;
@@ -43,7 +61,7 @@ begin
   end if;
   insert into private.audit_events(actor_id,action,entity_type,entity_id,metadata)
     values((actor->>'user_id')::uuid,'ads.intel_video_review_again','agent_action',p_action,
-      jsonb_build_object('releaseId',r.id,'bindingHash',r.binding_hash,'previousApprover',a.decided_by,'previousApprovedAt',a.decided_at,'previousResult',a.result));
+      jsonb_build_object('releaseId',r.id,'bindingHash',r.binding_hash,'decisionHistoryId',history_id,'previousApprover',a.decided_by,'previousApprovedAt',a.decided_at,'previousResult',a.result));
   update private.agent_actions set status='proposed',decided_by=null,decided_at=null,decision_note=null,
     executing_at=null,executed_at=null,result=null,not_before=now(),expires_at=least((r.binding->>'endAt')::timestamptz,now()+interval '2 days'),updated_at=now()
     where id=p_action;

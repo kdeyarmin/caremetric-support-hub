@@ -55,19 +55,25 @@ describe("paid release review", () => {
     expect(await screen.findByText(/LinkedIn review: PENDING/)).toBeTruthy();
     expect(screen.getByText(/Delivery and spend have not yet been observed/)).toBeTruthy();
   });
-  it("shows the account to check after a denied group write and requires a separate owner review", async () => {
+  it.each([true, false])("respects settingsReady=%s when reviewing a refused group write", async (settingsReady) => {
     const h = harness();
     const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
     const refusal = { error: "linkedin_permission", linkedin: { method: "POST", status: 403, resource: "adCampaignGroups" } };
-    h.change({ release: { id: prepareId, binding, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null, activation: null,
+    h.change({ settingsReady, release: { id: prepareId, binding, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null, activation: null,
       prepare: { id: prepareId, status: "failed", result: refusal, decidedAt: binding.startAt } } });
     render(<PaidVideoRelease client={h.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
-    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("LinkedIn refused draft campaign group creation (HTTP 403)"));
+    expect(await screen.findByText("LinkedIn refused draft campaign group creation (HTTP 403).")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open LinkedIn Developer Portal" })).toHaveProperty("href", "https://www.linkedin.com/developers/apps");
     expect(screen.queryByRole("button", { name: "Return failed step for review" })).toBeNull();
     expect(h.client.review).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Review same flight after restoring access" }));
+    const reviewButton = screen.getByRole("button", { name: "Review same flight after restoring access" }) as HTMLButtonElement;
+    expect(reviewButton.disabled).toBe(!settingsReady);
+    fireEvent.click(reviewButton);
+    if (!settingsReady) {
+      expect(h.client.review).not.toHaveBeenCalled();
+      return;
+    }
     await waitFor(() => expect(h.client.review).toHaveBeenCalledWith({ releaseId: prepareId, actionId: prepareId }));
     expect(h.client.decide).not.toHaveBeenCalled();
   });

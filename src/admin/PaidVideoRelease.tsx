@@ -92,7 +92,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
         {release.launchReceipt && <p role="status"><strong>Activation verified.</strong> LinkedIn review: {release.launchReceipt.review ?? "not returned"}. Provider serving flag: {release.launchReceipt.providerServing ? "eligible" : "not serving yet"}. Delivery and spend have not yet been observed. Checked {eastern(release.launchReceipt.checkedAt)} Eastern.</p>}
         {current?.status === "failed" && <>
           <p>The December allocation stays reserved while this result is reviewed, preventing a duplicate flight. A partial provider creation must be reconciled before it can continue.</p>
-          <button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => void run(async () => {
+          <button type="button" className="button button-secondary button-small" disabled={busy || !state.settingsReady} onClick={() => void run(async () => {
             await client.review({ releaseId: release.id, actionId: current.id }); await refresh();
             setNotice("The same immutable step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
           })}>{groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>
