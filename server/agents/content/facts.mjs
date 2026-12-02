@@ -30,7 +30,8 @@
  * On 2026-11-23 (owner decision) Intel's trial no longer needs a credit card to start (`trialCardTerms`, `trialMention`): it starts at
  * sign-up, a card added in Billing before it ends keeps the plan, and without one the trial simply ends. "No credit card needed to start"
  * may now be said, and saying a card is required to start is refused instead (validate.mjs `trial_terms`).
- * On 2026-12-02 (workforce review, docs/AI_WORKFORCE_REVIEW_2026-12-02.md) two things changed, both for the owner to confirm. The
+ * On 2026-12-02 (workforce review, docs/AI_WORKFORCE_REVIEW_2026-12-02.md) two things changed: the first is for the owner to confirm, and
+ * the owner approved the second that day. The
  * enrollment freeze line in `whyNow` follows CMS's extension (in force from November 12, 2026, published in the Federal Register on
  * November 16, 2026): it told a writer with no way to look anything up to check the freeze's status first. And the fact sheet now ends
  * with the reader's world (market.mjs): how patients reach each kind of provider, who the reader is by role, and what shapes their year.

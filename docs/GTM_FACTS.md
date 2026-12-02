@@ -583,8 +583,8 @@ The evaluation and rollout suggestions are planning guidance; they do not add co
 
 ## The reader's world
 
-**Added 2026-12-02** by the AI workforce review ([AI_WORKFORCE_REVIEW_2026-12-02.md](AI_WORKFORCE_REVIEW_2026-12-02.md)), for the owner to read and correct: it is
-not part of what the owner confirmed on 2026-11-08. Everything above this section is about CareMetric. This section is about the people
+**Added 2026-12-02** by the AI workforce review ([AI_WORKFORCE_REVIEW_2026-12-02.md](AI_WORKFORCE_REVIEW_2026-12-02.md)), and approved by the owner the same
+day. It is not part of what the owner confirmed on 2026-11-08. Everything above this section is about CareMetric. This section is about the people
 the team writes to: how patients and residents reach each kind of provider, who the reader is in each role, and what shapes their
 year. Every writer on the AI team reads it at the end of the fact sheet (`server/agents/content/market.mjs`, included by
 `factSheetText()`), so an email, a post, an ad, an article and a written answer can each speak to the reader's own work.
@@ -748,8 +748,9 @@ Confirmed by the owner on 2026-11-08 from the review copy of this sheet.
   writer to check the freeze's status first, which a writer with no way to look anything up cannot do. It now says what changed, in
   words only, and tells the writer never to say when the freeze ends. Check it again in May 2027. Tick this box when you approve the
   pull request that changes it.
-- [ ] 2026-12-02: [The reader's world](#the-readers-world), background about the people the team writes to. Read it as the person who
-  knows this work, and correct anything that is not how it is. Tick this box when you approve the pull request that adds it.
+- [x] 2026-12-02: [The reader's world](#the-readers-world), background about the people the team writes to: how patients and residents
+  reach each kind of provider, who the reader is by role and what they are judged on, and what shapes their year. The owner approved it
+  on 2026-12-02. It stays the owner's to correct: change `market.mjs` and that section together.
 - [ ] 2026-11-16: CareBase's home-page figures (12–16 hrs of annual training tracked per direct care worker, by facility type;
   Ch. 2600 + 2800 linked to supporting records; 60+ survey-ready form templates; 1 record with access by role), read into the CareBase
   catalog the AI team writes from and listed under "CareBase by the numbers". Tick this box when you approve the pull request that adds them.

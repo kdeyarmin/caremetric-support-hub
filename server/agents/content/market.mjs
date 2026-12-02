@@ -17,8 +17,9 @@
  * - No competitor's name, and no billing, legal or compliance advice.
  * market.test.mjs holds it to all three.
  *
- * The owner manages a home health and hospice company and knows this better than any of it: every line is the owner's to correct. To
- * change what the team knows about its readers, edit this file; the prompts are rebuilt from it at start.
+ * The owner manages a home health and hospice company and knows this better than any of it. The owner approved it on December 2, 2026
+ * (docs/GTM_FACTS.md, "Owner confirmation"), and every line stays the owner's to correct. To change what the team knows about its
+ * readers, edit this file and its copy in docs/GTM_FACTS.md; the prompts are rebuilt from it at start.
  */
 
 /** How this background may be used. Printed first, so the rest is read in its light. */

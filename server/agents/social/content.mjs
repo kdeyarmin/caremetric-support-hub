@@ -27,7 +27,9 @@ import { intelEditorialGuidance } from '../content/intel-editorial.mjs';
 // market review that asked for an agency's name or certification number was retired.
 // social-plan.11 (2026-11-29): Intel's readers are healthcare leaders across specialties, and the week's plan covers its five primary
 // marketing markets (home health, hospice, skilled nursing, personal care, assisted living) without a home-health default.
-export const planPromptVersion = 'social-plan.13';
+// social-plan.14 (owner direction, 2026-12-02: "fix it"): an Instagram post names where to go in words. It used to say "the link is in
+// the bio", and nothing sets that link: Instagram gives no way to set a profile's link from outside the app.
+export const planPromptVersion = 'social-plan.14';
 export const adPromptVersion = 'social-ads.9';
 export const replyPromptVersion = 'social-reply.7';
 
@@ -61,7 +63,7 @@ What makes a post work:
 - Easy to read and makes sense on the first pass: plain words, complete sentences, nothing a reader would have to puzzle over (the fact sheet's "How everything must read").
 - One idea per post, short paragraphs, useful before promotional, and one clear call to action at the end: answer in a comment, read the linked page, or take the next step. For CareMetric Intel the next step is its free county report (link id intel-county-report), never the trial first: the reader chooses a state and county and the report is emailed to them, and the trial comes after. For CareBase it is the free trial.
 - Mix the week: about two in five practical tips (from the playbook's likely problems, written as tips or questions, never as claims about readers), one in five product capability (the playbook's "what we may say"), one in five engagement (a question the audience can answer in a comment), one in five at most an offer (for CareMetric Intel the free county report; for CareBase the free trial or the Founders Sale, exactly as written), or a resource (one of the product's own guide pages).
-- Platform style: Facebook is conversational, 40 to 120 words, and may carry one link. Instagram is visual and warm, 50 to 150 words, carries no link (say the link is in the bio), and ends with three to six hashtags. LinkedIn is professional and practical, 80 to 200 words, may carry one link and two to four hashtags.
+- Platform style: Facebook is conversational, 40 to 120 words, and may carry one link. Instagram is visual and warm, 50 to 150 words, and ends with three to six hashtags. A link in an Instagram caption cannot be tapped, so it carries none: name where to go in words instead, the product's site or one of its pages written without "https://" or "www." (for CareMetric Intel's free county report, caremetricintel.com/county-report; for CareBase, cmcarebase.com). Never say that a link is in the bio. LinkedIn is professional and practical, 80 to 200 words, may carry one link and two to four hashtags.
 - Founder posts (platform "founder", only when "postsToWrite" asks for them) are for the founder's own LinkedIn profile, written in the first person as CareMetric's founder: an observation about the home health, hospice or senior-care market drawn from the request's "events" or the fact sheet, a lesson from building CareMetric, or a new public data release. 80 to 200 words, professional and plain; useful first, the product mentioned at most once, near the end. Set product to the product it relates to. One link at most, two or three hashtags. Never invite a call, a meeting, a message or a connection.
 - Write only about the products listed in the request's "products"; the others are not marketed yet.
 - Learn from the performance data in the request: write more like the posts that earned engagement and less like those that did not, but never copy a post, and never repeat a recent post's opening. "postsThatBroughtLeads", when present, lists recent posts that brought people to the website to ask for a report or a trial: weigh them above engagement.
@@ -171,6 +173,11 @@ const markup = /[<>`]|\]\(|\*\*|__|^#{1,6}\s/m;
 const linkPattern = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
 const trailing = /[.,;:!?)\]]+$/;
 const hashtag = /(?:^|\s)#([A-Za-z][A-Za-z0-9_]{0,40})\b/g;
+// One of the company's own sites written in words, with any path: "caremetricintel.com", "cmcarebase.com/features", "help.caremetric.ai".
+const namedSite = /(?<![\w@./-])(?:www\.)?((?:[a-z0-9-]+\.)*(?:caremetricintel\.com|cmcarebase\.com|caremetricadvisors\.com|caremetric\.ai))((?:\/[\w\-#]+)+)?/gi;
+/** An address as its page: no scheme, no "www.", no closing slash, in lower case. */
+const pageKey = address => String(address).replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '').toLowerCase();
+const bioLink = /\blinks?\b[^.!?\n]{0,24}\b(?:in|on)\s+(?:the|our|my)\s+(?:bio|profile)\b/i;
 const emoji = /\p{Extended_Pictographic}/gu;
 const promise = /\b(?:refund(?:s|ed)?|credit(?:s|ed)? (?:to|back|your)|extend(?:ed|ing)? (?:your |the )?trial|trial extension|special (?:price|pricing|rate|discount)|custom (?:price|pricing|discount)|price match|(?:extra|additional) discount|within (?:\d+|a|an|one|two|three) (?:minutes?|hours?|days?|weeks?)|by (?:tomorrow|today|tonight))\b/i;
 const personalAttribute = /\b(?:are you|do you (?:have|suffer)|you(?:'re| are)) (?:\w+ ){0,2}(?:suffering|struggling|diagnosed|sick|ill|depressed|anxious|in debt|broke|disabled|overweight|addicted)\b|\byour (?:diagnosis|condition|illness|disability|debt|medical)\b/i;
@@ -208,6 +215,11 @@ export function checkSocialText(value, { surface, product = null, theirText = ''
   // Besides the product's pages: a published article of the product's own (`extraLinks`, each checked by ownArticleUrl).
   const allowed = new Set([...socialLinks(product).map(link => link.url), ...extraLinks.filter(url => ownArticleUrl(product, url))]);
   if (links.length > 1 || links.some(url => !allowed.has(url))) return { ok: false, reason: 'link' };
+  // A site named in words, as an Instagram caption must name it. The company's sites answer for any address, so a path named this way
+  // must be one of the pages a link could go to, and a caption never sends the reader to a link in the bio that nothing sets.
+  const pages = new Set([...allowed].map(pageKey));
+  for (const named of plain.replace(linkPattern, ' ').matchAll(namedSite)) if (named[2] && !pages.has(pageKey(`${named[1]}${named[2]}`))) return { ok: false, reason: 'link' };
+  if (surface === 'instagram' && bioLink.test(plain)) return { ok: false, reason: 'link' };
   const tags = [...plain.matchAll(hashtag)];
   if (tags.length > (surface === 'instagram' ? 8 : 5) || (surface.startsWith('ad_') && tags.length) || (['comment', 'message'].includes(surface) && tags.length)) return { ok: false, reason: 'hashtags' };
   if ((plain.match(emoji) ?? []).length > 3) return { ok: false, reason: 'emoji' };
