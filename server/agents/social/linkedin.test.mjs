@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { linkedinClient, linkedinComment, linkedinPost, linkedinVideo, littleText } from './linkedin.mjs';
+import { linkedinClient, linkedinComment, linkedinPost, linkedinVideo, littleText, memberRefusal } from './linkedin.mjs';
 
 const token = 'AQX-linkedin-member-token-0123456789';
 const fresh = 'AQX-renewed-linkedin-token-abcdefghij';
@@ -668,6 +668,29 @@ describe('the LinkedIn client', () => {
 });
 
 describe('the founder\'s own profile', () => {
+  // December 2, 2026: every founder post since November 16 failed as "linkedin_token_invalid", and nothing said why.
+  it('keeps LinkedIn\'s documented reason for refusing the personal token, never its message, and says it in plain words', async () => {
+    const refusing = (status, body) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
+    const expired = linkedinClient({ memberToken: 'synthetic-personal-access-token', fetchImpl: refusing(401,
+      { status: 401, serviceErrorCode: 65602, code: 'EXPIRED_ACCESS_TOKEN', message: 'The token used in the request has expired' }) });
+    const error = await expired.publishMemberPost({ message: 'Approved draft.' }).catch(caught => caught);
+    expect(error).toMatchObject({ code: 'linkedin_token_invalid', linkedin: { status: 401, method: 'GET', resource: 'userinfo', serviceErrorCode: 65602, errorCode: 'EXPIRED_ACCESS_TOKEN' } });
+    expect(JSON.stringify(error.linkedin)).not.toMatch(/has expired/);
+    expect(memberRefusal(error)).toMatch(/expired: a personal token lasts 60 days/);
+    const revoked = await linkedinClient({ memberToken: 'synthetic-personal-access-token', fetchImpl: refusing(401, { code: 'REVOKED_ACCESS_TOKEN' }) }).member().catch(caught => caught);
+    expect(memberRefusal(revoked)).toMatch(/revoked/);
+    // A token that signs in but may not post: refused on the post itself.
+    const posting = vi.fn(async url => (url.endsWith('/userinfo') ? Response.json({ sub: 'founder' })
+      : new Response(JSON.stringify({ status: 403, serviceErrorCode: 100, code: 'ACCESS_DENIED', message: 'Not enough permissions to access: partnerApiPostsExternal.CREATE' }), { status: 403 })));
+    const denied = await linkedinClient({ memberToken: 'synthetic-personal-access-token', fetchImpl: posting }).publishMemberPost({ message: 'Approved draft.' }).catch(caught => caught);
+    expect(denied).toMatchObject({ code: 'linkedin_permission', linkedin: { status: 403, method: 'POST', resource: 'posts', errorCode: 'ACCESS_DENIED' } });
+    expect(memberRefusal(denied)).toMatch(/w_member_social/);
+    // A code LinkedIn does not document is not kept, and a refusal with no reason says nothing more.
+    const odd = await linkedinClient({ memberToken: 'synthetic-personal-access-token', fetchImpl: refusing(401, { code: 'SOMETHING_ELSE' }) }).member().catch(caught => caught);
+    expect(odd.linkedin).toEqual({ status: 401, method: 'GET', resource: 'userinfo' });
+    expect(memberRefusal(odd)).toBeNull();
+  });
+
   it.each([[401, 'linkedin_token_invalid'], [403, 'linkedin_permission']])('detects a fresh personal credential refusal after a cached read (%s)', async (status, code) => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(Response.json({ sub: 'founder' }))

@@ -179,7 +179,8 @@ export function liveEvaluationHandlers({ growth, model, notifier = null, feature
     const problems = [];
     const draft = await draftMessage({ opportunity: item.opportunity, work: { kind: 'outreach', key: 'outreach:0', action: 'Offer one relevant next step based on verified product fit.',
       success: 'A qualified reply, trial or explicit disposition is recorded.' }, task, model: watched, signal, memo, report: item.report,
-      brief: item.briefPart, critic: true, releases, onReject: code => problems.push(code) });
+      // floor 0: an email under the sending floor (draft.mjs `criticFloor`) is still read and scored here, since this measures the writer.
+      brief: item.briefPart, critic: true, releases, floor: 0, onReject: code => problems.push(code) });
     return { exhausted, grade: gradeCase(item, draft, problems) };
   }
 

@@ -11,10 +11,11 @@
  * reviewer is now told every string the layout drew, element by element, from the layout's own report, and which parts are the brand's
  * furniture; each defect names its element; and only a defect on the ad's content blocks it.
  *
- * A defect a reader would see on the content blocks the image (it is never shown); a softer one, small furniture or a score below the
- * owner's line (Settings → Creative → "Least score from the image review") is a warning beside the image, which the database never
- * approves on its own. When the review cannot run (today's budget is spent, the model is unavailable, the file is too large) the image is
- * shown with a warning that it was not reviewed. The model's answer is kept with the compliance result (`review`), never its picture.
+ * A defect a reader would see on the content blocks the image (it is never shown); a softer one on small print or the furniture is a note
+ * kept beside the image. Since December 2, 2026 (owner direction: "I don't want to approve anything") nothing here waits for the owner: an
+ * image scored below the owner's line (Settings → Creative → "Least score from the image review") is not used, and neither is one the
+ * review could not look at (today's budget is spent, the model is unavailable, the file is too large), since nobody else will look at it
+ * either. Both used to be warnings the owner decided. The model's answer is kept with the compliance result (`review`), never its picture.
  */
 import { productNames } from './layouts.mjs';
 
@@ -104,7 +105,7 @@ export function visionRequest(asset, report = null) {
 }
 
 /**
- * The findings and the kept review from the model's answer: a visible hard defect blocks, a softer one or a score below `minScore` warns.
+ * The findings and the kept review from the model's answer: a visible hard defect or a score below `minScore` blocks, a softer defect is a note.
  */
 export function visionFindings(output, { minScore = 3 } = {}) {
   const defects = (output.defects ?? []).slice(0, 12).map(item => ({ kind: item.kind, element: visionElements.includes(item.element) ? item.element : 'other', where: clip(item.where, 120) }));
@@ -121,16 +122,16 @@ export function visionFindings(output, { minScore = 3 } = {}) {
     findings.push({ rule: 'vision_defect', level: 'block', message: clip(`The image review saw a problem a reader would notice: ${hard.map(where).join('; ')}.`, 400) });
   }
   if (soft.length) {
-    findings.push({ rule: 'vision_note', level: 'warn', message: clip(`The image review noted: ${soft.map(where).join('; ')}.`, 400) });
+    findings.push({ rule: 'vision_note', level: 'note', message: clip(`The image review noted: ${soft.map(where).join('; ')}.`, 400) });
   }
   if (output.score < minScore) {
-    findings.push({ rule: 'vision_weak', level: 'warn', message: clip(`The image review scored it ${output.score} of 5 as its audience would. ${clip(output.fix, 240)}`, 400) });
+    findings.push({ rule: 'vision_weak', level: 'block', message: clip(`The image review scored it ${output.score} of 5 as its audience would, below the least score, so it is not used. ${clip(output.fix, 240)}`, 400) });
   }
   return { findings, review: { version: visionPromptVersion, score: output.score, defects, reader: clip(output.reader, 300), fix: clip(output.fix, 300) } };
 }
 
 const unreviewed = reason => ({
-  findings: [{ rule: 'vision_unreviewed', level: 'warn', message: 'The image review could not look at this image, so read it yourself before you approve it.' }],
+  findings: [{ rule: 'vision_unreviewed', level: 'block', message: 'The image review could not look at this image, so it is not used.' }],
   review: { version: visionPromptVersion, skipped: reason },
 });
 

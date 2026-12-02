@@ -189,7 +189,7 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
   async function sweep(task,{signal,now=()=>new Date()}={}) {
     await growth.store.maintenance?.();
     const started=clock(),spent=()=>clock()-started>=workBudgetMs;
-    const owner=task.kind==='growth.success'?'account_manager':'marketing_manager'; let inspected=0,planned=0,drafted=0,offset=0,total=1,assessed=0,undrafted=0,reengaged=0,unreviewed=0,heldReview=0;
+    const owner=task.kind==='growth.success'?'account_manager':'marketing_manager'; let inspected=0,planned=0,drafted=0,offset=0,total=1,assessed=0,undrafted=0,reengaged=0,unreviewed=0,waiting=0;
     // Why drafts were not kept, by check (draft.mjs codes), so the run shows which rule throws good openings away.
     const rejected={};
     // First emails not drafted yet because they wait (an address not yet checked, the bounce guard, a brief), by reason.
@@ -242,6 +242,10 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           // withdrawn message (the owner took the hand-over back), or a change of the opportunity, contact or policy, opens the work
           // again. A database that does not report these fields yet keeps the old behaviour.
           if(unchangedSinceCancelled(existing,o))continue;
+          // While "Send growth email" is off (Settings → Customer growth), a prospect's email could only wait unsent, expire after a week
+          // and be written again: none is written (owner direction, December 2, 2026: nobody reviews drafts that cannot be sent). The
+          // work stays planned, and the first sweep after sending is turned on writes it.
+          if(owner==='marketing_manager'&&growth.enabled===false){held.sending_off=(held.sending_off??0)+1;continue;}
           // Out of time: the work is planned, and the next sweep writes its message.
           if(spent())continue;
           // A draft the model could not give, or that failed its checks, under exactly this opportunity, contact and policy: not paid
@@ -287,8 +291,8 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
             if(error?.code==='40001')continue;
             throw error;
           }
-          if(saved.status==='draft')await growth.store.propose(task.id,saved.id);drafted++;
-          if(message.arms?.hold_review==='critic')heldReview++;
+          if(saved.status==='draft'&&(await growth.store.propose(task.id,saved.id))?.status==='proposed')waiting++;
+          drafted++;
           // A review that cannot be recorded never holds the email: it is counted, and the email goes on as proposed.
           if(review&&diagnosing&&saved?.id) {
             try {await growth.store.reviewRecord(saved.id,review);}
@@ -301,7 +305,7 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     // Customer growth → Follow up when a prospect who replied goes quiet; private.growth_quiet_candidates), drafted, checked, claimed and
     // opted out of like every growth email. A customer email (purpose 'success'), so it is the Sales follow-ups step's to hand over.
     let quietFollowups=0;
-    if(quieting&&prospecting&&growth.signingReady&&live(growth.priority?.quietFollowup)===true&&!spent()) {
+    if(quieting&&prospecting&&growth.signingReady&&growth.enabled!==false&&live(growth.priority?.quietFollowup)===true&&!spent()) {
       for(const item of await growth.store.quietCandidates(quietLimit)) {
         signal?.throwIfAborted(); if(spent())break;
         const o=read.get(item.opportunityId);
@@ -322,7 +326,7 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           if(error?.code==='40001')continue;
           throw error;
         }
-        if(saved?.status==='draft'){await growth.store.propose(task.id,saved.id);quietFollowups++;}
+        if(saved?.status==='draft'){if((await growth.store.propose(task.id,saved.id))?.status==='proposed')waiting++;quietFollowups++;}
       }
     }
     // The touches sent since the last sweep go to the organization's other decision-makers too.
@@ -336,8 +340,9 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     // 2026-11-17: this notice came eleven times in a week, at midnight, with "312 follow-up tasks reviewed; 0 message drafts prepared").
     const written=drafted+quietFollowups+colleagueEmails;
     const count=(n,one,many)=>`${n} ${n===1?one:many}`;
-    if(written && notifier)await notifier.send({severity:'info',subject:owner==='account_manager'?'Customer emails are ready on Growth':'Prospect emails are ready on Growth',
-      body:`${count(drafted+quietFollowups,'email','emails')} written${colleagueEmails?`, and ${count(colleagueEmails,'copy','copies')} for other people at the same organizations`:''}. Open Growth to approve ${written===1?'it':'them'}, unless you handed that kind of email over on the AI team page.${heldReview?` ${count(heldReview,'email','emails')} scored under 4 after a rewrite, so ${heldReview===1?'it waits':'they wait'} for you even when cold email is handed over.`:''}`,
+    // The owner hears only of emails that wait for them: one handed over goes on its own and needs nothing from them (December 2, 2026).
+    if(waiting && notifier)await notifier.send({severity:'info',subject:owner==='account_manager'?'Customer emails are waiting on Growth':'Prospect emails are waiting on Growth',
+      body:`${count(waiting,'email waits','emails wait')} for your approval on Growth, of ${count(written,'email','emails')} written. Each kind of email you hand over on the AI team page goes on its own.`,
       dedupeKey:`growth:${owner}:${growthDay(now())}`,agentKey:owner,taskId:task.id,attention:'decision'});
     return {result:{inspected,planned,drafted,...(undrafted?{undrafted}:{}),...(Object.keys(rejected).length?{rejected}:{}),...(Object.keys(held).length?{held}:{}),...(reengaged?{reengaged}:{}),...(unreviewed?{unreviewed}:{}),...(colleagueEmails?{colleagues:colleagueEmails}:{}),...(quietFollowups?{quietFollowups}:{}),...(contacts?.searched?{contacts}:{})}};
   }

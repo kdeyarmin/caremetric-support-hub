@@ -328,15 +328,27 @@ it('assesses a bounded number of prospects per sweep and does not pay again for 
  expect((await growthHandlers({growth:{store:late,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token'},model:idle,clock:()=>now})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'})).result).toMatchObject({inspected:2,planned:2,drafted:0});
  expect(idle.run).not.toHaveBeenCalled();
 });
-it('dedupes growth notices on the Eastern day, including after UTC midnight, and tells the owner only when an email was written',async()=>{
+it('dedupes growth notices on the Eastern day, including after UTC midnight, and tells the owner only when an email waits for them',async()=>{
  expect(growthDay(new Date('2026-11-08T03:30:00Z'))).toBe('2026-11-07');
  expect(growthDay(new Date('2026-07-15T03:30:00Z'))).toBe('2026-07-14');
  const o={...base,version:4,contact_id:'contact',contact_version:7,eligibility:'permitted',policy:{version:9,approved_claim:'Discuss staff training.'},evidence:[{id:'source',source_url:'https://example.org',claim:'Care operator.',observed_at:new Date().toISOString()}]};
- const store={snapshot:vi.fn(async()=>({total:1,items:[o]})),plan:vi.fn(async()=>'work'),draft:vi.fn(async()=>({id:'message',status:'draft'})),propose:vi.fn()};
+ const store={snapshot:vi.fn(async()=>({total:1,items:[o]})),plan:vi.fn(async()=>'work'),draft:vi.fn(async()=>({id:'message',status:'draft'})),propose:vi.fn(async()=>({id:'action',status:'proposed'}))};
  const notifier={send:vi.fn(async()=>[])};
  await growthHandlers({growth:{store,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token'},notifier})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'},{now:()=>new Date('2026-11-08T03:30:00Z')});
- expect(notifier.send.mock.calls[0][0]).toMatchObject({dedupeKey:'growth:marketing_manager:2026-11-07',subject:'Prospect emails are ready on Growth',
-   body:'1 email written. Open Growth to approve it, unless you handed that kind of email over on the AI team page.'});
+ expect(notifier.send.mock.calls[0][0]).toMatchObject({dedupeKey:'growth:marketing_manager:2026-11-07',subject:'Prospect emails are waiting on Growth',
+   body:'1 email waits for your approval on Growth, of 1 email written. Each kind of email you hand over on the AI team page goes on its own.'});
+ // An email handed over goes on its own: written, approved by the database, and nothing for the owner to hear about (December 2, 2026).
+ const handed={...store,propose:vi.fn(async()=>({id:'action',status:'auto_approved'}))};
+ const unbothered={send:vi.fn(async()=>[])};
+ expect((await growthHandlers({growth:{store:handed,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token'},notifier:unbothered})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'})).result).toMatchObject({drafted:1});
+ expect(unbothered.send).not.toHaveBeenCalled();
+ // While "Send growth email" is off, no prospect email is written at all: it could only wait unsent and expire (December 2, 2026).
+ const off={snapshot:vi.fn(async()=>({total:1,items:[o]})),plan:vi.fn(async()=>'work'),draft:vi.fn(),propose:vi.fn()};
+ const offModel={configured:true,run:vi.fn()};
+ const paused=await growthHandlers({growth:{store:off,signingReady:true,enabled:false,hash:x=>x,unsubscribeToken:()=>'token'},model:offModel,notifier:unbothered})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'});
+ expect(paused.result).toMatchObject({planned:1,drafted:0,held:{sending_off:1}});
+ expect(offModel.run).not.toHaveBeenCalled();
+ expect(off.draft).not.toHaveBeenCalled();
  // Work items planned again with nothing written: no email (email review 2026-11-17).
  const quiet={snapshot:vi.fn(async()=>({total:1,items:[base]})),plan:vi.fn(async()=>'work')};
  const silent={send:vi.fn(async()=>[])};

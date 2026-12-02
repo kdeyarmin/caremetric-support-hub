@@ -26,6 +26,18 @@ import { reviewImage } from './vision.mjs';
 import { dueMoment, permanent, plural, recordRun } from '../tasks/shared.mjs';
 import { catalogBlocks, focusFor } from '../content/features.mjs';
 import { badgeText, checkCopy, checkData, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, verdictOf, withoutFigure } from './compliance.mjs';
+
+/**
+ * A stored compliance result under today's levels (compliance.mjs, December 2, 2026): a warning that only said how a platform may show or
+ * deliver the asset, or a soft note from the image review, is a note; a low image score, an image the review could not look at and words
+ * about the reader's personal attributes block. Anything already a note or a block keeps its level.
+ */
+const notes = new Set(['text_heavy', 'brand_deviation', 'platform', 'vision_note']);
+export function currentVerdict(compliance) {
+  const reasons = Array.isArray(compliance?.reasons) ? compliance.reasons : [];
+  if (!compliance?.verdict) return verdictOf([]);
+  return { ...compliance, ...verdictOf(reasons.map(item => (item?.level !== 'warn' ? item : { ...item, level: notes.has(item.rule) ? 'note' : 'block' }))) };
+}
 import { withFacts } from './data.mjs';
 import {
   audienceFor, namedSegment, segmentFor,
@@ -103,7 +115,12 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     }
   }
 
-  async function propose(task, asset, verdict) {
+  /**
+   * Proposes a rendered asset: one that passed is approved on its own while the owner's "Creative approvals" step is automatic. One
+   * stored before December 2, 2026 with only warnings is judged again under today's levels (`currentVerdict`), so it is never sent to
+   * the owner; one that now blocks is not proposed. `counts.waiting` counts the proposals the owner would still have to decide.
+   */
+  async function propose(task, asset, verdict, counts = null) {
     const spec = placements[asset.placement];
     const lines = [
       `${platformNames[asset.platform]} ${spec?.label ?? asset.placement} for ${productNames[asset.product]} (${asset.width} x ${asset.height}${asset.kind === 'video' ? `, ${Number(asset.durationSeconds ?? 0).toFixed(1)}-second video` : ''}), variant ${asset.variantLabel}, ${asset.hookType} hook.`,
@@ -119,6 +136,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
         input: { assetId: asset.id, product: asset.product, platform: asset.platform, placement: asset.placement, kind: asset.kind, compliance: verdict.verdict, headline: String(asset.headline).slice(0, 200) } });
       if (!proposal) return false;
       await store.creativeAssetProposed(asset.id, proposal.id);
+      if (counts && proposal.status === 'proposed') counts.waiting = (counts.waiting ?? 0) + 1;
       return true;
     } catch (error) {
       // An observe-only agent cannot propose: the asset waits, rendered, until the owner lets it.
@@ -288,7 +306,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     return context?.brief?.facts?.stat ? context.brief.facts : null;
   }
 
-  async function renderOne(task, asset, signal) {
+  async function renderOne(task, asset, signal, counts = null) {
     const kit = asset.brandKit ?? {};
     const content = contentOf(asset);
     // The same checks the draft passed: a county snapshot's figure against its data, the copy rules on the words around it (review
@@ -351,7 +369,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     }
     await store.creativeRenderFinish(asset.id, 'ready', file, type, verdict, meta);
     if (signal?.aborted) throw aborted();
-    return (await propose(task, { ...asset, durationSeconds: meta.durationSeconds ?? null }, verdict)) ? 'proposed' : 'ready';
+    return (await propose(task, { ...asset, durationSeconds: meta.durationSeconds ?? null }, verdict, counts)) ? 'proposed' : 'ready';
   }
 
   async function collectJobs(task, counts, signal) {
@@ -380,7 +398,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       const durationSeconds = Number((info.durationSeconds ?? state.durationSeconds ?? 0).toFixed(2));
       await store.creativeRenderFinish(asset.id, 'ready', bytes, 'video/mp4', verdict, { provider: 'heygen', durationSeconds,
         captions: captionsVtt({ scenes: [{ text: script, start: 0, end: durationSeconds }] }) });
-      if (await propose(task, { ...asset, durationSeconds }, verdict)) counts.proposed += 1;
+      if (await propose(task, { ...asset, durationSeconds }, verdict, counts)) counts.proposed += 1;
     }
   }
 
@@ -397,10 +415,13 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       if (requeued) counts.requeued = requeued;
     }
     await collectJobs(task, counts, signal);
-    // Rendered before, not yet proposed (the agent was observing, or proposing failed).
+    // Rendered before, not yet proposed (the agent was observing, or proposing failed). Judged under today's levels: one that now blocks
+    // stays where it is, unused.
     for (const asset of await store.creativeReady(10, offered)) {
       signal?.throwIfAborted();
-      if (await propose(task, asset, asset.compliance?.verdict ? asset.compliance : verdictOf([]))) counts.proposed += 1;
+      const verdict = currentVerdict(asset.compliance);
+      if (verdict.verdict === 'block') { counts.held = (counts.held ?? 0) + 1; continue; }
+      if (await propose(task, asset, verdict, counts)) counts.proposed += 1;
     }
     // Every product has its theme, so nothing waits for the owner's brand kit: a blank field uses the theme.
     const ready = offered;
@@ -411,13 +432,14 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       renderedToday = claim.renderedToday;
       const asset = claim.claimed?.[0];
       if (!asset) break;
-      const outcome = await renderOne(task, asset, signal);
+      const outcome = await renderOne(task, asset, signal, counts);
       if (outcome === 'proposed') { counts.rendered += 1; counts.proposed += 1; }
       else if (outcome === 'ready') counts.rendered += 1;
       else if (outcome === 'submitted') counts.submitted += 1;
       else counts[outcome] = (counts[outcome] ?? 0) + 1;
     }
-    if (counts.proposed && notifier) {
+    // Only work that waits for the owner is announced: creative approved on its own needs nothing from them.
+    if (counts.waiting && notifier) {
       const sent = await notifier.send({ severity: 'info', subject: 'New creative is waiting for your approval',
         body: `The Creative Director finished new ads that passed the compliance checks. Review, approve or ask for changes on the Creative screen${origin ? `: ${origin}/admin/creative` : ''}. Anything that failed a check was blocked and is not shown.`,
         dedupeKey: `creative:ready:${easternDate(now())}`, agentKey: task.agentKey, taskId: task.id, attention: 'decision' });

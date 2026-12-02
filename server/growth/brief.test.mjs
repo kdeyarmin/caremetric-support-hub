@@ -101,7 +101,7 @@ describe('the brief\'s two parts', () => {
 });
 
 describe('growth.brief', () => {
-  const setup = ({ enabled = true, pick = { id: 'o1', organizationId: 'g1', product: 'caremetric-intel', fit: 82, stage: 'qualified', name: 'Valley Home Health', domain: 'valleyhh.org',
+  const setup = ({ enabled = true, sending = undefined, pick = { id: 'o1', organizationId: 'g1', product: 'caremetric-intel', fit: 82, stage: 'qualified', name: 'Valley Home Health', domain: 'valleyhh.org',
     agencies: [{ ccn: '397001', name: 'VALLEY HOME HEALTH', setting: 'home_health', city: 'Pittsburgh', state: 'PA', countyFips: '42003' }], evidence, people: [{ name: 'Jane Doe', title: 'Administrator', source: 'website' }] } } = {}) => {
     const store = { briefNext: vi.fn(async () => pick), briefSave: vi.fn(async () => ({ version: 1 })), discover: vi.fn(async rows => rows.length) };
     const feed = { configured: true, agencyBrief: vi.fn(async () => ({ found: true, brief: { setting: 'home_health', county: { fips: '42003', name: 'Allegheny County', state: 'PA' }, year: '2024',
@@ -113,7 +113,7 @@ describe('growth.brief', () => {
       run: vi.fn(async (_task, request) => (request.promptVersion.startsWith('research')
         ? { outcome: 'completed', output: { facts: [{ claim: 'Valley Home Health is hiring a community liaison.', url: 'https://www.indeed.com/viewjob?jk=1', kind: 'hiring', date: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10) }] } }
         : { outcome: 'completed', model: 'claude-opus-5-5', costCents: 14, output })) };
-    const growth = { store, roster: { feed }, briefs: { enabled, perDay: 25, cents: 60 } };
+    const growth = { store, roster: { feed }, briefs: { enabled, perDay: 25, cents: 60 }, ...(sending === undefined ? {} : { enabled: sending }) };
     const run = (task = { id: 't', agent: { autonomy: 'propose' } }) => briefHandlers({ growth, model, features: new Set([growthBriefFeature]), marketed: ['caremetric-intel'] })['growth.brief'](task);
     return { store, feed, model, run };
   };
@@ -170,6 +170,12 @@ describe('growth.brief', () => {
 
   it('does nothing when off, in Observe, or with nobody to brief', async () => {
     expect((await setup({ enabled: false }).run()).result).toEqual({ skipped: 'off' });
+    // While "Send growth email" is off no first email is written, so no brief is either (December 2, 2026).
+    const paused = setup({ sending: false });
+    expect((await paused.run()).result).toEqual({ skipped: 'sending_off' });
+    expect(paused.store.briefNext).not.toHaveBeenCalled();
+    expect(paused.model.run).not.toHaveBeenCalled();
+    expect((await setup({ sending: true }).run()).result).not.toHaveProperty('skipped');
     expect((await setup().run({ id: 't', agent: { autonomy: 'observe' } })).result).toEqual({ skipped: 'observe_only' });
     const none = setup({ pick: null });
     expect((await none.run()).result).toEqual({ briefed: 0 });
@@ -290,9 +296,9 @@ describe('a first email written from the brief', () => {
     };
     // Ninety seconds: under the old one-minute window the reader's rewrite was skipped and the weaker email went to the owner.
     expect((await taking(90_000)).review.outcome).toBe('kept');
-    const late = await taking(151_000);
-    expect(late.review.outcome).toBe('no_time');
-    expect(late.arms.hold_review).toBe('critic');
+    // Past two and a half minutes the rewrite is skipped, and a first email the reader scored 2 is not kept (criticFloor): it is written
+    // again later instead of waiting for the owner (December 2, 2026).
+    expect(await taking(151_000)).toBeNull();
   });
 
   it('records what became of the rewrite: not needed, scored lower, failed its checks', async () => {
@@ -311,15 +317,18 @@ describe('a first email written from the brief', () => {
     expect(lower.arms).toMatchObject({ critic: '3' });
     expect(lower.arms.rewritten).toBeUndefined();
     expect(lower.review).toMatchObject({ outcome: 'scored_lower', first: { wouldReply: 3 }, rewrite: { wouldReply: 2 } });
-    const failed = await reviewOf([{ wouldReply: 2 }], { ...draft, citations: ['nowhere'] });
+    // A first read of 3 asks for the rewrite (under 4) and still goes on when the rewrite comes to nothing (at least 3, criticFloor).
+    const failed = await reviewOf([{ wouldReply: 3 }], { ...draft, citations: ['nowhere'] });
     expect(failed.review).toMatchObject({ outcome: 'failed_checks', rewrite: null });
     expect(failed.review.problem).toMatch(/^[a-z_]+$/);
     // A rewrite refused for its words comes back without an answer, but it is a failed check, not the model's silence.
-    const worded = await reviewOf([{ wouldReply: 2 }], { ...draft, body: `${draft.body} Ask your financial auditor.` });
+    const worded = await reviewOf([{ wouldReply: 3 }], { ...draft, body: `${draft.body} Ask your financial auditor.` });
     expect(worded.review).toMatchObject({ outcome: 'failed_checks', problem: 'vocabulary', rewrite: null });
     expect(worded.subject).toBe(draft.subject);
+    // Under 3 with nothing better: not kept.
+    expect(await reviewOf([{ wouldReply: 2 }], { ...draft, citations: ['nowhere'] })).toBeNull();
     let read = 0;
-    const silent = vi.fn(async (_task, request) => (request.promptVersion === 'critic.7' ? reader([{ wouldReply: 2 }][read++])
+    const silent = vi.fn(async (_task, request) => (request.promptVersion === 'critic.7' ? reader([{ wouldReply: 3 }][read++])
       : request.promptVersion.endsWith('-c') ? { outcome: 'failed', output: null } : { outcome: 'completed', output: draft }));
     const unanswered = await draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run: silent }, brief, critic: true });
     expect(unanswered.review).toMatchObject({ outcome: 'no_answer', rewrite: null });

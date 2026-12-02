@@ -27,12 +27,19 @@
  *
  * Visual rules (`checkVisual`): brand_colors (every color the asset paints is one of the product's brand colors: its theme's, from the app's
  * own code, or the owner's brand kit; block); contrast (WCAG AA for every text run, block); text_heavy (more than a fifth of the picture is
- * text, warn); images (only the logo, the theme's own brand imagery and screenshots the owner attested carry no patient, resident or
+ * text, note); images (only the logo, the theme's own brand imagery and screenshots the owner attested carry no patient, resident or
  * personal information, block); logo_ground (a logo placed where it does not sit cleanly, such as its own white box on a colored or dark
  * background: block); a color from the owner's kit replaced for contrast, an uploaded logo that could not be used on a background, and fonts
- * the Hub does not bundle (brand_deviation, warn). Video rules (`checkVideo`): captions (block when missing).
+ * the Hub does not bundle (brand_deviation, note). Video rules (`checkVideo`): captions (block when missing).
  * Platform rules come from specs.mjs (`validateAsset`): wrong size or type, too large, wrong length or copy over a platform's limit block;
- * copy past where the feed cuts it off warns.
+ * copy past where the feed cuts it off is a note.
+ *
+ * Two levels decide (owner direction, December 2, 2026: "I don't want to approve anything"). A block means the asset is never used. A note
+ * is kept beside the asset and holds nothing back: it names how the platform may deliver or show it (a text-heavy image, copy the feed
+ * cuts off, a brand-kit substitution), which the weekly performance report and the retiring of tired creative already judge. Until that
+ * date these were warnings, and any warning sent the asset to the owner, who approved 85 of the 116 sent in the month before. Personal
+ * attributes, a warning outside Meta, now block everywhere: with nobody reading, an ad that speaks to the reader's health, age or money
+ * is not run. `warn` stays a level the verdict understands, for compliance results stored before then.
  */
 import { screenIdentifiers } from '../concierge/screen.mjs';
 import { catalogNumbers } from '../content/features.mjs';
@@ -47,12 +54,13 @@ import { textLimits, validateAsset } from './specs.mjs';
 
 // .3 (2026-11-17): a county snapshot is checked the same way when it is drafted and when it is rendered, and its alt text is the data's.
 // .4 (2026-11-17, later): copy about Intel never calls its data public (`public_data`).
-export const complianceVersion = 'creative-compliance.4';
+// .5 (2026-12-02): block or note, never a warning that waits for the owner (above).
+export const complianceVersion = 'creative-compliance.5';
 export const rules = Object.freeze(['phi', 'personal_attributes', 'unsubstantiated_claim', 'government_endorsement', 'offer_mismatch', 'brand_name',
   'banned_phrase', 'required_disclaimer', 'fact_sheet', 'plain_language', 'public_data', 'brand_colors', 'logo_ground', 'contrast', 'text_heavy', 'images', 'brand_deviation', 'captions', 'platform']);
 
 const block = (rule, message) => ({ rule, level: 'block', message });
-const warn = (rule, message) => ({ rule, level: 'warn', message });
+const note = (rule, message) => ({ rule, level: 'note', message });
 
 let sourceCache = { revision: -1 };
 /**
@@ -126,7 +134,7 @@ const factSheetCodes = {
  * nothing the model wrote carries a number of its own (the data's year aside). The fact sheet's number rules do not apply to the
  * code-printed figure, so `checkCopy` reads a snapshot's copy without it (`withoutFigure`) and this check reads the figure. The same two
  * checks run when the snapshot is drafted and when it is rendered (tasks.mjs).
- * @returns {{ rule: string, level: 'warn'|'block', message: string }[]}
+ * @returns {{ rule: string, level: 'note'|'block', message: string }[]}
  */
 export function checkData({ copy = {}, facts = null }) {
   if (!facts?.stat) return [];
@@ -229,7 +237,7 @@ export const termsHold = asset => outdatedTerms(asset).length === 0;
  * @param {object} input.copy { headline, primaryText, description, cta, altText, overlay }
  * @param {string|null} [input.offerCode] the brief's offer, if any
  * @param {object} [input.brandKit] { bannedPhrases, requiredDisclaimers }
- * @returns {{ rule: string, level: 'warn'|'block', message: string }[]}
+ * @returns {{ rule: string, level: 'note'|'block', message: string }[]}
  */
 export function checkCopy({ product, platform, copy = {}, offerCode = null, brandKit = {} }) {
   const findings = [];
@@ -248,7 +256,7 @@ export function checkCopy({ product, platform, copy = {}, offerCode = null, bran
   if (personalAttributes.test(text)) {
     findings.push(platform === 'meta'
       ? block('personal_attributes', 'It asserts or implies something about the reader\'s personal attributes, which Meta\'s advertising policy does not allow.')
-      : warn('personal_attributes', 'It asserts or implies something about the reader\'s personal attributes. Speak about organizations and their work instead.'));
+      : block('personal_attributes', 'It asserts or implies something about the reader\'s personal attributes. Speak about organizations and their work instead.'));
   }
 
   // unsubstantiated claims, unless the exact claim is in the fact source
@@ -337,7 +345,7 @@ export function checkVisual(report = {}) {
   // A video reports its busiest picture's text (`textArea`); a still, the sum of its runs.
   const area = Number.isFinite(report.textArea) ? report.textArea : (Array.isArray(report.texts) ? report.texts : []).reduce((sum, run) => sum + (Number(run.area) || 0), 0);
   const share = area / (width * (Number(report.height) || width));
-  if (share > 0.2) findings.push(warn('text_heavy', `Text covers about ${Math.round(share * 100)}% of the picture; platforms deliver text-heavy images less.`));
+  if (share > 0.2) findings.push(note('text_heavy', `Text covers about ${Math.round(share * 100)}% of the picture; platforms deliver text-heavy images less.`));
   for (const image of Array.isArray(report.images) ? report.images : []) {
     if (!['logo', 'brand', 'screenshot'].includes(image.kind)) findings.push(block('images', 'It uses an image that is not a logo, the theme\'s own brand imagery or one of the brand kit\'s screenshots.'));
     else if (image.kind === 'screenshot' && image.attested !== true) findings.push(block('images', 'It uses a screenshot nobody confirmed is free of patient, resident or personal information.'));
@@ -345,12 +353,12 @@ export function checkVisual(report = {}) {
     else if (image.kind === 'logo' && image.fits !== true) findings.push(block('logo_ground', `The logo was placed on ${image.on ?? 'a background'} where it does not sit cleanly${image.ground && image.ground !== 'transparent' ? ` (it has a solid ${image.ground} background of its own)` : ''}.`));
   }
   if (typeof report.logoMisfit === 'string' && report.logoMisfit) {
-    findings.push(warn('brand_deviation', `The brand kit's logo was not used here because ${report.logoMisfit}; the official logo or the product name was used instead. A PNG with a transparent background works on every layout.`));
+    findings.push(note('brand_deviation', `The brand kit's logo was not used here because ${report.logoMisfit}; the official logo or the product name was used instead. A PNG with a transparent background works on every layout.`));
   }
   for (const field of Array.isArray(report.adjustments) ? report.adjustments : []) {
-    findings.push(warn('brand_deviation', `The brand kit's ${field === 'textColor' ? 'text' : field === 'primaryColor' ? 'primary' : 'accent'} color did not have enough contrast where it was used, so the theme's own darkest or lightest color was used there.`));
+    findings.push(note('brand_deviation', `The brand kit's ${field === 'textColor' ? 'text' : field === 'primaryColor' ? 'primary' : 'accent'} color did not have enough contrast where it was used, so the theme's own darkest or lightest color was used there.`));
   }
-  if (report.fonts?.substituted) findings.push(warn('brand_deviation', 'The brand kit names a font the Hub does not have, so the theme\'s own font was used.'));
+  if (report.fonts?.substituted) findings.push(note('brand_deviation', 'The brand kit names a font the Hub does not have, so the theme\'s own font was used.'));
   return findings;
 }
 
@@ -362,7 +370,7 @@ export function checkVideo({ burned = false, cues = 0 } = {}) {
 /** The platform's own limits for the finished file. */
 export function checkPlatform(asset) {
   const verdict = validateAsset(asset);
-  return [...verdict.errors.map(item => block('platform', item.message)), ...verdict.warnings.map(item => warn('platform', item.message))];
+  return [...verdict.errors.map(item => block('platform', item.message)), ...verdict.warnings.map(item => note('platform', item.message))];
 }
 
 /** The platform's copy lengths alone, for a draft that has no file yet. */
@@ -373,23 +381,25 @@ export function checkText(platform, copy = {}) {
   return Object.entries(names).flatMap(([field, label]) => {
     const length = String(copy[field] ?? '').length;
     if (length > limits[field].max) return [block('platform', `The ${label} is ${length} characters; the platform allows ${limits[field].max}.`)];
-    if (length > limits[field].recommended) return [warn('platform', `The ${label} is ${length} characters; past ${limits[field].recommended} the feed cuts it off.`)];
+    if (length > limits[field].recommended) return [note('platform', `The ${label} is ${length} characters; past ${limits[field].recommended} the feed cuts it off.`)];
     return [];
   });
 }
 
 /** The worst finding decides: `{ verdict: 'pass'|'warn'|'block', reasons, version }`. Reasons are unique and plain words. */
+const levelOrder = { block: 0, warn: 1, note: 2 };
+/** The verdict: block when anything blocks, warn when a warning stored before December 2, 2026 remains, else pass. A note holds nothing. */
 export function verdictOf(findings) {
   const seen = new Set();
   const reasons = findings.filter(item => { const key = `${item.level}:${item.rule}:${item.message}`; if (seen.has(key)) return false; seen.add(key); return true; })
-    .sort((a, b) => (a.level === b.level ? 0 : a.level === 'block' ? -1 : 1)).slice(0, 20);
-  const verdict = reasons.some(item => item.level === 'block') ? 'block' : reasons.length ? 'warn' : 'pass';
+    .sort((a, b) => (levelOrder[a.level] ?? 1) - (levelOrder[b.level] ?? 1)).slice(0, 20);
+  const verdict = reasons.some(item => item.level === 'block') ? 'block' : reasons.some(item => item.level === 'warn') ? 'warn' : 'pass';
   return { verdict, reasons, version: complianceVersion };
 }
 
 /** One line for an approval card or a run summary: "Passed every check", "2 warnings", "Blocked: 1 problem". */
 export function badgeText({ verdict, reasons = [] }) {
-  if (verdict === 'pass') return 'Passed every check';
+  if (verdict === 'pass') return reasons.some(item => item.level === 'note') ? `Passed every check, with ${plural(reasons.filter(item => item.level === 'note').length, 'note')}` : 'Passed every check';
   if (verdict === 'warn') return `Passed with ${plural(reasons.length, 'warning')}`;
   return `Blocked: ${plural(reasons.filter(item => item.level === 'block').length, 'problem')}`;
 }

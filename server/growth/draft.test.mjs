@@ -1,7 +1,7 @@
 import {it,expect,vi, afterEach} from 'vitest';
 import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fixed-facts.mjs';
 afterEach(resetAppCatalogFacts);
-import {callsDataPublic,citesDataFile,criticMaxTokens,criticPromptVersion,criticRules,criticSchema,criticSystem,criticWeaknesses,draftMessage,draftProblem,foundersAgency,growthPromptVersion,growthSystem,messageArms,namesCard,outdatedWords,problemHints,shortFormProblem,weaknessMeanings} from './draft.mjs';
+import {callsDataPublic,citesDataFile,criticFloor,criticMaxTokens,criticPromptVersion,criticRules,criticSchema,criticSystem,criticWeaknesses,draftMessage,draftProblem,foundersAgency,growthPromptVersion,growthSystem,messageArms,namesCard,outdatedWords,problemHints,shortFormProblem,weaknessMeanings} from './draft.mjs';
 import {nursingHomeAngles,offersMeeting,playbookFor,prospectKind,quietPlays,reasonNowRule,reportCloseAngle,reportTouchAngle,reviewFollowupAngle,reviewTouchAngle,shortFormLimits,touchAngle,unviewedTouchAngle,viewedTouchAngle} from './playbook.mjs';
 import {readCampaign,founderQuote} from './campaign.mjs';
 import {trialCardTerms} from '../agents/content/facts.mjs';
@@ -341,17 +341,24 @@ it('gives the reader the brief\'s writer part and the writer\'s rules, keeps all
  expect(rewrite.fix).toContain('"Valley Home Health serves Allegheny County."');
  // The rewrite keeps the form: the report first and its one link.
  expect(rewrite.fix).toContain('keeping it to the opening the plan asks for and the report\'s one link');
- // A rewrite that scores lower keeps the first email and its scores.
- const worse=vi.fn(async(_task,request)=>{
+ // A rewrite that scores lower keeps the first email and its scores. A 3 goes on as the owner's hand-over says: nothing waits for the
+ // owner (December 2, 2026), where until then an email under 4 was held for them.
+ const worse=(first)=>vi.fn(async(_task,request)=>{
   if(request.promptVersion===criticPromptVersion)return {outcome:'completed',output:JSON.parse(request.user).email.subject===better.subject
    ?{specific:1,relevant:1,clearAsk:1,wouldReply:1,weakness:'too_long',weakestSentence:'x'}
-   :{specific:2,relevant:3,clearAsk:4,wouldReply:2,weakness:'no_reason_now',weakestSentence:''}};
+   :{specific:2,relevant:3,clearAsk:4,wouldReply:first,weakness:'no_reason_now',weakestSentence:''}};
   return {outcome:'completed',output:request.promptVersion.endsWith('-c')?better:draft};
  });
- const kept=await draftMessage({opportunity:o,work,task:{},model:{configured:true,run:worse},brief,critic:true});
+ expect(criticFloor).toBe(3);
+ const kept=await draftMessage({opportunity:o,work,task:{},model:{configured:true,run:worse(3)},brief,critic:true});
  expect(kept.subject).toBe(draft.subject);
- expect(kept.arms).toMatchObject({critic:'2',criticSpecific:'2',criticRelevant:'3',criticAsk:'4',weakness:'no_reason_now',hold_review:'critic'});
+ expect(kept.arms).toMatchObject({critic:'3',criticSpecific:'2',criticRelevant:'3',criticAsk:'4',weakness:'no_reason_now'});
  expect(kept.arms.rewritten).toBeUndefined();
+ expect(kept.arms.hold_review).toBeUndefined();
+ // Still under 3 after the rewrite: not kept at all, and the sweep counts why.
+ const refused=[];
+ expect(await draftMessage({opportunity:o,work,task:{},model:{configured:true,run:worse(2)},brief,critic:true,onReject:code=>refused.push(code)})).toBeNull();
+ expect(refused).toEqual(['reader_score']);
 });
 
 it('adds the trial, the sale and one allowed fact only when those settings are on, and follows the brief\'s angle', async () => {

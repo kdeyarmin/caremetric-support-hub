@@ -89,7 +89,13 @@ function codeFor(status) {
 
 // Only fixed resource names cross the worker/log boundary, never paths, queries, credentials or provider text.
 const diagnosticResources = Object.freeze(['adCampaignGroups', 'adCampaigns', 'creatives', 'posts', 'adTargetingEntities',
-  'adAccounts', 'adAccountUsers', 'organizationAcls', 'organizationalEntityCreateShareAuthorizations', 'audienceCounts', 'videos', 'other']);
+  'adAccounts', 'adAccountUsers', 'organizationAcls', 'organizationalEntityCreateShareAuthorizations', 'audienceCounts', 'videos', 'userinfo', 'other']);
+/**
+ * LinkedIn's own words for why it refused a token, kept as they come from a fixed, documented list and nothing else (no message text):
+ * https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/error-handling. Added December 2, 2026: every founder post since
+ * November 16 was refused as "linkedin_token_invalid" while the weekly check of the same token passed, and nothing said why.
+ */
+const authCodes = new Set(['INVALID_ACCESS_TOKEN', 'EXPIRED_ACCESS_TOKEN', 'REVOKED_ACCESS_TOKEN', 'ACCESS_DENIED']);
 // Fixed, documented validation categories and schema fields only. Never retain provider descriptions,
 // submitted values, entity IDs or arbitrary field/parameter paths in the action result or logs.
 // https://learn.microsoft.com/en-us/linkedin/marketing/error-responses?view=li-lms-2026-09
@@ -112,6 +118,18 @@ const validationFieldPaths = new Set(['', '/CampaignGroup', '/Campaign', '/AdAcc
   'buyingType', 'budgetOptimization/bidStrategy', 'budgetOptimization/budgetOptimizationStrategy',
 ].map(field => `${root}/${field}`)));
 // Only structured, bounded diagnostics cross the worker/log boundary; response text may contain tokens or member data.
+/** LinkedIn's reason for refusing the founder's own token, in plain words for the owner, or null when it gave none we know. */
+export function memberRefusal(error) {
+  const detail = error?.linkedin ?? {};
+  if (detail.errorCode === 'EXPIRED_ACCESS_TOKEN') return 'LinkedIn says the token has expired: a personal token lasts 60 days.';
+  if (detail.errorCode === 'REVOKED_ACCESS_TOKEN') return 'LinkedIn says the token was revoked. That happens when you sign out of the app\'s access on LinkedIn, or when a new token is made for the same app with different permissions.';
+  if (detail.errorCode === 'ACCESS_DENIED' || detail.status === 403 || error?.code === 'linkedin_permission') {
+    return 'LinkedIn says the token may sign in but may not post: make it with w_member_social ticked, from an app that has the Share on LinkedIn product.';
+  }
+  if (detail.errorCode === 'INVALID_ACCESS_TOKEN') return 'LinkedIn says the token is not one it recognizes: copy it again in full.';
+  return null;
+}
+
 export function linkedinFailureDetails(error) {
   const detail = error?.linkedin;
   if (!/^linkedin_/.test(error?.code ?? '') || !Number.isInteger(detail?.status) || detail.status < 400 || detail.status > 599
@@ -123,7 +141,7 @@ export function linkedinFailureDetails(error) {
     .map(item => ({ code: item.code, fieldPath: item.fieldPath })) : [];
   return { linkedin: { status: detail.status, method: detail.method, resource: detail.resource,
     ...(Number.isSafeInteger(detail.serviceErrorCode) && detail.serviceErrorCode >= 0 ? { serviceErrorCode: detail.serviceErrorCode } : {}),
-    ...(validation && validationCodes.has(detail.errorCode) ? { errorCode: detail.errorCode } : {}),
+    ...((validation && validationCodes.has(detail.errorCode)) || authCodes.has(detail.errorCode) ? { errorCode: detail.errorCode } : {}),
     ...(fieldErrors.length ? { fieldErrors } : {}),
   } };
 }
@@ -282,7 +300,14 @@ export function linkedinClient({
       if (signal?.aborted) throw error;
       throw failure('linkedin_unavailable', true);
     }
-    if (!response.ok) { await response.body?.cancel?.().catch(() => {}); throw codeFor(response.status); }
+    if (!response.ok) {
+      // Why LinkedIn refused the founder's token, from its documented codes only (linkedinFailureDetails).
+      let refused = {};
+      try { refused = JSON.parse(await bounded(response)); } catch { refused = {}; }
+      const error = codeFor(response.status);
+      throw Object.assign(error, linkedinFailureDetails({ code: error.code, linkedin: { status: response.status, method: 'GET', resource: 'userinfo',
+        serviceErrorCode: refused?.serviceErrorCode, errorCode: refused?.code } }));
+    }
     let data = {};
     try { data = JSON.parse(await bounded(response)); } catch { data = {}; }
     if (typeof data?.sub !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(data.sub)) throw failure('linkedin_invalid_request');

@@ -47,7 +47,7 @@ select ok(hub.get_backend_contract() -> 'features' @> '["platform.agents.autonom
 -- 2026-11-15 (20261115200000_autonomy_handover.sql) ship held instead, so they are listed: none of them ships automatic.
 select is((select array_agg(category || ':' || status order by category) from private.agent_autonomy_steps
            where category in ('account_emails', 'articles', 'offers', 'support_answers') or status <> 'off'),
-  array['account_emails:off', 'ad_campaigns:held', 'articles:off', 'founder_posts:held', 'learning_memo:held', 'named_contacts:held', 'offers:off', 'support_answers:off'],
+  array['account_emails:off', 'ad_campaigns:held', 'articles:off', 'content_briefs:held', 'founder_posts:held', 'learning_memo:held', 'named_contacts:held', 'offers:off', 'support_answers:off'],
   'The first four steps ship off, every later step starts off or held, and none ships automatic');
 select ok((select count(*) = 1 from private.agent_schedules where agent_key = 'chief_of_staff' and task_kind = 'autonomy.graduate'
   and cadence = 'interval' and every_seconds = 3600 and not requires_session), 'The Chief of Staff checks the steps every hour');
@@ -75,8 +75,8 @@ select ok(position('for update' in pg_get_functiondef('hub.set_agent_autonomy_st
   'The owner''s change locks the step before comparing its version');
 select is((select autonomy from private.agents where key = 'account_manager'), 'act', 'The Account Manager acts');
 select is((select config -> 'auto_send_templates' from private.agents where key = 'account_manager'),
-  '["card_reminder", "midtrial_nudge", "setup_nudge", "testimonial_ask", "trial_checkin", "value_followup", "welcome"]'::jsonb,
-  'All seven account emails send on their own (the trial path''s three since 20261117245000_trial_emails_auto_send.sql)');
+  '["cancel_save", "card_reminder", "midtrial_nudge", "setup_nudge", "testimonial_ask", "trial_checkin", "trial_ended", "value_followup", "welcome"]'::jsonb,
+  'All nine account emails send on their own (the trial path''s three since 20261117245000_trial_emails_auto_send.sql, the cancellation and ended-trial check-ins since 20261202130000_owner_hands_off.sql)');
 select is((select (private.agent_autonomy_apply('account_emails', 'automatic', null, 'test')) ->> 'status'), 'automatic',
   'Making an automatic step automatic again changes nothing');
 

@@ -413,6 +413,13 @@ ${criticWeaknesses.map(code=>`- ${code}: ${weaknessMeanings[code]}.`).join('\n')
 weakestSentence: the one sentence, copied exactly, that most makes you stop reading; empty when the weakness is none.
 Keeping a rule is never a weakness: judge what the email does within them.`;
 const criticThreshold=4;
+/**
+ * The least score an email may go out with (owner direction, December 2, 2026: "I don't want to approve anything"). Under 4 the writer
+ * rewrites once; an email still under 3 after that ("generic" or "careless", by the reader's own scale) is not sent and its work is
+ * written again later. From November 25 to December 2 an email still under 4 waited for the owner instead (`hold_review`), and 14 of
+ * them were waiting on December 2.
+ */
+export const criticFloor=3;
 const criticValid=output=>!['specific','relevant','clearAsk','wouldReply'].every(key=>Number.isInteger(output[key])&&output[key]>=1&&output[key]<=5)?'score_range'
   :criticWeaknesses.includes(output.weakness)||'weakness';
 /**
@@ -436,7 +443,7 @@ const criticArms=(arms,review)=>{
   if(criticWeaknesses.includes(review.weakness))arms.weakness=review.weakness;else delete arms.weakness;
 };
 
-export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, critic=false, views=false, releases=[], offers=null }) {
+export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, critic=false, views=false, releases=[], offers=null, floor=criticFloor }) {
   const rejected=code=>{try{onReject?.(code);}catch{/* reporting never stops a draft */}return null;};
   const approved=o.policy?.approved_claim?.trim();
   if (!approved || screenIdentifiers(approved).flagged || !o.contact_id || !qualify(o.evidence).canDraft && work.kind==='outreach') return null;
@@ -679,8 +686,10 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
         }
       }
       reviewed={promptVersion:criticPromptVersion,first:readerNotes(first),rewrite:second?readerNotes(second):null,outcome,...(problem?{problem}:{})};
-      // Still under 4 after the rewrite (or the rewrite never produced a higher score): Kevin reviews it. A 4 or 5 can go on its own.
-      if(Number(arms.critic)<criticThreshold) arms.hold_review='critic';
+      // Nothing waits for the owner: an email its reader still scores under 3 is not kept (criticFloor), and a 3 or better goes on as the
+      // owner's hand-over says.
+      // The Monday live evaluation (live-evaluation.mjs) passes `floor: 0`: it measures the writer, and sends nothing.
+      if(Number(arms.critic)<floor) return rejected('reader_score');
     }
   }
   const tagged={...kept,body:tagLinks(kept.body,tags)};

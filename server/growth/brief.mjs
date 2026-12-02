@@ -207,6 +207,9 @@ export function briefHandlers({ growth, model, features = null, marketed = null,
   async function brief(task, { signal } = {}) {
     const settings = growth.briefs ?? {};
     if (live(settings.enabled) !== true) return { result: { skipped: 'off' } };
+    // A brief is for a first email, and none is written while "Send growth email" is off (worker.mjs; December 2, 2026): a brief written
+    // now would only go stale.
+    if (growth.enabled === false) return { result: { skipped: 'sending_off' } };
     if (task.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
     if (!model?.configured || typeof model.run !== 'function') return { result: { skipped: 'model_not_configured' } };
     if (!markets(await marketedNow(marketed), product)) return { result: { skipped: 'not_marketed' } };
