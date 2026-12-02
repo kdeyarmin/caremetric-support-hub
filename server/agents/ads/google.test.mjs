@@ -1,6 +1,7 @@
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { adwordsScope, checkGooglePlan, editorCsv, googleAdsClient } from './google.mjs';
+import { adwordsScope, checkGooglePlan, competitorKeywords, editorCsv, fullPlan, googleAdsClient, googleSystem, searchAssets } from './google.mjs';
+import { textProblems, unclearCopy } from '../content/validate.mjs';
 import { campaignDailyBudget } from './index.mjs';
 
 const plan = (over = {}) => ({
@@ -215,5 +216,95 @@ describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
         .rejects.toMatchObject({ code: 'google_unavailable', transient: true });
       if (target === 'geoTargetConstants:suggest') expect(fetchImpl.mock.calls.some(([url]) => String(url).endsWith('googleAds:mutate'))).toBe(false);
     }
+  });
+});
+
+describe('after the review of Intel\'s ads (2026-12-02)', () => {
+  const strong = (over = {}) => plan({
+    headlines: ['Referral sources in one place', 'Plan visits by county', 'Free county report', 'See Who Serves Each County', 'See Competitor Star Ratings',
+      'Start a 30-Day Free Trial', 'No Credit Card Needed to Start', 'A Marketing CRM for Healthcare', 'Walk Into Every Visit Prepared', 'Physician & Hospital Insights'],
+    descriptions: [...plan().descriptions, 'See which physicians and hospitals in your county matter, using Medicare data.'],
+    keywords: [...plan().keywords, ...['nursing home referral sources', 'skilled nursing marketing', 'assisted living marketing software', 'assisted living referral sources',
+      'personal care home marketing', 'healthcare referral crm', 'physician liaison software', 'hospice market report', 'home health competitor analysis', 'healthcare territory mapping']
+      .map(text => ({ text, match: 'PHRASE' }))], ...over });
+
+  it('proposes a new plan only with enough headlines, descriptions and keywords left after the checks', () => {
+    expect(checkGooglePlan(strong(), { factsKey: 'intel', full: true }).ok).toBe(true);
+    // November's headline: the founder manages a home health and hospice company and owns none.
+    const owner = checkGooglePlan(strong({ headlines: [...strong().headlines.slice(1), 'Made by a Home Health Owner'] }), { factsKey: 'intel', full: true });
+    expect(owner).toMatchObject({ ok: false, reason: 'headlines', problems: ['founder_owns'], kept: { headlines: fullPlan.headlines - 1 } });
+    expect(checkGooglePlan(strong({ descriptions: plan().descriptions }), { factsKey: 'intel', full: true })).toMatchObject({ ok: false, reason: 'descriptions' });
+    // A plan the owner already approved is held only to the floor a campaign can run with.
+    expect(checkGooglePlan(plan(), { factsKey: 'intel' }).ok).toBe(true);
+  });
+
+  it('tells the model the whole audience, the founder rule and the competitor keywords', () => {
+    expect(googleSystem).toContain('owns none, so never "made by an owner"');
+    expect(googleSystem).toContain('never address the reader only as an agency');
+    expect(googleSystem).toContain('add every name in its competitorKeywords as an EXACT keyword');
+    expect(competitorKeywords['caremetric-intel']).not.toContain('aline');
+    for (const name of competitorKeywords['caremetric-intel']) expect(checkGooglePlan(strong({ keywords: [...strong().keywords, { text: name, match: 'EXACT' }] }),
+      { factsKey: 'intel', competitors: true, full: true }).plan.keywords.map(k => k.text)).toContain(name);
+  });
+
+  it('gives Intel sitelinks, callouts and a call button that pass the same checks as ad copy', () => {
+    const own = searchAssets('caremetric-intel');
+    expect(searchAssets('carebase')).toBeNull();
+    for (const link of own.sitelinks) {
+      expect(link.text.length).toBeLessThanOrEqual(25);
+      expect(link.lines).toHaveLength(2);
+      for (const line of link.lines) expect(line.length).toBeLessThanOrEqual(35);
+      expect(link.url).toMatch(/^https:\/\/www\.caremetricintel\.com\//);
+      for (const text of [link.text, ...link.lines]) expect([text, textProblems(text, { product: 'intel' }), unclearCopy(text)]).toEqual([text, [], []]);
+    }
+    for (const text of own.callouts) {
+      expect(text.length).toBeLessThanOrEqual(25);
+      expect([text, textProblems(text, { product: 'intel' })]).toEqual([text, []]);
+    }
+    expect(own.phone).toBe('(877) 521-2890');
+  });
+
+  const assetsFetch = ({ assets = 'ok', links = 'ok' } = {}) => vi.fn(async (url, init) => {
+    if (String(url).includes('oauth2')) return new Response(JSON.stringify({ access_token: 'ya29.token' }));
+    const ops = JSON.parse(init.body).mutateOperations;
+    if (ops[0].campaignBudgetOperation) return new Response(JSON.stringify({ mutateOperationResponses: [{}, { campaignResult: { resourceName: 'customers/1234567890/campaigns/55' } }] }));
+    if (ops[0].assetOperation) {
+      if (assets === 'down') return new Response('{}', { status: 500 });
+      return new Response(JSON.stringify({ mutateOperationResponses: ops.map((op, i) => (op.assetOperation.create.callAsset && assets === 'no_call' ? {} : { assetResult: { resourceName: `customers/1234567890/assets/${900 + i}` } })) }));
+    }
+    return new Response(JSON.stringify({ mutateOperationResponses: ops.map((op, i) => ({ campaignAssetResult: { resourceName: `customers/1234567890/campaignAssets/55~${900 + i}~X` } })) }));
+  });
+  const client = fetchImpl => googleAdsClient({ clientId: 'client.apps', clientSecret: 'secret-0123456789', refreshToken: '1//refresh-token-0123456789', customerId: '1234567890', fetchImpl });
+  const campaign = () => ({ name: 'CareMetric Intel search 2026-12', dailyBudgetCents: 500, finalUrl: 'https://www.caremetricintel.com/county-report', plan: checkGooglePlan(plan(), { factsKey: 'intel' }).plan,
+    maxCpcCents: 800, assets: { ...searchAssets('caremetric-intel') } });
+
+  it('limits what a click may cost and links the sitelinks, callouts and call button to the new campaign', async () => {
+    const fetchImpl = assetsFetch();
+    const made = await client(fetchImpl).createSearchCampaign(campaign());
+    const bodies = fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('googleAds:mutate')).map(([, init]) => JSON.parse(init.body));
+    expect(bodies).toHaveLength(3);
+    expect(bodies[0].mutateOperations.find(op => op.campaignOperation).campaignOperation.create.targetSpend).toEqual({ cpcBidCeilingMicros: '8000000' });
+    expect(bodies[1]).toMatchObject({ partialFailure: true });
+    expect(bodies[1].mutateOperations).toHaveLength(11);
+    expect(bodies[1].mutateOperations[0].assetOperation.create).toEqual({ finalUrls: ['https://www.caremetricintel.com/pricing'],
+      sitelinkAsset: { linkText: 'Plans & Pricing', description1: 'Local, Team and Multi-state plans', description2: 'Free onboarding on every plan' } });
+    expect(bodies[1].mutateOperations.at(-1).assetOperation.create).toEqual({ callAsset: { countryCode: 'US', phoneNumber: '(877) 521-2890' } });
+    expect(bodies[2].mutateOperations.map(op => op.campaignAssetOperation.create.fieldType)).toEqual([...Array(5).fill('SITELINK'), ...Array(5).fill('CALLOUT'), 'CALL']);
+    expect(bodies[2].mutateOperations[0].campaignAssetOperation.create).toMatchObject({ campaign: 'customers/1234567890/campaigns/55', asset: 'customers/1234567890/assets/900' });
+    expect(made).toEqual({ campaign: 'customers/1234567890/campaigns/55', assets: { linked: 11, of: 11 } });
+  });
+
+  it('keeps the campaign when Google refuses some or all of its assets, and says how many were not added', async () => {
+    expect(await client(assetsFetch({ assets: 'no_call' })).createSearchCampaign(campaign()))
+      .toEqual({ campaign: 'customers/1234567890/campaigns/55', assets: { linked: 10, of: 11, code: 'google_assets_partly_refused' } });
+    expect(await client(assetsFetch({ assets: 'down' })).createSearchCampaign(campaign()))
+      .toEqual({ campaign: 'customers/1234567890/campaigns/55', assets: { linked: 0, of: 11, code: 'google_assets_refused' } });
+    // Without a limit Google bids as before.
+    const fetchImpl = assetsFetch();
+    await client(fetchImpl).createSearchCampaign({ ...campaign(), maxCpcCents: null, assets: null });
+    const bodies = fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('googleAds:mutate'));
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0][1].body).mutateOperations.find(op => op.campaignOperation).campaignOperation.create.targetSpend).toEqual({});
+    await expect(client(assetsFetch()).createSearchCampaign({ ...campaign(), maxCpcCents: 0 })).rejects.toMatchObject({ code: 'google_invalid_request' });
   });
 });
