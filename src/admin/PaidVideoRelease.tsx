@@ -11,7 +11,7 @@ const actionError = (result: unknown) => result && typeof result === "object" &&
 function campaignGroupCreationDenied(result: unknown) {
   if (!result || typeof result !== "object" || !("error" in result) || result.error !== "linkedin_permission" || !("linkedin" in result)) return false;
   const detail = result.linkedin;
-  return detail && typeof detail === "object" && "status" in detail && detail.status === 403 &&
+  return detail !== null && typeof detail === "object" && "status" in detail && detail.status === 403 &&
     "method" in detail && detail.method === "POST" && "resource" in detail && detail.resource === "adCampaignGroups";
 }
 
