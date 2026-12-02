@@ -198,7 +198,7 @@ be approved automatically (the database refuses one).
 | Rule | What it checks | Level |
 | --- | --- | --- |
 | `phi` | No identifier (record, member or Medicare number, date of birth), no named patient, resident or person, nothing about a person's health or care | block |
-| `personal_attributes` | No assertion or implication of the reader's health, finances, age or other personal attributes (Meta's personal-attributes policy) | block on Meta, warn elsewhere |
+| `personal_attributes` | No assertion or implication of the reader's health, finances, age or other personal attributes (Meta's personal-attributes policy) | block (on Meta only until 2026-12-02; a warning elsewhere) |
 | `unsubstantiated_claim` | No guarantee, compliance assurance ("100% compliant", "ensures compliance", "pass your survey"), certification, superlative (#1, best, leading, only) or outcome promise, unless the exact claim is in the Sales Executive's fact source (fact sheet and sales playbook) ; also any promise of compliance however phrased ("stay Stark-compliant", "never exceed the Stark limit", "avoid violations") | block |
 | `government_endorsement` | Nothing that says or implies CMS, Medicare, Medicaid, a state or another government body approves, endorses, certifies or partners with CareMetric. Naming CMS or Census as the source is fine | block |
 | `offer_mismatch` | Only billing's live offers (`offers.mjs`, read from the Founders Sale coupon: FOUNDERS75, 75% for the first 12 months, CareBase and Intel only), with their own percentage and length; no code to type (the Founders Sale applies itself); no invented deadline or scarcity; only this product's listed prices | block |
@@ -210,13 +210,22 @@ be approved automatically (the database refuses one).
 | `brand_colors` | Every color the asset paints (text, fills, borders, in every video frame) is one of the product's brand colors: its theme's or one the owner set in the brand kit. A render that does not report its colors is blocked | block |
 | `contrast` | WCAG AA for every text run (4.5:1, or 3:1 for large text, judged at the size a feed shows it). The layouts keep a color only where it passes and otherwise use the theme's own darkest or lightest color | block |
 | `logo_ground` | Every logo is placed where it sits cleanly (see Logos above): never a logo's own white box on a colored or dark background, and never a logo the renderer did not say fits | block |
-| `brand_deviation` | A color the owner set in the kit replaced for contrast, the owner's logo left out on a background it does not fit (and why), or a font the Hub does not bundle (the theme's font is used) | warn |
+| `brand_deviation` | A color the owner set in the kit replaced for contrast, the owner's logo left out on a background it does not fit (and why), or a font the Hub does not bundle (the theme's font is used) | note |
 | `images` | Only the logo (the owner's or the theme's), the theme's own brand imagery (Intel's fire band) and screenshots the owner attested carry no patient, resident or personal information | block |
 | `captions` | Every video has burned-in captions | block |
-| `text_heavy` | Text covers more than a fifth of the picture (for a video, its busiest frame) | warn |
+| `text_heavy` | Text covers more than a fifth of the picture (for a video, its busiest frame) | note |
 | `vision_defect` | The image review saw text cut off, overlapping or too faint to read, a garbled word, a figure that differs from the one meant, or part of the image broken (see The image review) | block |
-| `vision_note`, `vision_weak`, `vision_unreviewed` | The image review noted a softer problem (crowded, or anything else), scored the image below "Least score from the image review", or could not look at it | warn |
-| `platform` | The specs above: size, type, file size, video length, copy limits | block or warn |
+| `vision_note` | The image review noted a softer problem (crowded, small print hard to read, or anything else) | note |
+| `vision_weak`, `vision_unreviewed` | The image review scored the image below "Least score from the image review", or could not look at it | block |
+| `platform` | The specs above: size, type, file size, video length, copy limits (block); copy past where the feed cuts it off (note) | block or note |
+
+**Block or note, never a warning (owner direction, 2026-12-02: "I don't want to approve anything").** A block means the asset is never
+used. A note is kept beside the asset, shown on its card ("Passed every check, with 1 note"), and holds nothing back: it says how a
+platform may show or deliver the asset, which the weekly report and the retiring of tired creative already judge. Until that date these
+were warnings, and any warning sent the asset to you: you approved 85 of the 116 sent in the month before and rejected 21, mostly for a
+headline that did not say what the ad was about. An asset that passes is approved on its own under the "Creative approvals" step, so no
+creative waits for you, and "New creative is waiting for your approval" is sent only if one ever does. A result stored before that date is
+judged again under these levels before it is proposed (`currentVerdict` in `tasks.mjs`; `creative-compliance.5`).
 
 ### Checked again before it is used (2026-11-28)
 

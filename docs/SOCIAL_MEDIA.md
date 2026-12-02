@@ -17,8 +17,14 @@ comment asking about another product is left for the owner, and a losing ad for 
 ## What it does
 
 > **Since December 2, 2026** ([AI workforce review](AI_WORKFORCE_REVIEW_2026-12-02.md)): every call the AI team makes runs on Claude
-> Opus 5.5 at high effort, so where this page says "the draft tier" or "the quality tier" the model is the same one. Budgets and what
-> waits for your approval are unchanged.
+> Opus 5.5 at high effort, so where this page says "the draft tier" or "the quality tier" the model is the same one. Budgets are
+> unchanged. Two more changes that day:
+>
+> - **Instagram posts name where to go in words** (`social-plan.14`), such as "caremetricintel.com/county-report", because a link in an
+>   Instagram caption cannot be tapped. They used to say "the link is in the bio", and nothing sets that link. A post that points to a
+>   link in the bio is refused, and a page named in words on any platform must be one of the pages a link may go to.
+> - **A refused personal LinkedIn token says why.** LinkedIn's documented reason (expired, revoked, or not permitted to post) is kept
+>   with the failed founder post and put in plain words in the email that brings you the post to paste.
 
 | Work (task) | When | What happens |
 | --- | --- | --- |

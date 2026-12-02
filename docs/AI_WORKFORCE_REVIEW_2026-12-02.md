@@ -3,8 +3,11 @@
 Reviewed December 2, 2026, against Hub `main` at `cf5df99`.
 
 - **Production figures:** read only, on December 2, for the 30 days before it. No message text, name or address was read.
-- **Code:** in one pull request, with one migration (`20261202120000_agent_effort.sql`). It changes no budget, no approval and no
-  permission.
+- **Code:** in one pull request, with two migrations (`20261202120000_agent_effort.sql`, `20261202130000_owner_hands_off.sql`). They
+  change no budget, limit or permission. The second hands over the last two kinds of work that still waited for the owner (below).
+- **The owner's answers, the same day:** the reader's world approved; "I don't want to approve anything"; fix the LinkedIn posting and
+  the Instagram bio link; leave the Marketing Manager's budget for a week and look then. The sections "Nothing waits for you" and
+  "Founder posts on LinkedIn" are the work those answers asked for.
 - **Not verified here:** no live model call could be made from the review, so nothing below is a measured change in the quality of what
   the team writes. The tests that need a database run only in the pull request's checks.
 
@@ -26,6 +29,8 @@ model: Claude Opus 5.5 for all of it.
   before, inside the same daily budgets.
 - **What this does not fix:** 95 cold emails in the two weeks to November 30 drew no reply. Better writing helps, but that is a question
   of offer and audience too, and the emails going out now are your own copy in Instantly, which this review did not touch.
+- **After your answers the same day:** nothing waits for your approval any more; the checks and your budgets are what hold the work.
+  Instagram posts name their link in words. Founder posts on LinkedIn need one step only you can take.
 
 ## The team on December 2
 
@@ -173,7 +178,7 @@ person. So would a question about a PDF, a CSV, a PIN or pay.
 
 | Item | Why it stays |
 | --- | --- |
-| Budgets, what each agent may do alone, and every approval | They are your controls. Section "Decisions for you" says which I would change. |
+| Budgets and limits | They are your controls, and removing approvals made them the only ones. See "Nothing waits for you". |
 | Your cold email copy in Instantly | It is yours, word for word, and a test pins it. |
 | The keyword rules that file a support message as billing or cancellation | They are cautious on purpose: a false alarm costs you a glance. 16 of about 46 messages in 30 days were filed as billing, and the rule that matched is not recorded, so nobody can say how many were really billing. Recording it is the next step, before any rule is loosened. |
 | The recipient's job title in the email writer | The contact's title is stored, and the writer is not given it. Emails are addressed to the organization on purpose, and passing the title needs a database change that could not be tested here. Worth doing next: the reader's world tells the writer what to do with a role. |
@@ -181,21 +186,66 @@ person. So would a question about a PDF, a CSV, a PIN or pay.
 | Today's date in the email writer | Code already chooses the one dated reason an email may give. |
 | A fallback model, streaming, and effort above high | No measured need. |
 | The Instagram image fallback | It would fail on an image that is not a JPEG. All five of your brand images are JPEGs. |
-| The 20% text warning on ad images | It is a warning, and every asset comes to you for review already. |
+
+## Nothing waits for you
+
+Your answer to "Decide what you still want to approve" was "I don't want to approve anything". Most of the team's work was already
+handed over: all 17 autonomy steps in production were automatic. What still waited came from rules in the code and the database that
+no step could change.
+
+| What waited on December 2 | Why it waited | Now |
+| --- | --- | --- |
+| 10 creative assets (116 in 30 days) | Any warning sent an asset to you, whatever the step said: text over a fifth of the picture, copy past where a feed cuts it off, a brand-kit substitution, a soft note from the image review | A finding is a block (never used) or a note (kept beside the asset, holds nothing back). A weak or unreviewed image is not used. Assets that pass go on their own |
+| 14 first emails | An email the reader still scored under 4 after its rewrite was held for you, even with cold email handed over | Under 3 after the rewrite: not sent, and written again later. 3 or better: goes on |
+| 1 SEO content brief | The database put every brief back to waiting, and approving one only recorded it | Recorded on its own (a new "SEO content briefs" step) |
+| Cancellation and ended-trial check-ins | Kept out of every step on purpose on November 13 | Join the Account emails step, in their fixed wording, while "Win-back and cancellation emails" is on |
+
+**What is not affected.** The checks still run and still block. Every budget and limit stays as you set it, and they are now the only
+brake: the Marketing Manager's $15 a day, the cold email cap of 10 a day, $100 a month of paid ads, and the per-agent model budgets.
+
+**One more finding.** You turned off "Send growth email" on November 28, when Instantly took over cold email, but the Hub kept writing
+first emails and account briefs that could only expire unsent: 63 drafts were waiting to be sent on December 2, and writing emails and
+briefs cost about $16 from November 29 to December 1. While the switch is off, none is written now. Your Instantly campaigns are not affected.
+
+**What still asks for you, on purpose.** These are one-off decisions about money or sending at scale, not a queue:
+- **Launching a state in Instantly** ("Launch" on State launches): it starts cold email from your mailboxes, and the first launch is
+  still warming.
+- **The December LinkedIn paid video release**: built today to need your decision on each exact video and budget.
+- **The Intel organic release series**: a fixed series of eight you directed; you approved its posts on December 2.
+- **Raising an ad set's budget**: never proposed while "Most a day for one ad set" is empty, as it is.
+- **A support reply the Concierge cannot write safely** (possible patient information, a sender whose address was not verified, a text
+  message): 7 in 30 days. Sent without a person, one could expose health information or answer someone pretending to be a customer.
+
+## Founder posts on LinkedIn
+
+Every post for your own LinkedIn profile has failed since the feature started on November 16 (five in all), always with
+`linkedin_token_invalid`. The LinkedIn connection (its Page, ads and personal tokens are saved together) was saved 23 times since
+November 11, the latest at 03:21 UTC on December 2.
+
+- **Only you can make the token.** LinkedIn gives it to you, signed in, in your browser; nobody else can create it.
+- **The pattern points at the token, not the code.** Each week the plan checked the token with LinkedIn and LinkedIn accepted it;
+  each post, a day or more later, was refused at the step before posting, where LinkedIn reads whose token it is. A token accepted one
+  day and refused the next, every week, is most likely being replaced or cancelled in between. The Settings page already warns that
+  changing the permissions an app asks for can cancel the tokens it issued, so a personal token made with the same app as the Page or
+  ads tokens is at risk each time those are made again. This is the likeliest cause, not a proven one.
+- **What changed:** when LinkedIn refuses the token now, its documented reason (expired, revoked, not permitted to post) is kept and
+  put in plain words in the email that brings you the post to paste. The next post is due December 3 at 7:50 a.m. Eastern.
+
+**To fix it (about two minutes):** in LinkedIn's developer portal, use a separate app for your personal posts (one with "Share on
+LinkedIn" and "Sign In with LinkedIn using OpenID Connect"), not the app used for the Company Page or ads. Open LinkedIn's token
+generator, choose that app, tick openid, profile and w_member_social, sign in, copy the token, and paste it in Settings → Social media
+→ LinkedIn → Personal LinkedIn profile → "Your personal LinkedIn access token", then Save and check. Make no other token for that app.
+
+## The Instagram link
+
+Instagram posts were told to say "the link is in the bio", and nothing sets that link (Instagram offers no way to set it from outside
+the app). Posts now name where to go in words, such as "caremetricintel.com/county-report", and a post that points to the bio is
+refused (`social-plan.14`). Nothing for you to do.
 
 ## Decisions for you
 
-1. **Read [The reader's world](GTM_FACTS.md#the-readers-world).** You know this work better than anything written there. Correct what
-   is not how it is, and tick the two boxes under "Owner confirmation" in GTM_FACTS.md.
-2. **Reconnect your LinkedIn profile.** Founder posts fail with `linkedin_token_invalid`.
-3. **Leave the Marketing Manager's $15 a day for one week, then look.** It ran out on 3 of 30 days. The cache change should stop that
-   on its own. If it still runs out, raise it on the AI team page.
-4. **Decide what you still want to approve.** In 30 days you reviewed 106 creative assets yourself (21 rejected), and on December 2
-   there were 10 assets, 21 social posts and 14 growth emails waiting for you. That queue is the largest thing between today and a
-   business that runs itself. Organic social posts are the safest kind to let go on their own first (AI team page). Paid ads and
-   budget increases should keep waiting for you.
-5. **Check your Instagram bio.** Instagram posts say "the link is in the bio". Nothing in the Hub sets that link.
-6. **Check the freeze again in May 2027**, and update Intel's own dated CMS notices, which live in the Intel repository.
+1. **The LinkedIn token**, as above. Only you can sign in to LinkedIn.
+2. **Check the freeze again in May 2027**, and update Intel's own dated CMS notices, which live in the Intel repository.
 
 ## What to expect
 
@@ -208,8 +258,10 @@ person. So would a question about a PDF, a CSV, a PIN or pay.
 
 ## After this merges
 
-The migration `20261202120000_agent_effort.sql` must be applied to production. Until it is, the agents run on Opus 5.5 at their old
-effort.
+The two migrations must be applied to production, in order, and the new step made automatic:
+`select private.agent_autonomy_apply('content_briefs', 'automatic', null, 'owner_decision_2026_12_02');`. Until then the agents run on
+Opus 5.5 at their old effort, and content briefs and the cancellation check-ins wait as before. The Marketing Manager's budget is looked
+at again one week after the release.
 
 ## How it was checked
 

@@ -227,7 +227,7 @@ Three switches under **Settings → Customer growth** stay off until you turn th
 - **Trial and Founders Sale on the first email.** Adds a short P.S. with the free trial and the Founders Sale (75% off the first 12 months).
 - **Walkthrough booking link.** Empty means no walkthrough line. An https link adds one line offering a short walkthrough.
 
-The reader still holds a first email that scores under 4 after its rewrite, even when cold email is handed over. The 5% bounce pause and the strict address check are separate and stay as you set them.
+Since 2026-12-02 nothing waits for you: a first email its reader still scores under 3 after its rewrite is not sent and is written again later, and one that scores 3 or better goes on as the Cold email step says (until then an email under 4 waited for you). While "Send growth email" is off, no prospect email or account brief is written at all. The 5% bounce pause and the strict address check are separate and stay as you set them.
 
 ## For developers
 
