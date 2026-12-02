@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { adsConfig } from './agents/ads/index.mjs';
 import { hubSettings, retiredSettings, retiredVariables, settingFromEnv, settingGroups, settingInput, settingsCatalog, settingsFeature } from './hub-settings.mjs';
 import { live, rebuilt } from './live.mjs';
 import { socialConfig } from './agents/social/index.mjs';
@@ -170,6 +171,20 @@ describe('settings in the database', () => {
     state.values['analytics.intel_visitors'] = false;
     await settings.refresh();
     expect(settings.get('analytics.intel_visitors')).toBe(false);
+  });
+
+  it('limits a click to $8.00 until the owner sets another limit, and reads a saved 0 as no limit', async () => {
+    const { settings, state } = harness();
+    await settings.refresh();
+    expect(settings.get('ads.google_max_cpc_cents')).toBe(800);
+    expect(settings.get('ads.google_call_button')).toBe(true);
+    state.values['ads.google_max_cpc_cents'] = 0;
+    await settings.refresh();
+    expect(settings.get('ads.google_max_cpc_cents')).toBe(0);
+    expect(adsConfig({}, key => settings.get(key)).googleMaxCpcCents).toBeNull();
+    state.values['ads.google_max_cpc_cents'] = 650;
+    await settings.refresh();
+    expect(adsConfig({}, key => settings.get(key)).googleMaxCpcCents).toBe(650);
   });
 
   it('copies the usable Railway values in once, then answers from the database', async () => {

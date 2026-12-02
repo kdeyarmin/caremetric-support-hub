@@ -324,6 +324,11 @@ export const settingsCatalog = Object.freeze([
     label: 'Google Ads API version', help: 'Change when Google retires this version.' },
   { key: 'ads.google_competitor_keywords', group: 'ads', kind: 'flag', input: 'toggle', default: false, env: null,
     label: 'Bid on competitor names', help: 'Lets search campaigns include competitors\' names as keywords. Ad text never names a competitor.' },
+  // Empty is the default ($8.00); 0 is the owner's explicit "no limit", since an emptied setting reads as its default (review 2026-12-02).
+  { key: 'ads.google_max_cpc_cents', group: 'ads', kind: 'number', input: 'cents', default: 800, min: 0, max: 100000, env: null, valid: wholeNumber(0, 100000),
+    label: 'Most to pay for one click', help: 'The most a new Google search campaign may pay for one click (Maximize clicks, with this as its limit). Empty: $8.00. 0: no limit, so Google may bid any amount.' },
+  { key: 'ads.google_call_button', group: 'ads', kind: 'flag', input: 'toggle', default: true, env: null,
+    label: 'Call button on search ads', help: 'Adds the product\'s published phone number (Intel: (877) 521-2890) as a call button on new Google search campaigns, beside their sitelinks and callouts. Google reviews the number before it shows.' },
   { key: 'social.image_urls', group: 'social', kind: 'list', input: 'lines', default: [], env: 'HUB_SOCIAL_IMAGE_URLS', fromEnv: fromList, valid: listOf(isHttps),
     label: 'Approved brand images', help: 'Https addresses of images approved for Instagram posts, one per line (at most 20). Instagram posts need an image; without any, Instagram is left out of the plan.' },
   { key: 'social.target_cost_cents', group: 'social', kind: 'number', input: 'cents', default: null, min: 1, max: 10_000_000, env: 'HUB_SOCIAL_TARGET_COST_PER_RESULT_CENTS', fromEnv: fromNumber, valid: wholeNumber(1, 10_000_000),

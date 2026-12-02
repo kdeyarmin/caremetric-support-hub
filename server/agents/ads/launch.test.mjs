@@ -7,8 +7,8 @@ import { handoverFeature } from '../handover.mjs';
 const monday = () => new Date('2026-11-16T14:20:00Z');
 const task = over => ({ id: 't1', agentKey: 'social_manager', kind: 'ads.plan', sourceKind: 'schedule', agent: { autonomy: 'propose' }, ...over });
 const settingsOf = values => key => ({ 'ads.monthly_budget_cents': 90000, 'ads.meta_audience_id': '1234567', ...values })[key];
-const googlePlan = { headlines: ['Referral sources in one place', 'Plan visits by county', 'Free county report'], descriptions: ['CareMetric Intel brings territory analysis and a marketing CRM into one place.', 'Start with the free county report.'],
-  keywords: ['home health crm', 'hospice marketing', 'home health marketing software', 'referral source tracking', 'hospice referral tracking'].map(text => ({ text, match: 'PHRASE' })), negatives: ['jobs'] };
+const googlePlan = { headlines: ['Referral sources in one place', 'Plan visits by county', 'Free county report', 'See Who Serves Each County', 'See Competitor Star Ratings', 'Start a 30-Day Free Trial', 'No Credit Card Needed to Start', 'A Marketing CRM for Healthcare', 'Walk Into Every Visit Prepared', 'Physician & Hospital Insights'], descriptions: ['See which physicians and hospitals in your county matter, using Medicare data.', 'CareMetric Intel brings territory analysis and a marketing CRM into one place.', 'Start with the free county report.'],
+  keywords: ['home health crm', 'hospice marketing', 'home health marketing software', 'referral source tracking', 'hospice referral tracking', 'nursing home referral sources', 'skilled nursing marketing', 'assisted living marketing software', 'assisted living referral sources', 'personal care home marketing', 'healthcare referral crm', 'physician liaison software', 'hospice market report', 'home health competitor analysis', 'healthcare territory mapping'].map(text => ({ text, match: 'PHRASE' })), negatives: ['jobs'] };
 const token = 'e'.repeat(64);
 const metaAsset = '33333333-3333-4333-8333-333333333333';
 const linkedinAsset = '44444444-4444-4444-8444-444444444444';

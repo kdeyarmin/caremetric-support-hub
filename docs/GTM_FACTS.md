@@ -681,6 +681,10 @@ Their words: referral sources, referrals, admissions, census, start of care, dis
   sites answer 200 for any address, so an invented path such as cmcarebase.com/pricing would look fine and show the home page;
   pricing lives at `/#pricing` on both. Intel's walkthrough is `/#how-it-works` and its free county report `/county-report`
   (both checked on the live site on 2026-11-09: the home page carries `id="how-it-works"` and links `/county-report`).
+- Intel has since published pages of its own at `/pricing`, `/product-tour`, `/features` and `/compare` (checked on the live site
+  on 2026-12-02: each carries its own title and canonical address, while an invented path still returns the small app shell
+  titled "CareMetric Intel | Set your marketing on FIRE!"). Its Google search sitelinks use them (`searchAssets` in
+  `server/agents/ads/google.mjs`); the product pages above are unchanged.
 - Campaign tags: every product page an agent puts in front of a person carries utm_source, utm_medium and utm_campaign
   (`server/agents/links.mjs`; the values are listed in docs/AI_TEAM.md). Citations, help-center links and unsubscribe links are
   never tagged, and no message carries a booking link.

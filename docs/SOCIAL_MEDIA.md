@@ -91,6 +91,24 @@ any state and county, emailed as a PDF, about every kind of provider located the
 agency market review that asked for an agency's name or certification number. The LinkedIn proposal's audience is the roster's states
 in Hospitals and Health Care, manager level or above, as for any product.
 
+**Google search campaigns after the review of Intel's ads (2026-12-02).** November's Intel search ad ran with 6 of 15 headlines, one of
+which ("Made by a Home Health Owner") broke the founder's story, keywords for home health and hospice only, no competitor keywords and
+no sitelinks. Now (`server/agents/ads/google.mjs`):
+
+- A plan is proposed only with at least 10 headlines, 3 descriptions and 15 keywords left after the fact-sheet checks; a thinner one gets
+  one more try, told what was dropped. Copy that says the founder owns an agency is refused everywhere (`founder_owns`).
+- The request names the product's whole audience (for Intel: healthcare organizations that depend on referrals, led by its five primary
+  markets), the trial, "no credit card needed to start" and the offer as the fact sheet words it; with **Bid on competitor names** on,
+  Intel's campaigns bid on the products its comparison pages name (Trella Health, Definitive Healthcare, Marketware, WelcomeHome).
+- Every new campaign gets the product's own sitelinks and callouts (Intel: pricing, product tour, features, compare and the free trial),
+  tagged like the ad's link, a call button while **Settings → Paid ads → Call button on search ads** is on, and a bid limit from **Most
+  to pay for one click** ($8.00 when empty; 0 is no limit). Commercial lines (the trial's length, no card to start, plan names, free
+  onboarding) are read from Intel's live catalog when the campaign is made and left out when it does not confirm them. They are added
+  after the campaign exists, so one Google refuses never stops it, and the owner gets a separate notice of any not added.
+- A proposal keeps the bid limit and call button it showed; when it runs it gets the stricter of those and the settings then. An import
+  file (no Google Ads API) carries none of them, and both the proposal and the email say what to add by hand.
+- Campaign names read "CareMetric Intel search 2026-12", not "CareMetric CareMetric Intel …".
+
 **Budget flights (2026-11-16).** A thirtieth of a small monthly number a day is below every platform's least daily budget here
 (LinkedIn $10, Meta and Google $5), so at $50 a month no campaign could run. With **Settings → Paid ads → Run each month's campaign as a
 short flight** set (3 to 30 days; empty is off), the month's number funds one campaign instead (`flightBudget` in

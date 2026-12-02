@@ -127,6 +127,7 @@ const factSheetCodes = {
   trial_terms: 'says the Intel trial needs a credit card to start (it needs none; a card added before it ends keeps the plan)',
   public_data: 'calls Intel\'s data public (name the source instead: Medicare data, CMS ratings)',
   retired_offer: 'states superseded or unverified Intel introductory pricing',
+  founder_owns: 'says the founder owns an agency (the founder manages a home health and hospice company and owns none)',
 };
 
 /**

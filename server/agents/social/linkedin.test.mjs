@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { linkedinClient, linkedinComment, linkedinPost, linkedinVideo, littleText, memberRefusal } from './linkedin.mjs';
 
@@ -1037,6 +1037,9 @@ describe('paid Intel video creative readback', () => {
 
 describe('December paid video draft plan', () => {
   it('constructs only the approved video budget and audience after positive provider evidence, without campaign writes', async () => {
+    // The flight's start is fixed, so the clock is held before it: from 2026-12-02 15:00 UTC on, a real clock failed this as elapsed.
+    vi.useFakeTimers({ now: new Date('2026-12-02T12:00:00Z'), toFake: ['Date'] });
+    onTestFinished(() => vi.useRealTimers());
     const identity = '561614589:147049306', account = 'urn:li:sponsoredAccount:561614589';
     const page = 'urn:li:organization:147049306';
     const input = { expectedPaidIdentity: identity, states: [{ code: 'PA', name: 'Pennsylvania' }],

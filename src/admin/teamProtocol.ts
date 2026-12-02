@@ -355,6 +355,7 @@ export const writingCheckReasons: Record<string, string> = {
   certification_claim: "it claims a certification, endorsement, uptime or round-the-clock support",
   voice_claim: "it describes AI that uses voice or the phone",
   testimonial: "it refers to customers, testimonials or case studies (none are approved)",
+  founder_owns: "it says the founder owns an agency (the founder manages a home health and hospice company and owns none)",
   competitor_named: "it names a competitor",
   prove_word: "it uses \"prove\", \"proof\" or \"evidence\" about CareBase",
   trial_terms: "it says the Intel trial needs a credit card to start (it needs none; a card added before it ends keeps the plan)",

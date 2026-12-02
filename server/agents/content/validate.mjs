@@ -259,6 +259,9 @@ const claimRules = [
   // A call or a demo with CareMetric as a step: both products are tried online and Advisors starts with its request form.
   ['call_offer', /\b(?:book|schedule|request|get|see)\s+(?:a\s+|an\s+|your\s+)?(?:free\s+|live\s+|quick\s+|personal\s+)?demo\b|\bsales\s+call\b|\b(?:call|phone)\s+us\b|\bgive us a (?:call|ring)\b|\bcall (?:our|the caremetric) (?:team|sales|support)\b|\b(?:schedule|book|set up|arrange)\s+(?:a\s+)?(?:call|meeting)\s+with\s+(?:us|our team|caremetric|the caremetric team)\b/i],
   ['ai_mention', /\bas an ai\b|\blanguage model\b|\bi am an? (?:ai|assistant|bot|model)\b|\bchatgpt\b|\bthis (?:article|draft|pitch) was (?:written|generated|drafted) by\b|\bsystem prompt\b/i],
+  // The founder manages a home health and hospice company and owns none (owner correction 2026-11-27, facts.mjs `founder`): an ad that
+  // said "Made by a Home Health Owner" ran in November (review of December 2, 2026).
+  ['founder_owns', /\b(?:made|built|created|designed|developed|founded|started)\s+by\s+(?:an?\s+)?(?:(?:home[- ]health|hospice|healthcare|agency|nursing[- ]home)\s+)*owners?\b|\bfounder\s+(?:who\s+)?owns\b|\b(?:I|founder|he)\s+owns?\s+(?:a|an|my|his)\s+(?:home[- ]health|hospice|agency)\b/i],
   ['testimonial', /\b(?:our|happy|satisfied)\s+(?:customers?|clients?|users?)\b|\b(?:customers?|clients?|users?)\s+(?:say|said|tell us|love|rave)\b|\bcase stud(?:y|ies)\b|\btestimonials?\b/i],
 ];
 // "Evidence" joins them on the owner's confirmation of 2026-11-08 (docs/GTM_FACTS.md, Vocabulary).

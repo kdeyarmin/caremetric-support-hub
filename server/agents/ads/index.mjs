@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import { live } from '../../live.mjs';
 import { easternDate, easternMidnight, weekStart } from '../accounts/week.mjs';
 import { marketedNow, markets } from '../marketing.mjs';
-import { productPage } from '../content/facts.mjs';
+import { intelPrimaryMarketingSegments, productPage } from '../content/facts.mjs';
 import { linkTags, taggedUrl, sameAdDestination } from '../links.mjs';
 import { playbookFor } from '../../growth/playbook.mjs';
 import { adCopyFromCreative, adImagePlacements } from '../social/content.mjs';
@@ -32,7 +32,7 @@ import { intelExecutiveMarketingAudience, linkedinPaidIdentity } from '../social
 import { termsHold } from '../creative/compliance.mjs';
 import { handoverDeclared, trustedWith } from '../handover.mjs';
 import { delivered } from '../notify.mjs';
-import { checkGooglePlan, editorCsv, googleAdsClient, googlePromptVersion, googleSchema, googleSystem } from './google.mjs';
+import { checkGooglePlan, competitorKeywords, editorCsv, fullPlan, googleAdsClient, googlePromptVersion, googleSchema, googleSystem, searchAssets } from './google.mjs';
 import { rosterStates, stateNames } from '../../growth/roster.mjs';
 
 /** Reach outside cold email (20261117250000_reach.sql, team review 2026-11-17, stage 6). */
@@ -57,6 +57,22 @@ export const adTargets = value => {
 
 export const adsFeature = 'platform.agents.ads.v1';
 const productNames = { carebase: 'CareBase', 'caremetric-intel': 'CareMetric Intel' };
+/** A campaign's name: "CareMetric CareBase …", but "CareMetric Intel …" rather than "CareMetric CareMetric Intel …" (review 2026-12-02). */
+const campaignLabel = product => (productNames[product].startsWith('CareMetric ') ? productNames[product] : `CareMetric ${productNames[product]}`);
+/** Who each product's search ads speak to and its keywords cover (review 2026-12-02: November's keywords covered home health and hospice only). */
+const searchAudience = {
+  'caremetric-intel': `Healthcare organizations that depend on referrals, led by ${intelPrimaryMarketingSegments.join(', ')}; hospitals and other specialties too.`,
+  carebase: 'Pennsylvania personal care homes and assisted living facilities.',
+};
+/** The campaign tag on a product's search links. */
+const searchTag = product => `search-${product === 'carebase' ? 'carebase' : 'intel'}`;
+/** A sitelink's address with the campaign's tags, so a lead that came through one is credited to Google search like the ad's own link. */
+function sitelinkUrl(url, product, text) {
+  const link = new URL(url);
+  const content = `sitelink-${text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`.slice(0, 40);
+  for (const [key, value] of Object.entries({ utm_source: 'google', utm_medium: 'cpc', utm_campaign: searchTag(product), utm_content: content })) link.searchParams.set(key, value);
+  return link.toString();
+}
 // Where new campaigns send people: Intel's free county report (2026-11-19: any state and county, emailed as a PDF, about every kind of
 // provider located there; it replaced the market review, which asked for an agency's name or certification number), CareBase's free trial.
 const landing = { 'caremetric-intel': 'intel-county-report', carebase: 'carebase-signup' };
@@ -148,6 +164,9 @@ export function adsConfig(env = {}, setting = null) {
     linkedinConversionId: intelIdentity ? '' : text('ads.linkedin_conversion_id'),
     googleConversionAction: text('ads.google_conversion_action'),
     competitorKeywords: value('ads.google_competitor_keywords') === true,
+    // Settings → Paid ads → "Most to pay for one click" and "Call button on search ads" (review 2026-12-02).
+    googleMaxCpcCents: Number.isSafeInteger(value('ads.google_max_cpc_cents')) && value('ads.google_max_cpc_cents') > 0 ? value('ads.google_max_cpc_cents') : null,
+    googleCallButton: value('ads.google_call_button') === true,
     // Reach (team review 2026-11-17, stage 6): new campaigns are limited to the roster's states.
     rosterStates: Array.isArray(value('growth.roster_states')) ? value('growth.roster_states') : [],
     google: { customerId: text('ads.google_customer_id'), loginCustomerId: text('ads.google_login_customer_id'), clientId: text('ads.google_client_id'),
@@ -241,6 +260,8 @@ export function campaignWindow(moment, flightDays = null) {
 
 const hashEmail = email => createHash('sha256').update(String(email ?? '').trim().toLowerCase()).digest('hex');
 const money = cents => `$${(cents / 100).toFixed(2)}`;
+/** What an import file leaves to the owner (review 2026-12-02): only the Google Ads API adds sitelinks, callouts, the call button and the bid limit. */
+const importWords = 'The Google Ads API is not set up, so the import file carries none of the above: after importing it, add the sitelinks, callouts and call button in Google Ads → Assets, and set the bid limit under Bidding (Maximize clicks → Set a maximum cost per click bid limit), before you enable it.';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
@@ -268,6 +289,34 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
   const leftOutNote = () => { const skipped = leftOut(); return skipped.length ? ` Not ${skipped.map(state => state.name).join(', ')}: the ad platforms cannot target ${skipped.length === 1 ? 'it' : 'them'} as a US state.` : ''; };
   const config = () => live(ads) ?? adsConfig({});
   const google = () => googleClient ?? googleAdsClient({ ...config().google, fetchImpl });
+  // What every new search campaign carries beside its ad: the product's sitelinks and callouts, its call button while Settings → Paid ads →
+  // "Call button on search ads" is on, and the most a click may cost while "Most to pay for one click" is above zero (review 2026-12-02).
+  // A proposal keeps the bid limit and call button its owner read (`approvedExtras`); when it runs, it gets the stricter of those and the
+  // settings then: never a higher limit, and a call button only when both had it. One proposed before these existed had neither.
+  const approvedExtras = product => ({ maxCpcCents: config().googleMaxCpcCents, callButton: Boolean(config().googleCallButton && searchAssets(product)?.phone) });
+  const googleExtras = (product, approved = approvedExtras(product)) => {
+    const own = searchAssets(product);
+    const was = Number.isSafeInteger(approved?.maxCpcCents) && approved.maxCpcCents > 0 ? approved.maxCpcCents : null;
+    const current = config().googleMaxCpcCents;
+    const max = was === null ? current : current === null ? was : Math.min(was, current);
+    const call = approved?.callButton === true && config().googleCallButton && own?.phone;
+    return {
+      ...(max ? { maxCpcCents: max } : {}),
+      ...(own ? { assets: { sitelinks: own.sitelinks.map(link => ({ ...link, url: sitelinkUrl(link.url, product, link.text) })), callouts: [...own.callouts],
+        ...(call ? { phone: own.phone } : {}) } } : {}),
+    };
+  };
+  const extrasWords = product => {
+    const extras = googleExtras(product);
+    const parts = [];
+    if (extras.assets?.sitelinks.length) parts.push(`Sitelinks: ${extras.assets.sitelinks.map(link => link.text).join(', ')}.`);
+    if (extras.assets?.callouts.length) parts.push(`Callouts: ${extras.assets.callouts.join(', ')}.`);
+    if (extras.assets?.phone) parts.push(`Call button: ${extras.assets.phone}.`);
+    parts.push(extras.maxCpcCents ? `Most per click: ${money(extras.maxCpcCents)}.` : 'Most per click: no limit (Settings → Paid ads → "Most to pay for one click" is 0).');
+    // An import file carries none of these (the Google Ads Editor paste the Hub writes has no assets or bid limit).
+    if (!google().configured) parts.push(importWords);
+    return parts.join('\n');
+  };
   // The owner's "Ad campaign launch" step can be switched on only once the database declares it.
   const handover = handoverDeclared(features);
   if (!declared) return { declared: false, handlers: () => ({}), executors: () => ({}), config, google };
@@ -428,14 +477,14 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
             const targetId = `${platform}:${product}:${month}`;
             if (await taken('social.campaign_create', targetId)) { proposedAlready += 1; continue; }
             slots.push({ product, page, platform, kind: 'social.campaign_create', targetId,
-              name: `CareMetric ${productNames[product]} ${platform === 'meta' ? 'retargeting' : 'prospecting'} ${month}` });
+              name: `${campaignLabel(product)} ${platform === 'meta' ? 'retargeting' : 'prospecting'} ${month}` });
           }
           if (isolated) continue;
           if (!model?.configured) { skip('model_not_configured'); continue; }
           if (failing.has('google')) { skip('google_connection_failing'); continue; }
           const targetId = `google:${product}:${month}`;
           if (await taken('social.google_campaign', targetId)) { proposedAlready += 1; continue; }
-          slots.push({ product, page, platform: 'google', kind: 'social.google_campaign', targetId, name: `CareMetric ${productNames[product]} search ${month}` });
+          slots.push({ product, page, platform: 'google', kind: 'social.google_campaign', targetId, name: `${campaignLabel(product)} search ${month}` });
         }
         // 2. Launched live: a LinkedIn or Meta campaign with approved creative for its first ad, a Google one through the API. They share the
         //    month's number, so together they stay within it (each reserves its share in the database before it is created).
@@ -505,22 +554,32 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
                 ...(slot.flight ? { flightDays: slot.flight.days } : {}) } })
               .catch(error => { if (error?.code === '42501') return null; throw error; });
           } else {
-            // Google search: written by the model, checked by code.
+            // Google search: written by the model, checked by code. A plan left too thin by the checks gets one more try, told what was
+            // dropped (review 2026-12-02: November's ad ran with 6 of 15 headlines).
             const factsKey = playbookFor(product)?.factsKey ?? null;
-            const result = await model.run(task, { promptVersion: googlePromptVersion, system: [{ text: googleSystem, cache: true }], schema: googleSchema, maxTokens: 4000, effort: 'high', tier: 'quality',
-              user: JSON.stringify({ product: productNames[product], landingPage: page.label, competitorsAllowed: config().competitorKeywords, week: weekStart(moment) }),
-              describe: output => `Wrote a Google search campaign with ${output.keywords?.length ?? 0} keywords.` }, { signal });
+            const competitors = config().competitorKeywords;
+            const request = { product: productNames[product], landingPage: page.label, audience: searchAudience[product] ?? null, competitorsAllowed: competitors,
+              ...(competitors && competitorKeywords[product] ? { competitorKeywords: [...competitorKeywords[product]] } : {}), week: weekStart(moment) };
+            const write = user => model.run(task, { promptVersion: googlePromptVersion, system: [{ text: googleSystem, cache: true }], schema: googleSchema, maxTokens: 4000, effort: 'high', tier: 'quality',
+              user: JSON.stringify(user), describe: output => `Wrote a Google search campaign with ${output.keywords?.length ?? 0} keywords and ${output.headlines?.length ?? 0} headlines.` }, { signal });
+            let result = await write(request);
             if (result.outcome !== 'completed') { skip(result.outcome); continue; }
-            const checked = checkGooglePlan(result.output, { factsKey, competitors: config().competitorKeywords });
+            let checked = checkGooglePlan(result.output, { factsKey, competitors, full: true });
+            if (!checked.ok) {
+              result = await write({ ...request, previousAttempt: { refused: checked.problems, kept: checked.kept,
+                note: `Write the whole campaign again: at least ${fullPlan.headlines} headlines, ${fullPlan.descriptions} descriptions and ${fullPlan.keywords} keywords must pass. The reasons above say what was dropped.` } });
+              if (result.outcome !== 'completed') { skip(result.outcome); continue; }
+              checked = checkGooglePlan(result.output, { factsKey, competitors, full: true });
+            }
             if (!checked.ok) { skip(`google_${checked.reason}`); continue; }
-            const finalUrl = taggedUrl(page.url, { source: 'google', medium: 'cpc', campaign: `search-${product === 'carebase' ? 'carebase' : 'intel'}` });
+            const finalUrl = taggedUrl(page.url, { source: 'google', medium: 'cpc', campaign: searchTag(product) });
             const how = !onItsOwn(kind) ? `It is created paused (or emailed to you as an import file while the Google Ads API is not set up).${flightNote(slot)}`
               : google().configured
                 ? `You handed ad campaign launch over, so it starts on its own with the ad above and runs until ${windowOf(slot).lastDay}, with a total budget within your monthly number (created paused instead if too little of the month's number is left when it starts).`
                 : 'You handed ad campaign launch over, but the Google Ads API is not set up, so it is emailed to you as an import file, paused, as before.';
             action = await store.proposeAction({ taskId: task.id, kind, targetKind: 'social_item', targetId,
-              preview: `New Google search campaign for ${productNames[product]}: ${name}.\n\n${budgetLine(slot, daily)} Location: ${statesWords()}.${leftOutNote()} Landing page: ${finalUrl}\n\nHeadlines:\n${checked.plan.headlines.join('\n')}\n\nDescriptions:\n${checked.plan.descriptions.join('\n')}\n\nKeywords: ${checked.plan.keywords.map(k => `${k.text} (${k.match.toLowerCase()})`).join(', ')}\n\nNegative keywords: ${checked.plan.negatives.join(', ')}\n\n${how}`.slice(0, 6000),
-              input: { product, name, dailyBudgetCents: daily, finalUrl, plan: checked.plan, ...(slot.flight ? { flightDays: slot.flight.days } : {}) } }).catch(error => { if (error?.code === '42501') return null; throw error; });
+              preview: `New Google search campaign for ${productNames[product]}: ${name}.\n\n${budgetLine(slot, daily)} Location: ${statesWords()}.${leftOutNote()} Landing page: ${finalUrl}\n\nHeadlines:\n${checked.plan.headlines.join('\n')}\n\nDescriptions:\n${checked.plan.descriptions.join('\n')}\n\nKeywords: ${checked.plan.keywords.map(k => `${k.text} (${k.match.toLowerCase()})`).join(', ')}\n\nNegative keywords: ${checked.plan.negatives.join(', ')}\n\n${extrasWords(product)}\n\n${how}`.slice(0, 6000),
+              input: { product, name, dailyBudgetCents: daily, finalUrl, plan: checked.plan, extras: approvedExtras(product), ...(slot.flight ? { flightDays: slot.flight.days } : {}) } }).catch(error => { if (error?.code === '42501') return null; throw error; });
           }
           if (action && action.created !== false) (action.status === 'auto_approved' ? automatic : waiting).push(targetId);
         }
@@ -660,6 +719,18 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         try { await notifier?.send({ severity, subject, body, dedupeKey: `ads:launch:${execution.id}`, agentKey: 'social_manager', attention: severity === 'warning' ? 'now' : 'update' }); }
         catch { log(JSON.stringify({ event: 'hub_ads_launch_notice_unsent', action_id: execution.id })); }
       };
+      // Sitelinks, callouts or a call button Google did not take never fail a campaign (review 2026-12-02). Whichever way it was created
+      // (started, created paused on approval, or paused as a fallback), the owner is told what is missing, on a notice of its own so the
+      // launch notice for the same action never stands in for it.
+      const tellAssets = async (execution, name, created) => {
+        const added = created?.assets;
+        if (!added || !(added.linked < added.of)) return;
+        try {
+          await notifier?.send({ severity: 'warning', subject: `Add the missing sitelinks or callouts: ${name}`,
+            body: `The campaign was created, but Google did not take ${added.of - added.linked} of its ${added.of} sitelinks, callouts and call button (${String(added.code ?? 'refused').replaceAll('_', ' ')}). Add them in Google Ads → Assets for this campaign.`,
+            dedupeKey: `ads:assets:${execution.id}`, agentKey: 'social_manager', attention: 'now' });
+        } catch { log(JSON.stringify({ event: 'hub_ads_assets_notice_unsent', action_id: execution.id })); }
+      };
       // The approved creative is still in use: approved, or live in another ad.
       async function approvedAsset(product, platform, assetId) {
         if (!/^[0-9a-f-]{36}$/.test(assetId ?? '')) return false;
@@ -768,6 +839,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
       async function launchGoogle(execution, input, plan, client, createPaused) {
         const fallback = async reason => {
           const created = await createPaused();
+          await tellAssets(execution, input.name, created);
           await tell(execution, 'info', `New Google search campaign created paused: ${input.name}`,
             `${fallbackWords[reason] ?? `It could not be started on its own (${reason.replaceAll('_', ' ')}).`} So it was created paused, as when you approve one: enable it in Google Ads when you are ready.`);
           return { created: true, ...created, launched: false, reason };
@@ -782,7 +854,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         const total = reservation.committedCents ?? daily * (reservation.days ?? left.days);
         let created;
         try {
-          created = await client.createSearchCampaign({ name: input.name, dailyBudgetCents: daily, totalBudgetCents: total, startDate: easternDate(moment), finalUrl: input.finalUrl, plan, live: true, endDate: left.lastDay, ...located() });
+          created = await client.createSearchCampaign({ name: input.name, dailyBudgetCents: daily, totalBudgetCents: total, startDate: easternDate(moment), finalUrl: input.finalUrl, plan, live: true, endDate: left.lastDay, ...located(), ...googleExtras(input.product, input.extras ?? null) });
         } catch (error) {
           // Not confirmed: it may exist and run, bounded by its budget and end date, so its share stays reserved.
           if (error?.code === 'google_unconfirmed') {
@@ -796,6 +868,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         }
         await tell(execution, 'info', `New Google search campaign started: ${input.name}`,
           `It started on its own, as you handed ad campaign launch over. It has a total budget of ${money(total)} and ends on ${left.lastDay}. Pause it in Google Ads at any time.`);
+        await tellAssets(execution, input.name, created);
         return { created: true, ...created, launched: true, dailyBudgetCents: daily, endsOn: left.lastDay };
       }
 
@@ -877,14 +950,17 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           const client = google();
           if (client.configured) {
             const createPaused = () => client.createSearchCampaign({ name: input.name, dailyBudgetCents: input.dailyBudgetCents, finalUrl: input.finalUrl, plan: checked.plan, ...located(),
-              ...(input.flightDays === undefined ? {} : { endDate: campaignWindow(now(), input.flightDays).lastDay }) });
-            return automatic ? launchGoogle(execution, input, checked.plan, client, createPaused) : { created: true, ...(await createPaused()) };
+              ...(input.flightDays === undefined ? {} : { endDate: campaignWindow(now(), input.flightDays).lastDay }), ...googleExtras(input.product, input.extras ?? null) });
+            if (automatic) return launchGoogle(execution, input, checked.plan, client, createPaused);
+            const created = await createPaused();
+            await tellAssets(execution, input.name, created);
+            return { created: true, ...created };
           }
           // An import file cannot carry a flight's last day, so a flight needs the API.
           if (input.flightDays !== undefined) throw failure('google_not_configured');
           const csv = editorCsv(checked.plan, { name: input.name, finalUrl: input.finalUrl, dailyBudgetCents: input.dailyBudgetCents, ...located() });
           const sent = await notifier.send({ severity: 'info', subject: `Google search campaign to import: ${input.name}`,
-            body: `The Google Ads API is not set up yet, so here is the campaign ${automatic ? 'the team planned under your hand-over' : 'you approved'} as a file. In Google Ads Editor choose Account → Import → Paste text, paste it, review and post. It is paused until you enable it.`,
+            body: `The Google Ads API is not set up yet, so here is the campaign ${automatic ? 'the team planned under your hand-over' : 'you approved'} as a file. In Google Ads Editor choose Account → Import → Paste text, paste it, review and post. It is paused until you enable it. ${importWords}`,
             blocks: [{ type: 'paragraph', text: 'Paste this into Google Ads Editor (Account → Import → Paste text):' }, { type: 'message', text: csv }],
             // The file to import travels only in this email.
             dedupeKey: `ads:google:export:${execution.id}`, agentKey: 'social_manager', attention: 'now' });

@@ -4,25 +4,36 @@
  * through the Google Ads API when the API is set up (Settings → Paid ads → Google Ads customer id, and the Hub's Google service account
  * added as a Standard user in Google Ads); until then the same plan is emailed as an import file for Google Ads Editor. Competitors' names may be keywords only with
  * Settings → Paid ads → "Bid on competitor names" on, and never appear in ad text.
+ *
+ * Review of Intel's ads (owner direction 2026-12-02, "fix everything"): the November campaign ran with 6 headlines, one of which ("Made by a
+ * Home Health Owner") broke the founder's story, keywords for home health and hospice only, no competitor keywords and no sitelinks,
+ * callouts or call button. So a plan is now proposed only with at least 10 headlines and 3 descriptions (`checkGooglePlan` with `full`),
+ * the prompt names the product's whole audience, its offers and the competitor keywords to add, and every campaign gets the product's
+ * own sitelinks, callouts and call button (`searchAssets`) and, when set, a most-per-click limit (Settings → Paid ads).
  */
 import { namesCompetitor, textProblems } from '../content/validate.mjs';
 import { readCredentials, signAssertion, tokenUrl } from '../seo/search-console.mjs';
-import { factSheetText, onFactsChange } from '../content/facts.mjs';
+import { factSheetText, onFactsChange, products, trialCardTerms } from '../content/facts.mjs';
 import { playbookText } from '../../growth/playbook.mjs';
 
-export const googlePromptVersion = 'google-search.2';
+export const googlePromptVersion = 'google-search.3';
 export const matchTypes = Object.freeze(['EXACT', 'PHRASE', 'BROAD']);
 const limits = { headline: 30, description: 90, keyword: 80, headlines: 15, descriptions: 4, keywords: 40, negatives: 40 };
+/** The least a campaign is proposed with (review 2026-12-02): Google mixes up to 15 headlines, and an ad with few of them shows less. */
+export const fullPlan = Object.freeze({ headlines: 10, descriptions: 3, keywords: 15 });
 
 const buildGoogleSystem = () => `You write one Google search campaign for a CareMetric product: the keywords people type when they look for what it does, negative keywords that keep away searches it cannot help, and one responsive search ad. CareMetric's owner approves the campaign before it exists; code checks every word.
 
 Rules:
-- Headlines: 10 to 15, each at most 30 characters, each able to stand alone. Descriptions: 4, each at most 90 characters, complete sentences.
+- Headlines: write 15, each at most 30 characters, each able to stand alone; Google mixes them, so no two may say the same thing. Descriptions: 4, each at most 90 characters, complete sentences. Code drops any line that breaks a rule below, and a campaign left with fewer than ${fullPlan.headlines} headlines or ${fullPlan.descriptions} descriptions is not proposed.
+- Across the headlines, cover what makes a searcher click: the free report or trial on the landing page; the free trial's length; that no credit card is needed to start (CareMetric Intel); the offer in the fact sheet's Offers when there is one, named as written and never with an amount or a percent; and the reasons to choose the product from the fact sheet, one per headline.
 - State facts about CareMetric only from the fact sheet below, exactly as written. No number, price, discount or claim that is not there; no promise of referrals, revenue or compliance; never a competitor's name in a headline or description.
+- Tell the founder's story only as the fact sheet tells it: the founder manages a home health and hospice company and owns none, so never "made by an owner", "built by an agency owner" or anything like it.
+- Speak to the product's whole audience in the request (audience). For CareMetric Intel, never address the reader only as an agency: write for healthcare organizations that depend on referrals, and name a kind of organization only in a headline meant for it.
 - Name where CareMetric Intel's data comes from: "Medicare data", "CMS and Census data", "CMS ratings". Never call it public, publicly available or free data, and never proprietary, exclusive or licensed.
-- Keywords: 15 to 40 short phrases a home health or hospice owner, administrator or marketer would search for (for CareBase: a Pennsylvania personal care home or assisted living owner), with a match type: EXACT, PHRASE or BROAD. Prefer PHRASE and EXACT.
+- Keywords: 25 to 40 short phrases the request's audience would search for, with a match type: EXACT, PHRASE or BROAD. Prefer PHRASE and EXACT. For CareMetric Intel, cover every kind of organization in its audience (owners, administrators, marketers and liaisons of each), plus healthcare referral marketing, market research and competitor research in general; for CareBase, a Pennsylvania personal care home or assisted living owner.
 - Negative keywords: 10 to 40 words or phrases for searches the product cannot help: jobs and careers, patient care at home, free software lists, logins of other products, and similar.
-- When the request says competitors are allowed, you may add up to five competitor product names as EXACT keywords; otherwise none.
+- When the request says competitors are allowed, add every name in its competitorKeywords as an EXACT keyword, in lowercase (at most five); when it lists none, you may add up to five competitor product names as EXACT keywords. When competitors are not allowed, none.
 
 Answer with one JSON object: keywords, negatives, headlines, descriptions.
 
@@ -45,7 +56,7 @@ const unique = list => [...new Map(list.map(item => [JSON.stringify(item).toLowe
  * The plan as code keeps it, or the reason it cannot be used: lengths and counts, every headline and description through the fact-sheet
  * checks (a competitor named, a number or price not on the sheet, a promise), keywords plain words, competitor keywords only when allowed.
  */
-export function checkGooglePlan(raw, { factsKey, competitors = false }) {
+export function checkGooglePlan(raw, { factsKey, competitors = false, full = false }) {
   const problems = new Set();
   const fits = (text, max) => text && text.length <= max && !/[<>{}\n]/.test(text);
   const copy = (list, max, kind) => unique((Array.isArray(list) ? list : []).map(clean).filter(text => {
@@ -60,11 +71,56 @@ export function checkGooglePlan(raw, { factsKey, competitors = false }) {
   const keywords = unique((Array.isArray(raw?.keywords) ? raw.keywords : []).map(item => ({ text: clean(item?.text).toLowerCase(), match: matchTypes.includes(item?.match) ? item.match : 'PHRASE' }))
     .filter(item => /^[a-z0-9][a-z0-9 &'+-]{1,79}$/.test(item.text) && (competitors || !namesCompetitor(item.text)))).slice(0, limits.keywords);
   const negatives = unique((Array.isArray(raw?.negatives) ? raw.negatives : []).map(item => clean(item).toLowerCase()).filter(text => /^[a-z0-9][a-z0-9 &'+-]{0,79}$/.test(text))).slice(0, limits.negatives);
-  if (headlines.length < 3 || descriptions.length < 2 || keywords.length < 5) return { ok: false, reason: headlines.length < 3 ? 'headlines' : descriptions.length < 2 ? 'descriptions' : 'keywords', problems: [...problems] };
+  // `full` is the bar a new plan must clear (fullPlan); a plan the owner already approved is held only to the floor a campaign can run with.
+  const least = full ? fullPlan : { headlines: 3, descriptions: 2, keywords: 5 };
+  if (headlines.length < least.headlines || descriptions.length < least.descriptions || keywords.length < least.keywords) {
+    return { ok: false, reason: headlines.length < least.headlines ? 'headlines' : descriptions.length < least.descriptions ? 'descriptions' : 'keywords', problems: [...problems],
+      kept: { headlines: headlines.length, descriptions: descriptions.length, keywords: keywords.length } };
+  }
   return { ok: true, plan: { keywords, negatives, headlines, descriptions }, problems: [...problems] };
 }
 
 const csvCell = value => (/[",\n]/.test(String(value ?? '')) ? `"${String(value).replace(/"/g, '""')}"` : String(value ?? ''));
+
+/**
+ * Each product's sitelinks, callouts and call button (review 2026-12-02), added to every new search campaign: its own published pages and
+ * support line, never written by the model. Anything commercial (the trial's length, that no card is needed to start, the plan names, free
+ * onboarding) is read from the product's facts as they stand when the campaign is made (Intel's live catalog, facts.mjs), so a term that
+ * changes or is not confirmed is left out rather than repeated; and every line must pass the same checks as ad copy (`textProblems`), or
+ * it is dropped too. Sitelink text is at most 25 characters and each description line at most 35 (both lines or none); a callout at most 25.
+ * CareBase has none yet.
+ */
+const intelSite = 'https://www.caremetricintel.com';
+// Intel's published sales and support line (caremetricintel.com footer), never anyone's own number.
+const intelPhone = '(877) 521-2890';
+const passes = (text, max) => typeof text === 'string' && text.length > 0 && text.length <= max && textProblems(text, { product: 'intel' }).length === 0;
+const bothLines = lines => (lines.length === 2 && lines.every(line => passes(line, 35)) ? lines : []);
+
+/** The product's sitelinks, callouts and call button from its facts as they stand now, or null when it has none. */
+export function searchAssets(product) {
+  if (product !== 'caremetric-intel') return null;
+  const intel = products.intel;
+  const days = Number.isSafeInteger(intel.trialDays) && intel.trialDays > 0 ? intel.trialDays : null;
+  const offers = Array.isArray(intel.offers) ? intel.offers : [];
+  const trialLine = days ? offers.find(line => line.startsWith(`A ${days}-day free trial`)) ?? null : null;
+  const noCard = Boolean(trialLine?.includes(trialCardTerms));
+  const planLine = offers.find(line => line.startsWith('Intel plans: ')) ?? null;
+  const plans = planLine?.match(/^Intel plans: ([^.]+)\./)?.[1] ?? null;
+  const freeOnboarding = Boolean(planLine?.includes('Onboarding is free on every plan.'));
+  const sitelinks = [
+    { text: 'Plans & Pricing', url: `${intelSite}/pricing`, lines: bothLines([plans && `${plans} plans`, freeOnboarding && 'Free onboarding on every plan'].filter(Boolean)) },
+    { text: 'Product Tour', url: `${intelSite}/product-tour`, lines: bothLines(['See how CareMetric Intel works', 'Short videos of each feature']) },
+    { text: 'All Features', url: `${intelSite}/features`, lines: bothLines(['Market research, CRM and reports', 'Everything Intel does, by area']) },
+    { text: 'Compare Software', url: `${intelSite}/compare`, lines: bothLines(['See how Intel compares', 'Side by side with other tools']) },
+    ...(trialLine ? [{ text: 'Start Free Trial', url: `${intelSite}/login?signup=true`, lines: bothLines([`Try it free for ${days} days`, noCard && 'No credit card needed to start'].filter(Boolean)) }] : []),
+  ].filter(link => passes(link.text, 25));
+  const callouts = [trialLine && `${days}-Day Free Trial`, noCard && 'No Card Needed to Start', freeOnboarding && 'Free Onboarding', 'CMS and Census Data', 'Built for Healthcare']
+    .filter(text => passes(text, 25));
+  return { sitelinks, callouts, phone: intelPhone };
+}
+/** Competitors whose names Intel's search campaigns bid on when Settings → Paid ads → "Bid on competitor names" is on: the products its own
+ * comparison pages name. "Aline" is left out: alone it is too common a word to bid on. */
+export const competitorKeywords = Object.freeze({ 'caremetric-intel': Object.freeze(['trella health', 'definitive healthcare', 'marketware', 'welcomehome software']) });
 
 /** The plan as one CSV for Google Ads Editor (Account → Import → From file): the campaign (paused), its keywords and negatives, and the ad. */
 export function editorCsv(plan, { name, finalUrl, dailyBudgetCents, states = [] }) {
@@ -272,6 +328,45 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
     return rows;
   }
 
+  /** One googleAds:mutate in which each operation may fail on its own (partialFailure): the responses, aligned with the operations. */
+  async function mutateEach(mutateOperations, token, signal) {
+    const response = await fetchImpl(`https://googleads.googleapis.com/${apiVersion}/customers/${customer}/googleAds:mutate`, { method: 'POST', redirect: 'error',
+      signal: AbortSignal.any([signal ?? new AbortController().signal, AbortSignal.timeout(timeoutMs)]),
+      headers: { Authorization: `Bearer ${token}`, ...(devToken ? { 'developer-token': devToken } : {}), 'Content-Type': 'application/json', ...(login ? { 'login-customer-id': login } : {}) },
+      body: JSON.stringify({ mutateOperations, partialFailure: true }) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw failure(response.status === 401 || response.status === 403 ? 'google_permission' : 'google_assets_refused');
+    const responses = Array.isArray(data?.mutateOperationResponses) ? data.mutateOperationResponses : [];
+    return mutateOperations.map((_, index) => responses[index] ?? {});
+  }
+
+  /**
+   * A new campaign's sitelinks, callouts and call button (searchAssets): the assets first, then a link from the campaign to each one made.
+   * Each may be refused on its own (Google reviews a call number before it shows), and none is ever a reason to fail the campaign, which
+   * already exists: returns how many were linked of how many, and why, if not all were. Never throws, except when the work is stopped.
+   */
+  async function attachAssets(campaign, assets, token, signal) {
+    const wanted = [
+      ...(assets.sitelinks ?? []).map(link => ({ field: 'SITELINK', asset: { finalUrls: [link.url], sitelinkAsset: { linkText: link.text,
+        ...(link.lines?.length === 2 ? { description1: link.lines[0], description2: link.lines[1] } : {}) } } })),
+      ...(assets.callouts ?? []).map(text => ({ field: 'CALLOUT', asset: { calloutAsset: { calloutText: text } } })),
+      ...(assets.phone ? [{ field: 'CALL', asset: { callAsset: { countryCode: 'US', phoneNumber: assets.phone } } }] : []),
+    ];
+    if (!wanted.length) return null;
+    try {
+      const made = await mutateEach(wanted.map(item => ({ assetOperation: { create: item.asset } })), token, signal);
+      const pairs = wanted.map((item, index) => ({ field: item.field, asset: made[index]?.assetResult?.resourceName }))
+        .filter(item => typeof item.asset === 'string' && item.asset.startsWith(`customers/${customer}/assets/`));
+      if (!pairs.length) return { linked: 0, of: wanted.length, code: 'google_assets_refused' };
+      const linked = await mutateEach(pairs.map(item => ({ campaignAssetOperation: { create: { campaign, asset: item.asset, fieldType: item.field } } })), token, signal);
+      const count = linked.filter(item => typeof item?.campaignAssetResult?.resourceName === 'string').length;
+      return { linked: count, of: wanted.length, ...(count < wanted.length ? { code: 'google_assets_partly_refused' } : {}) };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return { linked: 0, of: wanted.length, code: typeof error?.code === 'string' && error.code.startsWith('google_') ? error.code : 'google_assets_unconfirmed' };
+    }
+  }
+
   return {
     configured, auth,
 
@@ -415,9 +510,11 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
      */
     stateTargets,
 
-    async createSearchCampaign({ name, dailyBudgetCents, totalBudgetCents = null, finalUrl, plan, live = false, startDate = null, endDate = null, states = [] }, { signal } = {}) {
+    async createSearchCampaign({ name, dailyBudgetCents, totalBudgetCents = null, finalUrl, plan, live = false, startDate = null, endDate = null, states = [],
+      maxCpcCents = null, assets = null }, { signal } = {}) {
       if (!configured) throw failure('google_not_configured');
       if (!Number.isSafeInteger(dailyBudgetCents) || dailyBudgetCents <= 0) throw failure('google_invalid_request');
+      if (maxCpcCents !== null && (!Number.isSafeInteger(maxCpcCents) || maxCpcCents <= 0)) throw failure('google_invalid_request');
       if ((live || endDate !== null || totalBudgetCents !== null) && !calendarDay(endDate)) throw failure('google_invalid_request');
       if (startDate !== null && (!calendarDay(startDate) || (endDate !== null && startDate > endDate))) throw failure('google_invalid_request');
       if (totalBudgetCents !== null && (!Number.isSafeInteger(totalBudgetCents) || totalBudgetCents <= 0 || !calendarDay(startDate))) throw failure('google_invalid_request');
@@ -435,8 +532,10 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
           ...(totalBudgetCents === null ? { amountMicros: String(dailyBudgetCents * 10_000) }
             : { period: 'CUSTOM_PERIOD', totalAmountMicros: String(BigInt(totalBudgetCents) * 10_000n) }),
           deliveryMethod: 'STANDARD', explicitlyShared: false } } },
-        // Google's API calls the Maximize clicks bidding strategy targetSpend; maximizeClicks is not a campaign field.
-        { campaignOperation: { create: { resourceName: campaign, name: name.slice(0, 250), status: live ? 'ENABLED' : 'PAUSED', advertisingChannelType: 'SEARCH', campaignBudget: budget, targetSpend: {},
+        // Google's API calls the Maximize clicks bidding strategy targetSpend; maximizeClicks is not a campaign field. Its bid limit is the
+        // most a click may cost (Settings → Paid ads → "Most to pay for one click"); without it Google may bid any amount.
+        { campaignOperation: { create: { resourceName: campaign, name: name.slice(0, 250), status: live ? 'ENABLED' : 'PAUSED', advertisingChannelType: 'SEARCH', campaignBudget: budget,
+          targetSpend: maxCpcCents === null ? {} : { cpcBidCeilingMicros: String(maxCpcCents * 10_000) },
           ...(startDate !== null ? { startDateTime: `${startDate} 00:00:00` } : {}),
           ...(endDate !== null ? { endDateTime: `${endDate} 23:59:59` } : {}),
           // A roster-state campaign reaches people in those states; Google's default also includes people elsewhere interested in them.
@@ -466,7 +565,9 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
       // A 2xx response without a campaign receipt is not confirmation that it was launched. It may already be running, so preserve
       // its reservation and require reconciliation, just as for a timeout after sending the atomic mutate.
       if (typeof created !== 'string' || !new RegExp(`^${base}/campaigns/[0-9]+$`).test(created)) throw failure('google_unconfirmed');
-      return { campaign: created };
+      // The campaign exists now; its sitelinks, callouts and call button follow and never undo or fail it.
+      const added = assets ? await attachAssets(created, assets, token, signal) : null;
+      return { campaign: created, ...(added ? { assets: added } : {}) };
     },
   };
 }
