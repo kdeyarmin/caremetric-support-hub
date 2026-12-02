@@ -142,7 +142,7 @@ begin
   return query select is(coalesce(nullif(current_setting('hub.intel_paid_schedule_decision',true),''),'cleared'),'cleared','A failed decision leaves no authorization marker');
   return query select is(hub.decide_intel_paid_video_schedule(aid,'approve','Reviewed fixed-end schedule',bh,schedule->>'hash')->>'status','approved','The exact displayed schedule is approved through the normal decision lifecycle');
   return query select is(coalesce(nullif(current_setting('hub.intel_paid_schedule_decision',true),''),'cleared'),'cleared','The successful decision clears its transaction marker');
-  return query select is((select count(*)::int from private.audit_events e where e.entity_id=aid and e.action='ads.intel_paid_schedule_decided' and e.metadata->>'bindingHash'=bh and e.metadata->>'scheduleHash'=schedule->>'hash and e.actor_id=owner_id),1,'Approval records the exact displayed hashes and owner once');
+  return query select is((select count(*)::int from private.audit_events e where e.entity_id=aid and e.action='ads.intel_paid_schedule_decided' and e.metadata->>'bindingHash'=bh and e.metadata->>'scheduleHash'=schedule->>'hash' and e.actor_id=owner_id),1,'Approval records the exact displayed hashes and owner once');
   return query select is(private.agent_action_execution(aid)->>'execution','8','The amended request receives the next execution fence');
   return query select is(private.intel_paid_release_context(aid,8)->'binding',b,'The worker still receives the original authorized binding');
   return query select is(private.intel_paid_release_context(aid,8)->'providerSchedule',schedule,'The worker receives the one frozen provider schedule');
