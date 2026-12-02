@@ -416,7 +416,7 @@ describe("AI team screen", () => {
     const engineerCard = card("Platform Engineer");
     expect(within(engineerCard).getByText("Active")).toBeTruthy();
     expect(within(engineerCard).getByText(/Spent today: \$0\.13 of \$0\.50/)).toBeTruthy();
-    expect(within(engineerCard).getByText("Fast (Haiku)")).toBeTruthy();
+    expect(within(engineerCard).getByText("Claude Opus 5.5")).toBeTruthy();
     expect(within(engineerCard).getByText(/Every 5 minutes/)).toBeTruthy();
     expect(within(engineerCard).getByText(/Daily at 7:00 AM Eastern/)).toBeTruthy();
     expect(within(card("Support Concierge")).getByText("Paused")).toBeTruthy();

@@ -159,7 +159,9 @@ export const autonomyHelp = {
   propose: "Drafts actions and waits for your approval of each one.",
   act: "Does the kinds of action you trust it with on its own and proposes the rest.",
 } as const;
-export const tierLabels = { fast: "Fast (Haiku)", draft: "Draft (Sonnet)", quality: "Quality (Opus)" } as const;
+// Every tier of the AI team runs on Claude Opus 5.5 (owner direction, December 2, 2026; agentModels in server/ai-assistance.mjs), so the
+// model an agent's card shows is the same whatever tier its row holds.
+export const tierLabels = { fast: "Claude Opus 5.5", draft: "Claude Opus 5.5", quality: "Claude Opus 5.5" } as const;
 
 /** What handing each kind of work over means, in the owner's words. */
 const stepHelp: Record<string, string> = {

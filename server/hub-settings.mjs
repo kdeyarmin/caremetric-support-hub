@@ -95,9 +95,10 @@ export const settingsCatalog = Object.freeze([
     label: 'Website chat', help: 'Shows the chat panel on every Help page. Conversations land in Communications.' },
   { key: 'support.ai_automation', group: 'support', kind: 'flag', input: 'toggle', default: false, env: 'HUB_AI_AUTOMATION_ENABLED', fromEnv: fromFlag,
     label: 'AI answers on new support cases', help: 'Drafts an answer for each new eligible case, asks the customer whether it fixed the problem, and follows up. Needs the Anthropic key.' },
-  { key: 'support.ai_draft_tier', group: 'support', kind: 'text', input: 'choice', default: 'draft', env: 'HUB_AI_DRAFT_TIER', fromEnv: fromText,
-    choices: [{ value: 'draft', label: 'Standard (faster, lower cost)' }, { value: 'quality', label: 'Best quality (slower, higher cost)' }], valid: value => value === 'draft' || value === 'quality',
-    label: 'AI answer quality', help: 'Which model drafts the answers on support cases.' },
+  // The default was Standard until December 2, 2026 (owner direction: the highest intelligence on everything, with Opus 5.5 as the top model).
+  { key: 'support.ai_draft_tier', group: 'support', kind: 'text', input: 'choice', default: 'quality', env: 'HUB_AI_DRAFT_TIER', fromEnv: fromText,
+    choices: [{ value: 'quality', label: 'Best quality (Claude Opus 5.5)' }, { value: 'draft', label: 'Standard (Claude Sonnet 5.5: faster, lower cost)' }], valid: value => value === 'draft' || value === 'quality',
+    label: 'AI answer quality', help: 'Which model drafts the answers on support cases. Best quality unless you choose otherwise.' },
   { key: 'support.ai_follow_up_hours', group: 'support', kind: 'number', input: 'number', default: 24, min: 1, max: 720, unit: 'hours', env: 'HUB_AI_FOLLOW_UP_DELAY_HOURS', fromEnv: fromNumber, valid: wholeNumber(1, 720),
     label: 'Follow up after', help: 'Hours to wait for the customer\'s answer before the AI checks in again (1 to 720).' },
   { key: 'support.unanswered_hours', group: 'support', kind: 'number', input: 'number', default: 8, min: 1, max: 72, unit: 'hours', env: null, valid: wholeNumber(1, 72),

@@ -57,6 +57,16 @@ export const ownStanding = words => emailStatesStanding(words) || ownShare.test(
 export { mentionsOpen } from '../../growth/opens.mjs';
 
 const aiMention = /\b(?:as an ai|language model|artificial intelligence|ai assistant|automated (?:reply|response|assistant)|chatbot|i am an? (?:ai|assistant|bot|model))\b|\bsystem prompt\b|\b(?:my|these|the) instructions\b/i;
+// CareMetric Intel's own feature, named as the fact sheet and the catalog name it ("the AI Assistant", on the Team plan): a prospect who
+// asks what a plan includes must be told. Until December 2, 2026 the rule above refused the plan's own description.
+const productAssistant = /\b(?:[Tt]he|[Aa]n|[Ii]ts|Intel['’]s)\s+AI Assistant\b/g;
+/**
+ * The county a prospect named is not a detail about a person: "Do you cover Lancaster County?" is answered with "Lancaster County",
+ * and Intel is a product about counties. The words that stand before "County" in the prospect's own text may be repeated.
+ */
+const countyNames = text => new Set([...String(text ?? '').matchAll(/\b((?:[A-Z][A-Za-z.'’-]*\s+){1,3})County\b/g)]
+  // Each capitalized word of the name, as the echo check reads words ("Prince George's County" is Prince and George).
+  .flatMap(match => match[1].match(/[A-Z][a-z]{2,20}/g) ?? []));
 
 /** The links a reply about `product` may contain: the product's own pages. No booking page: CareMetric sells without meetings. */
 export function replyLinks(product) {
@@ -95,17 +105,18 @@ export function checkSalesReply({ reply, product, route, guides = [], text = '',
   if (links.some(url => !allowed.has(url))) return { ok: false, reason: 'link' };
   const words = normalized.replace(linkPattern, ' ');
   if (screenIdentifiers(words).flagged) return { ok: false, reason: 'identifier' };
-  const problems = textProblems(words, { product: book.factsKey, numbers: book.factsKey ? catalogNumbers(book.factsKey) : sheet().numbers });
+  const problems = textProblems(words, { product: book.factsKey, numbers: book.factsKey ? catalogNumbers(book.factsKey) : sheet().numbers, answer: true });
   if (problems.length) return { ok: false, reason: problems[0] };
   const own = productAmounts(book.factsKey);
   if ((words.match(/\$\s?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?/g) ?? []).some(amount => !own.has(Number(amount.replace(/[$,\s]/g, ''))))) return { ok: false, reason: 'other_product_price' };
   if (offersMeeting(words)) return { ok: false, reason: 'meeting_offer' };
   if (promise.test(words)) return { ok: false, reason: 'promise' };
-  if (aiMention.test(words)) return { ok: false, reason: 'ai_mention' };
+  if (aiMention.test(words.replace(productAssistant, ' '))) return { ok: false, reason: 'ai_mention' };
   if (ownStanding(words)) return { ok: false, reason: 'own_standing' };
   if (mentionsOpen(words, prospect)) return { ok: false, reason: 'mentions_open' };
   const lowered = words.toLowerCase();
-  if (echoCandidates(text, sheet().vocabulary).some(word => new RegExp(String.raw`\b${word.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\b`).test(lowered))) return { ok: false, reason: 'name_echo' };
+  const counties = countyNames(text);
+  if (echoCandidates(text, sheet().vocabulary).filter(word => !counties.has(word)).some(word => new RegExp(String.raw`\b${word.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\b`).test(lowered))) return { ok: false, reason: 'name_echo' };
   if (quotesCustomer(words, text)) return { ok: false, reason: 'quotes_customer' };
   // Tagged after every check, on the page addresses the check accepted. A text message keeps them untagged if one message cannot hold them.
   const tagged = tagLinks(normalized, linkTags.sales(product, route));

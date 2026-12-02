@@ -48,6 +48,21 @@ describe('AI assistance provider', () => {
     expect(fetchImpl.mock.calls[0][1].body).toContain('Large exports are split by month.');
     await ai.draftReply({ ...thread, tier: 'quality' });
     expect(JSON.parse(fetchImpl.mock.calls[1][1].body).model).toBe(aiModels.quality);
+    // A reply a customer reads is asked for at high effort, with twice the room to reason; a summary names no effort.
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect(JSON.parse(init.body).output_config).toEqual({ effort: 'high' });
+      expect(JSON.parse(init.body).max_tokens).toBe(1100 + 8192);
+    }
+    await ai.summarize(thread);
+    expect(JSON.parse(fetchImpl.mock.calls[2][1].body)).not.toHaveProperty('output_config');
+  });
+
+  it('refuses a drafted reply that was cut off at its limit, where a summary cut off is still a summary', async () => {
+    const cutOff = text => async () => ({ ok: true, status: 200, async text() { return JSON.stringify({ content: [{ type: 'text', text }], stop_reason: 'max_tokens', usage: { input_tokens: 10, output_tokens: 10 } }); } });
+    const ai = aiAssistance({ apiKey: 'test-key', fetchImpl: cutOff('Open Reports, choose a month and'), log: () => {} });
+    // It would have been posted without its last steps, its closing question or its signature. The automation tries again later.
+    await expect(ai.draftReply({ ...thread, automated: true })).rejects.toMatchObject({ status: 502, code: 'AI_PROVIDER_ERROR', transient: true });
+    await expect(ai.summarize(thread)).resolves.toBe('Open Reports, choose a month and');
   });
 
   it('validates triage suggestions against the case enums', async () => {

@@ -34,7 +34,7 @@ import { plainYes, sendCountyReport } from './webhook.mjs';
 export const repliesFeature = 'platform.agents.instantly-replies.v1';
 // The outreach guards (20261129110000_outreach_guards.sql): the check an approved answer asks before it is sent, among others.
 export const outreachGuardsFeature = 'platform.agents.outreach-guards.v1';
-export const replyPromptVersion = `${salesPromptVersion}-cold.1`;
+export const replyPromptVersion = `${salesPromptVersion}-cold.2`;
 const product = 'caremetric-intel';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const emailPattern = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/;

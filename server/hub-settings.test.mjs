@@ -240,7 +240,8 @@ describe('settings in the database', () => {
     expect(all).toHaveLength(settingsCatalog.length);
     expect(all.find(item => item.key === 'support.chat')).toMatchObject({ value: true, effective: true, source: 'copied', variable: 'HUB_CHAT_ENABLED', variableSet: true, input: 'toggle' });
     expect(all.find(item => item.key === 'agents.owner_email')).toMatchObject({ value: 'owner@caremetric.test', source: 'hub', variableSet: false });
-    expect(all.find(item => item.key === 'support.ai_draft_tier')).toMatchObject({ value: null, effective: 'draft', source: 'default', changedAt: null, choices: expect.any(Array) });
+    // Support answers are drafted on the top model unless the owner chooses Standard (the default was Standard until December 2, 2026).
+    expect(all.find(item => item.key === 'support.ai_draft_tier')).toMatchObject({ value: null, effective: 'quality', source: 'default', changedAt: null, choices: expect.any(Array) });
   });
 
   it('delivers the full server catalog and database-sized lists to the browser, including paid ads', async () => {
