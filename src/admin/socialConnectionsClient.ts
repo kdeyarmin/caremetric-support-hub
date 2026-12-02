@@ -20,8 +20,8 @@ export const socialConnectionsSchema = z.object({
 export type SocialConnectionsView = z.infer<typeof socialConnectionsSchema>;
 export type SocialConnection = SocialConnectionsView["connections"][number];
 export type SocialConnectionSave = Pick<SocialConnection, "provider" | "revision" | "fields"> & { secrets: Record<string, string | null> };
-const checkSchema = z.object({ ok: z.boolean(), message: z.string().max(1000) }).strict();
-export type ConnectionCheck = z.infer<typeof checkSchema>;
+export const connectionCheckSchema = z.object({ ok: z.boolean(), message: z.string().max(4096) }).strict();
+export type ConnectionCheck = z.infer<typeof connectionCheckSchema>;
 
 async function post(body: unknown, signal?: AbortSignal): Promise<unknown> {
   if (config.demoMode) throw new SettingsApiError(503, "Social connections are unavailable in the preview.");
@@ -45,5 +45,5 @@ export interface SocialConnectionsClient {
 export const socialConnectionsClient: SocialConnectionsClient = {
   view: async signal => socialConnectionsSchema.parse(await post({ action: "list" }, signal)),
   save: async input => z.object({ saved: z.literal(true) }).strict().parse(await post({ action: "save", ...input })),
-  check: async provider => checkSchema.parse(await post({ action: "check", provider })),
+  check: async provider => connectionCheckSchema.parse(await post({ action: "check", provider })),
 };

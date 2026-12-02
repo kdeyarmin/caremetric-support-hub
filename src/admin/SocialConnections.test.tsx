@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { SocialConnections } from "./SocialConnections";
 import { SettingsApiError } from "./settingsClient";
-import { socialConnectionsSchema } from "./socialConnectionsClient";
+import { connectionCheckSchema, socialConnectionsSchema } from "./socialConnectionsClient";
 import type { SocialConnectionsClient, SocialConnectionsView } from "./socialConnectionsClient";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -69,6 +69,12 @@ it("shows a stale or expired-session failure without falsely reporting a save", 
   fireEvent.click(await screen.findByRole("button", { name: "Save and check Meta" }));
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", "This connection changed. Refresh and review again.");
   expect(api.check).not.toHaveBeenCalled();
+});
+
+it("accepts a combined connection diagnostic for multiple refused credentials", () => {
+  const diagnostic = { ok: false, message: "LinkedIn permission check. ".repeat(55) };
+  expect(connectionCheckSchema.parse(diagnostic)).toEqual(diagnostic);
+  expect(connectionCheckSchema.safeParse({ ok: false, message: "x".repeat(4097) }).success).toBe(false);
 });
 
 it("rejects a server response that contains a secret value", () => {
