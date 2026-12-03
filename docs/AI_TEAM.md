@@ -1458,11 +1458,11 @@ plan, ad copy and replies (a request about both products carries both). Each pro
 reader and why it matters, stay inside what the catalog says (plan and module labels), never present Medicare data as confirmed referrals or call Intel's data public (the fact sheet's `dataMention`, refused in code as `public_data` on every surface),
 a tool as making anyone compliant or survey-ready, or a readiness score as a prediction, never promise savings, and quote none of its
 percentages. Each agent's checks allow the numbers a catalog states for text about its own product only; a catalog vouches for no claim.
-Prompt versions (as of December 2, 2026): `content.5`, `outreach.6`, `sales.10`, `social-plan.14`, `social-ads.9`, `social-reply.7`,
-`creative-concept.15`, `creative-variants.15`, `creative-vision.2`, `google-search.2`, `research.1`, `brief.4`, the growth writer's `growth.26`
-(`growth.26-r` for its one repair pass, `growth.26-c` for the rewrite its reader asks for and `growth.26-mN` when it writes with the
-owner-approved memo N; since the Nov 24 measurement a first cold email asks for one thing and is given the one dated reason code finds,
-`server/growth/reason-now.mjs`), the first email's reader `critic.8`, `growth-fit.3`, `sales-playbook.10` and the strategist's
+Prompt versions (as of December 3, 2026): `content.5`, `outreach.6`, `sales.10`, `social-plan.14`, `social-ads.9`, `social-reply.7`,
+`creative-concept.15`, `creative-variants.15`, `creative-vision.2`, `google-search.2`, `research.1`, `brief.4`, the growth writer's `growth.28`
+(`growth.28-r` for its one repair pass, `growth.28-c` for the rewrite its reader asks for and `growth.28-mN` when it writes with the
+owner-approved memo N; a first cold email asks for one thing and connects the supported reason to one useful planning decision,
+`server/growth/reason-now.mjs`), the first email's reader `critic.8`, `growth-fit.3`, `sales-playbook.11` and the strategist's
 `strategist.5`. Every writer's prompt also carries the fact sheet's own version (`factsVersion`, `2026-12-02.1`), which since that date
 ends with the reader's world ([GTM_FACTS.md](GTM_FACTS.md#the-readers-world)).
 

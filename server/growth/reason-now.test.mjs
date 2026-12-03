@@ -119,7 +119,7 @@ describe('the drafter and the dated reason', () => {
     const draft = await draftMessage({ opportunity: intel, work, task: {}, model, report, brief,
       releases: [release('Home Health Care - Provider Data', daysAgo(12))] });
     const input = JSON.parse(model.run.mock.calls[0][1].user);
-    expect(input.reasonNow).toEqual({ fact: "Erie County has 31 home health agencies, by CMS's count.", date: null, sourceId: 'county' });
+    expect(input.reasonNow).toEqual({ kind: 'crowded', fact: "Erie County has 31 home health agencies, by CMS's count.", date: null, sourceId: 'county' });
     expect(input.sources.find(source => source.id === 'county')?.claim).toBe(countyFact.claim);
     expect(draft).toMatchObject({ modelGenerated: true, citations: ['site'], arms: { reason: 'crowded' } });
 
@@ -144,6 +144,7 @@ describe('the drafter and the dated reason', () => {
       const input = JSON.parse(request.user);
       expect(input.sources.map(source => source.id)).toEqual(['site', 'county']);
       expect(input.citationRequirement).toEqual({ atLeastOneOf: ['site'] });
+      expect(input.reasonNow).toMatchObject({ kind: 'crowded', date: null, sourceId: 'county' });
       expect(request.system[0].text).toMatch(/"county", "release" and "payment" cannot satisfy/);
     }
     expect(JSON.parse(model.run.mock.calls[1][1].user).fix).toContain('citationRequirement.atLeastOneOf');
@@ -162,7 +163,7 @@ describe('the drafter and the dated reason', () => {
     expect(draft).toMatchObject({ modelGenerated: true, citations: ['site'] });
     expect(draft.arms.reason).toBe('release');
     const input = JSON.parse(model.run.mock.calls[0][1].user);
-    expect(input.reasonNow).toEqual({ fact: `CMS released new home health data on ${monthDay(daysAgo(12))}.`, date: daysAgo(12), sourceId: 'release' });
+    expect(input.reasonNow).toEqual({ kind: 'release', fact: `CMS released new home health data on ${monthDay(daysAgo(12))}.`, date: daysAgo(12), sourceId: 'release' });
     expect(input.sources.map(source => source.id)).toEqual(['site', 'release']);
     // The release is never the one citation an outreach email needs.
     expect(await draftMessage({ opportunity: intel, work, task: {}, model: writer(['release']), report, releases: [release('Home Health Care - Provider Data', daysAgo(12))] })).toBeNull();

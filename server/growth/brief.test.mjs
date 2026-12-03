@@ -275,7 +275,7 @@ describe('a first email written from the brief', () => {
     expect(result).toBeTruthy();
     const [, request] = model.run.mock.calls[0];
     // 2,000 tokens are the email's own room: the runtime adds the room the model reasons in.
-    expect(request).toMatchObject({ tier: 'quality', effort: 'high', maxTokens: 2000, promptVersion: 'growth.27' });
+    expect(request).toMatchObject({ tier: 'quality', effort: 'high', maxTokens: 2000, promptVersion: 'growth.28' });
     expect(request).not.toHaveProperty('timeoutMs');
     const input = JSON.parse(request.user);
     expect(input.brief).toMatchObject({ hook: brief.hook.sentence, hookSourceId: 'e2', angle: 'referral_sources' });
@@ -334,7 +334,7 @@ describe('a first email written from the brief', () => {
     const result = await draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run }, brief, critic: true });
     expect(result.subject).toBe(better.subject);
     expect(result.arms).toMatchObject({ critic: '4', rewritten: '1' });
-    const rewrite = run.mock.calls.find(([, request]) => request.promptVersion === 'growth.27-c')[1];
+    const rewrite = run.mock.calls.find(([, request]) => request.promptVersion === 'growth.28-c')[1];
     expect(JSON.parse(rewrite.user).fix).toMatch(/scored this email 2 of 5.*certify the most home health patients in Butler County/);
     // The rewrite is written exactly as the draft was, and the reader, who decides whether an email goes out unreviewed, reads on the top
     // tier with more than a glance.
@@ -357,7 +357,7 @@ describe('a first email written from the brief', () => {
           if (request.promptVersion === 'critic.8') return { outcome: 'completed', output: JSON.parse(request.user).email.subject === better.subject
             ? { specific: 4, relevant: 4, clearAsk: 5, wouldReply: 4, weakestSentence: '' } : { specific: 2, relevant: 3, clearAsk: 4, wouldReply: 2, weakestSentence: '' } };
           // The first draft takes this long at high effort.
-          if (request.promptVersion === 'growth.27') vi.setSystemTime(Date.now() + elapsed);
+          if (request.promptVersion === 'growth.28') vi.setSystemTime(Date.now() + elapsed);
           return { outcome: 'completed', output: request.promptVersion.endsWith('-c') ? better : draft };
         });
         return await draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run }, brief, critic: true });
@@ -437,7 +437,7 @@ describe('the sweep and the brief', () => {
     const brief = { angle: 'referral_sources', summary: 'A hospice in Erie.' };
     const items = ['a', 'b', 'c', 'd', 'e'].map(id => ({ ...base, id, organization_id: `g${id}` }));
     const { model, outcome } = await sweep({ brief, items });
-    expect(model.run.mock.calls.filter(([, request]) => request.promptVersion === 'growth.27')).toHaveLength(3);
+    expect(model.run.mock.calls.filter(([, request]) => request.promptVersion === 'growth.28')).toHaveLength(3);
     expect(outcome.result).toMatchObject({ drafted: 3, held: { top_model_later: 2 } });
   });
   it('records the reader\'s review beside the proposed email once the diagnostics feature is declared, and never in the message itself', async () => {
