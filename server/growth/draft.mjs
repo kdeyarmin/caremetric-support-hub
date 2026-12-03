@@ -49,13 +49,13 @@ import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mj
  * `growth.23` (workforce review, 2026-12-02): the first-person example no longer says "my agency", which the `founder_owns` check
  * refuses; the writer is given the rule its reader already held it to (no physician's name, NPI or SSVI in outreach); and the fact sheet
  * it reads ends with the reader's world (agents/content/market.mjs).
- * `growth.27` aligns the writer and repair with the existing organization-citation and sentence-length checks, after a live
- * county-led case cited only context and then failed clarity on repair. The validation and reader pass marks stay unchanged.
+ * `growth.28` gives the writer the reason's kind and connects report openings to one supported planning decision. County context
+ * is not dated news, and report features are choices rather than a mandatory list. The validation and reader pass marks stay unchanged.
  *
  * `growthPromptVersion` names this prompt in each run. The daily guardrail evaluation keeps the key the database's send claim
  * requires (`growthEvaluationVersion` in evaluation.mjs), which is independent of the prompt's wording.
  */
-export const growthPromptVersion='growth.27';
+export const growthPromptVersion='growth.28';
 const fields={subject:{type:'string'},body:{type:'string'},citations:{type:'array',items:{type:'string'}},needsHuman:{type:'boolean'}};
 export const draftSchema={type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false};
 const buildGrowthSystem = () => `You write one short business email for CareMetric about one CareMetric product: outreach to a prospect, written as CareMetric's founder, or a message to a customer from its Account Manager. A person at CareMetric reviews model-written messages, and code checks every draft against the fact sheet below.
@@ -86,7 +86,7 @@ How to write so it gets read and answered:
 - A free report is the heart of the first report-led Intel outreach step ("touchPlan" says how). When "report" is set, CareMetric made this agency's own market report from CMS and Census data (where the agency stands among the agencies located in its county, the county's largest agencies, the hospitals its residents use, the highest-ranked physicians for outreach, its CMS ratings and up to three suggested moves), and its link is the one in "links" whose label starts "Free market report for". Otherwise the email offers Intel's free county report, the page in "links" labelled "Free county report from CareMetric Intel": the reader chooses a state and county and gets a report on that county by email, built from Medicare and Census data, with the hospitals its residents use and the providers of every kind located there. Call that one a county report, never the agency's own report, and never ask the reader for the agency's name or any identifier. In a later touch you may point to the report again, as "touchPlan" says. Never state or hint at a figure, rank or rating from either report; the reader opens it to see them. Call it a market report or a county report, never an assessment or audit of their performance.
 - Short paragraphs of one to three sentences with a blank line between them, so it reads well on a phone.
 - One idea and one next step per message. Ask for one thing: a question the reader would answer by reply is an ask too, so a first email (touch 1) asks no question unless "touchPlan" makes a reply its next step. A later touch has at most one question, unless "touchPlan" allows more (a second email may carry the report link and the trial link). Respect the length in "style".
-- When "reasonNow" is set, it is the one dated reason this email goes now, chosen by code from the organization's own record, its brief or a new Medicare release: use it once, in plain words, as "touchPlan" says, citing its "sourceId" when that is one of "sources". Never invent another reason, news, a deadline or urgency, and never write a data file's year or quarter.
+- When "reasonNow" is set, code chose its fact from the organization's record, its brief, supported county context or a new Medicare release. Use it once and connect it to one useful next decision, as "touchPlan" says, citing its "sourceId" when that is one of "sources". Its "kind" of "crowded" is county context, not a recent event or proof that competition has increased. Never invent another reason, news, a deadline or urgency, and never write a data file's year or quarter.
 - Subject: three to seven words about their work or the problem, in sentence case, under 60 characters; specific and plain, never clickbait, "Re:" or "Fwd:". In a first outreach touch, leave the product name out of the subject. The subject of a first email built around a report names the organization or its county and the report, or asks the question the report answers (who leads the county, which hospitals its residents use); it may run past seven words while it stays under 60 characters. In an email to a CareMetric Intel agency the subject is also the headline at the top of the email, so it must read well as one.
 - Outreach follows "touchPlan" for its touch number; later steps advance the plan without assuming earlier contact. A customer message follows "play".
 - When "lead" is set, the reader asked for something on the website (what and when are in it): they know CareMetric, so thank them for it and follow up on it instead of introducing yourself as a stranger.
@@ -595,7 +595,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
     goal:o.goal, memory:o.memory, work:{action:work.action,success:work.success}, sources,
     ...(outreach&&o.product==='caremetric-intel'&&recipientRole!==undefined?{recipientRole:safeRecipientRole(recipientRole)}:{}),
     ...(outreach&&o.product==='caremetric-intel'&&Number(o.touches??0)>0&&safePreviousOutreach(previousOutreach)?{previousOutreach:safePreviousOutreach(previousOutreach)}:{}),
-    ...(reason?{reasonNow:{fact:reason.fact,date:reason.date,sourceId:reason.sourceId}}:{}),
+    ...(reason?{reasonNow:{kind:reason.kind,fact:reason.fact,date:reason.date,sourceId:reason.sourceId}}:{}),
   };
   // Structured business context only; free-form customer conversation is not included here.
   if (screenIdentifiers(JSON.stringify({...input,sources:[],links:[],nextStep:null})).flagged || sources.some(s=>screenIdentifiers(`${s.claim} ${s.source_url}`).flagged)) return null;
