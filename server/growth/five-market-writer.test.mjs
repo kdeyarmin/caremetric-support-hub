@@ -1,6 +1,7 @@
 import {describe,it,expect,vi} from 'vitest';
 import {draftMessage,draftProblem} from './draft.mjs';
 import {readCampaign} from './campaign.mjs';
+import {untaggedUrl} from '../agents/links.mjs';
 import {countyReportAngles} from './playbook.mjs';
 import {boundIntelSources,currentIntelBrief,intelCountySource,mismatchedIntelCopy} from './intel-outreach-context.mjs';
 const url='https://www.caremetricintel.com/county-report', wrongReport={url:'https://www.caremetricintel.com/report/other.report'};
@@ -30,7 +31,10 @@ describe('five-market legacy Intel writer',()=>{
    expect(draft.body).toContain(needle);
    expect(draft.body).not.toContain(wrongReport.url);
    expect(draft.body).not.toMatch(/Medicare-certified|Medicare share|CMS quality|physicians who certify|4\.5 stars/);
-   expect(readCampaign(draft.body)).toMatchObject({setting,version:4,ownReport:false,reportUrl:url});
+   const rendered=readCampaign(draft.body);
+   expect(rendered).toMatchObject({setting,version:4,ownReport:false});
+   expect(untaggedUrl(rendered.reportUrl)).toBe(url);
+   expect(new URL(rendered.reportUrl).searchParams.get('utm_campaign')).toBe('growth-intel-touch1');
    const fallback=await draftMessage({opportunity:o,work,task:{},report:wrongReport,brief:oldBrief});
    expect(fallback.body).toContain(needle);
    expect(fallback.body).not.toContain(wrongReport.url);

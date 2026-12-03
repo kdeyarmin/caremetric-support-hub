@@ -54,7 +54,7 @@ describe('the Hub\'s own check never counts as an open', () => {
     const fetchImpl = vi.fn(async () => new Response('%PDF', { status: 200, headers: { 'content-type': 'application/pdf' } }));
     const links = reportLinks({ key, fetchImpl, now: () => 1794225600_000 });
     const o = { id: '0b6a3a50-1111-4c2b-9d0e-0123456789ab', product: 'caremetric-intel', name: 'Valley Home Health',
-      evidence: [{ claim: 'Listed in the CMS Provider of Services file (2026Q3): Valley Home Health (CCN 397001) is a Medicare-certified home health agency in Erie, PA.' }] };
+      evidence: [{ claim: 'CMS Provider of Services file, 2026Q3: Valley Home Health (CCN 397001) is a Medicare-certified home health agency in Erie, PA.' }] };
     const link = await links.checkedLinkFor(o);
     const claimsOf = url => JSON.parse(Buffer.from(url.split('/report/')[1].split('.')[0], 'base64url').toString());
     expect(claimsOf(fetchImpl.mock.calls[0][0])).not.toHaveProperty('r');

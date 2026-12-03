@@ -570,7 +570,8 @@ it('gives the reader the whole email, and tells it which part the writer wrote',
  expect(nursingRead.email.body).toContain('What CareMetric Intel does for your nursing home, every day');
  // critic.8: the reader runs the kind of organization the email went to, so a nursing home's email is not read as a home health owner would.
  expect(nursingRead.agency.setting).toBe('nursing home');
- expect(criticSystem).toMatch(/Read as the person who runs your kind of organization: "agency\.setting", when set, says what it is/);
+ expect(criticSystem).toMatch(/Read as the person who runs your kind of organization: "agency\.setting" distinguishes home health, hospice, skilled nursing, personal care homes, assisted living and general healthcare/);
+ expect(criticSystem).toContain("For unknown or mixed settings assume no specialized metrics or entitlement.");
  expect(criticSystem).not.toMatch(/^You are the owner or director of business development of a home health agency or hospice/);
  expect(nursingRead.email.body).not.toMatch(/market report|home health agenc|hospices? in your/);
  expect(nursingRead.email.body).toContain('Every nursing home in your territory, ranked by Medicare share');
