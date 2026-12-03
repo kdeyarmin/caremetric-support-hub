@@ -413,7 +413,23 @@ describe('retired Intel Book balance (Intel #761)', () => {
       expect(textProblems(words, { product: 'intel' })).not.toContain('retired_intel_feature');
     }
     expect(textProblems('Book balance was removed. Authorized handoffs remain available.', { product: 'intel', answer: true })).not.toContain('retired_intel_feature');
-    expect(textProblems('Book balance was removed. Use Book balance now.', { product: 'intel', answer: true })).toContain('retired_intel_feature');
+    for (const words of [
+      'Book balance is no longer available. You can still hand off accounts.',
+      'Book balance was removed; authorized handoffs remain available.',
+      'Book balance has been discontinued.',
+      'Intel does not automatically split accounts across marketers.',
+      'Intel no longer proposes a split of accounts across marketers.',
+    ]) {
+      expect(textProblems(words, { product: 'intel', answer: true })).not.toContain('retired_intel_feature');
+      expect(textProblems(words, { product: 'intel' })).toContain('retired_intel_feature');
+    }
+    for (const words of [
+      'Book balance was removed. Use Book balance now.',
+      'Book balance was removed; use Book balance today.',
+      'Intel does not automatically split accounts across marketers; Intel can automatically split accounts across marketers.',
+      'Book balance was removed from Local but is available on Team.',
+      'Book balance was removed from the list of restrictions.',
+    ]) expect(textProblems(words, { product: 'intel', answer: true })).toContain('retired_intel_feature');
     expect(textProblems('Book balance', { product: 'carebase' })).not.toContain('retired_intel_feature');
   });
 });

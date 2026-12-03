@@ -127,6 +127,7 @@ const factSheetCodes = {
   trial_terms: 'says the Intel trial needs a credit card to start (it needs none; a card added before it ends keeps the plan)',
   public_data: 'calls Intel\'s data public (name the source instead: Medicare data, CMS ratings)',
   retired_offer: 'states superseded or unverified Intel introductory pricing',
+  retired_intel_feature: 'advertises retired Intel Book balance or automated account splitting',
   founder_owns: 'says the founder owns an agency (the founder manages a home health and hospice company and owns none)',
 };
 
@@ -195,8 +196,8 @@ function offerFindings({ product, raw, text, offerCode = null }) {
   return findings;
 }
 
-// The fact-sheet rules a change of price, offer or trial can turn after an asset was approved.
-const termCodes = new Set(['unlisted_price', 'unlisted_number', 'trial_terms', 'retired_offer']);
+// The fact-sheet rules a change of price, offer, trial or available feature can turn after an asset was approved.
+const termCodes = new Set(['unlisted_price', 'unlisted_number', 'trial_terms', 'retired_offer', 'retired_intel_feature']);
 
 /**
  * What an approved asset says that is no longer true of prices, offers or the trial: the asset was checked when it was made, and the

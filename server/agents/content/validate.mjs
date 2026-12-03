@@ -301,8 +301,11 @@ const retiredIntelAgencyReport = /\bfree\s+agency(?:[-\s]+specific)?\s+market\s+
 
 // Intel #761 retired the feature; keep truthful support answers about its removal possible.
 const retiredIntelBookBalance = /\bbook[\s-]+balanc(?:e|ing)\b|\b(?:automatically\s+split|propose(?:s|d)?\s+(?:a\s+)?split\s+of)\s+accounts\s+(?:across|among|between)\s+(?:the\s+)?marketers\b/i;
+// Exempt only the retired phrase within an explicit negative clause, not the whole
+// answer: a later affirmative mention (including after a semicolon) still fails.
+const retiredIntelNegative = /\bbook[\s-]+balanc(?:e|ing)\s+(?:(?:was|has been|is)\s+(?:removed|retired|discontinued|unavailable|no longer (?:available|supported|offered))|(?:is not|isn't)\s+(?:available|supported|offered))(?=\s*(?:[.,;:!?—–]|\b(?:anymore|any longer)\b|$))|\b(?:does not|doesn't|no longer|cannot|can't|will not|won't)\s+(?:automatically\s+split(?:s)?|propose(?:s)?\s+(?:a\s+)?split\s+of)\s+accounts\s+(?:across|among|between)\s+(?:the\s+)?marketers(?=\s*(?:[.,;:!?—–]|$))/gi;
 const retiredIntelFeatureClaim = (text, answer) => retiredIntelBookBalance.test(answer
-  ? text.replace(/\bBook balance (?:was|has been) (?:removed|retired)\.(?=\s|$)/gi, '')
+  ? text.replace(retiredIntelNegative, '')
   : text);
 
 // Intel's fixed introductory offer is checked against the verified catalog in facts.mjs.

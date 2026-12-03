@@ -234,6 +234,15 @@ describe('approved creative against today\'s terms (outdatedTerms)', () => {
     expect(messages(approved({ primaryText: 'Intel Starter is $299 per month.' }))).toContain('It states a price that is not this product\'s listed price.');
   });
 
+  it('blocks previously approved Intel assets advertising retired Book balance in any overlay or copy', () => {
+    const retired = approved({ overlay: { beats: ['Book balance for every marketer'] } });
+    expect(termsHold(retired)).toBe(false);
+    expect(messages(retired)).toContain('It advertises retired Intel Book balance or automated account splitting.');
+    expect(termsHold(approved({ overlay: { kicker: 'Automatically split accounts across marketers.' } }))).toBe(false);
+    expect(termsHold(approved({ primaryText: 'Multi-state includes Book balance.' }))).toBe(false);
+    expect(termsHold(approved({ overlay: { beats: ['Discover new providers in your territory.'] } }))).toBe(true);
+  });
+
   it('reads the text on the image, but not a county snapshot\'s code-printed figure', () => {
     const snapshot = approved({ layout: 'stat', altText: '41% of residents used home health in 2023', overlay: { stat: '41%', statLabel: 'of residents', statSource: 'CMS, 2023' } });
     expect(termsHold(snapshot)).toBe(true);
