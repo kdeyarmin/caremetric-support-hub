@@ -113,9 +113,9 @@ describe('triaging one message', () => {
   });
 
   it('skips what it should not triage, and says why, with no alert and no run', async () => {
-    const skipped = async (snapshot, expected, task) => {
+    const skipped = async (snapshot, expected, task, diagnostics = {}) => {
       const harness = fixture({ snapshot });
-      expect(await harness.run(task)).toEqual({ result: { outcome: 'skipped', reason: expected, reference: snapshot?.reference ?? null } });
+      expect(await harness.run(task)).toEqual({ result: { outcome: 'skipped', reason: expected, reference: snapshot?.reference ?? null, ...diagnostics } });
       expect(harness.sent).toEqual([]);
       expect(harness.store.startRun).not.toHaveBeenCalled();
     };
@@ -125,8 +125,8 @@ describe('triaging one message', () => {
     await skipped(snapshotOf('Hello', { answered: true }), 'answered');
     await skipped(snapshotOf('Hello', { channel: 'sms' }), 'channel_off');
     await skipped(snapshotOf('Hello', { messages: [] }), 'no_message');
-    await skipped(snapshotOf('[Empty text message]'), 'auto_reply');
-    await skipped(snapshotOf('Automatic reply: I am out of the office until Monday.'), 'auto_reply');
+    await skipped(snapshotOf('[Empty text message]'), 'auto_reply', undefined, { category: 'auto_reply', rules: ['empty'] });
+    await skipped(snapshotOf('Automatic reply: I am out of the office until Monday.'), 'auto_reply', undefined, { category: 'auto_reply', rules: ['auto_reply'] });
     await skipped(snapshotOf('Hello', { channel: 'sms' }), 'channel_off', taskOf({ agent: { config: { channels: ['email'] } } }));
   });
 
