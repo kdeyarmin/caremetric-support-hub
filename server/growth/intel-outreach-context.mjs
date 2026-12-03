@@ -37,7 +37,11 @@ export function mismatchedIntelCopy(text,setting){
   if(!isResidentialOrGeneral(setting))return false;
   const words=String(text??'');
   if(/\b(?:your|this|our)\s+(?:own\s+)?(?:home health agenc(?:y|ies)|hospice(?: agency)?|nursing homes?|skilled nursing facilit(?:y|ies)|Medicare-certified agenc(?:y|ies))\b/i.test(words))return true;
-  if(/\b(?:Medicare[- ]certif(?:ied|ication)|Medicare (?:market )?share|CMS (?:star|quality|rating|payment)|(?:physicians?|clinicians?) (?:who|that) certif(?:y|ied)|home health physician certifications?)\b/i.test(words))return true;
+  // A narrow, affirmative description of potential partner providers is not a claim about
+  // the recipient. Remove only the certification adjective in a bounded research phrase;
+  // leave other claims (including recipient certification or market share) for the guard.
+  const partnerQualified=words.replace(/\b((?:research|find|identify|locate|look up|explore|review|map|search for)\s+(?:(?:nearby|local|potential|area)\s+){0,2})Medicare[- ]certified(?=\s+(?:home health agencies|hospices|hospice agencies|skilled nursing facilities|nursing homes|providers|facilities)(?:\s+in\s+(?:your|the)\s+(?:county|area|territory|community))?\s+as\s+(?:potential\s+)?(?:community|referral|outreach|professional)\s+partners\b)/gi,'$1');
+  if(/\b(?:Medicare[- ]certif(?:ied|ication)|Medicare (?:market )?share|CMS (?:star|quality|rating|payment)|(?:physicians?|clinicians?) (?:who|that) certif(?:y|ied)|home health physician certifications?)\b/i.test(partnerQualified))return true;
   if(setting!=='personal_care'&&/\b(?:your|this)\s+personal care (?:homes?|facilit(?:y|ies)|residences?)\b/i.test(words))return true;
   if(setting!=='assisted_living'&&/\b(?:your|this)\s+assisted living (?:homes?|facilit(?:y|ies)|residences?|communit(?:y|ies))\b/i.test(words))return true;
   return /\b(?:your|this)\s+adult family (?:care )?homes?\b/i.test(words);

@@ -157,7 +157,7 @@ describe('agency report links', () => {
     expect(input.links.map(item => item.url)).toContain(link.url);
     // Without the link it was given, the same body fails the link check; another agency's report never passes.
     expect(await draftMessage({ opportunity, work, task: {}, model })).toBeNull();
-    const other = reportLinks({ key }).linkFor({ id: 'o2', product: 'caremetric-intel', evidence: [roster('397555')] });
+    const other = reportLinks({ key }).linkFor({ id: 'o2', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [roster('397555')] });
     expect(draftProblem({ subject: 'Your county', body: `See it:\n${other.url}`, citations: ['roster-1'], needsHuman: false },
       { product: 'caremetric-intel', sources: opportunity.evidence, outreach: true, extraLinks: [link.url] })).toBe('link');
     // With no model, the first touch's template offers the report.
@@ -283,7 +283,7 @@ describe('the report-led first email (owner direction 2026-11-15)', () => {
 
 it('renders signed report links in actual outgoing HTML without widening the draft allowlist', async () => {
   const reports = reportLinks({ key });
-  const link = reports.linkFor({ id: 'o1', product: 'caremetric-intel', evidence: [roster()] });
+  const link = reports.linkFor({ id: 'o1', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [roster()] });
   const render = (url, product = 'caremetric-intel', verifier = reports) => growthEmail({ product, subject: 'Report', body: `Your report:\n${url}`, reports: verifier,
     postalAddress: '', unsubscribeUrl: 'https://hub.example/u/test' }).html;
   expect(render(link.url)).toContain(`href="${link.url}"`);

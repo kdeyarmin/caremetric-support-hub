@@ -52,6 +52,10 @@ describe('five-market legacy Intel writer',()=>{
   expect(check('Compare Medicare market share for your organization.')).toBe('care_setting');
   expect(check('Your assisted living facility can research providers.')).toBe('care_setting');
   expect(mismatchedIntelCopy('Research nearby home health agencies as potential community partners.','personal_care')).toBe(false);
+  expect(mismatchedIntelCopy('Research nearby Medicare-certified home health agencies as potential community partners.','personal_care')).toBe(false);
+  expect(mismatchedIntelCopy('Identify Medicare-certified hospices in your county as potential referral partners.','assisted_living')).toBe(false);
+  expect(mismatchedIntelCopy('Your facility is Medicare-certified. Research nearby Medicare-certified home health agencies as potential community partners.','personal_care')).toBe(true);
+  expect(mismatchedIntelCopy('Research nearby Medicare-certified home health agencies as potential community partners and compare Medicare market share for your organization.','personal_care')).toBe(true);
   expect(mismatchedIntelCopy('Your personal care home can research community partners.','personal_care')).toBe(false);
  });
  it('withholds mismatched data and revalidates residential brief text',()=>{
