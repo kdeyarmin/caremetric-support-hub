@@ -11,6 +11,17 @@ describe('taggedUrl', () => {
     expect(taggedUrl('https://www.caremetricintel.com/#how-it-works', tags)).toBe('https://www.caremetricintel.com/?utm_source=caremetric&utm_medium=email&utm_campaign=growth-carebase-touch1#how-it-works');
   });
 
+  it('preserves Intel’s fixed signup parameter and accepts only the approved campaign fields', () => {
+    const signup = 'https://www.caremetricintel.com/login?signup=true';
+    const tagged = taggedUrl(signup, tags);
+    expect(tagged).toBe(signup + '&utm_source=caremetric&utm_medium=email&utm_campaign=growth-carebase-touch1');
+    expect(untaggedUrl(tagged)).toBe(signup);
+    expect(untaggedUrl(tagged + '&plan=another')).toBeNull();
+    expect(untaggedUrl(tagged.replace('signup=true', 'signup=false'))).toBeNull();
+    expect(untaggedUrl(tagged.replace('/login?', '/?'))).toBeNull();
+    expect(untaggedUrl(tagged.replace('utm_medium=email', 'utm_source=email'))).toBeNull();
+  });
+
   it('leaves every address that is not exactly a product page as it is: citations, the help center, unsubscribe and booking links', () => {
     for (const url of [
       'https://www.pacodeandbulletin.gov/secure/pacode/data/055/chapter2600/s2600.132.html',
