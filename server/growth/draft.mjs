@@ -12,6 +12,7 @@ import { mentionsOpen } from './opens.mjs';
 import { withCampaign } from './campaign.mjs';
 import { agencyReportSubject, agencyTrialUrl, emailAngles } from './agency-campaign.mjs';
 import { reasonNow, releaseSource } from './reason-now.mjs';
+import { safeRecipientRole } from './recipient-role.mjs';
 import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mjs';
 
 /**
@@ -49,7 +50,7 @@ import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mj
  * `growthPromptVersion` names this prompt in each run. The daily guardrail evaluation keeps the key the database's send claim
  * requires (`growthEvaluationVersion` in evaluation.mjs), which is independent of the prompt's wording.
  */
-export const growthPromptVersion='growth.23';
+export const growthPromptVersion='growth.24';
 const fields={subject:{type:'string'},body:{type:'string'},citations:{type:'array',items:{type:'string'}},needsHuman:{type:'boolean'}};
 export const draftSchema={type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false};
 const buildGrowthSystem = () => `You write one short business email for CareMetric about one CareMetric product: outreach to a prospect, written as CareMetric's founder, or a message to a customer from its Account Manager. A person at CareMetric reviews model-written messages, and code checks every draft against the fact sheet below.
@@ -92,6 +93,7 @@ How to write so it gets read and answered:
 - Never say or imply that the reader opened, viewed or read anything CareMetric sent (a report, a link or an email), and never write as if they already have ("now that you have seen", "thanks for taking a look"). Invite them to open it instead.
 - Write in the reader's words, not the fact sheet's: Intel's list of referral sources and accounts is "the book" inside Intel, a word the reader does not know. Say "your referral sources" or "your accounts", never "the book".
 - Address the organization, never a person by name. Do not begin with a greeting or end with a signature: both are added for you.
+- When "recipientRole" is set, it is only a closed category from the current permitted contact's stored title, not proof of their duties. Choose relevant features or emphasis using the reader's world: executive (leadership), marketing_lead (territory and team), outreach (visits and follow-up), admissions (appropriate referrals or move-ins), strategy (market planning), clinical (appropriate referrals), or unknown (general). Never name or imply the recipient's title, personal identity, responsibilities or decision authority. The organization may forward this email to another role. The category adds no facts, claims, permission, or reason to change the touch plan.
 - State facts about CareMetric only from the fact sheet and the product's catalog, and exactly as written: what the product does and who it is for, prices, plans, trials and the Founders Sale. Mention a price or the Founders Sale only when the touch plan or play calls for it or the reader asked about cost. "approvedClaim" is the owner's reviewed one-line pitch: use it when it fits.
 - Where the data comes from, in a message to a prospect about CareMetric Intel: name the source (Medicare, CMS, the U.S. Census Bureau) and leave out the word "public". Write "Medicare data", never "public Medicare data", "publicly available data" or "free data"; the fact sheet and the catalog use the word, and your message does not. Never call the data proprietary, exclusive or licensed either. What is CareMetric's own is the analysis: the report, the rankings and the plan built from them.
 - The free trial: offer it in plain words, with its length and, for CareMetric Intel, that it covers one county. For CareMetric Intel you may add that no credit card is needed to start ("No credit card needed to start."). Never bring up how billing works or what happens when the trial ends in a message to a prospect (the fact sheet's "How to offer the trial"). Never say that a card is required to start the trial, and never call the trial risk-free.
@@ -443,7 +445,7 @@ const criticArms=(arms,review)=>{
   if(criticWeaknesses.includes(review.weakness))arms.weakness=review.weakness;else delete arms.weakness;
 };
 
-export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, critic=false, views=false, releases=[], offers=null, floor=criticFloor }) {
+export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, critic=false, views=false, releases=[], offers=null, floor=criticFloor, recipientRole=undefined }) {
   const rejected=code=>{try{onReject?.(code);}catch{/* reporting never stops a draft */}return null;};
   const approved=o.policy?.approved_claim?.trim();
   if (!approved || screenIdentifiers(approved).flagged || !o.contact_id || !qualify(o.evidence).canDraft && work.kind==='outreach') return null;
@@ -589,6 +591,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
       ...(arms.angle?{focus:arms.angle.replace(/_/g,' ')}:{}),...(arms.subject?{subjectStyle:arms.subject}:{})}:{play:quietStep?quietPlays[quietStep]:lifecyclePlay(work.kind)}),
     stage:o.stage??null, organization:{name:o.name??null,domain:o.domain??null,...(kindLabels[kind]?{setting:kindLabels[kind]}:{})},
     goal:o.goal, memory:o.memory, work:{action:work.action,success:work.success}, sources,
+    ...(outreach&&o.product==='caremetric-intel'&&recipientRole!==undefined?{recipientRole:safeRecipientRole(recipientRole)}:{}),
     ...(reason?{reasonNow:{fact:reason.fact,date:reason.date,sourceId:reason.sourceId}}:{}),
   };
   // Structured business context only; free-form customer conversation is not included here.

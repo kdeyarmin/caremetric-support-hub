@@ -472,14 +472,14 @@ it('drafts outreach with the active memo while the owner\'s setting is on, readi
  const on=await sweep(true);
  expect(on.store.learningActive).toHaveBeenCalledTimes(1);
  expect(on.store.learningActive).toHaveBeenCalledWith('caremetric-intel');
- expect(on.model.run.mock.calls[0][1].promptVersion).toBe('growth.23-m5');
+ expect(on.model.run.mock.calls[0][1].promptVersion).toBe('growth.24-m5');
  expect(on.store.draft).toHaveBeenCalledWith('opp','work',expect.objectContaining({memoVersion:5}));
  // The report-only form needs no switch: the sweep hands the writer none, and the email records its form.
  expect(on.store.draft.mock.calls[0][2].arms).toMatchObject({form:'short',length:'report'});
  expect(JSON.parse(on.model.run.mock.calls[0][1].user).style).toBe('Write two or three sentences, never more than 120 words.');
  const off=await sweep(false);
  expect(off.store.learningActive).not.toHaveBeenCalled();
- expect(off.model.run.mock.calls[0][1].promptVersion).toBe('growth.23');
+ expect(off.model.run.mock.calls[0][1].promptVersion).toBe('growth.24');
  expect(off.store.draft.mock.calls[0][2].memoVersion).toBeUndefined();
 });
 
@@ -814,4 +814,21 @@ it('signs a quiet follow-up to a prospect as the founder, like the rest of the p
  const mail={configured:true,send:vi.fn(async()=>({delivery:'sent',id:'provider'}))};
  await growthExecutors({growth:{store,configured:()=>true,unsubscribeToken:()=>'a'.repeat(64)},mail,publicOrigin:'https://hub.example.org',postalAddress:'CareMetric, 1 Main St, Altoona, PA'})['growth.message']({id:'a',input:{messageId:'m'}});
  expect(mail.send.mock.calls[0][0].text).toContain('Dr. Kevin C. Deyarmin');
+});
+
+
+it('reads only the exact current Intel recipient category behind its database capability and never forwards raw role text',async()=>{
+ const o={...base,product:'caremetric-intel',name:'Synthetic Hospice',version:4,contact_id:'contact',contact_version:7,eligibility:'permitted',policy:{version:9,approved_claim:'Intel shows referral sources.'},evidence:[{id:'source',source_url:'https://example.org',claim:'A hospice.',observed_at:new Date().toISOString()}]};
+ for(const [enabled,role,expected,sending] of [[true,'admissions','admissions',true],[true,'Administrator https://example.test/private-token','unknown',true],[false,'executive',undefined,true],[true,'executive',undefined,false]]){
+  const store={snapshot:vi.fn(async()=>({total:1,items:[o]})),plan:vi.fn(async()=> 'work'),draft:vi.fn(async()=>({id:'message',status:'draft'})),propose:vi.fn(),recipientRole:vi.fn(async()=>role)};
+  const model={configured:true,run:vi.fn(async()=>({outcome:'completed',output:{subject:'A free report on your county',citations:['source'],needsHuman:false,body:'A free report on your county, built from Medicare and Census data, is one step away. Choose the state and county and it is emailed to you as a PDF:\nhttps://www.caremetricintel.com/county-report\n\nIt shows the hospitals your county’s residents use most.'}}))};
+  const growth={store,enabled:sending,signingReady:true,hash:x=>x,unsubscribeToken:()=> 'token'};
+  await growthHandlers({growth,model,features:enabled?new Set(['platform.agents.growth-recipient-role.v1']):new Set()})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'});
+  if(enabled&&sending)expect(store.recipientRole).toHaveBeenCalledWith('opp','contact',4,7);else expect(store.recipientRole).not.toHaveBeenCalled();
+  if(!sending){expect(model.run).not.toHaveBeenCalled();continue;}
+  const request=model.run.mock.calls[0][1];
+  expect(JSON.parse(request.user).recipientRole).toBe(expected);
+  expect(request.user).not.toContain('private-token');
+  expect(request.system[0].text).toContain('Address the organization, never a person by name.');
+ }
 });
