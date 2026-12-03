@@ -109,6 +109,28 @@ describe('the drafter and the dated reason', () => {
   const body = `I put together a free market report for Valley Home Health from Medicare data.\n${report.url}\n\nCMS released new home health data on ${monthDay(daysAgo(12))}, and the report is a quick way to see the county now.`;
   const writer = (citations = ['site', 'release']) => ({ configured: true, run: vi.fn(async () => ({ outcome: 'completed', output: { subject: 'Your Valley Home Health market report', body, citations, needsHuman: false } })) });
 
+  it('uses a matching county fact from the brief before falling back to release news', async () => {
+    const countyFact = { key: 'home_health_agencies_in_county', claim: '31 home health agencies located in Erie County (CMS Post-Acute Care Utilization, 2024).', source: 'CMS' };
+    const brief = { setting: 'home_health', briefVersion: 1, countyFact, triggers: [], pains: [] };
+    const model = { configured: true, run: vi.fn(async () => ({ outcome: 'completed', output: {
+      subject: 'Your Valley Home Health market report', body: `Erie County has 31 home health agencies, by CMS's count.\n\nI put together a market report for Valley Home Health to help plan local outreach.\n${report.url}`,
+      citations: ['site', 'county'], needsHuman: false,
+    } })) };
+    const draft = await draftMessage({ opportunity: intel, work, task: {}, model, report, brief,
+      releases: [release('Home Health Care - Provider Data', daysAgo(12))] });
+    const input = JSON.parse(model.run.mock.calls[0][1].user);
+    expect(input.reasonNow).toEqual({ fact: "Erie County has 31 home health agencies, by CMS's count.", date: null, sourceId: 'county' });
+    expect(input.sources.find(source => source.id === 'county')?.claim).toBe(countyFact.claim);
+    expect(draft).toMatchObject({ modelGenerated: true, citations: ['site'], arms: { reason: 'crowded' } });
+
+    // A brief for another setting must not supply a county reason or a citeable county source.
+    const mismatched = writer(['site']);
+    await draftMessage({ opportunity: intel, work, task: {}, model: mismatched, report, brief: { ...brief, setting: 'hospice' } });
+    const withoutCounty = JSON.parse(mismatched.run.mock.calls[0][1].user);
+    expect(withoutCounty.reasonNow).toBeUndefined();
+    expect(withoutCounty.sources.some(source => source.id === 'county')).toBe(false);
+  });
+
   it('gives the writer the reason, lets it state a release, never stores the release as a citation, and records the kind', async () => {
     const model = writer();
     const draft = await draftMessage({ opportunity: intel, work, task: {}, model, report, releases: [release('Home Health Care - Provider Data', daysAgo(12))] });
