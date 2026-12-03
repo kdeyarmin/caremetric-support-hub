@@ -42,9 +42,9 @@ const synthesisTimeoutMs = 180_000;
 
 /** What each lead angle means, as the brief writer reads it. */
 export const angleMeanings = Object.freeze({
-  referral_sources: 'research relevant referral sources for the confirmed care setting, using the catalog's setting-specific capabilities',
+  referral_sources: 'research relevant referral sources for the confirmed care setting, using the catalog\'s setting-specific capabilities',
   territory: 'plan the territory: which counties, sources and visit cadence a small team should cover',
-  competitors: 'research comparable operators using the setting's own sources; state licensing and bed supply are not CMS ratings or Medicare share',
+  competitors: 'research comparable operators using the setting\'s own sources; state licensing and bed supply are not CMS ratings or Medicare share',
   visit_prep: 'walk into every visit prepared, with the account\'s history and talking points',
   hospital_outcomes: 'where the catalog supports it for this care setting, bring hospitals an outcomes packet; do not transfer Medicare measures to residential care',
   slipping_sources: 'catch a referral source that is slipping before it is lost',
