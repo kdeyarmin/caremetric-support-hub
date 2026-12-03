@@ -1,7 +1,7 @@
 import { emailStatesStanding } from './standing.mjs';
 import { createHash } from 'node:crypto';
 import { playbooks, qualify } from './policy.mjs';
-import { experimentAngles, inboundAngle, intelSetting, kindLabels, lifecyclePlay, linkablePages, nursingHomeAngles, prospectKind, quietPlays, offersMeeting, playbookFor, playbookText, reaskAngle, reportCloseAngle, reportTouchAngle, reviewFollowupAngle, reviewTouchAngle, sequencePlan, shortFormLimits, touchAngle, unviewedTouchAngle, viewedTouchAngle } from './playbook.mjs';
+import { experimentAngles, inboundAngle, intelSetting, kindLabels, lifecyclePlay, linkablePages, nursingHomeAngles, prospectKind, quietPlays, offersMeeting, playbookFor, playbookText, reaskAngle, intelReaskAngle, reportCloseAngle, reportTouchAngle, reviewFollowupAngle, reviewTouchAngle, sequencePlan, shortFormLimits, touchAngle, unviewedTouchAngle, viewedTouchAngle } from './playbook.mjs';
 import { screenIdentifiers } from '../agents/concierge/screen.mjs';
 import { factSheetText, onFactsChange, products as factProducts } from '../agents/content/facts.mjs';
 import { catalogBlocks, catalogGuidance, catalogNumbers } from '../agents/content/features.mjs';
@@ -13,6 +13,7 @@ import { withCampaign } from './campaign.mjs';
 import { agencyReportSubject, agencyTrialUrl, emailAngles } from './agency-campaign.mjs';
 import { reasonNow, releaseSource } from './reason-now.mjs';
 import { safeRecipientRole } from './recipient-role.mjs';
+import { safePreviousOutreach } from './outreach-continuity.mjs';
 import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mjs';
 
 /**
@@ -50,7 +51,7 @@ import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mj
  * `growthPromptVersion` names this prompt in each run. The daily guardrail evaluation keeps the key the database's send claim
  * requires (`growthEvaluationVersion` in evaluation.mjs), which is independent of the prompt's wording.
  */
-export const growthPromptVersion='growth.24';
+export const growthPromptVersion='growth.25';
 const fields={subject:{type:'string'},body:{type:'string'},citations:{type:'array',items:{type:'string'}},needsHuman:{type:'boolean'}};
 export const draftSchema={type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false};
 const buildGrowthSystem = () => `You write one short business email for CareMetric about one CareMetric product: outreach to a prospect, written as CareMetric's founder, or a message to a customer from its Account Manager. A person at CareMetric reviews model-written messages, and code checks every draft against the fact sheet below.
@@ -83,9 +84,9 @@ How to write so it gets read and answered:
 - One idea and one next step per message. Ask for one thing: a question the reader would answer by reply is an ask too, so a first email (touch 1) asks no question unless "touchPlan" makes a reply its next step. A later touch has at most one question, unless "touchPlan" allows more (a second email may carry the report link and the trial link). Respect the length in "style".
 - When "reasonNow" is set, it is the one dated reason this email goes now, chosen by code from the organization's own record, its brief or a new Medicare release: use it once, in plain words, as "touchPlan" says, citing its "sourceId" when that is one of "sources". Never invent another reason, news, a deadline or urgency, and never write a data file's year or quarter.
 - Subject: three to seven words about their work or the problem, in sentence case, under 60 characters; specific and plain, never clickbait, "Re:" or "Fwd:". In a first outreach touch, leave the product name out of the subject. The subject of a first email built around a report names the organization or its county and the report, or asks the question the report answers (who leads the county, which hospitals its residents use); it may run past seven words while it stays under 60 characters. In an email to a CareMetric Intel agency the subject is also the headline at the top of the email, so it must read well as one.
-- Outreach follows "touchPlan" for its touch number, so a later touch never repeats an earlier one. A customer message follows "play".
+- Outreach follows "touchPlan" for its touch number; later steps advance the plan without assuming earlier contact. A customer message follows "play".
 - When "lead" is set, the reader asked for something on the website (what and when are in it): they know CareMetric, so thank them for it and follow up on it instead of introducing yourself as a stranger.
-- When "reask" is set, this is a single brief check-in months after the last message: follow "touchPlan" exactly.
+- When "reask" is set, follow "touchPlan" for one brief check-in; for Intel, the waiting period is organization-level, not proof of a previous message to this recipient.
 - When "focus" is set, lead with that part of the product (from the fact sheet's "Everything it does"). When "subjectStyle" is "question", the subject is a short question; when "plain", a short statement.
 - When "brief" is set, it is CareMetric's own research about this organization: write from it. Open with its "hook" (and cite "hookSourceId") unless one of its "triggers" is fresher and cited in "sources"; use one of its "pains" as your question; lead with its "angle". Never mention the brief or research. In a message whose "touchPlan" says you write only its opening, follow the plan: use the hook only where it fits in those few sentences, and make one of the brief's pains your question.
 - A source whose id is "county" is a CMS or Census figure about the organization's county for its own kind of care. You may state it once, its number and what it counts exactly as written, as a fact about the county ("Allegheny County has 48 home health agencies, by CMS's count."), never as a fact about the organization. Leave out what follows the figure in brackets (the file and its year), and name its source in two or three words at most. Never state the organization's own share, rank, ratings, scores or patient counts.
@@ -94,6 +95,7 @@ How to write so it gets read and answered:
 - Write in the reader's words, not the fact sheet's: Intel's list of referral sources and accounts is "the book" inside Intel, a word the reader does not know. Say "your referral sources" or "your accounts", never "the book".
 - Address the organization, never a person by name. Do not begin with a greeting or end with a signature: both are added for you.
 - When "recipientRole" is set, it is only a closed category from the current permitted contact's stored title, not proof of their duties. Choose relevant features or emphasis using the reader's world: executive (leadership), marketing_lead (territory and team), outreach (visits and follow-up), admissions (appropriate referrals or move-ins), strategy (market planning), clinical (appropriate referrals), or unknown (general). Never name or imply the recipient's title, personal identity, responsibilities or decision authority. The organization may forward this email to another role. The category adds no facts, claims, permission, or reason to change the touch plan.
+- Intel outreach continuity: touch numbers and touchPlan are organization-level, not proof that this mailbox received an earlier message. If previousOutreach is present, its plannedFocus is only a closed category of the last confirmed send to the current contact, not a transcript or proof of what was written or read. Choose a complementary feature when the touch plan permits. Never repeat or claim particular words or content from a prior message, say that the recipient received or read it, imply a response, or explicitly address an individual's prior contact; the organization-addressed draft may be forwarded or copied to colleagues. Without the field, write a self-contained message, not a reference to an earlier email. Keep the planned call to action, facts, source and sending rules unchanged.
 - State facts about CareMetric only from the fact sheet and the product's catalog, and exactly as written: what the product does and who it is for, prices, plans, trials and the Founders Sale. Mention a price or the Founders Sale only when the touch plan or play calls for it or the reader asked about cost. "approvedClaim" is the owner's reviewed one-line pitch: use it when it fits.
 - Where the data comes from, in a message to a prospect about CareMetric Intel: name the source (Medicare, CMS, the U.S. Census Bureau) and leave out the word "public". Write "Medicare data", never "public Medicare data", "publicly available data" or "free data"; the fact sheet and the catalog use the word, and your message does not. Never call the data proprietary, exclusive or licensed either. What is CareMetric's own is the analysis: the report, the rankings and the plan built from them.
 - The free trial: offer it in plain words, with its length and, for CareMetric Intel, that it covers one county. For CareMetric Intel you may add that no credit card is needed to start ("No credit card needed to start."). Never bring up how billing works or what happens when the trial ends in a message to a prospect (the fact sheet's "How to offer the trial"). Never say that a card is required to start the trial, and never call the trial risk-free.
@@ -445,7 +447,7 @@ const criticArms=(arms,review)=>{
   if(criticWeaknesses.includes(review.weakness))arms.weakness=review.weakness;else delete arms.weakness;
 };
 
-export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, critic=false, views=false, releases=[], offers=null, floor=criticFloor, recipientRole=undefined }) {
+export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, critic=false, views=false, releases=[], offers=null, floor=criticFloor, recipientRole=undefined, previousOutreach=null }) {
   const rejected=code=>{try{onReject?.(code);}catch{/* reporting never stops a draft */}return null;};
   const approved=o.policy?.approved_claim?.trim();
   if (!approved || screenIdentifiers(approved).flagged || !o.contact_id || !qualify(o.evidence).canDraft && work.kind==='outreach') return null;
@@ -544,9 +546,9 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
       fallback.subject=offered?'From your market report to a plan':'From your county report to a plan';
       fallback.body=`When you plan outreach for ${named}, which accounts are worth a first visit and which need a follow-up? CareMetric Intel helps your team use Medicare data to research those accounts and log what happens next.`;
     } else {
-      fallback.subject=offered?'Your market report is still here':'Your free county report is still here';
-      fallback.body=offered?`This is my last note. Keep the report for ${named} handy when you plan your next round of outreach.\n\nIf someone else handles marketing there, forward this to them, or reply with who it is and I will send it.`
-        :`This is my last note. The free county report is there whenever you plan your next round of outreach for ${named}.\n\nIf someone else handles marketing there, forward this to them, or reply with who it is.`;
+      fallback.subject=offered?'Your market report':'Your free county report';
+      fallback.body=offered?`The market report for ${named} is available when you plan your next round of outreach.\n\nIf someone else handles marketing there, forward this to them, or reply with who it is and I will send it.`
+        :`The free county report is available whenever you plan your next round of outreach for ${named}.\n\nIf someone else handles marketing there, forward this to them, or reply with who it is.`;
     }
   }
   if(nursingOutreach) {
@@ -558,8 +560,8 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
       fallback.subject='A week of admissions visits, planned';
       fallback.body='Here\'s what a week of admissions and marketing work looks like in CareMetric Intel, from choosing who to see to seeing what it led to.\n\nHow does your team decide who to visit each week?';
     } else {
-      fallback.subject='A last note';
-      fallback.body=`This is my last note. If the timing is wrong, there's no need to reply.\n\nIf someone else handles admissions or marketing for ${named}, forward this to them, or reply with who it is.`;
+      fallback.subject='Admissions and marketing priorities';
+      fallback.body=`If admissions or marketing is not a priority right now, there's no need to reply.\n\nIf someone else handles admissions or marketing for ${named}, forward this to them, or reply with who it is.`;
     }
   }
   fallback.body=whole(tagLinks(fallback.body,tags));
@@ -575,7 +577,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   // An agency's second email offers the trial, since its first held the report alone: after an open, how Intel turns a report into a
   // plan; otherwise one page of the report and its link again (or the free county report page, when the first email pointed there). Its
   // third is a short close that leaves the report with it.
-  const touchPlan=!outreach?null:reask?reaskAngle:lead?inboundAngle(touch):reportLed?(offered?reportTouchAngle:reviewTouchAngle)
+  const touchPlan=!outreach?null:reask?(o.product==='caremetric-intel'?intelReaskAngle:reaskAngle):lead?inboundAngle(touch):reportLed?(offered?reportTouchAngle:reviewTouchAngle)
     :intelAgency&&touch===2?(viewed?viewedTouchAngle:offered?unviewedTouchAngle:reviewFollowupAngle)
     :intelAgency&&touch>=3?reportCloseAngle:nursingOutreach?nursingHomeAngles[Math.min(touch,nursingHomeAngles.length)-1]:touchAngle(touch);
   const reportAccess = offered?.url.endsWith('/view') ? 'The agency’s report opens online with a PDF download.'
@@ -592,6 +594,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
     stage:o.stage??null, organization:{name:o.name??null,domain:o.domain??null,...(kindLabels[kind]?{setting:kindLabels[kind]}:{})},
     goal:o.goal, memory:o.memory, work:{action:work.action,success:work.success}, sources,
     ...(outreach&&o.product==='caremetric-intel'&&recipientRole!==undefined?{recipientRole:safeRecipientRole(recipientRole)}:{}),
+    ...(outreach&&o.product==='caremetric-intel'&&Number(o.touches??0)>0&&safePreviousOutreach(previousOutreach)?{previousOutreach:safePreviousOutreach(previousOutreach)}:{}),
     ...(reason?{reasonNow:{fact:reason.fact,date:reason.date,sourceId:reason.sourceId}}:{}),
   };
   // Structured business context only; free-form customer conversation is not included here.

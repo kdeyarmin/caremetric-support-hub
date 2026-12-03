@@ -109,6 +109,8 @@ try {
   assert.equal((await message(first.id)).status, 'delivered');
   assert.equal((await opportunity(carebase.id)).stage, 'contacted');
   assert.deepEqual(await store.claim(second.id, second.action), { send: false, status: 'frequency_limited' });
+  const initialIntelVersions=await draftVersions(intel.id);
+  assert.equal(await store.previousOutreach(intel.id,intel.contact_id,initialIntelVersions.version,initialIntelVersions.contactVersion),null,'a confirmed CareBase message to the same contact and an unsent Intel draft are not Intel history');
 
   // Public chat's claimed address cannot opt out a real contact or mutate either product's history.
   const chatHash=digest(`growth-chat:${run}`),clientHash=digest(`growth-chat-client:${run}`);
@@ -493,6 +495,42 @@ try {
   assert.equal(await agents.deferExecution(restarted.id,restarted.execution),true);
   assert.equal(await agents.deferExecution(restarted.id,restarted.execution),false,'a deferral is applied only once');
   assert.equal(await agents.deferExecution(restarted.id,null),false,'a deferral requires an execution number');
+
+  // Prior outreach: synthetic provider-status records in the disposable database; no actual send.
+  const continuity=await regressionFixture('caremetric-intel');
+  const previous=await prepare(continuity.id,'continuity-fixture');
+  const versions=await draftVersions(continuity.id);
+  const readHistory=(op=continuity.id,contact=continuity.contactId,v=versions.version,cv=versions.contactVersion)=>store.previousOutreach(op,contact,v,cv);
+  assert.equal(await readHistory(),null,'a proposal is not a send');
+  await admin.query("update private.growth_messages set status='accepted',attempted_at=now(),provider_id='synthetic-confirmed-provider',arms=$2,subject='PRIVATE-SUBJECT',body='https://example.test/private-token' where id=$1",[previous.id,JSON.stringify({angle:'territory',other:'PRIVATE-CANARY'})]);
+  assert.deepEqual(await readHistory(),{previouslySent:true,plannedFocus:'territory'});
+  assert.equal(await readHistory(randomUUID()),null,'wrong opportunity');
+  assert.equal(await readHistory(continuity.id,randomUUID()),null,'wrong current contact');
+  assert.equal(await readHistory(continuity.id,continuity.contactId,versions.version+1),null,'stale opportunity');
+  assert.equal(await readHistory(continuity.id,continuity.contactId,versions.version,versions.contactVersion+1),null,'stale contact');
+  await admin.query("update private.growth_messages set arms=$2 where id=$1",[previous.id,JSON.stringify({angle:'private-token'})]);
+  assert.deepEqual(await readHistory(),{previouslySent:true,plannedFocus:'unknown'});
+  for(const status of ['draft','proposed','sending','failed','unknown','cancelled','bounced','complaint']){
+    await admin.query('update private.growth_messages set status=$2 where id=$1',[previous.id,status]);
+    assert.equal(await readHistory(),null,`not a confirmed send: ${status}`);
+  }
+  await admin.query("update private.growth_messages set status='delivered',delivered_at=now() where id=$1",[previous.id]);
+  assert.deepEqual(await readHistory(),{previouslySent:true,plannedFocus:'unknown'});
+  await admin.query("update private.growth_messages set provider_id=null where id=$1",[previous.id]);
+  assert.equal(await readHistory(),null,'no provider receipt');
+  await admin.query("update private.growth_messages set provider_id='synthetic-confirmed-provider',attempted_at=now()-interval '91 days' where id=$1",[previous.id]);
+  assert.equal(await readHistory(),null,'history is bounded');
+  await admin.query("update private.growth_messages set attempted_at=now(),contact_version=contact_version+1 where id=$1",[previous.id]);
+  assert.equal(await readHistory(),null,'historical contact version differs');
+  await admin.query("update private.growth_messages set contact_version=$2,purpose='success' where id=$1",[previous.id,versions.contactVersion]);
+  assert.equal(await readHistory(),null,'customer-success messages are not outreach');
+  await admin.query("update private.growth_messages set purpose='marketing',withdrawn_at=now() where id=$1",[previous.id]);
+  assert.equal(await readHistory(),null,'withdrawn messages are excluded');
+  await admin.query("update private.growth_messages set withdrawn_at=null where id=$1",[previous.id]);
+  await admin.query("update private.growth_contacts set eligibility='review' where id=$1",[continuity.contactId]);
+  assert.equal(await readHistory(),null,'unpermitted contact');
+  await assert.rejects(pool.query('select subject,body from private.growth_messages limit 1'),e=>e.code==='42501');
+  await assert.rejects(admin.query('select private.growth_previous_outreach($1,$2,$3,$4)',[continuity.id,continuity.contactId,versions.version,versions.contactVersion]),e=>e.code==='42501');
 
   // Deployment declaration catches missing functions, grants, owner checks, and disabled RLS.
   const client = await admin.connect();
