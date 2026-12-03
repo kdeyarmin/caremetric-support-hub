@@ -131,6 +131,31 @@ describe('the drafter and the dated reason', () => {
     expect(withoutCounty.sources.some(source => source.id === 'county')).toBe(false);
   });
 
+  it('tells the writer and its repair which organization evidence a county-led opening must cite', async () => {
+    const brief = { setting: 'home_health', briefVersion: 1, triggers: [], pains: [], countyFact: {
+      key: 'home_health_agencies_in_county', claim: '31 home health agencies located in Erie County (CMS Post-Acute Care Utilization, 2024).', source: 'CMS',
+    } };
+    const answer = { subject: 'A free report on Erie County', body: `Erie County has 31 home health agencies, by CMS's count. Valley Home Health serves that county. A free county report shows its hospitals and local providers.\nhttps://www.caremetricintel.com/county-report`,
+      citations: ['county'], needsHuman: false };
+    const model = { configured: true, run: vi.fn().mockResolvedValueOnce({ outcome: 'completed', output: answer })
+      .mockResolvedValueOnce({ outcome: 'completed', output: { ...answer, citations: ['site', 'county'] } }) };
+    const draft = await draftMessage({ opportunity: intel, work, task: {}, model, brief });
+    for (const [, request] of model.run.mock.calls) {
+      const input = JSON.parse(request.user);
+      expect(input.sources.map(source => source.id)).toEqual(['site', 'county']);
+      expect(input.citationRequirement).toEqual({ atLeastOneOf: ['site'] });
+      expect(request.system[0].text).toMatch(/"county", "release" and "payment" cannot satisfy/);
+    }
+    expect(JSON.parse(model.run.mock.calls[1][1].user).fix).toContain('citationRequirement.atLeastOneOf');
+    expect(draft).toMatchObject({ modelGenerated: true, citations: ['site'], arms: { reason: 'crowded' } });
+
+    const refused = { configured: true, run: vi.fn(async () => ({ outcome: 'completed', output: answer })) };
+    const problems = [];
+    expect(await draftMessage({ opportunity: intel, work, task: {}, model: refused, brief, onReject: code => problems.push(code) })).toBeNull();
+    expect(problems).toEqual(['citation_then_citation']);
+    expect(refused.run).toHaveBeenCalledTimes(2);
+  });
+
   it('gives the writer the reason, lets it state a release, never stores the release as a citation, and records the kind', async () => {
     const model = writer();
     const draft = await draftMessage({ opportunity: intel, work, task: {}, model, report, releases: [release('Home Health Care - Provider Data', daysAgo(12))] });

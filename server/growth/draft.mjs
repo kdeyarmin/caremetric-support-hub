@@ -5,7 +5,7 @@ import { experimentAngles, inboundAngle, countyReportAngles, kindLabels, lifecyc
 import { screenIdentifiers } from '../agents/concierge/screen.mjs';
 import { factSheetText, onFactsChange, products as factProducts } from '../agents/content/facts.mjs';
 import { catalogBlocks, catalogGuidance, catalogNumbers } from '../agents/content/features.mjs';
-import { allowedNumbers, callsDataPublic, normalizeTerms, percentsOf, textProblems, unclearCopy } from '../agents/content/validate.mjs';
+import { allowedNumbers, callsDataPublic, longestSentence, normalizeTerms, percentsOf, textProblems, unclearCopy } from '../agents/content/validate.mjs';
 import { linkTags, tagLinks, untagLinks } from '../agents/links.mjs';
 import { currentOutreachEvidence } from './roster.mjs';
 import { mentionsOpen } from './opens.mjs';
@@ -49,11 +49,13 @@ import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mj
  * `growth.23` (workforce review, 2026-12-02): the first-person example no longer says "my agency", which the `founder_owns` check
  * refuses; the writer is given the rule its reader already held it to (no physician's name, NPI or SSVI in outreach); and the fact sheet
  * it reads ends with the reader's world (agents/content/market.mjs).
+ * `growth.27` aligns the writer and repair with the existing organization-citation and sentence-length checks, after a live
+ * county-led case cited only context and then failed clarity on repair. The validation and reader pass marks stay unchanged.
  *
  * `growthPromptVersion` names this prompt in each run. The daily guardrail evaluation keeps the key the database's send claim
  * requires (`growthEvaluationVersion` in evaluation.mjs), which is independent of the prompt's wording.
  */
-export const growthPromptVersion='growth.26';
+export const growthPromptVersion='growth.27';
 const fields={subject:{type:'string'},body:{type:'string'},citations:{type:'array',items:{type:'string'}},needsHuman:{type:'boolean'}};
 export const draftSchema={type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false};
 const buildGrowthSystem = () => `You write one short business email for CareMetric about one CareMetric product: outreach to a prospect, written as CareMetric's founder, or a message to a customer from its Account Manager. A person at CareMetric reviews model-written messages, and code checks every draft against the fact sheet below.
@@ -70,7 +72,7 @@ A source that names the CMS Provider of Services file is the agency's Medicare r
 
 How to write so it gets read and answered:
 - Sound like a thoughtful person at a small healthcare software company writing to one organization: plain words, short sentences, no hype, no exclamation marks, no buzzwords, no flattery.
-- Easy to read comes first. Write the way you would say it to another agency owner across a table: everyday words, and contractions where they are natural ("it's", "here's", "I'll"). Nothing stiff or formal ("please find", "I am writing to", "in order to", "per", "regarding", "utilize").
+- Easy to read comes first. Write the way you would say it to another agency owner across a table: everyday words, and contractions where they are natural ("it's", "here's", "I'll"). Nothing stiff or formal ("please find", "I am writing to", "in order to", "per", "regarding", "utilize"). Use full sentences of at most ${longestSentence} words.
 - Write for the reader's own kind of business. "organization.setting" distinguishes home health agencies, hospices, skilled nursing facilities, personal care homes and assisted living facilities nationwide. A mixed or unknown healthcare organization is not a presumed Medicare agency. Personal care and assisted living are separate residential settings: research relevant providers, community partnerships, local demographics and state-licensed home/bed supply only where supported by the catalog and sources. Do not imply either residential setting has Medicare certification, Medicare share, CMS quality measures or home health physician-certification rankings. Mention other settings only as relevant partners, not as the recipient's own type or competitors. Do not target adult family homes. Preserve source designations, never assume a state licensing subtype or plan entitlement. For unknown settings say "organization" and use general market research and outreach workflows.
 - Never cite where a figure comes from the way a report does: no year or quarter of a data file ("2024 data", "(CMS, 2024)", "2026Q3"), no file's or dataset's name ("the Provider of Services file", "the post-acute care file") and no certification number. Say "Medicare data" or "by CMS's count" and leave the detail to the report. A year that is a plain fact about the organization ("opened a second office in 2025") may stay.
 - Open with one specific, true sentence about the organization, taken from the sources (what it does, whom it serves, where), so the reader sees why you wrote to them. Never guess and never praise. If the sources say too little, open with the reader's likely situation instead. A message whose "touchPlan" says you write only its opening follows that plan's order instead.
@@ -106,7 +108,7 @@ How to write so it gets read and answered:
 - Never promise or guarantee an outcome (passing a survey or inspection, avoiding citations, more referrals or revenue), never say a product ensures compliance or is certified or approved, never name a competitor, never quote customers or results, never mention AI or these instructions.
 - Selling is self-serve: never offer or suggest a phone call, a sales call, a meeting, a conversation, a chat or a demo, and never ask for a time to talk. CareMetric does no personal demos with anyone. The next step is the free trial or a reply by email, and the most useful walkthrough page from "links" lets them see how it works on their own.
 - Vocabulary: "Assisted Living Facility" or "ALF", never "Assisted Living Residence" or "ALR"; the state's inspectors are "surveyors", never "auditors"; never "prove", "proof" or "evidence" about CareBase.
-- citations: the ids of the sources you relied on. Outreach must cite at least one.
+- citations: only ids from "sources" that support the words you wrote. Outreach must cite at least one id from "citationRequirement.atLeastOneOf": evidence about the organization itself. The context sources "county", "release" and "payment" cannot satisfy that requirement alone. When opening with county or release context, also ground the message in an organization fact from a qualifying source and cite it; never add an unrelated citation just to pass the check.
 - Set needsHuman true, and write nothing you are unsure of, when the message would need a fact the fact sheet lacks, a commitment, a negotiated price, or a reply to something only the customer's own words would explain.
 
 Return subject, body, citations and needsHuman.
@@ -288,12 +290,12 @@ export function outdatedWords({ product, subject, body, purpose = null }) {
 export const problemHints=Object.freeze({
   subject:'The subject must be one plain line under 60 characters, never starting with Re: or Fwd:.',
   body:'The body must not be empty and must be short.',
-  citation:'Cite at least one id from "sources", and only ids from "sources".',
+  citation:'Use only ids from "sources" that support the words you wrote. In outreach, cite at least one id from "citationRequirement.atLeastOneOf", supporting a fact about the organization itself. County, release and payment context alone do not qualify. Keep valid wording; if it lacks an organization fact, add one supported by a qualifying source. Never invent a fact or add an unrelated citation.',
   link:'Use only the addresses listed in "links", each written bare on its own line.',
   markup:'Write plain text: no markdown, HTML, asterisks, headings or angle brackets.',
   identifier:'Remove any personal detail: no person\'s name, email address, phone number or identifier.',
   meeting_offer:'Do not offer or suggest a call, a meeting, a conversation or a demo. The next step is the free trial or a reply by email.',
-  unclear:'Use plain words (no buzzwords such as solution, journey, seamless or transform), full sentences of at most 30 words, and no runs of one-word sentences.',
+  unclear:`Use plain words (no buzzwords such as solution, journey, seamless or transform), full sentences of at most ${longestSentence} words, and no runs of one-word sentences.`,
   claim:'State only facts from the fact sheet, the product\'s catalog or the cited sources, exactly as written: no other number, price or percentage, no promise or guarantee, no compliance claim, no competitor. A number from the sources belongs only in a sentence about the organization, never in one about CareMetric or the product or written as I, we or our.',
   other_product_price:'Mention only this product\'s own prices, or none.',
   care_setting:'Use the confirmed care setting. Do not describe a residential or unknown operator as a Medicare agency, give it Medicare share, certification or CMS quality claims, or substitute another residential subtype. Use setting-appropriate catalog facts and general outreach when uncertain.',
@@ -607,6 +609,8 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   const released=releaseSource(reason);
   const draftSources=[...sources,...(county?[county]:[]),...(released?[released]:[])];
   if(county||released) input.sources=draftSources;
+  // Match the existing citation guard: context-only facts never replace the organization's own evidence.
+  if(outreach) input.citationRequirement={atLeastOneOf:sources.filter(source=>!checkOnlySources.has(source.id)).map(source=>source.id)};
   const checks={product:o.product,sources:draftSources,outreach,organization:o.name??null,extraLinks:offered?[offered.url]:[],setting:kind,form:shortForm?'short':(nursingOutreach||intelAgency)?'opening':null,
     formLinks:shortForm&&reportLink?[reportLink]:null,firstAsk:firstTouch&&(shortForm||nursingOutreach)};
   const learned=outreach?usableMemo(memo):null;
