@@ -38,12 +38,11 @@ export const monthDay = value => { const day_ = isoDay(value); if (!day_) return
 const longDate = /\b(January|February|March|April|May|June|July|August|September|October|November|December) (\d{1,2}), (\d{4})\b/;
 const parseLong = text => { const match = longDate.exec(text); if (!match) return null; const at = Date.UTC(Number(match[3]), months.indexOf(match[1]), Number(match[2]), 12); return { at, words: match[0] }; };
 
-/** The reader's kind of care, as the release titles name it. An agency whose kind is not known reads home health and hospice releases. */
+/** CMS releases are setting-specific. Unknown or residential care settings must not inherit Medicare agency news. */
 const releaseTopics = {
   home_health: [['home health', /\bhome health\b/i]],
   hospice: [['hospice', /\bhospice\b/i]],
   both: [['home health', /\bhome health\b/i], ['hospice', /\bhospice\b/i]],
-  agency: [['home health', /\bhome health\b/i], ['hospice', /\bhospice\b/i]],
   nursing_home: [['nursing home', /\b(?:nursing home|skilled nursing)\b/i]],
 };
 
@@ -53,7 +52,7 @@ const releaseTopics = {
  * not when CMS released it.
  */
 export function releaseNews(releases, { setting = 'agency', now = new Date() } = {}) {
-  const topics = releaseTopics[setting] ?? releaseTopics.agency;
+  const topics = Object.hasOwn(releaseTopics, setting) ? releaseTopics[setting] : [];
   const found = [];
   for (const release of Array.isArray(releases) ? releases : []) {
     const published = isoDay(release?.published);
@@ -71,7 +70,17 @@ export function releaseNews(releases, { setting = 'agency', now = new Date() } =
  * sourceId }`: `date` is YYYY-MM-DD or null, `sourceId` the evidence the fact comes from ('release' for a release: the drafter adds it
  * as a source of its own, never a stored citation).
  */
-const careWord = setting => (setting === 'hospice' ? 'hospice' : setting === 'nursing_home' ? 'nursing homes' : 'home health');
+// Only explicit Medicare operator settings can use these source-specific facts. The payment boolean is sourced from the
+// home health/hospice agency feed; it has no meaning for SNFs, residential care, multi-line or unknown settings.
+const paymentWords = Object.freeze({home_health:'home health', hospice:'hospice'});
+const countyKinds = Object.freeze({
+  home_health:['home health agencies'], hospice:['hospices'], both:['home health agencies','hospices'], nursing_home:['nursing homes'],
+});
+const recordKinds = Object.freeze({
+  home_health:['home health agency'], hospice:['hospice'], both:['home health agency','hospice'], nursing_home:['nursing home','skilled nursing facility'],
+});
+const matchesSetting = (map, setting, value) => Object.hasOwn(map, setting) && map[setting].includes(value);
+const medicareRecordKind = claim => /^CMS Provider of Services file[^:]*:.*? is a Medicare-certified (home health agency|hospice|nursing home|skilled nursing facility)\b/i.exec(claim)?.[1]?.toLowerCase() ?? null;
 
 /**
  * A county figure the email may already state, when it counts at least `crowdedAt` agencies and names no rank. Null otherwise.
@@ -80,7 +89,8 @@ const careWord = setting => (setting === 'hospice' ? 'hospice' : setting === 'nu
 export function crowdedFromClaim(claim) {
   const text = String(claim ?? '');
   if (/\b(rank|share|star|rating|patient)\b/i.test(text)) return null;
-  const match = text.match(/\b(\d{1,3}(?:,\d{3})*) (home health agencies|hospices|nursing homes) located in ([A-Za-z][A-Za-z .'-]{1,80}?) \(/);
+  // The rendered fact attributes its count to CMS. Never relabel a state licensing count or an unattributed figure as CMS data.
+  const match = text.match(/\b(\d{1,3}(?:,\d{3})*) (home health agencies|hospices|nursing homes) located in ([A-Za-z][A-Za-z .'-]{1,80}?) \(CMS\b/);
   if (!match) return null;
   const count = Number(match[1].replace(/,/g, ''));
   if (!Number.isInteger(count) || count < crowdedAt) return null;
@@ -105,7 +115,7 @@ export function reasonNow({ sources = [], triggers = [], releases = [], setting 
   // 2. The Medicare record: a recent certification, then a recent change of ownership.
   for (const source of sources ?? []) {
     const claim = String(source?.claim ?? '');
-    if (!claim.startsWith('CMS Provider of Services file')) continue;
+    if (!matchesSetting(recordKinds, setting, medicareRecordKind(claim))) continue;
     const certifiedAt = claim.indexOf('; certified ');
     const certified = certifiedAt >= 0 ? parseLong(claim.slice(certifiedAt)) : null;
     if (certified && within(certified.at, now, certifiedMonths * 30.44)) {
@@ -118,11 +128,11 @@ export function reasonNow({ sources = [], triggers = [], releases = [], setting 
     }
   }
   // 3. A Medicare payment change, with no percent and no direction. The brief only carries a boolean.
-  if (paymentCut === true) return { kind: 'payment', fact: `Medicare adjusted payments for ${careWord(setting)} this year.`, date: null, sourceId: 'payment' };
+  if (paymentCut === true && Object.hasOwn(paymentWords, setting)) return { kind: 'payment', fact: `Medicare adjusted payments for ${paymentWords[setting]} this year.`, date: null, sourceId: 'payment' };
   // 4. A crowded county, as a count the email may already state. Never a rank.
   for (const source of sources ?? []) {
     const crowded = crowdedFromClaim(source?.claim);
-    if (crowded) return { kind: 'crowded', fact: crowded.fact, date: null, sourceId: source.id };
+    if (crowded && matchesSetting(countyKinds, setting, crowded.kind)) return { kind: 'crowded', fact: crowded.fact, date: null, sourceId: source.id };
   }
   // 5. A new CMS release for the reader's own kind of care.
   const news = releaseNews(releases, { setting, now })[0];

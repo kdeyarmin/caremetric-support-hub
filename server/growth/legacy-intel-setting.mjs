@@ -38,7 +38,7 @@ function identityKinds(name, evidence) {
     // Do not classify from free text such as "works with hospices" or "serves assisted living residents".
     const subject=match?claim.slice(match[0].length):/^(?:an?|the)\s+/i.test(claim)?claim:null;
     if(subject===null)continue;
-    const predicate=subject.replace(/^(?:(?:an?|the)\s+)?(?:(?:state[- ]licensed|licensed|Medicare[- ]certified|independent|nonprofit)\s+)*/i,'');
+    const predicate=subject.replace(/^(?:(?:an?|the)\s+)?(?:(?:state[- ]licensed|licensed|Medicare[- ]certified|independent|nonprofit|family[- ]owned|locally[- ]owned|privately[- ]owned|faith[- ]based|community[- ]based|not[- ]for[- ]profit|for[- ]profit|[1-9][0-9]{0,3}[- ]bed)\s+)*/i,'');
     // Only a type at the start of the predicate identifies the operator. Subsequent partner/service mentions do not.
     const first=patterns.find(([,re])=>{const m=re.exec(predicate);return m?.index===0;});
     if(!first)continue;

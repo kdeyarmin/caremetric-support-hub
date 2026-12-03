@@ -156,6 +156,28 @@ describe('growth.brief', () => {
     expect(store.briefSave.mock.calls[0][1].writer.setting).toBe('nursing_home');
   });
 
+  it('retains concrete roster context for dual-setting operators without presenting a single agency measure as a combined fact', async () => {
+    const agencies=[{ccn:'397001',setting:'home_health',city:'Pittsburgh',state:'PA',countyFips:'42003'},
+      {ccn:'391501',setting:'hospice',city:'Pittsburgh',state:'PA',countyFips:'42003'}];
+    const h=setup({pick:{id:'dual',product:'caremetric-intel',name:'Valley Home Health and Hospice',domain:'valley.example.org',agencies,evidence,people:[]}});
+    h.model.research=undefined;
+    h.feed.agencyFacts=vi.fn(async()=>({agencies:[]}));
+    await h.run();
+    expect(h.feed.agencyBrief).toHaveBeenCalledTimes(1);
+    expect(h.feed.agencyBrief).toHaveBeenCalledWith(expect.objectContaining({ccn:'397001'}));
+    expect(h.feed.agencyFacts).toHaveBeenCalledWith(expect.objectContaining({ccns:['397001']}));
+    const input=JSON.parse(h.model.run.mock.calls.find(([,request])=>request.promptVersion==='brief.4')[1].user);
+    expect(input.agency.setting).toBe('both');
+    expect(input.agency.city).toBe('Pittsburgh');
+    expect(input.intel.setting).toBe('home_health');
+    expect(input.countyFigures.map(x=>x.key)).toEqual(['home_health_agencies_in_county','hospices_in_county','medicare_advantage_share']);
+    const saved=h.store.briefSave.mock.calls[0][1];
+    expect(saved.writer.setting).toBe('both');
+    expect(saved.writer).not.toHaveProperty('paymentCut');
+    expect(saved.writer).not.toHaveProperty('positiveFact');
+    expect(saved.research.selectedAgencySetting).toBe('home_health');
+  });
+
   it('keeps residential and unknown brief context separate from Medicare agencies and excludes adult family homes', async () => {
     for(const [name,setting] of [['Valley Personal Care Home','personal_care'],['Valley Assisted Living Facility','assisted_living'],['Valley Senior Community','general'],['Valley Adult Family Home','excluded']]){
       const h=setup({pick:{id:'o3',organizationId:'g3',product:'caremetric-intel',fit:80,stage:'qualified',name,domain:'valley.example.org',agencies:[],evidence:[],people:[]}});

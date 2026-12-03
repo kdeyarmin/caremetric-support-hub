@@ -236,12 +236,14 @@ export function briefHandlers({ growth, model, features = null, marketed = null,
     const rosterSettings=(pick.agencies??[]).map(item=>item.setting);
     let setting=legacyIntelSetting({name:pick.name,evidence:pick.evidence,rosterSettings});
     if(setting==='excluded')return {result:{briefed:0,skipped:'excluded_setting'}};
-    let agency=isMedicareAgency(setting)?(pick.agencies??[]).find(item=>item.setting===setting)??null:null;
+    // A confirmed dual-setting operator retains the existing bounded single roster lookup. Its team-only
+    // metrics identify that concrete roster setting; never relabel them as a combined measure.
+    let agency=(pick.agencies??[]).find(item=>setting==='both'?isMedicareAgency(item.setting):isMedicareAgency(setting)&&item.setting===setting)??null;
     let intel = null, figures = [];
     if (feed?.configured && agency?.ccn && typeof feed.agencyBrief === 'function') {
       try {
         const answer = await feed.agencyBrief({ ccn: agency.ccn, signal });
-        intel = answer.found && answer.brief?.setting===setting ? answer.brief : null;
+        intel = answer.found && answer.brief?.setting===agency.setting ? answer.brief : null;
       } catch (error) { if (signal?.aborted) throw error; }
     }
     const fips = intel?.county?.fips ?? agency?.countyFips ?? null;
@@ -294,9 +296,14 @@ export function briefHandlers({ growth, model, features = null, marketed = null,
         payment = paymentChanged((facts?.agencies ?? []).find(item => item.ccn === agency.ccn));
       } catch (error) { if (signal?.aborted) throw error; }
     }
-    if (payment) parts.writer.paymentCut = true;
-    const fact = positiveAgencyFact(intel);
-    if (fact) parts.writer.positiveFact = fact;
+    if(setting==='both'&&agency){
+      parts.research.selectedAgencySetting=agency.setting;
+      if(payment)parts.research.selectedAgencyPaymentChanged=true;
+    }else{
+      if(payment)parts.writer.paymentCut=true;
+      const fact=positiveAgencyFact(intel);
+      if(fact)parts.writer.positiveFact=fact;
+    }
     const spent = Number(answer.costCents ?? 0) + Number(researched.cents ?? 0);
     const saved = await growth.store.briefSave(pick.id, { ...parts, model: answer.model, promptVersion: briefPromptVersion, costCents: Math.round(spent * 100) / 100 });
     return { result: { briefed: 1, version: saved?.version ?? null, facts: fresh.length, triggers: parts.writer.triggers.length,
