@@ -11,7 +11,7 @@ const key = 'k'.repeat(40);
 const roster = (ccn = '397001', setting = 'home health agency') => ({
   id: 'roster-1', source_url: 'https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/provider-of-services-file',
   observed_at: new Date().toISOString(), confidence: 'high',
-  claim: `CMS Provider of Services file, 2026Q3: Riverbend Home Health (CCN ${ccn}) is a Medicare-certified ${setting} in Riverton, PA; certified June 27, 2024.`,
+  claim: `CMS Provider of Services file, 2026Q3: ${setting==='hospice'?'Riverbend Hospice':'Riverbend Home Health'} (CCN ${ccn}) is a Medicare-certified ${setting} in Riverton, PA; certified June 27, 2024.`,
 });
 
 describe('agency report links', () => {
@@ -79,10 +79,13 @@ describe('agency report links', () => {
   });
 
   it('reads the agency from its Medicare roster record, and nothing else', () => {
-    expect(rosterAgency([{ claim: 'A home health agency serving Allegheny County.' }, roster()])).toEqual({ ccn: '397001', setting: 'hha' });
-    expect(rosterAgency([roster('391500', 'hospice')])).toEqual({ ccn: '391500', setting: 'hospice' });
+    expect(rosterAgency([{ claim: 'A home health agency serving Allegheny County.' }, roster()],'Riverbend Home Health')).toEqual({ ccn: '397001', setting: 'hha' });
+    expect(rosterAgency([roster('391500', 'hospice')],'Riverbend Hospice')).toEqual({ ccn: '391500', setting: 'hospice' });
     expect(rosterAgency([{ claim: 'Riverbend (CCN 397001) is a Medicare-certified home health agency.' }])).toBeNull();
     expect(rosterAgency([])).toBeNull();
+    expect(rosterAgency([roster()],'Another Home Health')).toBeNull();
+    expect(rosterAgency([roster(),roster('397002')],'Riverbend Home Health')).toBeNull();
+    expect(reportLinks({key}).linkFor({product:'caremetric-intel',name:'Valley Assisted Living Facility',evidence:[roster()]})).toBeNull();
   });
 
   it('carries a declared web report from an untracked probe through all three branded emails', async () => {

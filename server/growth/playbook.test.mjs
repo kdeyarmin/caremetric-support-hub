@@ -76,7 +76,7 @@ describe('sales playbook', () => {
     expect(discoveryQuery('breathe', start)).toBeNull();
   });
 
-  it('tells a nursing home from a home health or hospice agency by its name, then by its research, and doubts toward the agency', () => {
+  it('tells a nursing home from a home health or hospice agency by its name, then by its research, and leaves uncertain settings unclassified', () => {
     const said = (...claims) => claims.map((claim, index) => ({ id: `e${index}`, claim }));
     expect(intelSetting({ name: 'Sunrise Nursing & Rehabilitation Center' })).toBe('nursing_home');
     expect(intelSetting({ name: 'Maple Grove Skilled Nursing Facility' })).toBe('nursing_home');
@@ -86,7 +86,7 @@ describe('sales playbook', () => {
     expect(intelSetting({ name: 'Riverbend', evidence: said('Skilled nursing, physical therapy and aides in your home.') })).toBeNull();
     // A nursing home's research that also speaks of hospice or home health stays with the agency's email.
     expect(intelSetting({ name: 'Oak Ridge', evidence: said('A nursing home that also runs a hospice program.') })).toBeNull();
-    expect(intelSetting({ name: 'Oak Ridge', evidence: said('Nursing home care for seniors.') })).toBe('nursing_home');
+    expect(intelSetting({ name: 'Oak Ridge', evidence: said('Nursing home care for seniors.') })).toBeNull();
     expect(intelSetting({ name: 'Acme Health' })).toBeNull();
     expect(intelSetting()).toBeNull();
   });
@@ -119,7 +119,7 @@ describe('sales playbook', () => {
   });
 
   it('gives a CareMetric Intel agency three marketing emails around its market report, and asks the writer for the opening of each (owner direction 2026-11-17)', () => {
-    expect(playbookVersion).toBe('sales-playbook.9');
+    expect(playbookVersion).toBe('sales-playbook.10');
     expect(shortFormLimits).toEqual({ words: 120, questions: 1, firstQuestions: 0 });
     // Six plans, each its own job.
     const plans = [reportTouchAngle, reviewTouchAngle, viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle, reportCloseAngle];
