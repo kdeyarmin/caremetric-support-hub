@@ -1,5 +1,5 @@
-// Marketing context, never licensing verification or permission to contact. Do not infer an operator's
-// category from partners, services received, a location or an old model brief. Unclear/mixed categories stay general.
+// Marketing context, not a licensing verification or permission to contact. A label from a
+// different operator, a partner mention or a previous model brief cannot establish this operator's setting.
 export const legacyIntelKinds = Object.freeze(['home_health','hospice','nursing_home','personal_care','assisted_living','both','general','excluded']);
 const labels = Object.freeze({
   home_health:'home health agency', hospice:'hospice', nursing_home:'nursing home',
@@ -10,12 +10,12 @@ export const legacyIntelLabel = kind => Object.hasOwn(labels,kind) ? labels[kind
 export const isMedicareAgency = kind => kind==='home_health'||kind==='hospice';
 export const isResidentialOrGeneral = kind => ['personal_care','assisted_living','general'].includes(kind);
 const patterns = [
-  ['excluded', /\badult family homes?\b/i],
+  ['excluded', /\badult family (?:care )?homes?\b/i],
   ['personal_care', /\bpersonal care (?:homes?|facilit(?:y|ies)|residences?)\b/i],
-  ['assisted_living', /\bassisted living\b/i],
-  ['nursing_home', /\b(?:nursing homes?|nursing (?:and|&) rehab(?:ilitation)?|rehabilitation (?:and|&) nursing|nursing cent(?:er|re)s?|skilled nursing (?:facility|facilities|cent(?:er|re)s?))\b/i],
-  ['home_health', /\bhome\s*health(?:care)?\b/i],
-  ['hospice', /\bhospice\b/i],
+  ['assisted_living', /\bassisted living(?: (?:facilit(?:y|ies)|residences?|communit(?:y|ies)|homes?))?\b/i],
+  ['nursing_home', /\b(?:nursing homes?|nursing (?:and|&) rehab(?:ilitation)?(?: cent(?:er|re)s?| facilit(?:y|ies))?|rehabilitation (?:and|&) nursing(?: cent(?:er|re)s?| facilit(?:y|ies))?|nursing cent(?:er|re)s?|skilled nursing (?:facility|facilities|cent(?:er|re)s?))\b/i],
+  ['home_health', /\bhome\s*health(?:care)?(?: (?:care|agencies|agency|providers?))?\b/i],
+  ['hospice', /\bhospice(?: (?:care|agencies|agency|providers?))?\b/i],
 ];
 const combine = kinds => {
   const unique = [...new Set(kinds)];
@@ -26,45 +26,74 @@ const combine = kinds => {
 };
 const words = text => patterns.filter(([,re])=>re.test(text)).map(([kind])=>kind);
 const escaped = value => value.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
-const recordKind = /^CMS Provider of Services file[^:]*:.*? is a Medicare-certified (home health agency|hospice)\b/i;
-function identityKinds(name, evidence) {
-  const named = String(name??'').trim();
-  const self = named ? new RegExp('^'+escaped(named)+'\\s+(?:is|operates|runs|provides)\\s+','i') : null;
-  const types=[];
+const normalizeName = value => String(value??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const rosterRecord = /^CMS Provider of Services file[^:]*:\s*(.*?)\s+\(CCN [0-9A-Z]{6,10}\)\s+is a Medicare-certified (home health agency|hospice)\b/i;
+const stripModifiers = value => value.trim().replace(/^(?:(?:an?|the)\s+)?(?:(?:state[- ]licensed|licensed|Medicare[- ]certified|independent|nonprofit|family[- ]owned|locally[- ]owned|privately[- ]owned|faith[- ]based|community[- ]based|not[- ]for[- ]profit|for[- ]profit|[1-9][0-9]{0,3}[- ]bed)\s+)*/i,'');
+function typeAtStart(value){
+  for(const [kind,re] of patterns){
+    const match=re.exec(value);
+    if(match?.index===0)return {kind,length:match[0].length};
+  }
+  return null;
+}
+// Parse only a bounded identity designation. The whole standalone description must be an identity,
+// not an article-led sentence about some other operator. Named identities may have trailing qualifiers.
+function designation(value,standalone=false){
+  let rest=stripModifiers(value);
+  const kinds=[];
+  for(let i=0;i<6;i++){
+    const type=typeAtStart(rest);
+    if(!type)return [];
+    kinds.push(type.kind);
+    rest=rest.slice(type.length).trim();
+    if(!rest||/^[.!]$/.test(rest))return kinds;
+    const conjunction=/^(?:and\b|&|\/)\s*/i.exec(rest);
+    if(conjunction){
+      const next=stripModifiers(rest.slice(conjunction[0].length));
+      if(typeAtStart(next)){rest=next;continue;}
+      // An additional service/relationship does not define another care-setting identity.
+      return !standalone&&/^(?:offers|provides|serves|has|partners|works)\b/i.test(next)?kinds:[];
+    }
+    if(!standalone&&/^(?:in|located in|with|serving|offering|providing|that)\b/i.test(rest))return kinds;
+    return [];
+  }
+  return [];
+}
+function identityKinds(name,evidence){
+  const named=String(name??'').trim();
+  const self=named?new RegExp('^'+escaped(named)+'\\s+(is|operates|runs|provides)\\s+','i'):null;
+  const kinds=[];
   for(const item of evidence??[]){
     const claim=String(item?.claim??'').trim();
     const match=self?.exec(claim);
-    // A concise source assertion may be "A hospice." or "A licensed personal care home."
-    // Do not classify from free text such as "works with hospices" or "serves assisted living residents".
-    const subject=match?claim.slice(match[0].length):/^(?:an?|the)\s+/i.test(claim)?claim:null;
-    if(subject===null)continue;
-    const predicate=subject.replace(/^(?:(?:an?|the)\s+)?(?:(?:state[- ]licensed|licensed|Medicare[- ]certified|independent|nonprofit|family[- ]owned|locally[- ]owned|privately[- ]owned|faith[- ]based|community[- ]based|not[- ]for[- ]profit|for[- ]profit|[1-9][0-9]{0,3}[- ]bed)\s+)*/i,'');
-    // Only a type at the start of the predicate identifies the operator. Subsequent partner/service mentions do not.
-    const first=patterns.find(([,re])=>{const m=re.exec(predicate);return m?.index===0;});
-    if(!first)continue;
-    types.push(first[0]);
-    // An explicitly combined HH/hospice or residential designation is ambiguous unless it is one reviewed pair.
-    const conjunction=predicate.match(/^(?:home\s*health(?:care)?(?: agency)?|hospice(?: agency)?|personal care homes?|assisted living(?: facilit(?:y|ies)| residences?| communities)?)\s*(?:and|&|\/)\s*(.*)$/i);
-    if(conjunction){
-      const second=patterns.find(([,re])=>re.exec(conjunction[1])?.index===0);
-      if(second)types.push(second[0]);
+    if(match){
+      const predicate=claim.slice(match[0].length);
+      if(match[1].toLowerCase()==='provides'){
+        // Only a direct provision of the care itself, not referrals, support or services to other operators.
+        const care=/^(home health care|hospice care)(?:[.!]?$|\s+(?:in|to patients in|at)\s+)/i.exec(predicate);
+        if(care)kinds.push(care[1].toLowerCase()==='hospice care'?'hospice':'home_health');
+      }else kinds.push(...designation(predicate));
+    }else if(/^(?:an?)\s+/i.test(claim)){
+      kinds.push(...designation(claim,true));
     }
   }
-  return types;
+  return kinds;
 }
 export function legacyIntelSetting({name='',evidence=[],rosterSettings=[]}={}){
   const named=words(String(name??''));
   const asserted=identityKinds(name,evidence);
   if(named.includes('excluded')||asserted.includes('excluded'))return 'excluded';
+  const currentName=normalizeName(name);
   const records=(evidence??[]).flatMap(item=>{
-    const m=recordKind.exec(String(item?.claim??''));
-    return m?[m[1].toLowerCase()==='hospice'?'hospice':'home_health']:[];
+    const m=rosterRecord.exec(String(item?.claim??''));
+    return m&&currentName&&normalizeName(m[1])===currentName?[m[2].toLowerCase()==='hospice'?'hospice':'home_health']:[];
   });
-  const roster=[...records,...rosterSettings.filter(isMedicareAgency)];
+  const roster=[...records,...(rosterSettings??[]).filter(isMedicareAgency)];
   if(roster.length){
-    // A conflicting residential identity must not inherit an agency's Medicare metrics or report.
-    if([...named,...asserted].some(k=>k==='personal_care'||k==='assisted_living'))return 'general';
+    if([...named,...asserted].some(k=>!isMedicareAgency(k)))return 'general';
     return combine(roster);
   }
+  // A business describing itself as a vendor or intermediary is not thereby an operator.
+  if(!asserted.length&&/\b(?:consulting|consultants?|advisors?|placement|directory|software|staffing|association|referral service)\b/i.test(String(name??'')))return 'general';
   return combine([...named,...asserted]);
 }

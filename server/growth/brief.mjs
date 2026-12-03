@@ -151,7 +151,7 @@ export function figuresFor(county, setting) {
  * The brief's two parts from the model's answer, checked. Writer-part sentences that state a number no citable source states, or any
  * rating, rank or share, are left out, and so are sources the brief was not given; the research part keeps the rest for the team.
  */
-export function briefParts(output, { evidence, countyFigures, people, intel, setting }) {
+export function briefParts(output, { evidence, countyFigures, people, intel, setting, organizationName='' }) {
   const citable = (evidence ?? []).filter(item => !String(item.claim ?? '').startsWith(researchOnlyPrefix));
   const urls = new Set(citable.map(item => item.sourceUrl));
   const facts = [...citable.map(item => String(item.claim ?? '')), ...(countyFigures ?? []).map(figure => figure.sentence)];
@@ -167,9 +167,13 @@ export function briefParts(output, { evidence, countyFigures, people, intel, set
   const withoutPeople = value => sentences(value).filter(sentence => !namesPerson(sentence)).join(' ');
   const strictContext=isResidentialOrGeneral(setting);
   const plain=value=>String(value??'').replace(/\s+/g,' ').trim().toLowerCase();
-  const supportedText=(value,sourceUrl=null)=>!strictContext||citable.some(item=>(!sourceUrl||item.sourceUrl===sourceUrl)&&plain(value)&&plain(item.claim).includes(plain(value)));
+  // Exact full, target-named assertions only. A substring of a denial is not an assertion; do not
+  // reconstruct a new subject or drop a qualifying sentence from residential/general source text.
+  const subject=plain(organizationName);
+  const supportedText=(value,sourceUrl=null)=>!strictContext||Boolean(subject&&plain(value).startsWith(subject+' ')&&citable.some(item=>(!sourceUrl||item.sourceUrl===sourceUrl)&&plain(item.claim)===plain(value)));
   const clean = value => {
     const sentence = withoutPeople(String(value ?? '').replace(/\s+/g, ' ').trim()).slice(0, 600);
+    if(strictContext&&(!supportedText(value)||plain(sentence)!==plain(value)))return '';
     // The agency's own rating, rank or share stays in the research part, whatever the number check finds (standing.mjs).
     return sentence && !screenIdentifiers(sentence).flagged && !statesStanding(sentence) && !textProblems(sentence, { product: 'intel', numbers, percents }).includes('unlisted_number') ? sentence : '';
   };
@@ -287,7 +291,7 @@ export function briefHandlers({ growth, model, features = null, marketed = null,
       return { result: { briefed: 0, failed: error?.code ?? 'ai_error', facts: fresh.length } };
     }
     if (answer.outcome !== 'completed') return { result: { briefed: 0, outcome: answer.outcome, facts: fresh.length } };
-    const parts = briefParts(answer.output, { evidence, countyFigures: figures, people: pick.people, intel: intelForBrief(intel), setting });
+    const parts = briefParts(answer.output, { evidence, countyFigures: figures, people: pick.people, intel: intelForBrief(intel), setting, organizationName:pick.name });
     // A boolean only: the email says "Medicare adjusted payments" and never the percent. A positive fact is one sentence, or nothing.
     let payment = false;
     if (feed?.configured && agency?.ccn && typeof feed.agencyFacts === 'function') {

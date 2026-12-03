@@ -31,11 +31,37 @@ describe('bounded Intel legacy care-setting context',()=>{
  });
  it('does not let a stale brief or a conflicting Medicare record turn residential care into an agency',()=>{
   const record='CMS Provider of Services file, 2026Q3: Valley Care (CCN 397001) is a Medicare-certified home health agency in Erie, PA.';
-  expect(legacyIntelSetting({name:'Valley Personal Care Home',evidence:said(record)})).toBe('general');
+  expect(legacyIntelSetting({name:'Valley Personal Care Home',evidence:said(record)})).toBe('personal_care');
+  expect(legacyIntelSetting({name:'Valley Personal Care Home',evidence:said(record.replace('Valley Care (CCN','Valley Personal Care Home (CCN'))})).toBe('general');
   expect(legacyIntelSetting({name:'Valley Assisted Living',rosterSettings:['hospice']})).toBe('general');
   expect(legacyIntelSetting({name:'Valley Adult Family Home',rosterSettings:['home_health']})).toBe('excluded');
   expect(legacyIntelSetting({name:'Valley Care',evidence:said(record)})).toBe('home_health');
   expect(legacyIntelSetting({name:'Valley Care',rosterSettings:['home_health','hospice']})).toBe('both');
   expect(legacyIntelSetting({name:'Valley Care',briefSetting:'hospice'})).toBe('general');
  });
+});
+
+it('binds evidence to the current operator, recognizes conjoined labels and rejects partner/service predicates',()=>{
+ const name='Valley Care';
+ for(const [claim,expected] of [
+  ['The hospice sends referrals to Valley Care.','general'],
+  ['The adult family home refers residents to Valley Care.','general'],
+  ['An adult family home refers residents to Valley Care.','general'],
+  ['A personal care home in Erie refers residents to Valley Care.','general'],
+  ['Valley Care provides adult family homes with consulting services.','general'],
+  ['Valley Care provides hospice referrals to local partners.','general'],
+  ['Valley Care provides home health care in Erie.','home_health'],
+  ['Valley Care is a personal care facility and an assisted living facility.','general'],
+  ['Valley Care is a nursing home and assisted living facility.','general'],
+  ['Valley Care is an assisted living facility and a personal care home.','general'],
+  ['Valley Care is an assisted living facility and an adult family home.','excluded'],
+  ['Valley Care operates a personal care home and a family-owned adult family care home.','excluded'],
+  ['Valley Care is a home health agency and a hospice agency.','both'],
+  ['A licensed adult family home.','excluded'],
+  ['Valley Care is a personal care home with hospice partners.','personal_care'],
+  ['Valley Care is an assisted living placement agency.','general'],
+  ['CMS Provider of Services file, 2026Q3: Oak Care (CCN 397001) is a Medicare-certified hospice in Erie, PA.','general'],
+ ])expect(legacyIntelSetting({name,evidence:said(claim)}),claim).toBe(expected);
+ expect(legacyIntelSetting({name,evidence:said('An adult family home refers residents to Valley Care.'),rosterSettings:['home_health']})).toBe('home_health');
+ expect(legacyIntelSetting({name,evidence:said('CMS Provider of Services file, 2026Q3: Oak Care (CCN 397001) is a Medicare-certified hospice in Erie, PA.'),rosterSettings:['home_health']})).toBe('home_health');
 });

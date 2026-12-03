@@ -69,6 +69,22 @@ describe('the brief\'s two parts', () => {
     expect(parts.writer.angle).toBe('referral_sources');
     expect(JSON.stringify(parts.writer)).not.toMatch(/312|4\.1|ninth|rank/i);
   });
+  it('requires exact named residential/general evidence, without reversing a denial or borrowing another operator',()=>{
+    const name='Valley Care',sourceUrl='https://valley.example.org/about';
+    const positive='Valley Care opened a new community location.';
+    const inverted='Valley Care is a Medicare-certified home health agency.';
+    const e=[{sourceUrl,claim:'It is false that '+inverted},{sourceUrl,claim:positive},{sourceUrl,claim:'Oak Care opened a new location.'}];
+    const options={evidence:e,countyFigures:[],people:[],setting:'general',organizationName:name};
+    const invalid=briefParts({...output,summary:inverted,hook:inverted,hookSourceUrl:sourceUrl,triggers:[{fact:inverted,sourceUrl,date:''}]},options).writer;
+    expect(invalid.summary).toBe('');
+    expect(invalid.hook).toBeNull();
+    expect(invalid.triggers).toEqual([]);
+    const valid=briefParts({...output,summary:positive,hook:positive,hookSourceUrl:sourceUrl,triggers:[{fact:positive,sourceUrl,date:''},{fact:'Oak Care opened a new location.',sourceUrl,date:''}]},options).writer;
+    expect(valid.summary).toBe(positive);
+    expect(valid.hook).toEqual({sentence:positive,sourceUrl});
+    expect(valid.triggers.map(x=>x.fact)).toEqual([positive]);
+  });
+
   it('keeps the team\'s part: fit, reasons, Intel\'s data and only the leaders the sources named', () => {
     expect(parts.research).toMatchObject({ fit: 88, angleReason: 'Ranked 9 of 48 with a new liaison to equip.', intel: { position: { county_rank: 9 } },
       leaders: [{ name: 'Jane Doe', title: 'Administrator' }], dropped: { triggers: 1, hook: false } });
@@ -259,7 +275,7 @@ describe('a first email written from the brief', () => {
     expect(result).toBeTruthy();
     const [, request] = model.run.mock.calls[0];
     // 2,000 tokens are the email's own room: the runtime adds the room the model reasons in.
-    expect(request).toMatchObject({ tier: 'quality', effort: 'high', maxTokens: 2000, promptVersion: 'growth.24' });
+    expect(request).toMatchObject({ tier: 'quality', effort: 'high', maxTokens: 2000, promptVersion: 'growth.25' });
     expect(request).not.toHaveProperty('timeoutMs');
     const input = JSON.parse(request.user);
     expect(input.brief).toMatchObject({ hook: brief.hook.sentence, hookSourceId: 'e2', angle: 'referral_sources' });
@@ -318,7 +334,7 @@ describe('a first email written from the brief', () => {
     const result = await draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run }, brief, critic: true });
     expect(result.subject).toBe(better.subject);
     expect(result.arms).toMatchObject({ critic: '4', rewritten: '1' });
-    const rewrite = run.mock.calls.find(([, request]) => request.promptVersion === 'growth.24-c')[1];
+    const rewrite = run.mock.calls.find(([, request]) => request.promptVersion === 'growth.25-c')[1];
     expect(JSON.parse(rewrite.user).fix).toMatch(/scored this email 2 of 5.*certify the most home health patients in Butler County/);
     // The rewrite is written exactly as the draft was, and the reader, who decides whether an email goes out unreviewed, reads on the top
     // tier with more than a glance.
@@ -341,7 +357,7 @@ describe('a first email written from the brief', () => {
           if (request.promptVersion === 'critic.7') return { outcome: 'completed', output: JSON.parse(request.user).email.subject === better.subject
             ? { specific: 4, relevant: 4, clearAsk: 5, wouldReply: 4, weakestSentence: '' } : { specific: 2, relevant: 3, clearAsk: 4, wouldReply: 2, weakestSentence: '' } };
           // The first draft takes this long at high effort.
-          if (request.promptVersion === 'growth.24') vi.setSystemTime(Date.now() + elapsed);
+          if (request.promptVersion === 'growth.25') vi.setSystemTime(Date.now() + elapsed);
           return { outcome: 'completed', output: request.promptVersion.endsWith('-c') ? better : draft };
         });
         return await draftMessage({ opportunity: o, work, task: { id: 't' }, model: { configured: true, run }, brief, critic: true });
@@ -421,7 +437,7 @@ describe('the sweep and the brief', () => {
     const brief = { angle: 'referral_sources', summary: 'A hospice in Erie.' };
     const items = ['a', 'b', 'c', 'd', 'e'].map(id => ({ ...base, id, organization_id: `g${id}` }));
     const { model, outcome } = await sweep({ brief, items });
-    expect(model.run.mock.calls.filter(([, request]) => request.promptVersion === 'growth.24')).toHaveLength(3);
+    expect(model.run.mock.calls.filter(([, request]) => request.promptVersion === 'growth.25')).toHaveLength(3);
     expect(outcome.result).toMatchObject({ drafted: 3, held: { top_model_later: 2 } });
   });
   it('records the reader\'s review beside the proposed email once the diagnostics feature is declared, and never in the message itself', async () => {
