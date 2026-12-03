@@ -25,10 +25,10 @@ describe('the one dated reason a first email goes now', () => {
   });
 
   it('reads a recent certification or change of ownership from the Medicare record, and nothing older', () => {
-    expect(reasonNow({ sources: [record(`; certified ${long(daysAgo(200))}`)], now })).toEqual({ kind: 'record', fact: `Medicare certified it on ${long(daysAgo(200))}.`, date: daysAgo(200), sourceId: 'cms' });
-    expect(reasonNow({ sources: [record(`; certified ${long(daysAgo(900))}; change of ownership recorded ${long(daysAgo(90))}`)], now }))
+    expect(reasonNow({ sources: [record(`; certified ${long(daysAgo(200))}`)], setting: 'home_health', now })).toEqual({ kind: 'record', fact: `Medicare certified it on ${long(daysAgo(200))}.`, date: daysAgo(200), sourceId: 'cms' });
+    expect(reasonNow({ sources: [record(`; certified ${long(daysAgo(900))}; change of ownership recorded ${long(daysAgo(90))}`)], setting: 'home_health', now }))
       .toEqual({ kind: 'record', fact: `A change of ownership was recorded with Medicare on ${long(daysAgo(90))}.`, date: daysAgo(90), sourceId: 'cms' });
-    expect(reasonNow({ sources: [record(`; certified ${long(daysAgo(900))}; change of ownership recorded ${long(daysAgo(500))}`)], now })).toBeNull();
+    expect(reasonNow({ sources: [record(`; certified ${long(daysAgo(900))}; change of ownership recorded ${long(daysAgo(500))}`)], setting: 'home_health', now })).toBeNull();
     // A date in a web page's words is not the Medicare record's.
     expect(reasonNow({ sources: [{ ...site, claim: `Valley Home Health was certified ${long(daysAgo(30))}.` }], now })).toBeNull();
   });
@@ -39,11 +39,11 @@ describe('the one dated reason a first email goes now', () => {
     expect(crowdedFromClaim(county.claim)).toMatchObject({ count: 48, place: 'Allegheny County' });
     expect(crowdedFromClaim('9 hospices located in Erie County (CMS).')).toBeNull();
     expect(crowdedFromClaim('48 home health agencies located in Erie County, rank 9 (CMS).')).toBeNull();
-    expect(reasonNow({ sources: [site, county], now })).toEqual({ kind: 'crowded', fact: 'Allegheny County has 48 home health agencies, by CMS\'s count.', date: null, sourceId: 'county' });
+    expect(reasonNow({ sources: [site, county], setting: 'home_health', now })).toEqual({ kind: 'crowded', fact: 'Allegheny County has 48 home health agencies, by CMS\'s count.', date: null, sourceId: 'county' });
     expect(reasonNow({ sources: [site], paymentCut: true, setting: 'hospice', now })).toEqual({ kind: 'payment', fact: 'Medicare adjusted payments for hospice this year.', date: null, sourceId: 'payment' });
     expect(reasonNow({ sources: [site], paymentCut: false, now })).toBeNull();
     // A certification still comes first. The payment line and the county count wait.
-    expect(reasonNow({ sources: [record(`; certified ${long(daysAgo(40))}`), county], paymentCut: true, now }).kind).toBe('record');
+    expect(reasonNow({ sources: [record(`; certified ${long(daysAgo(40))}`), county], setting: 'home_health', paymentCut: true, now }).kind).toBe('record');
     expect(releaseSource({ kind: 'payment', fact: 'Medicare adjusted payments for home health this year.' }).id).toBe('payment');
   });
 
@@ -54,7 +54,8 @@ describe('the one dated reason a first email goes now', () => {
     expect(releaseNews(releases, { setting: 'home_health', now })).toEqual([{ topic: 'home health', date: daysAgo(12), fact: `CMS released new home health data on ${monthDay(daysAgo(12))}.` }]);
     expect(releaseNews(releases, { setting: 'hospice', now }).map(item => item.topic)).toEqual(['hospice']);
     expect(releaseNews(releases, { setting: 'nursing_home', now }).map(item => item.topic)).toEqual(['nursing home']);
-    expect(releaseNews(releases, { setting: 'agency', now }).map(item => item.topic)).toEqual(['hospice', 'home health']);
+    expect(releaseNews(releases, { setting: 'both', now }).map(item => item.topic)).toEqual(['hospice', 'home health']);
+    expect(releaseNews(releases, { setting: 'agency', now })).toEqual([]);
     expect(reasonNow({ sources: [site], releases, setting: 'home_health', now })).toEqual({ kind: 'release', fact: `CMS released new home health data on ${monthDay(daysAgo(12))}.`, date: daysAgo(12), sourceId: 'release' });
     // The release is a source for the checks only; no year, no file name.
     const source = releaseSource(reasonNow({ sources: [site], releases, setting: 'home_health', now }), now);
@@ -63,6 +64,25 @@ describe('the one dated reason a first email goes now', () => {
     expect(releaseSource(null)).toBeNull();
     // Nothing dated at all: no reason, and the email says only that the report is ready.
     expect(reasonNow({ sources: [site], releases: [], now })).toBeNull();
+  });
+
+  it('never substitutes Medicare agency or nursing-home facts for personal care, assisted living or unknown settings', () => {
+    const recent = record(`; certified ${long(daysAgo(25))}`);
+    const county = { id:'county', claim:'48 home health agencies located in Erie County (CMS Post-Acute Care Utilization, 2023).' };
+    const releases = [release('Home Health Care - Provider Data',daysAgo(3)),release('Hospice - Provider Data',daysAgo(2)),release('Nursing Home Care Compare',daysAgo(1))];
+    for (const setting of ['personal_care','assisted_living','residential','agency','general','unspecified','adult_family_home','unknown','toString']) {
+      expect(releaseNews(releases,{setting,now}),setting).toEqual([]);
+      expect(reasonNow({sources:[recent,county],releases,setting,now,paymentCut:true}),setting).toBeNull();
+    }
+    expect(reasonNow({sources:[recent,county],setting:'hospice',now})).toBeNull();
+    expect(reasonNow({sources:[recent,county],setting:'nursing_home',now,paymentCut:true})).toBeNull();
+    expect(reasonNow({setting:'both',now,paymentCut:true})).toBeNull();
+    expect(crowdedFromClaim('48 home health agencies located in Erie County (State licensing agency).')).toBeNull();
+    expect(crowdedFromClaim('48 personal care homes located in Erie County (State licensing agency).')).toBeNull();
+    // A dated fact about the organization itself is still usable, independently of the care setting.
+    expect(reasonNow({sources:[news],triggers:[{fact:'It is hiring a community liaison.',date:daysAgo(3),sourceId:'news'}],setting:'assisted_living',now})?.kind).toBe('trigger');
+    const hospice = {...county,claim:'21 hospices located in Erie County (CMS Post-Acute Care Utilization, 2023).'};
+    expect(reasonNow({sources:[county,hospice],setting:'hospice',now})).toMatchObject({kind:'crowded',fact:"Erie County has 21 hospices, by CMS's count."});
   });
 
   it('reads Intel\'s releases at most every six hours, and gives none when the feed is off or does not answer', async () => {
