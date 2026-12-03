@@ -1,0 +1,20 @@
+name: Verify deployed county-report follow-up
+on:
+  push:
+    branches: [codex/verify-inbound-release-dec3]
+    paths: ['.github/workflows/verify-deployed-inbound-dec3.yml', 'scripts/verify-deployed-inbound-dec3.mjs']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Verify the live Hub dashboard and email destination without a send
+        run: node scripts/verify-deployed-inbound-dec3.mjs
