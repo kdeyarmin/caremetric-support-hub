@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { playbooks, qualify } from './policy.mjs';
 import { experimentAngles, inboundAngle, countyReportAngles, kindLabels, lifecyclePlay, linkablePages, nursingHomeAngles, prospectKind, quietPlays, offersMeeting, playbookFor, playbookText, reaskAngle, intelReaskAngle, reportCloseAngle, reportTouchAngle, reviewFollowupAngle, reviewTouchAngle, sequencePlan, shortFormLimits, touchAngle, unviewedTouchAngle, viewedTouchAngle } from './playbook.mjs';
 import { screenIdentifiers } from '../agents/concierge/screen.mjs';
-import { factSheetText, onFactsChange, products as factProducts } from '../agents/content/facts.mjs';
+import { factSheetText, onFactsChange, productPage, products as factProducts } from '../agents/content/facts.mjs';
 import { catalogBlocks, catalogGuidance, catalogNumbers } from '../agents/content/features.mjs';
 import { allowedNumbers, callsDataPublic, longestSentence, normalizeTerms, percentsOf, textProblems, unclearCopy } from '../agents/content/validate.mjs';
 import { linkTags, tagLinks, untagLinks } from '../agents/links.mjs';
@@ -151,7 +151,7 @@ export function draftLinks(product) {
  * Why a model draft may not be offered, or null when it passes. Checks the words, the links and the citations, and that it offers no
  * demo, call, meeting or conversation.
  */
-export function draftProblem(answer, { product, sources, outreach, organization = null, extraLinks = [], form = null, formLinks = null, firstAsk = false, setting = null }) {
+export function draftProblem(answer, { product, sources, outreach, organization = null, extraLinks = [], form = null, formLinks = null, firstAsk = false, setting = null, inboundTrialUrl = null }) {
   if (!answer || answer.needsHuman) return 'needs_human';
   if (!answer.subject.trim() || answer.subject.length>(form==='short'?60:150) || /[\r\n]/.test(answer.subject) || /^(?:re|fwd?):/i.test(answer.subject.trim())) return 'subject';
   if (!answer.body.trim() || answer.body.length>3500) return 'body';
@@ -164,6 +164,7 @@ export function draftProblem(answer, { product, sources, outreach, organization 
   if (links.some(url=>!allowed.has(url))) return 'link';
   if (/[<>`]|\]\(|\*\*|^#{1,6}\s/m.test(answer.body)) return 'markup';
   const words=`${answer.subject}\n${answer.body}`.replace(/https?:\/\/[^\s<>"]+/g,' ');
+  if (inboundTrialUrl && /\b(?:free trial|30[- ]day trial|try (?:it )?free|start (?:your|a|the) trial)\b/i.test(words) && !links.includes(inboundTrialUrl)) return 'trial_link';
   // Nobody is asked for an agency's certification number or name to get a report (owner direction 2026-11-19).
   if (offersRetiredReview(product,words)) return 'retired_page';
   // A first email asks for one thing (the Nov 24 measurement): its opening asks no question, since the report (or, for a nursing home,
@@ -291,6 +292,7 @@ export const problemHints=Object.freeze({
   subject:'The subject must be one plain line under 60 characters, never starting with Re: or Fwd:.',
   body:'The body must not be empty and must be short.',
   citation:'Use only ids from "sources" that support the words you wrote. In outreach, cite at least one id from "citationRequirement.atLeastOneOf", supporting a fact about the organization itself. County, release and payment context alone do not qualify. Keep valid wording; if it lacks an organization fact, add one supported by a qualifying source. Never invent a fact or add an unrelated citation.',
+  trial_link:'When you offer the free trial, include the exact signup address in nextStep on its own line.',
   link:'Use only the addresses listed in "links", each written bare on its own line.',
   markup:'Write plain text: no markdown, HTML, asterisks, headings or angle brackets.',
   identifier:'Remove any personal detail: no person\'s name, email address, phone number or identifier.',
@@ -512,7 +514,10 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   const variant=arms.length;
   const armTag=work.kind==='outreach'?[arms.trigger,arms.angle,arms.subject].filter(Boolean).join('-').replace(/_/g,'-').slice(0,60):null;
   const tags=work.kind==='outreach'?linkTags.growthOutreach(o.product,reask?Number(o.touches??0)+1:outreachTouch,armTag):linkTags.accountEmail(o.product,work.kind);
-  const trialPage=playbookFor(o.product)?.nextStep?.url??null;
+  const book=playbookFor(o.product);
+  const inboundSignup=intelProduct && lead && work.kind==='outreach' ? productPage('intel-signup') : null;
+  const nextStep=inboundSignup ? { label: inboundSignup.label, url: inboundSignup.url } : book?.nextStep??null;
+  const trialPage=nextStep?.url??null;
   const fallback={subject:`${product.name}: ${work.kind==='outreach'?'a useful next step':'your next step'}`,
     body:work.kind==='outreach'?`${approved}\n\nYou can see how ${product.name} works and try it free with your own team:${trialPage?`\n${trialPage}`:' reply and we will send the link.'}\n\nAny question, just reply to this email.`
       :`How is your progress with ${product.name}?\n\n${customerSteps[work.kind]??"Reply with the step you need help with."}`,
@@ -566,7 +571,6 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   }
   fallback.body=whole(tagLinks(fallback.body,tags));
   if (!model?.configured) return fallback;
-  const book=playbookFor(o.product);
   const outreach=work.kind==='outreach';
   const touch=outreach?outreachTouch:null;
   // The second email to an agency whose first carried its own report follows whether someone there opened it (views.mjs). Recorded as an
@@ -585,7 +589,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
     : 'Intel’s free county report: the reader chooses the state and county and enters an email address, and the report is emailed as a PDF.';
   const input={
     kind:work.kind, product:product.name, style:quietStep?'Keep the body under eighty words.':shortForm||(nursingOutreach&&outreachTouch<3)?`Write two or three sentences, never more than ${shortFormLimits.words} words.`:(intelAgency||nursingOutreach)&&outreachTouch>=3?'Keep the body under seventy words.':variant==='concise'?'Keep the body under eighty words.':'Keep the body under one hundred twenty words.',
-    approvedClaim:approved, links:[...draftLinks(o.product),...(offered?[{label:offered.label,url:offered.url}]:[])], nextStep:book?.nextStep??null,
+    approvedClaim:approved, links:[...draftLinks(o.product),...(offered?[{label:offered.label,url:offered.url}]:[])], nextStep,
     ...(offered?{report:true}:{}),
     ...(intelAgency?{reportAccess}:{}),
     ...(outreach?{touch,maxTouches:reask?1:Number(o.policy?.max_touches??3),touchPlan,
@@ -611,7 +615,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   if(county||released) input.sources=draftSources;
   // Match the existing citation guard: context-only facts never replace the organization's own evidence.
   if(outreach) input.citationRequirement={atLeastOneOf:sources.filter(source=>!checkOnlySources.has(source.id)).map(source=>source.id)};
-  const checks={product:o.product,sources:draftSources,outreach,organization:o.name??null,extraLinks:offered?[offered.url]:[],setting:kind,form:shortForm?'short':(nursingOutreach||intelAgency)?'opening':null,
+  const checks={product:o.product,sources:draftSources,outreach,inboundTrialUrl:inboundSignup?.url??null,organization:o.name??null,extraLinks:offered?[offered.url]:[],setting:kind,form:shortForm?'short':(nursingOutreach||intelAgency)?'opening':null,
     formLinks:shortForm&&reportLink?[reportLink]:null,firstAsk:firstTouch&&(shortForm||nursingOutreach)};
   const learned=outreach?usableMemo(memo):null;
   // The product's catalog is its own cached block after the instructions, so they stay one cache entry; the memo, when there is one, comes last.

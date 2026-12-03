@@ -194,6 +194,32 @@ export function ownArticleUrl(product, url) {
 /** The product's own pages a post or reply may link to; with no product, both software products' pages. */
 export const socialLinks = product => (product ? linkablePages(product) : socialProducts.flatMap(key => linkablePages(key))).map(page => ({ id: page.id, label: page.label, url: page.url }));
 
+/** Give routine Intel posts a county-report destination before normal link and copy validation. */
+export function organicPostDraft(draft) {
+  if (draft.product !== 'caremetric-intel') return draft;
+  const landingIds = ['', 'intel-home', 'intel-how-it-works', 'intel-pricing', 'intel-signup', 'intel-county-report'];
+  if (!landingIds.includes(draft.linkId || '')) return draft;
+  const report = socialLinks(draft.product).find(page => page.id === 'intel-county-report');
+  const address = report.url.replace('https://www.', '');
+  let text = String(draft.text || '').trim();
+  // Copy may include a tagged homepage even when its separately selected link is correct.
+  // Strip only Intel's known landing addresses; unrecognized links still go through the usual checks.
+  text = text.replace(/https?:\/\/(?:www\.)?caremetricintel\.com(?:[/?#][^\s]*)?(?=\s|$)/gi, raw => {
+    const punctuation = raw.match(/[.,!;)]+$/)?.[0] || '';
+    const value = raw.slice(0, raw.length - punctuation.length);
+    const url = new URL(value);
+    if (!['/', '/start', '/county-report'].includes(url.pathname)) return raw;
+    return punctuation;
+  }).trim();
+  text = text.replace(/\b(?:start|try) (?:your |a |the )?(?:free )?(?:30[- ]day )?(?:free )?trial(?: here| today)?[.:!]?\s*$/i, '').trim();
+  if (draft.platform === 'instagram') {
+    if (!text.includes(address)) text += '\n\nGet your free county report at ' + address + '.';
+  } else if (!/county report/i.test(text)) {
+    text += '\n\nGet your free county report.';
+  }
+  return { ...draft, text: text.trim(), linkId: report.id };
+}
+
 /**
  * @param {string} value the text, hashtags included
  * @param {{ surface: keyof limits, product?: string|null, theirText?: string }} options

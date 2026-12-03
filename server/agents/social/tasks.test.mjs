@@ -75,7 +75,7 @@ describe('the weekly social plan', () => {
     expect(instagram).toMatchObject({ targetId: 'instagram:2026-11-09:1', input: { platform: 'instagram', link: null, imageUrl: 'https://cdn.example.com/brand-1.jpg', scheduledFor: '2026-11-11T17:15:00.000Z' } });
     expect(h.store.socialSchedule.mock.calls).toEqual([['a1', null], ['a2', null]]);
     expect(h.sent[0]).toMatchObject({ subject: 'Social plan: 2 posts to approve', dedupeKey: 'social:plan:2026-11-09' });
-    expect(JSON.stringify(h.sent[0].blocks)).toContain('CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.\\n\\nhttps://www.caremetricintel.com/?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post\\n\\n#HomeHealth');
+    expect(JSON.stringify(h.sent[0].blocks)).toContain('CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.\\n\\nGet your free county report.\\n\\nhttps://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post\\n\\n#HomeHealth');
     expect(outcome).toMatchObject({ status: 'awaiting_approval', result: { proposed: 2, linkedin: 1, rejected: { compliance_assurance: 1, link: 1 } } });
   });
 
@@ -103,7 +103,7 @@ describe('the weekly social plan', () => {
     expect(JSON.parse(model.run.mock.calls[0][1].user).bestRecent.map(post => post.platform)).toEqual(['facebook', 'linkedin']);
     const proposed = h.store.proposeAction.mock.calls.map(call => call[0]);
     expect(proposed.map(call => call.targetId)).toEqual(['facebook:2026-11-09:1', 'instagram:2026-11-09:1', 'linkedin:2026-11-09:1']);
-    expect(proposed[2]).toMatchObject({ kind: 'social.post', input: { platform: 'linkedin', product: 'caremetric-intel', link: 'https://www.caremetricintel.com/?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post', linkLabel: expect.any(String),
+    expect(proposed[2]).toMatchObject({ kind: 'social.post', input: { platform: 'linkedin', product: 'caremetric-intel', link: 'https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post', linkLabel: expect.any(String),
       scheduledFor: '2026-11-10T13:45:00.000Z', imageUrl: 'https://cdn.example.com/brand-1.jpg' } });
     expect(proposed[2].preview).toContain('Image: https://cdn.example.com/brand-1.jpg');
     expect(proposed[2].input.message).not.toContain('https://');
@@ -474,7 +474,12 @@ describe('approved creative from the Creative Director', () => {
     const post = h.store.proposeAction.mock.calls[0][0];
     expect(post.input).toMatchObject({ videoUrl: `https://help.caremetric.ai/api/creative/a/${token}.mp4`, imageUrl: null, creativeAssetId: asset.id });
     expect(post.preview).toContain('Video: approved creative');
-    if (platform !== 'instagram') expect(post.input.message).toContain('https://www.caremetricintel.com/');
+    if (platform === 'instagram') {
+      expect(post.input.message).toContain('caremetricintel.com/county-report');
+      expect(post.input.link).toBeNull();
+    } else {
+      expect(post.input.message).toContain(`https://www.caremetricintel.com/county-report?utm_source=${platform}&utm_medium=social&`);
+    }
   });
 
   it.each([['facebook', 'meta', 'meta.video_landscape'], ['linkedin', 'linkedin', 'linkedin.video_landscape']])('uses the owner\'s own 16:9 video for a %s post', async (platform, assetPlatform, placement) => {
@@ -824,7 +829,7 @@ describe('posts for the founder\'s own profile', () => {
     expect(JSON.parse(h.model.run.mock.calls[0][1].user).postsToWrite.founder).toBe(2);
     const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
     expect(founder.map(item => [item.targetKind, item.targetId])).toEqual([['social_item', 'founder:2026-11-09:1'], ['social_item', 'founder:2026-11-09:2']]);
-    expect(founder[0].input).toMatchObject({ product: 'caremetric-intel', message: `${texts[0]}\n\n#HomeHealth` });
+    expect(founder[0].input).toMatchObject({ product: 'caremetric-intel', message: `${texts[0]}\n\nGet your free county report.\n\nhttps://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post\n\n#HomeHealth` });
     expect(founder[0].preview).toContain('once you approve it');
     expect(done.result.founder).toBe(2);
   });

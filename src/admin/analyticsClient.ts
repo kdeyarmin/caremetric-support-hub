@@ -14,7 +14,13 @@ const product = z.object({
   countyReports: count, trialStarts: count, verifiedTrialStarts: count, activated: count, verifiedPaid: count,
   delivered: count, replies: count, bounces: count, complaints: count,
 });
-const facts = z.object({ products: z.record(z.string(), product), aiSpendCents: money, marketingSpendCents: money });
+const intelInbound = z.object({
+  report_requests: count.optional(), internal_report_requests: count.optional(),
+  test_report_requests: count.optional(), report_requests_without_usable_email: count.optional(),
+  outside_report_requests: count, outside_billing_trial_accounts: count, internal_billing_trial_accounts: count,
+  test_billing_trial_accounts: count, trial_accounts_without_usable_contact: count,
+});
+const facts = z.object({ products: z.record(z.string(), product), intelInbound: intelInbound.optional(), aiSpendCents: money, marketingSpendCents: money });
 const adPeriod = z.object({ spendCents: money, impressions: count, clicks: count, currency: z.string().regex(/^[A-Z]{3}$/).nullable() });
 const searchPeriod = z.object({ startDate: date, endDate: date });
 const analyticsSchema = z.object({

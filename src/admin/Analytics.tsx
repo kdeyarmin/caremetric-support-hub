@@ -6,7 +6,7 @@ import { FinancialAnalytics } from "./FinancialAnalytics";
 import { useAdminRead } from "./useAdminRead";
 import { timeLabel } from "./readState";
 import { loadAnalytics, type AnalyticsData, type AnalyticsPeriod, type AnalyticsProduct } from "./analyticsClient";
-import { intelFeatureFields, intelFeatureRows, intelSourceLabels, intelSourceMetrics, intelAttributionMetrics, intelConversionMetrics, intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
+import { intelReportBreakdown, intelInboundMetrics, intelFeatureFields, intelFeatureRows, intelSourceLabels, intelSourceMetrics, intelAttributionMetrics, intelConversionMetrics, intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
 import "./admin.css";
 import "./analytics.css";
 
@@ -16,7 +16,7 @@ const periodOptions: { value: AnalyticsPeriod; label: string }[] = [
 ];
 const acquisition: (keyof AnalyticsProduct)[] = ["countyReports", "trialStarts", "verifiedTrialStarts", "activated", "verifiedPaid"];
 const outreach: (keyof AnalyticsProduct)[] = ["delivered", "replies", "bounces", "complaints"];
-type TrendMetric = keyof AnalyticsProduct | "aiSpendCents";
+type TrendMetric = keyof AnalyticsProduct | "aiSpendCents" | "outsideIntelTrials";
 function Metric({ label, value, detail, previous, current }: { label: string; value: string; detail?: string; previous?: number | null; current?: number | null }) {
   return <div className="analytics-metric"><p>{label}</p><strong>{value}</strong>{current !== undefined && <small>{changeLabel(current, previous)}</small>}{detail && <small>{detail}</small>}</div>;
 }
@@ -33,13 +33,13 @@ function Comparison({ data, fields, scope }: { data: AnalyticsData; fields: (key
   </tbody></table></div>;
 }
 function Trend({ data, scope }: { data: AnalyticsData; scope: ProductScope }) {
-  const [metric, setMetric] = useState<TrendMetric>("trialStarts");
-  const rows = data.trend.map(row => ({ ...row, value: metric === "aiSpendCents" ? row.aiSpendCents : metricTotal(row, metric, scope) }));
+  const [metric, setMetric] = useState<TrendMetric>(scope === "caremetric-intel" ? "outsideIntelTrials" : "verifiedTrialStarts");
+  const rows = data.trend.map(row => ({ ...row, value: metric === "outsideIntelTrials" ? row.intelInbound?.outside_billing_trial_accounts ?? null : metric === "aiSpendCents" ? row.aiSpendCents : metricTotal(row, metric, scope) }));
   const max = Math.max(1, ...rows.map(row => row.value ?? 0));
-  const label = metric === "aiSpendCents" ? "Portfolio AI cost" : metricLabels[metric];
+  const label = metric === "outsideIntelTrials" ? "Confirmed outside trial starts" : metric === "aiSpendCents" ? "Portfolio AI cost" : metricLabels[metric];
   return <section className="panel analytics-section">
     <div className="admin-section-title"><div><h2>Performance over time</h2><p>Seven-day buckets beginning at the selected period's start; the final bucket may be shorter.</p></div>
-      <label className="analytics-select"><span>Trend metric</span><select value={metric} onChange={event => setMetric(event.target.value as TrendMetric)}>{Object.entries(metricLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}<option value="aiSpendCents">Portfolio AI cost</option></select></label>
+      <label className="analytics-select"><span>Trend metric</span><select value={metric} onChange={event => setMetric(event.target.value as TrendMetric)}>{scope !== "carebase" && <option value="outsideIntelTrials">Confirmed outside trial starts · Intel</option>}{Object.entries(metricLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}<option value="aiSpendCents">Portfolio AI cost</option></select></label>
     </div>
     <div className="analytics-trend" aria-label={label + " by period"}>{rows.map(row => <div className="analytics-trend-row" key={row.start}><span>{dateRange(row.start, row.end)}</span><div className="analytics-bar-track">{row.value === null ? <span className="analytics-bar-unknown">Not measured</span> : <div className="analytics-bar" style={{ width: (row.value / max * 100) + "%" }} />}</div><strong>{metric === "aiSpendCents" ? moneyLabel(row.value) : numberLabel(row.value)}</strong></div>)}</div>
   </section>;
@@ -122,8 +122,25 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
       {acquisition.map(key => { const current = metricTotal(data.current, key, scope), previous = metricTotal(data.previous, key, scope); return <Metric key={key} label={metricLabels[key]} value={numberLabel(current)} current={current} previous={previous} />; })}
       {data.visitors.filter(row => scope === "all" || row.product === scope).map(row => <Metric key={row.product} label={productName(row.product) + (row.metric === "anonymous_sessions" ? " sessions" : row.metric === "active_users" ? " active users" : " website traffic")} value={numberLabel(row.current)} current={row.current} previous={row.previous} detail={stateLabel(row.state)} />)}
     </div><Comparison data={data} fields={acquisition} scope={scope} /><p className="analytics-note">Website forms, verified product trials, first-value events and verified paid events are independent counts. Verified lifecycle data before measurement began is unavailable, never zero. Test lead forms are excluded.</p></section>
-    {scope !== "carebase" && <><IntelTrials data={data} /><IntelFeatures data={data} /><IntelGrowthEvidence data={data} /></>}
-    <Trend data={data} scope={scope} />
+    {scope !== "carebase" && <><section className="panel analytics-section"><h2>Intel outside acquisition</h2>
+      <p>Each organization counts once, on its first recorded billing trial. An outside trial has a usable billing contact after internal and test activity is excluded.</p>
+      <div className="analytics-grid">{intelInboundMetrics.map(([field, label]) => {
+        const current = data.current.intelInbound?.[field] ?? null;
+        return <Metric key={field} label={label} value={numberLabel(current)} current={current} previous={data.previous.intelInbound?.[field] ?? null} />;
+      })}</div>
+      <details>
+        <summary>County report request breakdown</summary>
+        <div className="analytics-table-wrap">
+          <table className="analytics-table" aria-label="County report requests by contact type">
+            <thead><tr><th scope="col">Requests</th><th scope="col">This period</th><th scope="col">Previous period</th></tr></thead>
+            <tbody>{[...intelReportBreakdown, ["outside_report_requests", "Outside requests"] as const].map(([field, label]) => (
+              <tr key={field}><th scope="row">{label}</th><td>{numberLabel(data.current.intelInbound?.[field])}</td><td>{numberLabel(data.previous.intelInbound?.[field])}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </details>
+    </section><IntelTrials data={data} /><IntelFeatures data={data} /><IntelGrowthEvidence data={data} /></>}
+    <Trend key={scope} data={data} scope={scope} />
     <Traffic data={data} scope={scope} />
     <Advertising data={data} />
     <Billing data={data} />

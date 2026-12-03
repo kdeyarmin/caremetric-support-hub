@@ -27,7 +27,7 @@ import { screenIdentifiers } from '../concierge/screen.mjs';
 import { dueMoment, heldForScorecard, heldResult, permanent, plural, recordRun, when } from '../tasks/shared.mjs';
 import {
   adCopyFromCreative, adImagePlacements, adPromptVersion, adSchema, adSystem, checkSocialText, planPromptVersion, planSchema, planSystem, replyPromptVersion, replySchema, replySystem,
-  replyUserMessage, socialLinks, socialProducts, tagSocialLink, tagSocialText, withHashtags,
+  replyUserMessage, organicPostDraft, socialLinks, socialProducts, tagSocialLink, tagSocialText, withHashtags,
 } from './content.mjs';
 import { trustedWith } from '../handover.mjs';
 import { evaluateAds, rankPosts, rulesVersion } from './rules.mjs';
@@ -350,8 +350,9 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     // Founder posts handed over (the owner's "Founder posts" step): they publish at their slot without waiting. Wording only; the database decides.
     const founderOnItsOwn = trustedWith(task.agent, 'social.founder_post');
     let proposed = 0, dataPosts = 0, founderPosts = 0;
-    for (const draft of result.output.posts ?? []) {
+    for (const proposedDraft of result.output.posts ?? []) {
       signal?.throwIfAborted();
+      const draft = organicPostDraft(proposedDraft);
       if (socialProducts.includes(draft.product) && !offered.includes(draft.product)) { rejected.not_marketed = (rejected.not_marketed ?? 0) + 1; continue; }
       if (draft.platform === 'founder') {
         if (!counts.founder || founderPosts >= counts.founder || !offered.includes(draft.product)) continue;

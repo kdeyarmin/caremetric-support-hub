@@ -401,6 +401,7 @@ export const productPages = deepFreeze([
   { id: 'carebase-faq', product: 'carebase', label: 'CareBase questions and answers', url: 'https://cmcarebase.com/faq' },
   { id: 'carebase-about', product: 'carebase', label: 'About CareBase and the Founders Sale', url: 'https://cmcarebase.com/about' },
   { id: 'carebase-signup', product: 'carebase', label: 'Start a CareBase free trial', url: 'https://cmcarebase.com/signup' },
+  { id: 'intel-signup', product: 'intel', label: 'Start a CareMetric Intel free trial', url: 'https://www.caremetricintel.com/start' },
   { id: 'intel-home', product: 'intel', label: 'CareMetric Intel', url: 'https://www.caremetricintel.com/' },
   { id: 'intel-pricing', product: 'intel', label: 'CareMetric Intel plans and pricing', url: 'https://www.caremetricintel.com/#pricing' },
   { id: 'intel-how-it-works', product: 'intel', label: 'How CareMetric Intel works', url: 'https://www.caremetricintel.com/#how-it-works' },

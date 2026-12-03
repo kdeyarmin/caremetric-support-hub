@@ -37,6 +37,12 @@ describe('exact Intel organic release', () => {
         expect(checkSocialText(message, { surface, product: catalog.product })).toEqual({ ok: true, text: message });
         expect(message).toContain('home health, hospice, skilled nursing, personal care homes, and assisted living');
         if (surface === 'instagram') expect(message).not.toContain('https://');
+        if (post.sequence >= 3) {
+          const address = surface === 'instagram' ? 'caremetricintel.com/county-report.'
+            : `/county-report?utm_source=${surface}&utm_medium=social&utm_campaign=social-intel&utm_content=feature-${post.episode}`;
+          expect(message).toContain(address);
+          expect(message).not.toContain('Start your free 30-day trial');
+        }
       }
     }
     expect(catalog.posts.find(post => post.episode === 2).messages.linkedin).toContain('Pennsylvania public-source example: Penn Home Health');
