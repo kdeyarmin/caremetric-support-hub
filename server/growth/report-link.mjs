@@ -1,3 +1,5 @@
+import {legacyIntelSetting,isMedicareAgency,matchingLegacyRosterRecord} from './legacy-intel-setting.mjs';
+import {currentOutreachEvidence} from './roster.mjs';
 /**
  * A link to one agency's free market report on Intel (`https://www.caremetricintel.com/report/<token>`), for the Marketing Manager's
  * outreach (owner decision 2026-11-15: send each agency a really good report of its own). Intel draws the report from public CMS and
@@ -39,15 +41,19 @@ export function reportToken({ ccn, setting = null, expires, ref = null }, secret
 }
 
 // The roster's public record, as rosterClaim writes it: the CCN in brackets, then the setting.
-const rosterRecord = /CMS Provider of Services file[^:]*:.*?\(CCN ([0-9A-Z]{6})\) is a Medicare-certified (home health agency|hospice)\b/;
-
-/** The agency's CCN and setting from its Medicare roster record on the opportunity's evidence, or null. */
-export function rosterAgency(evidence) {
-  for (const item of evidence ?? []) {
-    const match = rosterRecord.exec(String(item?.claim ?? ''));
-    if (match) return { ccn: match[1], setting: match[2] === 'hospice' ? 'hospice' : 'hha' };
+/** An own-agency link requires a unique current matching subject and a single Medicare setting. */
+export function rosterAgency(evidence,name,at=Date.now()) {
+  const current=currentOutreachEvidence(evidence,at);
+  const setting=legacyIntelSetting({name,evidence:current});
+  if(!isMedicareAgency(setting))return null;
+  const unique=new Map();
+  for(const item of current){
+    const row=matchingLegacyRosterRecord(item?.claim,name);
+    if(row&&row.setting===setting&&ccnPattern.test(row.ccn))unique.set(row.ccn,row);
   }
-  return null;
+  if(unique.size!==1)return null;
+  const row=[...unique.values()][0];
+  return {ccn:row.ccn,setting:row.setting==='hospice'?'hospice':'hha'};
 }
 
 /** How long the answer to "does this agency's report open?" is kept: a report that opens, and one that doesn't (Intel's data may change). */
@@ -90,17 +96,22 @@ export function reportLinks({ key = null, now = () => Date.now(), fetchImpl = gl
     if (definite) opened.set(ccn, { mode, at: now() });
     return mode;
   }
-  function linkFor(opportunity) {
-    if (!configured || opportunity?.product !== 'caremetric-intel') return null;
-    const agency = rosterAgency(opportunity.evidence);
+  function agencyFor(opportunity,at) {
+    return configured&&opportunity?.product==='caremetric-intel'?rosterAgency(opportunity.evidence,opportunity.name,at):null;
+  }
+  function issueLink(opportunity,agency,at) {
     if (!agency) return null;
     const ref = refPattern.test(String(opportunity.id ?? '')) ? String(opportunity.id) : null;
-    const expires = Math.floor(now() / 1000) + reportLinkDays * 86_400;
+    const expires = Math.floor(at / 1000) + reportLinkDays * 86_400;
     const name = String(opportunity.name ?? '').trim();
     return {
       label: `Free market report${name ? ` for ${name.slice(0, 120)}` : ''}`,
       url: `${reportOrigin}/report/${reportToken({ ...agency, expires, ref }, key)}`,
     };
+  }
+  function linkFor(opportunity){
+    const at=now();
+    return issueLink(opportunity,agencyFor(opportunity,at),at);
   }
   return {
     configured,
@@ -132,12 +143,13 @@ export function reportLinks({ key = null, now = () => Date.now(), fetchImpl = gl
     },
     linkFor,
     async checkedLinkFor(opportunity, { signal } = {}) {
-      const link = linkFor(opportunity);
+      const at=now();
+      const agency=agencyFor(opportunity,at);
+      const link=issueLink(opportunity,agency,at);
       if (!link) return null;
       // The check opens a link for the same agency signed without the reference, so Intel never records the Hub's own check as an open
       // of the agency's report (Intel docs/HUB_MARKETING_FEED.md "Report views").
-      const agency = rosterAgency(opportunity.evidence);
-      const probe = `${reportOrigin}/report/${reportToken({ ...agency, expires: Math.floor(now() / 1000) + 3_600 }, key)}`;
+      const probe = `${reportOrigin}/report/${reportToken({ ...agency, expires: Math.floor(at / 1000) + 3_600 }, key)}`;
       const mode = await opens(agency.ccn, probe, signal);
       return mode === 'web' ? { ...link, url: `${link.url}/view` } : mode === 'pdf' ? link : null;
     },

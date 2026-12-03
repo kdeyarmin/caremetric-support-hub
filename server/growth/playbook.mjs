@@ -9,8 +9,9 @@
  * here means changing `playbookVersion`.
  */
 import { founder, products as facts, productPages } from '../agents/content/facts.mjs';
+import { legacyIntelSetting, legacyIntelKinds, legacyIntelLabel } from './legacy-intel-setting.mjs';
 
-export const playbookVersion = 'sales-playbook.9';
+export const playbookVersion = 'sales-playbook.10';
 
 /**
  * How CareMetric sells (owner decision 2026-11-08): entirely self-serve. Nobody offers a demo, a sales call or a meeting. A prospect gets
@@ -286,6 +287,13 @@ export const nursingHomeAngles = Object.freeze([
 /** The third and last email to a CareMetric Intel agency: a short close that leaves the report with them. */
 export const reportCloseAngle = `Third and last email: a short close. ${openingOnly} The email adds: the report button and a link to the ${facts.intel.trialDays}-day free trial. Write two or three sentences, about fifty words: make a low-pressure close without referring to earlier contact, and say that if someone else handles marketing there they can forward this, or reply saying who, so the report reaches the right person. Make it easy to say "not now". No link in your words, no new pitch and no question.`;
 
+// Residential, mixed and unknown settings receive the county report, not an own-agency Medicare report.
+export const countyReportAngles=Object.freeze([
+  `First outreach step for an organization, built around Intel's free county report. ${openingOnly} ${firstAdds} Explain that the reader chooses a state and county and receives the report by email as a PDF. Describe available county population and provider information without implying Medicare measures or verified state licensing coverage for the recipient. Put the county report page's link on its own line. Use one supported fact about the organization only if available. ${reasonNowRule} ${firstLimits}`,
+  `Second outreach step for an organization with Intel's free county report. ${openingOnly} ${secondAdds} Use a relevant practical outreach or market-research feature for its confirmed care setting. Do not assume the recipient was sent a report or email before. Choose a complementary feature when prior planned focus is available; keep the opening self-contained.`,
+  `Third outreach step: a low-pressure close. ${openingOnly} The email adds the county report button and the ${facts.intel.trialDays}-day free trial link. Write two or three sentences, no question and no link in your words. Do not refer to prior contact. The reader can forward this to the colleague who handles outreach or reply if useful.`,
+]);
+
 /**
  * Follow-ups to a person who asked for something on the website (a county report, a savings model, a newsletter or a contact form). A county
  * report is emailed to whoever asks for it (2026-11-19), so a follow-up never sends them to a page to enter more to get a report.
@@ -368,45 +376,10 @@ const discoveryGrid = deepFreeze({
   },
 });
 
-// What a nursing home calls itself, and what a home health or hospice agency does. "Skilled nursing" alone is a home health service, so a
-// nursing home is named by its facility words; "nursing home care" is not home care.
-const nursingHomeWords = /\b(nursing homes?|nursing (?:and|&) rehab(?:ilitation)?|nursing (?:and|&) rehabilitation cent(?:er|re)s?|rehabilitation (?:and|&) nursing|nursing cent(?:er|re)s?|skilled nursing (?:facility|facilities|cent(?:er|re)s?)|long[- ]term care facilit(?:y|ies))\b/i;
-const agencyWords = /\b(home health|home healthcare|hospice)\b/i;
-/**
- * Which kind of Intel prospect an organization is, as far as its name and its research say: 'nursing_home', or null for a home health or
- * hospice agency and for anything not clearly a nursing home. The name decides first; otherwise the research must name a nursing home and
- * say nothing of home health or hospice. An agency's own market report covers home health and hospice agencies only, so a nursing home's
- * emails are its own (`nursingHomeAngles`); anything doubtful keeps the agency's report-led email.
- */
-export function intelSetting({ name = '', evidence = [] } = {}) {
-  const named = String(name ?? '');
-  if (agencyWords.test(named)) return null;
-  if (nursingHomeWords.test(named)) return 'nursing_home';
-  const said = (evidence ?? []).map(item => String(item?.claim ?? '')).join('\n');
-  return nursingHomeWords.test(said) && !agencyWords.test(said) ? 'nursing_home' : null;
-}
-// The agency's Medicare roster record, as roster.mjs writes it: the one place its kind is stated as a fact.
-const rosterKind = /CMS Provider of Services file[^:]*:.*? is a Medicare-certified (home health agency|hospice)\b/;
-const kindSaid = text => {
-  const hospice = /\bhospice\b/i.test(text), home = /\bhome\s*health(?:care)?\b|\bhome\s*care\b|\bhomecare\b/i.test(text);
-  return hospice && home ? 'both' : hospice ? 'hospice' : home ? 'home_health' : null;
-};
-/**
- * Which kind of organization an Intel prospect is, for the words its emails are written in (campaign.mjs `campaignSettings`; owner
- * direction 2026-11-17: a hospice does not care how home health agencies rank). The agency's Medicare record decides first; then
- * `nursing_home` as `intelSetting` reads it, then its own name, then a brief written for a hospice, then what its research says. `both` is
- * an organization that runs home health and hospice under one name, and `agency` one whose kind nothing states: its emails name
- * neither kind.
- */
-export function prospectKind({ name = '', evidence = [], briefSetting = null } = {}) {
-  const said = (evidence ?? []).map(item => String(item?.claim ?? '')).join('\n');
-  const record = rosterKind.exec(said);
-  if (record) return record[1] === 'hospice' ? 'hospice' : 'home_health';
-  if (intelSetting({ name, evidence }) === 'nursing_home') return 'nursing_home';
-  return kindSaid(String(name ?? '')) ?? (briefSetting === 'hospice' ? 'hospice' : null) ?? kindSaid(said) ?? 'agency';
-}
-/** The kind of organization as the writer is told it, or null when nothing states it. */
-export const kindLabels = Object.freeze({ home_health: 'home health agency', hospice: 'hospice', both: 'home health and hospice agency', nursing_home: 'nursing home' });
+// Shared bounded classification; a previous model brief is not evidence of identity.
+export const prospectKind = legacyIntelSetting;
+export const intelSetting = args => prospectKind(args)==='nursing_home'?'nursing_home':null;
+export const kindLabels=Object.freeze(Object.fromEntries(legacyIntelKinds.filter(kind=>kind!=='excluded').map(kind=>[kind,legacyIntelLabel(kind)])));
 /** The places a product's discovery searches ("Cleveland Ohio"), in grid order: where a web-found prospect was most likely found. */
 export const discoveryPlaces = product => [...(discoveryGrid[product]?.places ?? [])];
 /** Searches per product per day. Each is one call to the search provider; the daily discovery run paces them a second apart. */

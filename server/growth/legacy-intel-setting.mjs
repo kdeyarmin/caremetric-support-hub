@@ -27,7 +27,13 @@ const combine = kinds => {
 const words = text => patterns.filter(([,re])=>re.test(text)).map(([kind])=>kind);
 const escaped = value => value.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
 const normalizeName = value => String(value??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-const rosterRecord = /^CMS Provider of Services file[^:]*:\s*(.*?)\s+\(CCN [0-9A-Z]{6,10}\)\s+is a Medicare-certified (home health agency|hospice)\b/i;
+const rosterRecord = /^CMS Provider of Services file[^:]*:\s*(.*?)\s+\(CCN ([0-9A-Z]{6,10})\)\s+is a Medicare-certified (home health agency|hospice)\b/i;
+/** Only the complete matching subject may provide an organization-specific roster record. */
+export function matchingLegacyRosterRecord(claim,name){
+  const m=rosterRecord.exec(String(claim??''));
+  const target=normalizeName(name);
+  return m&&target&&normalizeName(m[1])===target?{ccn:m[2].toUpperCase(),setting:m[3].toLowerCase()==='hospice'?'hospice':'home_health'}:null;
+}
 const stripModifiers = value => value.trim().replace(/^(?:(?:an?|the)\s+)?(?:(?:state[- ]licensed|licensed|Medicare[- ]certified|independent|nonprofit|family[- ]owned|locally[- ]owned|privately[- ]owned|faith[- ]based|community[- ]based|not[- ]for[- ]profit|for[- ]profit|[1-9][0-9]{0,3}[- ]bed)\s+)*/i,'');
 function typeAtStart(value){
   for(const [kind,re] of patterns){
@@ -84,10 +90,9 @@ export function legacyIntelSetting({name='',evidence=[],rosterSettings=[]}={}){
   const named=words(String(name??''));
   const asserted=identityKinds(name,evidence);
   if(named.includes('excluded')||asserted.includes('excluded'))return 'excluded';
-  const currentName=normalizeName(name);
   const records=(evidence??[]).flatMap(item=>{
-    const m=rosterRecord.exec(String(item?.claim??''));
-    return m&&currentName&&normalizeName(m[1])===currentName?[m[2].toLowerCase()==='hospice'?'hospice':'home_health']:[];
+    const record=matchingLegacyRosterRecord(item?.claim,name);
+    return record?[record.setting]:[];
   });
   const roster=[...records,...(rosterSettings??[]).filter(isMedicareAgency)];
   if(roster.length){

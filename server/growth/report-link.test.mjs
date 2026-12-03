@@ -11,7 +11,7 @@ const key = 'k'.repeat(40);
 const roster = (ccn = '397001', setting = 'home health agency') => ({
   id: 'roster-1', source_url: 'https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/provider-of-services-file',
   observed_at: new Date().toISOString(), confidence: 'high',
-  claim: `CMS Provider of Services file, 2026Q3: Riverbend Home Health (CCN ${ccn}) is a Medicare-certified ${setting} in Riverton, PA; certified June 27, 2024.`,
+  claim: `CMS Provider of Services file, 2026Q3: ${setting==='hospice'?'Riverbend Hospice':'Riverbend Home Health'} (CCN ${ccn}) is a Medicare-certified ${setting} in Riverton, PA; certified June 27, 2024.`,
 });
 
 describe('agency report links', () => {
@@ -30,7 +30,7 @@ describe('agency report links', () => {
       return new Response(status === '200' ? '%PDF-1.3' : 'no', { status: Number(status), headers: { 'content-type': status === '200' ? 'application/pdf' : 'text/html' } });
     });
     const links = reportLinks({ key, now: () => Date.parse('2026-11-28T15:00:00Z'), fetchImpl });
-    const prospect = { id: 'o-1', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [roster('397001')] };
+    const prospect = { id: 'o-1', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [{...roster('397001'),observed_at:'2026-11-28T15:00:00Z'}] };
     for (let i = 0; i < 4; i++) expect(await links.checkedLinkFor(prospect)).toBeNull();
     // The 404 is Intel's answer, kept: nothing more is asked within the hour.
     expect(await links.checkedLinkFor(prospect)).toBeNull();
@@ -47,7 +47,7 @@ describe('agency report links', () => {
       return new Response(answer.status === 200 ? '%PDF-1.3' : '<h1>No report for this link</h1>', { status: answer.status, headers: { 'content-type': answer.type } });
     });
     const links = reportLinks({ key, now: () => now, fetchImpl });
-    const prospect = ccn => ({ id: `o-${ccn}`, product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [roster(ccn)] });
+    const prospect = ccn => ({ id: `o-${ccn}`, product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [{...roster(ccn),observed_at:'2026-11-15T15:00:00Z'}] });
     expect((await links.checkedLinkFor(prospect('397001'))).url).toMatch(/\/report\//);
     expect(fetchImpl.mock.calls[0][1]).toMatchObject({ method: 'GET', redirect: 'error' });
     // Medicare's directory doesn't list this agency yet, so Intel has no report: no link, and the email offers the review page.
@@ -79,10 +79,33 @@ describe('agency report links', () => {
   });
 
   it('reads the agency from its Medicare roster record, and nothing else', () => {
-    expect(rosterAgency([{ claim: 'A home health agency serving Allegheny County.' }, roster()])).toEqual({ ccn: '397001', setting: 'hha' });
-    expect(rosterAgency([roster('391500', 'hospice')])).toEqual({ ccn: '391500', setting: 'hospice' });
+    expect(rosterAgency([{ claim: 'A home health agency serving Allegheny County.' }, roster()],'Riverbend Home Health')).toEqual({ ccn: '397001', setting: 'hha' });
+    expect(rosterAgency([roster('391500', 'hospice')],'Riverbend Hospice')).toEqual({ ccn: '391500', setting: 'hospice' });
     expect(rosterAgency([{ claim: 'Riverbend (CCN 397001) is a Medicare-certified home health agency.' }])).toBeNull();
     expect(rosterAgency([])).toBeNull();
+    expect(rosterAgency([roster()],'Another Home Health')).toBeNull();
+    expect(rosterAgency([roster(),roster('397002')],'Riverbend Home Health')).toBeNull();
+    expect(reportLinks({key}).linkFor({product:'caremetric-intel',name:'Valley Assisted Living Facility',evidence:[roster()]})).toBeNull();
+  });
+
+  it('classifies and deduplicates only the same recent evidence used by the writer',async()=>{
+    const at=Date.parse('2026-12-03T04:00:00Z');
+    const stamp=(row,offset)=>({...row,observed_at:new Date(at+offset).toISOString()});
+    const current=stamp(roster(),-1000);
+    const old=stamp(roster('398888'),-31*86_400_000);
+    const oldHospice={...stamp(roster('398889','hospice'),-31*86_400_000),claim:'CMS Provider of Services file, 2026Q3: Riverbend Home Health (CCN 398889) is a Medicare-certified hospice in Riverton, PA.'};
+    const future=stamp(roster('398777'),1000);
+    const undated={claim:roster('398666').claim};
+    const evidence=[old,oldHospice,future,undated,current];
+    expect(rosterAgency(evidence,'Riverbend Home Health',at)).toEqual({ccn:'397001',setting:'hha'});
+    expect(rosterAgency([old,future,undated],'Riverbend Home Health',at)).toBeNull();
+    expect(rosterAgency([current,stamp(roster('398888'),-500)],'Riverbend Home Health',at)).toBeNull();
+    const fetchImpl=vi.fn(async()=>new Response('%PDF',{status:200,headers:{'content-type':'application/pdf'}}));
+    const links=reportLinks({key,now:()=>at,fetchImpl});
+    const prospect={id:'o-current',product:'caremetric-intel',name:'Riverbend Home Health',evidence};
+    expect(await links.checkedLinkFor(prospect)).not.toBeNull();
+    expect(await links.checkedLinkFor({...prospect,evidence:[old,future,undated]})).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it('carries a declared web report from an untracked probe through all three branded emails', async () => {
@@ -128,7 +151,7 @@ describe('agency report links', () => {
   it('gives an Intel prospect with a roster record a link that lives about five months', () => {
     const now = Date.parse('2026-11-15T15:00:00Z');
     const links = reportLinks({ key, now: () => now });
-    const link = links.linkFor({ id: '7f1d2c3a-1111-4222-8333-944455556666', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [roster()] });
+    const link = links.linkFor({ id: '7f1d2c3a-1111-4222-8333-944455556666', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [{...roster(),observed_at:new Date(now).toISOString()}] });
     expect(link.label).toBe('Free market report for Riverbend Home Health');
     expect(link.url).toMatch(/^https:\/\/www\.caremetricintel\.com\/report\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{22}$/);
     const claims = JSON.parse(Buffer.from(link.url.split('/report/')[1].split('.')[0], 'base64url').toString());
@@ -154,7 +177,7 @@ describe('agency report links', () => {
     expect(input.links.map(item => item.url)).toContain(link.url);
     // Without the link it was given, the same body fails the link check; another agency's report never passes.
     expect(await draftMessage({ opportunity, work, task: {}, model })).toBeNull();
-    const other = reportLinks({ key }).linkFor({ id: 'o2', product: 'caremetric-intel', evidence: [roster('397555')] });
+    const other = reportLinks({ key }).linkFor({ id: 'o2', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [roster('397555')] });
     expect(draftProblem({ subject: 'Your county', body: `See it:\n${other.url}`, citations: ['roster-1'], needsHuman: false },
       { product: 'caremetric-intel', sources: opportunity.evidence, outreach: true, extraLinks: [link.url] })).toBe('link');
     // With no model, the first touch's template offers the report.
@@ -280,7 +303,7 @@ describe('the report-led first email (owner direction 2026-11-15)', () => {
 
 it('renders signed report links in actual outgoing HTML without widening the draft allowlist', async () => {
   const reports = reportLinks({ key });
-  const link = reports.linkFor({ id: 'o1', product: 'caremetric-intel', evidence: [roster()] });
+  const link = reports.linkFor({ id: 'o1', product: 'caremetric-intel', name: 'Riverbend Home Health', evidence: [roster()] });
   const render = (url, product = 'caremetric-intel', verifier = reports) => growthEmail({ product, subject: 'Report', body: `Your report:\n${url}`, reports: verifier,
     postalAddress: '', unsubscribeUrl: 'https://hub.example/u/test' }).html;
   expect(render(link.url)).toContain(`href="${link.url}"`);

@@ -33,9 +33,9 @@ const now = new Date();
 const item = (n, extra = {}) => ({ ccn: ccn(n), name: `SYNTHETIC SUNRISE HOME HEALTH ${n}`, setting: 'home_health', city: 'Cleveland', state: 'OH', zip: '44113',
   county_fips: '39035', control_type: 'Proprietary', control_type_code: '4', certification_date: '2012-03-01', termination_date: null,
   change_of_ownership_date: null, signals: [], quality: null, volume: null, ...extra });
-const prospect = async (label, { product = 'caremetric-intel', stage = 'researched', fit = 90, claim = 'Home health in Cleveland, Ohio.' } = {}) => {
+const prospect = async (label, { product = 'caremetric-intel', stage = 'researched', fit = 90, claim = 'Home health in Cleveland, Ohio.', name = `Synthetic ${label}` } = {}) => {
   const domain = domainOf(label);
-  await store.discover(product, [{ name: `Synthetic ${label}`, domain, url: `https://${domain}/`, claim }]);
+  await store.discover(product, [{ name, domain, url: `https://${domain}/`, claim }]);
   const org = (await row('select id from private.growth_organizations where domain=$1', [domain])).id;
   await admin.query('update private.growth_opportunities set stage=$2,fit=$3 where organization_id=$1', [org, stage, fit]);
   return org;
@@ -50,7 +50,7 @@ try {
   await assert.rejects(pool.query('select * from private.growth_roster_matches'), refused('42501'));
 
   // ---- 2. The day's prospects: CareMetric Intel, open stages, no roster record, best fit first ------------------------------------
-  const best = await prospect('sunrise', { fit: 99 });
+  const best = await prospect('sunrise', { fit: 99, name: item(1).name });
   const next = await prospect('lakeshore', { stage: 'identified', fit: 98, claim: 'Hospice care across Northeast Ohio.' });
   const internal = await prospect('internal', { fit: 97 });
   await admin.query('update private.growth_organizations set internal=true where id=$1', [internal]);
@@ -75,7 +75,9 @@ try {
   const evidence = (await admin.query('select * from private.growth_evidence where opportunity_id=$1', [opp])).rows;
   const record = evidence.find(e => e.source_url === 'https://www.caremetricintel.com/data-use' && e.confidence === 'high' && /^CMS Provider of Services file/.test(e.claim));
   assert.ok(record, 'The public record is evidence on the opportunity');
-  assert.deepEqual(rosterAgency(evidence), { ccn: ccn(1), setting: 'hha' }, 'The report link reads its CCN');
+  const matchedName=(await row('select name from private.growth_organizations where id=$1',[best])).name;
+  assert.deepEqual(rosterAgency(evidence,matchedName), { ccn: ccn(1), setting: 'hha' }, 'The report link reads the matching organization CCN');
+  assert.equal(rosterAgency(evidence,'Another organization'),null,'The same evidence cannot issue a different organization report');
   assert.ok(await row("select 1 from private.audit_events where action='growth.roster_matched' and entity_id=$1", [best]));
   await assert.rejects(store.matchRecord(best, { outcome: 'unmatched' }), refused('22023'), 'A prospect no longer being matched');
   // Even with its match row gone, an organization with a roster record is never matched again.

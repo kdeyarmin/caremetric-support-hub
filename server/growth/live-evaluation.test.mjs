@@ -117,7 +117,7 @@ describe('growth.evaluate_live', () => {
     expect(JSON.stringify(results)).not.toMatch(/free market report|who leads the county|report\/live-eval|market-review|county-report/);
     expect(JSON.stringify(results).length).toBeLessThan(12_000);
     expect(model.calls.filter(version => version === criticPromptVersion).length).toBeGreaterThanOrEqual(12);
-    expect(criticPromptVersion).toBe('critic.7');
+    expect(criticPromptVersion).toBe('critic.8');
     // Six were written around the agency's own report and six around the free county report page, each in the one first-email form.
     const written = model.run.mock.calls.filter(([, request]) => request.promptVersion !== criticPromptVersion).map(([, request]) => JSON.parse(request.user));
     expect(written.filter(input => input.touchPlan === reportTouchAngle && input.report === true)).toHaveLength(6);
