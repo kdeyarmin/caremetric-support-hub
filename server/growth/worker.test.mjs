@@ -847,7 +847,10 @@ it('only reads current-contact confirmed history for gated Intel follow-ups and 
   if(enabled&&sending)expect(store.previousOutreach).toHaveBeenCalledWith('opp','contact',4,7);else expect(store.previousOutreach).not.toHaveBeenCalled();
   if(!sending){expect(model.run).not.toHaveBeenCalled();continue;}
   const request=model.run.mock.calls[0][1];
-  expect(JSON.parse(request.user).previousOutreach).toEqual(expected);
+  const input=JSON.parse(request.user);
+  expect(input.previousOutreach).toEqual(expected);
+  expect(input.touchPlan).toContain('self-contained opening');
+  expect(input.touchPlan).not.toMatch(/was sent with the first|first email offered|repeat touch 1/);
   expect(request.user).not.toMatch(/PRIVATE-CANARY|private-token/);
  }
 });

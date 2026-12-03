@@ -119,7 +119,7 @@ describe('sales playbook', () => {
   });
 
   it('gives a CareMetric Intel agency three marketing emails around its market report, and asks the writer for the opening of each (owner direction 2026-11-17)', () => {
-    expect(playbookVersion).toBe('sales-playbook.8');
+    expect(playbookVersion).toBe('sales-playbook.9');
     expect(shortFormLimits).toEqual({ words: 120, questions: 1, firstQuestions: 0 });
     // Six plans, each its own job.
     const plans = [reportTouchAngle, reviewTouchAngle, viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle, reportCloseAngle];
@@ -141,7 +141,7 @@ describe('sales playbook', () => {
       expect(first).not.toMatch(/Founders Sale|risk-free|three questions|two links/);
     }
     // The second email's sections carry the Founders Sale and the trial; the third's, the report and the trial's link.
-    for (const second of [viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle]) expect(second).toMatch(/verified introductory pricing when available, the 30-day free trial button, and a link back to the report/);
+    for (const second of [viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle]) expect(second).toMatch(/verified introductory pricing when available, the 30-day free trial button, and a link to the report/);
     expect(reportCloseAngle).toMatch(/^Third and last email: a short close\./);
     expect(reportCloseAngle).toMatch(/No link in your words, no new pitch and no question\./);
     // None tells the writer to call or meet, and the words each uses for the report's physicians pass the standing check (standing.mjs).

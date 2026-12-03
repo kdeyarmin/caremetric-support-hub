@@ -1,7 +1,7 @@
 import { emailStatesStanding } from './standing.mjs';
 import { createHash } from 'node:crypto';
 import { playbooks, qualify } from './policy.mjs';
-import { experimentAngles, inboundAngle, intelSetting, kindLabels, lifecyclePlay, linkablePages, nursingHomeAngles, prospectKind, quietPlays, offersMeeting, playbookFor, playbookText, reaskAngle, reportCloseAngle, reportTouchAngle, reviewFollowupAngle, reviewTouchAngle, sequencePlan, shortFormLimits, touchAngle, unviewedTouchAngle, viewedTouchAngle } from './playbook.mjs';
+import { experimentAngles, inboundAngle, intelSetting, kindLabels, lifecyclePlay, linkablePages, nursingHomeAngles, prospectKind, quietPlays, offersMeeting, playbookFor, playbookText, reaskAngle, intelReaskAngle, reportCloseAngle, reportTouchAngle, reviewFollowupAngle, reviewTouchAngle, sequencePlan, shortFormLimits, touchAngle, unviewedTouchAngle, viewedTouchAngle } from './playbook.mjs';
 import { screenIdentifiers } from '../agents/concierge/screen.mjs';
 import { factSheetText, onFactsChange, products as factProducts } from '../agents/content/facts.mjs';
 import { catalogBlocks, catalogGuidance, catalogNumbers } from '../agents/content/features.mjs';
@@ -84,9 +84,9 @@ How to write so it gets read and answered:
 - One idea and one next step per message. Ask for one thing: a question the reader would answer by reply is an ask too, so a first email (touch 1) asks no question unless "touchPlan" makes a reply its next step. A later touch has at most one question, unless "touchPlan" allows more (a second email may carry the report link and the trial link). Respect the length in "style".
 - When "reasonNow" is set, it is the one dated reason this email goes now, chosen by code from the organization's own record, its brief or a new Medicare release: use it once, in plain words, as "touchPlan" says, citing its "sourceId" when that is one of "sources". Never invent another reason, news, a deadline or urgency, and never write a data file's year or quarter.
 - Subject: three to seven words about their work or the problem, in sentence case, under 60 characters; specific and plain, never clickbait, "Re:" or "Fwd:". In a first outreach touch, leave the product name out of the subject. The subject of a first email built around a report names the organization or its county and the report, or asks the question the report answers (who leads the county, which hospitals its residents use); it may run past seven words while it stays under 60 characters. In an email to a CareMetric Intel agency the subject is also the headline at the top of the email, so it must read well as one.
-- Outreach follows "touchPlan" for its touch number, so a later touch never repeats an earlier one. A customer message follows "play".
+- Outreach follows "touchPlan" for its touch number; later steps advance the plan without assuming earlier contact. A customer message follows "play".
 - When "lead" is set, the reader asked for something on the website (what and when are in it): they know CareMetric, so thank them for it and follow up on it instead of introducing yourself as a stranger.
-- When "reask" is set, this is a single brief check-in months after the last message: follow "touchPlan" exactly.
+- When "reask" is set, follow "touchPlan" for one brief check-in; for Intel, the waiting period is organization-level, not proof of a previous message to this recipient.
 - When "focus" is set, lead with that part of the product (from the fact sheet's "Everything it does"). When "subjectStyle" is "question", the subject is a short question; when "plain", a short statement.
 - When "brief" is set, it is CareMetric's own research about this organization: write from it. Open with its "hook" (and cite "hookSourceId") unless one of its "triggers" is fresher and cited in "sources"; use one of its "pains" as your question; lead with its "angle". Never mention the brief or research. In a message whose "touchPlan" says you write only its opening, follow the plan: use the hook only where it fits in those few sentences, and make one of the brief's pains your question.
 - A source whose id is "county" is a CMS or Census figure about the organization's county for its own kind of care. You may state it once, its number and what it counts exactly as written, as a fact about the county ("Allegheny County has 48 home health agencies, by CMS's count."), never as a fact about the organization. Leave out what follows the figure in brackets (the file and its year), and name its source in two or three words at most. Never state the organization's own share, rank, ratings, scores or patient counts.
@@ -546,9 +546,9 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
       fallback.subject=offered?'From your market report to a plan':'From your county report to a plan';
       fallback.body=`When you plan outreach for ${named}, which accounts are worth a first visit and which need a follow-up? CareMetric Intel helps your team use Medicare data to research those accounts and log what happens next.`;
     } else {
-      fallback.subject=offered?'Your market report is still here':'Your free county report is still here';
-      fallback.body=offered?`This is my last note. Keep the report for ${named} handy when you plan your next round of outreach.\n\nIf someone else handles marketing there, forward this to them, or reply with who it is and I will send it.`
-        :`This is my last note. The free county report is there whenever you plan your next round of outreach for ${named}.\n\nIf someone else handles marketing there, forward this to them, or reply with who it is.`;
+      fallback.subject=offered?'Your market report':'Your free county report';
+      fallback.body=offered?`The market report for ${named} is available when you plan your next round of outreach.\n\nIf someone else handles marketing there, forward this to them, or reply with who it is and I will send it.`
+        :`The free county report is available whenever you plan your next round of outreach for ${named}.\n\nIf someone else handles marketing there, forward this to them, or reply with who it is.`;
     }
   }
   if(nursingOutreach) {
@@ -560,8 +560,8 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
       fallback.subject='A week of admissions visits, planned';
       fallback.body='Here\'s what a week of admissions and marketing work looks like in CareMetric Intel, from choosing who to see to seeing what it led to.\n\nHow does your team decide who to visit each week?';
     } else {
-      fallback.subject='A last note';
-      fallback.body=`This is my last note. If the timing is wrong, there's no need to reply.\n\nIf someone else handles admissions or marketing for ${named}, forward this to them, or reply with who it is.`;
+      fallback.subject='Admissions and marketing priorities';
+      fallback.body=`If admissions or marketing is not a priority right now, there's no need to reply.\n\nIf someone else handles admissions or marketing for ${named}, forward this to them, or reply with who it is.`;
     }
   }
   fallback.body=whole(tagLinks(fallback.body,tags));
@@ -577,7 +577,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   // An agency's second email offers the trial, since its first held the report alone: after an open, how Intel turns a report into a
   // plan; otherwise one page of the report and its link again (or the free county report page, when the first email pointed there). Its
   // third is a short close that leaves the report with it.
-  const touchPlan=!outreach?null:reask?reaskAngle:lead?inboundAngle(touch):reportLed?(offered?reportTouchAngle:reviewTouchAngle)
+  const touchPlan=!outreach?null:reask?(o.product==='caremetric-intel'?intelReaskAngle:reaskAngle):lead?inboundAngle(touch):reportLed?(offered?reportTouchAngle:reviewTouchAngle)
     :intelAgency&&touch===2?(viewed?viewedTouchAngle:offered?unviewedTouchAngle:reviewFollowupAngle)
     :intelAgency&&touch>=3?reportCloseAngle:nursingOutreach?nursingHomeAngles[Math.min(touch,nursingHomeAngles.length)-1]:touchAngle(touch);
   const reportAccess = offered?.url.endsWith('/view') ? 'The agency’s report opens online with a PDF download.'

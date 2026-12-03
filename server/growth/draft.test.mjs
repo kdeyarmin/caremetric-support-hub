@@ -541,7 +541,8 @@ it('keeps the report-first shape without a model, in an email that passes the ch
  expect(readCampaign(second.body,{reports:{accepts:url=>url===report.url}})).toMatchObject({touch:2,ownReport:true});
  expect(second.body).toContain('Start your 30-day free trial');
  const third=await draftMessage({opportunity:{...intel,touches:2},work,task:{},report});
- expect(third.body).toMatch(/^This is my last note\./);
+ expect(third.body).toMatch(/^The market report for Valley Home Health is available/);
+ expect(third.body).not.toMatch(/my last note|still here|previous email/i);
  expect(readCampaign(third.body,{reports:{accepts:url=>url===report.url}})).toMatchObject({touch:3,ownReport:true});
  expect((await draftMessage({opportunity,work,task:{}})).body).toMatch(/^CareBase supports facility training\./);
 });
@@ -591,21 +592,21 @@ it('offers the trial in an agency\'s second email and leaves the report with it 
  for(const plan of [viewedTouchAngle,unviewedTouchAngle,reviewFollowupAngle]) {
   // The writer writes the opening; the email adds a week of the work, founding member pricing, the trial and the report's link.
   expect(plan).toMatch(/You write only the opening of this email/);
-  expect(plan).toMatch(/The email adds: three steps for the week in CareMetric Intel, verified introductory pricing when available, the 30-day free trial button, and a link back to the report\./);
+  expect(plan).toMatch(/The email adds: three steps for the week in CareMetric Intel, verified introductory pricing when available, the 30-day free trial button, and a link to the report\./);
   expect(plan).toMatch(/No link in your words, and nothing about the credit card or billing\./);
  }
- expect(viewedTouchAngle).toMatch(/^Second email to an agency whose market report was sent with the first\. Do not say or hint that you know whether anyone opened it\./);
- expect(unviewedTouchAngle).toMatch(/^Second email to an agency whose market report was sent with the first\. Do not say or hint that you know whether anyone opened it\./);
+ expect(viewedTouchAngle).toMatch(/^Second outreach step for an agency with a market report\. Do not say or hint that you know whether anyone received or opened it\./);
+ expect(unviewedTouchAngle).toMatch(/^Second outreach step for an agency with a market report\. Do not say or hint that you know whether anyone received or opened it\./);
  // The third: a short close, with the report or the page it was offered on, and no new pitch.
  for(const offered of [report,null]) {
   const third=await later({...intel,touches:2},{offered});
   expect(third.touchPlan).toBe(reportCloseAngle);
   expect(third.style).toBe('Keep the body under seventy words.');
  }
- expect(reportCloseAngle).toMatch(/say this is your last note and that if someone else handles marketing/);
+ expect(reportCloseAngle).toMatch(/make a low-pressure close without referring to earlier contact/);
  expect(reportCloseAngle).toMatch(/if someone else handles marketing there they can forward this, or reply saying who, so the report reaches the right person/);
  expect(reportCloseAngle).toMatch(/The email adds: the report button and a link to the 30-day free trial\./);
- expect(reviewFollowupAngle).toMatch(/^Second email to an agency whose first email offered Intel's free county report\./);
+ expect(reviewFollowupAngle).toMatch(/^Second outreach step for an agency with Intel's free county report\. Do not imply it was offered to this recipient before\./);
  expect(reportCloseAngle).toMatch(/No link in your words, no new pitch and no question\./);
  // A nursing home, which an agency's own market report does not cover, has its own three plans (owner direction 2026-11-17: every email is written for
  // the reader's kind of business); CareBase keeps the general plan for each touch.
@@ -886,4 +887,19 @@ it('gives the writer a first-person example the founder check accepts, and the r
  expect(foundersAgency.test('At my agency we use it every day.')).toBe(true);
  expect(growthSystem).toContain('In outreach, never name a physician, give an NPI or mention the Service and Spending Variation Index (SSVI).');
  expect(criticRules).toContain('Never name a physician, give an NPI or mention the SSVI.');
+});
+
+
+it('uses self-contained Intel re-asks and later steps even without confirmed recipient history',async()=>{
+ const reask={...intel,touches:3,memory:{reengagedAt:now,touchesBefore:3,reengageReason:'not_now'}};
+ for(const history of [undefined,null,{previouslySent:true,plannedFocus:'territory'}]){
+  const model={configured:true,run:vi.fn(async()=>({outcome:'completed',output:general}))};
+  await draftMessage({opportunity:reask,work,task:{},model,previousOutreach:history});
+  const input=JSON.parse(model.run.mock.calls[0][1].user);
+  expect(input).toMatchObject({reask:true,maxTouches:1,touch:1});
+  expect(input.touchPlan).toContain('self-contained check-in');
+  expect(input.touchPlan).toContain('Do not assume prior contact');
+  expect(input.touchPlan).not.toMatch(/after the last message|Acknowledge the time|still being there/);
+  expect(input.previousOutreach).toEqual(history??undefined);
+ }
 });
