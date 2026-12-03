@@ -19,9 +19,11 @@ describe('agent store', () => {
     const compliance = { version: 'creative-compliance.5', verdict: 'pass', reasons: [], review: { score: 3 } };
     await store.creativeLegacyReviews(2, ['caremetric-intel']);
     await store.creativeLegacyReviewFinish('asset', 'action', when, 'a'.repeat(64), compliance);
+    await store.creativeLegacyReviewDefer('asset', 'action', when, 'a'.repeat(64), 'layout_context_changed');
     expect(calls).toEqual([
       ['select private.creative_legacy_reviews($1, $2) as result', [2, ['caremetric-intel']]],
       ['select private.creative_legacy_review_finish($1, $2, $3, $4, $5) as result', ['asset', 'action', when, 'a'.repeat(64), JSON.stringify(compliance)]],
+      ['select private.creative_legacy_review_defer($1, $2, $3, $4, $5) as result', ['asset', 'action', when, 'a'.repeat(64), 'layout_context_changed']],
     ]);
   });
 

@@ -1,10 +1,12 @@
 begin;
-select plan(21);
+select plan(38);
 
 select ok((hub.get_backend_contract()->'features') ? 'platform.agents.creative-legacy-recheck.v2',
   'The corrected prompt and narrow recovery have a separate capability');
 select ok(not has_function_privilege('hub_app_server','private.creative_legacy_context_matches(private.creative_assets,private.agent_actions,private.creative_briefs,private.creative_files)','execute')
-  and not has_function_privilege('authenticated','private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb)','execute'),
+  and not has_function_privilege('authenticated','private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb)','execute')
+  and has_function_privilege('hub_app_server','private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)','execute')
+  and not has_function_privilege('authenticated','private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)','execute'),
   'Neither the recovery predicate nor writer broadens application privileges');
 create or replace function private.require_hub_app_server() returns void
 language plpgsql stable set search_path = '' as $$ begin return; end; $$;
@@ -54,6 +56,8 @@ select ok((select bool_and(x->>'status'='blocked' and (x->>'legacyRecovery')::bo
   and x->'compliance'=f.blocked and x->'previousCompliance'=f.original and x->>'actionId'=f.action_id::text)
   from jsonb_array_elements(private.creative_legacy_reviews(5,array['caremetric-intel'])) x join context_fixture f on f.id=(x->>'id')::uuid),
   'Recovery reports actual blocked state and immutable original provenance without rewinding either');
+select ok((select (private.creative_legacy_review_defer(id,action_id,reviewed_at,encode(sha256(png),'hex'),'layout_context_unavailable')->>'deferred')::boolean
+  from context_fixture where name='pass'),'An eligible recovery can defer without rewriting its source evidence');
 select is((select private.creative_legacy_review_finish(id,action_id,reviewed_at,encode(sha256(png),'hex'),passed#-'{review,contextVersion}')->>'reason'
   from context_fixture where name='pass'),'review_context_required','A contextless old worker cannot persist another vision decision');
 select is((select private.creative_legacy_review_finish(id,action_id,reviewed_at,encode(sha256(png),'hex'),blocked)->>'reason'
@@ -93,6 +97,73 @@ select ok((select bool_and(a.status='blocked') from context_fixture f join priva
   'All excluded source records remain blocked');
 select ok((select bool_and(f.bytes=c.png) from context_fixture c join private.creative_files f on f.asset_id=c.id),
   'Recovery never changes the original artwork bytes');
+
+-- Six pending legacy images exercise the bounded batch: five bad local renders cannot monopolize it.
+create temporary table defer_fixture on commit drop as
+select n,gen_random_uuid() as id,gen_random_uuid() as action_id,gen_random_uuid() as brief_id,
+  decode('89504e470d0a1a0a0000000d494844520000043800000438' || repeat('00',30),'hex') as png,
+  now()-interval '1 day' as updated_at,
+  '{"version":"creative-compliance.4","verdict":"warn","reasons":[{"rule":"platform","level":"warn"}]}'::jsonb as original
+from generate_series(1,6) n;
+insert into private.creative_briefs(id,product,goal,audience,platforms,formats,source,status,request_key)
+select brief_id,'caremetric-intel','Test fair retries','Healthcare executives',array['meta'],array['static'],
+  'social.plan','done','test:legacy-defer:'||id from defer_fixture;
+insert into private.agent_actions(id,agent_key,kind,target_kind,target_id,preview,input,status,expires_at,updated_at)
+select action_id,'creative_director','creative.asset_review','creative_asset',id::text,'Pending legacy review','{}','proposed',
+  now()+interval '1 day',updated_at from defer_fixture;
+insert into private.creative_assets(id,brief_id,product,platform,placement,kind,layout,width,height,variant_label,hook_type,
+  headline,status,provider,compliance,action_id,content_type,file_bytes,updated_at,created_at)
+select id,brief_id,'caremetric-intel','meta','meta.feed_square','static','headline',1080,1080,'defer-'||n,'proof','Test creative',
+  'proposed','internal',original,action_id,'image/png',octet_length(png),updated_at,now()-interval '2 days'+n*interval '1 second' from defer_fixture;
+insert into private.creative_files(product,kind,asset_id,content_type,bytes,sha256)
+select 'caremetric-intel','asset',id,'image/png',png,encode(sha256(png),'hex') from defer_fixture;
+create temporary table defer_originals on commit drop as
+select f.id,to_jsonb(a) as asset,to_jsonb(x) as action,to_jsonb(b) as brief,to_jsonb(file) as file
+from defer_fixture f join private.creative_assets a on a.id=f.id join private.agent_actions x on x.id=f.action_id
+  join private.creative_briefs b on b.id=f.brief_id join private.creative_files file on file.asset_id=f.id;
+select is(jsonb_array_length(private.creative_legacy_reviews(5,array['caremetric-intel'])),5,'The initial read still honors its five-image bound');
+select ok((select bool_and((private.creative_legacy_review_defer(id,action_id,updated_at,encode(sha256(png),'hex'),
+  'layout_context_changed')->>'deferred')::boolean) from defer_fixture where n<=5),'Five asset-specific failures receive bounded deferrals');
+select is(private.creative_legacy_reviews(5,array['caremetric-intel'])->0->>'id',(select id::text from defer_fixture where n=6),
+  'The sixth image becomes reachable on the next read');
+select is(jsonb_array_length(private.creative_legacy_reviews(5,array['caremetric-intel'])),1,'The unchanged five snapshots remain in their cooldown');
+select ok((select (private.creative_legacy_review_defer(id,action_id,updated_at,encode(sha256(png),'hex'),'file_unavailable')->>'alreadyDeferred')::boolean
+  from defer_fixture where n=1) and (select count(*)=5 from private.audit_events e join defer_fixture f on f.id=e.entity_id
+    where e.action='creative.legacy_deferred'),'Duplicate deferrals are idempotent within the same cooldown');
+select ok(not exists(select 1 from defer_originals o join private.creative_assets a on a.id=o.id
+  join private.agent_actions x on x.id=a.action_id join private.creative_briefs b on b.id=a.brief_id
+  join private.creative_files f on f.asset_id=a.id where (to_jsonb(a),to_jsonb(x),to_jsonb(b),to_jsonb(f))
+    is distinct from (o.asset,o.action,o.brief,o.file)), 'Deferring leaves complete asset, action, brief and artwork records unchanged');
+select throws_ok(format('select private.creative_legacy_review_defer(%L,%L,%L,%L,%L)',id,action_id,updated_at,encode(sha256(png),'hex'),'budget_exhausted'),
+  '22023','An unchanged legacy creative snapshot and an asset-specific retry reason are required.',
+  'Shared model and budget failures cannot create asset deferrals') from defer_fixture where n=6;
+select is((select private.creative_legacy_review_defer(id,action_id,updated_at+interval '1 second',encode(sha256(png),'hex'),'file_changed')->>'reason'
+  from defer_fixture where n=6),'changed','A stale snapshot cannot defer current work');
+select is((select private.creative_legacy_review_defer(id,action_id,updated_at,repeat('0',64),'file_changed')->>'reason'
+  from defer_fixture where n=6),'changed','A different file hash cannot defer current work');
+update private.hub_settings set value='false' where key='creative.vision_review';
+select is((select private.creative_legacy_review_defer(id,action_id,updated_at,encode(sha256(png),'hex'),'file_changed')->>'reason'
+  from defer_fixture where n=6),'automation_changed','Deferral honors the current vision and automation policy');
+update private.hub_settings set value='true' where key='creative.vision_review';
+-- Backdate only synthetic test audit rows to exercise elapsed cooldown and retry ordering.
+update private.audit_events e set created_at=now()-interval '40 minutes'+f.n*interval '1 minute'
+  from defer_fixture f where e.entity_id=f.id and e.action='creative.legacy_deferred';
+select is(private.creative_legacy_reviews(5,array['caremetric-intel'])->0->>'id',(select id::text from defer_fixture where n=6),
+  'Untouched work stays first even after every older failure has left cooldown');
+select is(private.creative_legacy_reviews(5,array['caremetric-intel'])->1->>'id',(select id::text from defer_fixture where n=1),
+  'Expired retries rotate by oldest matching deferral after untouched work');
+select ok((select bool_and((private.creative_legacy_review_defer(id,action_id,updated_at,encode(sha256(png),'hex'),
+  'file_unavailable')->>'deferred')::boolean) from defer_fixture),'Expired snapshots can receive another bounded retry');
+update private.creative_assets a set updated_at=a.updated_at+interval '1 second' from defer_fixture f where f.n=1 and a.id=f.id;
+select is(private.creative_legacy_reviews(5,array['caremetric-intel'])->0->>'id',(select id::text from defer_fixture where n=1),
+  'A new asset snapshot is immediately eligible despite its old deferral');
+update private.creative_files file set bytes=set_byte(file.bytes,30,1),sha256=encode(sha256(set_byte(file.bytes,30,1)),'hex')
+  from defer_fixture f where f.n=2 and file.asset_id=f.id;
+select ok(exists(select 1 from jsonb_array_elements(private.creative_legacy_reviews(5,array['caremetric-intel'])) item
+  join defer_fixture f on f.id::text=item->>'id' where f.n=2),'Changed artwork with a valid new hash is immediately eligible');
+select ok(not exists(select 1 from private.audit_events e join defer_fixture f on f.id=e.entity_id
+  where e.action in ('creative.legacy_rechecked','creative.legacy_context_rechecked')),
+  'Deferral audits never manufacture completed reviews or source provenance');
 
 select * from finish();
 rollback;

@@ -57,6 +57,10 @@ $$;
 revoke all on function private.creative_legacy_context_matches(private.creative_assets,private.agent_actions,private.creative_briefs,private.creative_files)
   from public,anon,authenticated,service_role,hub_app_server;
 
+-- Cool down only an unchanged deferred snapshot, while rotating retries behind untouched work.
+create index audit_events_legacy_deferred on private.audit_events(entity_id,created_at desc)
+  where action='creative.legacy_deferred';
+
 create or replace function private.creative_legacy_reviews(p_limit integer,p_products text[]) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
@@ -71,8 +75,8 @@ begin
     or not exists (select 1 from private.hub_settings s where s.key = 'creative.vision_review' and s.value = 'true'::jsonb) then
     return '[]'::jsonb;
   end if;
-  return coalesce((select jsonb_agg(q.payload order by q.created_at, q.id) from (
-    select a.id, a.created_at, private.creative_asset_json(a) || jsonb_build_object(
+  return coalesce((select jsonb_agg(q.payload order by q.last_deferred_at nulls first,q.created_at,q.id) from (
+    select a.id,a.created_at,d.last_deferred_at,private.creative_asset_json(a) || jsonb_build_object(
       'offerCode', b.offer_code, 'audience', b.audience, 'brandKit', private.creative_brand_kit_json(k),
       'fileBase64', encode(f.bytes, 'base64'), 'fileSha256', f.sha256, 'actionId',x.id,
       'legacyRecovery',a.status='blocked','previousCompliance',case when a.status='blocked' then x.result->'previousCompliance' end) as payload
@@ -81,10 +85,15 @@ begin
         and x.result->>'superseded'='creative_legacy_recheck')
     join private.creative_briefs b on b.id = a.brief_id join private.creative_files f on f.asset_id = a.id
     join private.brand_kits k on k.product = a.product
+    left join lateral (select max(e.created_at) as last_deferred_at from private.audit_events e
+      where e.action='creative.legacy_deferred' and e.entity_id=a.id and e.actor_id is null
+        and e.metadata @> jsonb_build_object('actionId',x.id,'fileSha256',f.sha256,
+          'assetUpdatedAtEpoch',extract(epoch from a.updated_at))) d on true
     where a.status in ('proposed','blocked') and a.product = any(coalesce(p_products,array[]::text[]))
       and exists (select 1 from private.marketing_products m where m.product = a.product and m.marketed)
       and (private.creative_legacy_review_matches(a,x,b,f) or private.creative_legacy_context_matches(a,x,b,f))
-    order by a.created_at,a.id limit p_limit
+    and (d.last_deferred_at is null or d.last_deferred_at<=now()-interval '30 minutes')
+    order by d.last_deferred_at nulls first,a.created_at,a.id limit p_limit
   ) q), '[]'::jsonb);
 end;
 $$;
@@ -206,9 +215,62 @@ begin
   return jsonb_build_object('changed',true,'status',next_status,'assetId',a.id);
 end;
 $$;
-revoke all on function private.creative_legacy_reviews(integer,text[]),private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb)
+-- Deferral records a bounded retry, never a creative decision or a change to its source evidence.
+create function private.creative_legacy_review_defer(
+  p_asset uuid,p_action uuid,p_updated_at timestamptz,p_sha256 text,p_reason text
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  a private.creative_assets%rowtype;
+  x private.agent_actions%rowtype;
+  b private.creative_briefs%rowtype;
+  f private.creative_files%rowtype;
+  g private.agents%rowtype;
+  last_deferred_at timestamptz;
+begin
+  perform private.require_hub_app_server();
+  if p_asset is null or p_action is null or p_updated_at is null or p_sha256 is null or p_sha256 !~ '^[a-f0-9]{64}$'
+    or coalesce(p_reason,'') not in ('not_legacy_review','file_unavailable','file_changed','layout_context_changed','layout_context_unavailable','image_too_large') then
+    raise exception 'An unchanged legacy creative snapshot and an asset-specific retry reason are required.' using errcode='22023';
+  end if;
+  -- Serializes duplicate deferrals with owner decisions and fresh review completion.
+  select * into x from private.agent_actions where id=p_action for update;
+  select * into a from private.creative_assets where id=p_asset for update;
+  if a.id is null or x.id is null or a.updated_at is distinct from p_updated_at then
+    return jsonb_build_object('deferred',false,'reason','changed');
+  end if;
+  select * into b from private.creative_briefs where id=a.brief_id for share;
+  select * into f from private.creative_files where asset_id=a.id for share;
+  if f.sha256 is distinct from p_sha256
+    or not (private.creative_legacy_review_matches(a,x,b,f) or private.creative_legacy_context_matches(a,x,b,f)) then
+    return jsonb_build_object('deferred',false,'reason','changed');
+  end if;
+  select * into g from private.agents where key='creative_director' for share;
+  if g.status is distinct from 'active' or g.autonomy is distinct from 'act'
+    or not coalesce(g.config->'auto_approve_kinds','[]'::jsonb) ? 'creative.asset'
+    or not exists(select 1 from private.agent_autonomy_steps t where t.category='creative_assets' and t.status='automatic')
+    or not exists(select 1 from private.hub_settings t where t.key='creative.enabled' and t.value='true'::jsonb)
+    or not exists(select 1 from private.hub_settings t where t.key='creative.vision_review' and t.value='true'::jsonb)
+    or not exists(select 1 from private.marketing_products m where m.product=a.product and m.marketed) then
+    return jsonb_build_object('deferred',false,'reason','automation_changed');
+  end if;
+  select max(e.created_at) into last_deferred_at from private.audit_events e
+    where e.action='creative.legacy_deferred' and e.entity_id=a.id and e.actor_id is null
+      and e.metadata @> jsonb_build_object('actionId',x.id,'fileSha256',f.sha256,
+        'assetUpdatedAtEpoch',extract(epoch from a.updated_at));
+  if last_deferred_at>now()-interval '30 minutes' then
+    return jsonb_build_object('deferred',true,'alreadyDeferred',true,'retryAt',last_deferred_at+interval '30 minutes');
+  end if;
+  insert into private.audit_events(actor_id,action,entity_type,entity_id,metadata)
+    values(null,'creative.legacy_deferred','agent',a.id,jsonb_build_object('actionId',x.id,'fileSha256',f.sha256,
+      'assetUpdatedAtEpoch',extract(epoch from a.updated_at),'reason',p_reason));
+  return jsonb_build_object('deferred',true,'alreadyDeferred',false,'retryAt',now()+interval '30 minutes');
+end;
+$$;
+revoke all on function private.creative_legacy_reviews(integer,text[]),private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb),
+  private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)
   from public,anon,authenticated,service_role;
-grant execute on function private.creative_legacy_reviews(integer,text[]),private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb) to hub_app_server;
+grant execute on function private.creative_legacy_reviews(integer,text[]),private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb),
+  private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text) to hub_app_server;
 
 -- Advertise the corrected layout-context review capability only after its guarded operations exist.
 do $$
@@ -220,7 +282,8 @@ begin
   if not coalesce((contract -> 'features') ? 'platform.agents.creative-legacy-recheck.v1',false) then
     raise exception 'Apply the Creative Director contract first.' using errcode = '55000';
   end if;
-  foreach fn in array array['private.creative_legacy_reviews(integer,text[])','private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb)'] loop
+  foreach fn in array array['private.creative_legacy_reviews(integer,text[])','private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb)',
+    'private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)'] loop
     if to_regprocedure(fn) is null or not has_function_privilege('hub_app_server',fn,'execute')
       or exists (select 1 from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,fn,'execute'))
       or position('private.require_hub_app_server()' in pg_get_functiondef(fn::regprocedure)) = 0
@@ -239,6 +302,17 @@ begin
     or position('legacy-drawn.1' in pg_get_functiondef('private.creative_legacy_review_finish(uuid,uuid,timestamptz,text,jsonb)'::regprocedure))=0
     or position('private.creative_legacy_context_matches' in pg_get_functiondef('private.creative_legacy_reviews(integer,text[])'::regprocedure))=0 then
     raise exception 'Legacy context recovery requires exact provenance and a fresh image review.' using errcode='55000';
+  end if;
+  if position('creative.legacy_deferred' in pg_get_functiondef('private.creative_legacy_reviews(integer,text[])'::regprocedure))=0
+    or position('d.last_deferred_at nulls first' in pg_get_functiondef('private.creative_legacy_reviews(integer,text[])'::regprocedure))=0
+    or position('30 minutes' in pg_get_functiondef('private.creative_legacy_reviews(integer,text[])'::regprocedure))=0
+    or position('assetUpdatedAtEpoch' in pg_get_functiondef('private.creative_legacy_reviews(integer,text[])'::regprocedure))=0
+    or position('a.updated_at is distinct from p_updated_at' in pg_get_functiondef('private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)'::regprocedure))=0
+    or position('f.sha256 is distinct from p_sha256' in pg_get_functiondef('private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)'::regprocedure))=0
+    or position('private.creative_legacy_context_matches' in pg_get_functiondef('private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)'::regprocedure))=0
+    or position('automation_changed' in pg_get_functiondef('private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)'::regprocedure))=0
+    or position('alreadyDeferred' in pg_get_functiondef('private.creative_legacy_review_defer(uuid,uuid,timestamptz,text,text)'::regprocedure))=0 then
+    raise exception 'Legacy retries require bounded, fair and snapshot-specific deferrals.' using errcode='55000';
   end if;
   if not (contract -> 'features') ? feature then
     contract := jsonb_set(contract,'{features}',(contract -> 'features') || to_jsonb(array[feature]));
