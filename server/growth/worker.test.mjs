@@ -892,3 +892,24 @@ it('settles an unconfirmable address while sending is off, without drafting or p
   expect(store.draftHold).not.toHaveBeenCalled();
  }
 });
+
+it('settles holds before reusing existing drafts or proposals, and never submits a draft while sending is off',async()=>{
+ for(const message_status of ['draft','proposed'])for(const enabled of [false,true])for(const hold of ['address_review','address_unconfirmed',null]) {
+  const opportunity={...base,eligibility:'permitted',contact_id:'contact',version:1,contact_version:1,policy:{version:1},
+   work:[{id:'work',trigger_key:'outreach:0',status:'open',message_id:'existing-message',message_status}]};
+  const store={snapshot:vi.fn(async()=>({total:1,items:[opportunity]})),plan:vi.fn(async()=>'work'),
+   draftHold:vi.fn(async()=>hold),draft:vi.fn(),propose:vi.fn()};
+  const model={configured:true,run:vi.fn()};
+  const handler=growthHandlers({growth:{store,signingReady:true,enabled},model,
+   features:new Set(['platform.agents.growth-address-check.v1'])})['growth.pipeline'];
+  const result=await handler({id:'task',agent:{autonomy:'act'},kind:'growth.pipeline'});
+  expect(store.draftHold).toHaveBeenCalledWith('contact');
+  expect(result.result.drafted).toBe(0);
+  expect(store.draft).not.toHaveBeenCalled();expect(model.run).not.toHaveBeenCalled();
+  if(enabled&&hold===null&&message_status==='draft') {
+   expect(store.propose).toHaveBeenCalledWith('task','existing-message');
+   expect(store.draftHold.mock.invocationCallOrder[0]).toBeLessThan(store.propose.mock.invocationCallOrder[0]);
+  } else expect(store.propose).not.toHaveBeenCalled();
+  if(hold||!enabled)expect(result.result.held).toEqual({[hold??'sending_off']:1});
+ }
+});

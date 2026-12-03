@@ -247,14 +247,8 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           if(existing?.status==='resolved'||existing?.status==='cancelled')continue;
           const id=await growth.store.plan(o.id,work);planned++;
           if(!['outreach','onboarding','activation','trial','adoption','renewal','expansion','support','recovery'].includes(work.kind)||o.eligibility!=='permitted'||!growth.signingReady)continue;
-          if(existing?.message_id && existing.message_status!=='cancelled') {if(existing.message_status==='draft')await growth.store.propose(task.id,existing.message_id);continue;}
-          // Cancelled for a lasting reason (the contact unsubscribed, the business replied, the business was already contacted) with
-          // nothing changed since: a new draft would pay for a model call and get that same cancelled message back, every sweep. Only a
-          // withdrawn message (the owner took the hand-over back), or a change of the opportunity, contact or policy, opens the work
-          // again. A database that does not report these fields yet keeps the old behaviour.
-          if(unchangedSinceCancelled(existing,o))continue;
           // Settle address holds even while sending is off. Under Strict, an unconfirmable shared address returns to review and
-          // frees its never-contacted opportunity for a better contact. This is internal housekeeping, with no drafting or sending.
+          // frees its never-contacted opportunity for a better contact. This also precedes reusing an existing draft: settlement can cancel that message. No drafting or sending happens here.
           if(holding&&work.kind==='outreach'&&o.contact_id) {
             const hold=await growth.store.draftHold(o.contact_id);
             if(hold){held[hold]=(held[hold]??0)+1;continue;}
@@ -263,6 +257,12 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           // and be written again: none is written (owner direction, December 2, 2026: nobody reviews drafts that cannot be sent). The
           // work stays planned, and the first sweep after sending is turned on writes it.
           if(owner==='marketing_manager'&&growth.enabled===false){held.sending_off=(held.sending_off??0)+1;continue;}
+          if(existing?.message_id && existing.message_status!=='cancelled') {if(existing.message_status==='draft')await growth.store.propose(task.id,existing.message_id);continue;}
+          // Cancelled for a lasting reason (the contact unsubscribed, the business replied, the business was already contacted) with
+          // nothing changed since: a new draft would pay for a model call and get that same cancelled message back, every sweep. Only a
+          // withdrawn message (the owner took the hand-over back), or a change of the opportunity, contact or policy, opens the work
+          // again. A database that does not report these fields yet keeps the old behaviour.
+          if(unchangedSinceCancelled(existing,o))continue;
           // Out of time: the work is planned, and the next sweep writes its message.
           if(spent())continue;
           // A draft the model could not give, or that failed its checks, under exactly this opportunity, contact and policy: not paid
