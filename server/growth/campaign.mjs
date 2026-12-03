@@ -28,7 +28,7 @@
  * An email whose sections were edited after drafting no longer matches (`readCampaign` answers null) and is sent as a letter with its
  * words as written, so nothing an owner changed is replaced.
  */
-import { agencyCampaignBlocks, agencyCampaignText, emailAngles, firstWithoutTrial, isAgencyTrialUrl } from './agency-campaign.mjs';
+import { agencyCampaignBlocks, agencyCampaignText, currentReportSettings, emailAngles, firstWithoutTrial, isAgencyTrialUrl } from './agency-campaign.mjs';
 import { founder, products as facts, intelIntroOfferSummary } from '../agents/content/facts.mjs';
 import { untaggedUrl } from '../agents/links.mjs';
 import { linkablePages, playbookFor } from './playbook.mjs';
@@ -172,6 +172,15 @@ export const campaignEyebrow = (touch, setting = 'agency') => campaignCopy(setti
  */
 export function campaignBlock(touch, { trialUrl, reportUrl = null, ownReport = false, setting = 'agency', version = 1, angle = null } = {}) {
   const n = touchOf(touch);
+  // Version 4 introduces distinct residential and neutral report-led copy. Only a confirmed
+  // single Medicare agency setting may carry an organization-specific agency report.
+  if(version===4){
+    if(!n||!currentReportSettings.includes(setting)||(!trialUrl&&!firstWithoutTrial(n,version)))return null;
+    if(!['home_health','hospice'].includes(setting)){
+      if(ownReport||!reportUrl||(untaggedUrl(reportUrl)??reportUrl)!==reviewPage())return null;
+    }
+    return agencyCampaignText(n,{trialUrl,reportUrl,ownReport,setting,version,angle:emailAngles.includes(angle)?angle:null});
+  }
   const kind = settingOf(setting);
   const agency = version >= 2 && hasReport(kind);
   if (!n || (!trialUrl && !(agency && firstWithoutTrial(n, version)))) return null;
@@ -231,13 +240,15 @@ export function readCampaign(body, { reports = null } = {}) {
   if (!text || !trial) return null;
   const isReport = url => reports?.accepts?.(url) === true;
   const probe = 'https://probe.invalid/';
-  for (const version of [3, 2, 1]) for (const touch of campaignTouches) {
-    for (const setting of campaignSettings) {
+  // Read the exact historic bodies first. Where an unchanged version-4 body also matches a prior
+  // layout (e.g. the final report/trial links), either produces the same approved words and layout.
+  for (const version of [3, 2, 1, 4]) for (const touch of campaignTouches) {
+    for (const setting of version===4?currentReportSettings:campaignSettings) {
       if (version >= 2 && !hasReport(setting)) continue;
       const reported = hasReport(setting);
       // Where these sections would begin: the first line `campaignBlock` writes for this touch and kind (for a last email with a
       // report, its report line, which differs with whose report it is).
-      const starts = new Set([true, false].map(own => campaignBlock(touch, { trialUrl: probe, reportUrl: reported ? probe : null, ownReport: own, setting, version })?.split('\n')[0]).filter(Boolean));
+      const starts = new Set([true, false].map(own => campaignBlock(touch, { trialUrl: probe, reportUrl: reported ? (version===4&&!['home_health','hospice'].includes(setting)?page:probe) : null, ownReport: own, setting, version })?.split('\n')[0]).filter(Boolean));
       const at = [...starts].map(start => text.indexOf(`\n\n${start}\n`)).filter(index => index > 0).sort((a, b) => a - b)[0];
       if (at === undefined) continue;
       const opening = text.slice(0, at).trim();
