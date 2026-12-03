@@ -24,6 +24,7 @@ select name,gen_random_uuid() as id,gen_random_uuid() as action_id,gen_random_uu
   now()-interval '1 day' as original_updated,
   '{"version":"creative-compliance.5","verdict":"pass","reasons":[],"review":{"version":"creative-vision.2","score":3,"defects":[]}}'::jsonb as passed
 from unnest(array['pass','block','changed','held','threshold','expired','decided','rejected','upload','hard']) name;
+update legacy_fixture set passed=jsonb_set(passed,'{review}',passed->'review' || jsonb_build_object('contextVersion','legacy-drawn.1','fileSha256',encode(sha256(png),'hex')));
 insert into private.creative_briefs(id,product,goal,audience,platforms,formats,source,status,request_key)
 select brief_id,'caremetric-intel','Recheck an old ad','Healthcare executives',array['meta'],array['static'],
   case when name='upload' then 'upload' else 'social.plan' end,'done','test:legacy-recheck:'||id from legacy_fixture;
@@ -55,7 +56,7 @@ select ok((select bool_and(x->>'fileSha256'=encode(sha256(f.png),'hex') and deco
 
 select is((select private.creative_legacy_review_finish(id,action_id,original_updated+interval '1 second',encode(sha256(png),'hex'),passed)->>'reason'
   from legacy_fixture where name='changed'),'changed','A stale asset snapshot is refused');
-select is((select private.creative_legacy_review_finish(id,action_id,original_updated,repeat('0',64),passed)->>'reason'
+select is((select private.creative_legacy_review_finish(id,action_id,original_updated,repeat('0',64),jsonb_set(passed,'{review,fileSha256}',to_jsonb(repeat('0',64))))->>'reason'
   from legacy_fixture where name='changed'),'changed','A different file checksum is refused');
 select is((select private.creative_legacy_review_finish(id,action_id,original_updated,encode(sha256(png),'hex'),passed)->>'reason'
   from legacy_fixture where name='decided'),'changed','The writer never overwrites an owner decision');
@@ -80,8 +81,8 @@ update private.hub_settings set value='4'::jsonb where key='creative.vision_min_
 select is((select private.creative_legacy_review_finish(id,action_id,original_updated,encode(sha256(png),'hex'),passed)->>'reason'
   from legacy_fixture where name='threshold'),'review_threshold_changed','Raising the live minimum prevents an old passing score from proceeding');
 update private.hub_settings set value='3'::jsonb where key='creative.vision_min_score';
-select throws_ok($$select private.creative_legacy_review_finish(id,action_id,original_updated,encode(sha256(png),'hex'),passed-'review')
-  from legacy_fixture where name='pass'$$,'22023',null,'Passing requires a fresh image review, not a relabeled old warning');
+select is((select private.creative_legacy_review_finish(id,action_id,original_updated,encode(sha256(png),'hex'),passed-'review')->>'reason'
+  from legacy_fixture where name='pass'),'review_context_required','Passing requires a fresh image review, not a relabeled old warning');
 select throws_ok($$select private.creative_legacy_review_finish(id,action_id,original_updated,encode(sha256(png),'hex'),
   jsonb_set(passed,'{review,defects}','[{"kind":"text_overlap","element":"headline","where":"headline"}]'::jsonb))
   from legacy_fixture where name='pass'$$,'22023',null,'A hard visual defect cannot be labeled passing');

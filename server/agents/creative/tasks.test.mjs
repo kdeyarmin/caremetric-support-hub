@@ -6,6 +6,7 @@ import { creativeExecutors } from './executor.mjs';
 import { creativeConfig, creativeFeature, creativeTeam } from './index.mjs';
 import { creativeHandlers } from './tasks.mjs';
 import { legacyCreativeReviewFeature } from './legacy-review.mjs';
+import { renderStatic } from './render.mjs';
 import { kit, syntheticPng } from './fixtures.mjs';
 
 const kinds = ['creative.plan', 'creative.refresh', 'creative.render', 'creative.report', 'creative.request'];
@@ -94,7 +95,8 @@ describe('registration', () => {
 describe('the work', () => {
   it('rechecks legacy proposals on the normal render schedule with version and file guards, then uses the normal ready queue', async () => {
     const h = harness({ autonomy: 'act' });
-    const png = syntheticPng(1080, 1080);
+    const { png } = await renderStatic({ product: 'caremetric-intel', layout: 'headline', width: 1080, height: 1080,
+      content: copyOf('proof', 'headline'), kit: fullKit });
     const asset = { id: assetId, actionId: 'old-action', updatedAt: '2026-11-30T13:19:10Z', product: 'caremetric-intel',
       ...copyOf('proof', 'headline'), kind: 'static', provider: 'internal', status: 'proposed', platform: 'meta', placement: 'meta.feed_square', width: 1080, height: 1080,
       fileBase64: png.toString('base64'), fileSha256: createHash('sha256').update(png).digest('hex'), brandKit: fullKit,
@@ -111,7 +113,9 @@ describe('the work', () => {
     expect(done.result).toMatchObject({ rechecked: 1, proposed: 1 });
     expect(h.store.creativeLegacyReviews).toHaveBeenCalledWith(5, ['carebase', 'caremetric-intel']);
     expect(h.store.creativeLegacyReviewFinish).toHaveBeenCalledWith(assetId, 'old-action', asset.updatedAt, asset.fileSha256,
-      expect.objectContaining({ verdict: 'pass', version: 'creative-compliance.5', review: expect.objectContaining({ score: 3 }) }));
+      expect.objectContaining({ verdict: 'pass', version: 'creative-compliance.5',
+        review: expect.objectContaining({ score: 3, contextVersion: 'legacy-drawn.1', fileSha256: asset.fileSha256 }) }));
+    expect(JSON.parse(model.run.mock.calls[0][1].user).drawn).toContainEqual({ element: 'body', text: 'Free trial' });
     expect(h.store.proposeAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'creative.asset', targetId: assetId }));
     expect(h.store.creativeHandoff).not.toHaveBeenCalled();
     expect(h.store.creativeMarkLive).not.toHaveBeenCalled();

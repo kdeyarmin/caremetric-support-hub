@@ -408,7 +408,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
         if (Date.now() - started >= renderBudgetMs) break;
         const findings = copyFindings({ product: asset.product, platform: asset.platform,
           copy: { ...contentOf(asset), layout: asset.layout }, offerCode: asset.offerCode, kit: asset.brandKit ?? {}, facts: await factsOf(asset) });
-        const result = await reviewLegacyCreative({ asset, findings, minScore: visionMinScore(), run: async request => {
+        const result = await reviewLegacyCreative({ asset, findings, files: await brandFiles(asset, asset.brandKit ?? {}), minScore: visionMinScore(), run: async request => {
           try { return await model.run(task, request, { signal }); }
           catch (error) { if (signal?.aborted) throw aborted(); return { outcome: 'unavailable', code: error?.code }; }
         } });
