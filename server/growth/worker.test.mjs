@@ -472,14 +472,14 @@ it('drafts outreach with the active memo while the owner\'s setting is on, readi
  const on=await sweep(true);
  expect(on.store.learningActive).toHaveBeenCalledTimes(1);
  expect(on.store.learningActive).toHaveBeenCalledWith('caremetric-intel');
- expect(on.model.run.mock.calls[0][1].promptVersion).toBe('growth.24-m5');
+ expect(on.model.run.mock.calls[0][1].promptVersion).toBe('growth.25-m5');
  expect(on.store.draft).toHaveBeenCalledWith('opp','work',expect.objectContaining({memoVersion:5}));
  // The report-only form needs no switch: the sweep hands the writer none, and the email records its form.
  expect(on.store.draft.mock.calls[0][2].arms).toMatchObject({form:'short',length:'report'});
  expect(JSON.parse(on.model.run.mock.calls[0][1].user).style).toBe('Write two or three sentences, never more than 120 words.');
  const off=await sweep(false);
  expect(off.store.learningActive).not.toHaveBeenCalled();
- expect(off.model.run.mock.calls[0][1].promptVersion).toBe('growth.24');
+ expect(off.model.run.mock.calls[0][1].promptVersion).toBe('growth.25');
  expect(off.store.draft.mock.calls[0][2].memoVersion).toBeUndefined();
 });
 
@@ -830,5 +830,24 @@ it('reads only the exact current Intel recipient category behind its database ca
   expect(JSON.parse(request.user).recipientRole).toBe(expected);
   expect(request.user).not.toContain('private-token');
   expect(request.system[0].text).toContain('Address the organization, never a person by name.');
+ }
+});
+
+it('only reads current-contact confirmed history for gated Intel follow-ups and strips unexpected fields',async()=>{
+ const baseIntel={...base,product:'caremetric-intel',name:'Synthetic Hospice',stage:'contacted',touches:1,version:4,contact_id:'contact',contact_version:7,eligibility:'permitted',policy:{version:9,approved_claim:'Intel shows referral sources.',max_touches:3},evidence:[{id:'source',source_url:'https://example.org',claim:'A hospice.',observed_at:new Date().toISOString()}]};
+ for(const [enabled,sending,raw,expected] of [
+  [true,true,{previouslySent:true,plannedFocus:'territory',body:'PRIVATE-CANARY',url:'https://example.test/private-token'},{previouslySent:true,plannedFocus:'territory'}],
+  [true,true,{previouslySent:true,plannedFocus:'PRIVATE-CANARY'},{previouslySent:true,plannedFocus:'unknown'}],
+  [true,true,null,undefined],[false,true,{previouslySent:true,plannedFocus:'territory'},undefined],[true,false,null,undefined]
+ ]){
+  const store={snapshot:vi.fn(async()=>({total:1,items:[baseIntel]})),plan:vi.fn(async()=> 'work'),draft:vi.fn(async()=>({id:'message',status:'draft'})),propose:vi.fn(),previousOutreach:vi.fn(async()=>raw)};
+  const model={configured:true,run:vi.fn(async()=>({outcome:'completed',output:{subject:'Planning outreach',citations:['source'],needsHuman:false,body:'CareMetric Intel helps your team research accounts and log what happens next.'}}))};
+  const growth={store,enabled:sending,signingReady:true,hash:x=>x,unsubscribeToken:()=> 'token'};
+  await growthHandlers({growth,model,features:enabled?new Set(['platform.agents.growth-outreach-continuity.v1']):new Set()})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'});
+  if(enabled&&sending)expect(store.previousOutreach).toHaveBeenCalledWith('opp','contact',4,7);else expect(store.previousOutreach).not.toHaveBeenCalled();
+  if(!sending){expect(model.run).not.toHaveBeenCalled();continue;}
+  const request=model.run.mock.calls[0][1];
+  expect(JSON.parse(request.user).previousOutreach).toEqual(expected);
+  expect(request.user).not.toMatch(/PRIVATE-CANARY|private-token/);
  }
 });

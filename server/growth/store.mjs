@@ -29,6 +29,7 @@ export function growthStore(pool) {
     manage:(token,operation,data)=>withSession(pool,token,db=>run(db,'hub.growth_manage',[operation,data])),
     snapshot:(offset=0)=>server('private.growth_snapshot',[offset]),
     recipientRole:(opportunity,contact,version,contactVersion)=>server('private.growth_recipient_role',[opportunity,contact,version,contactVersion]),
+    previousOutreach:(opportunity,contact,version,contactVersion)=>server('private.growth_previous_outreach',[opportunity,contact,version,contactVersion]),
     event:(product,data)=>server('private.growth_record_event',[product,data]),
     appEvent:(keyHash,data)=>server('private.growth_app_event',[keyHash,data]),
     intelIndustry:(keyHash,data)=>server('private.intel_industry_receive',[keyHash,data]),
