@@ -12,6 +12,14 @@ import { operatorHost } from './playbook.mjs';
 
 /** Evidence lines that describe an agency to the team only. Drafts leave them out (draft.mjs), so outreach never quotes them. */
 export const researchOnlyPrefix = 'Research only, not for outreach:';
+// The writer and report selector must classify from the same bounded, current evidence.
+export function currentOutreachEvidence(evidence,at=Date.now()) {
+  return (evidence??[]).filter(e=>{
+    if(!e||String(e.claim??'').startsWith(researchOnlyPrefix))return false;
+    const observed=e.observed_at instanceof Date?e.observed_at.getTime():Date.parse(e.observed_at??'');
+    return Number.isFinite(observed)&&observed<=at&&at-observed<=30*86_400_000;
+  });
+}
 /** Agencies looked up per run, and how many feed pages one run reads. */
 export const rosterLookupsPerRun = 4;
 export const rosterPagesPerRun = 8;

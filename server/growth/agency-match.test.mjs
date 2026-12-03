@@ -79,7 +79,7 @@ describe('a match as a roster record', () => {
     const { row } = matchedRow({ key: 'org-1', ccn: '367001', matched_by: 'phone', reason: null, agency: agency('367001') }, '2026Q3', now());
     expect(row).toMatchObject({ ccn: '367001', setting: 'home_health', state: 'OH', city: 'Cleveland', excluded: false });
     expect(row.facts).not.toHaveProperty('phone');
-    expect(rosterAgency([{ claim: row.claim }], row.name)).toEqual({ ccn: '367001', setting: 'hha' });
+    expect(rosterAgency([{ claim: row.claim, observed_at:now().toISOString() }], row.name, now().getTime())).toEqual({ ccn: '367001', setting: 'hha' });
     expect(row.research).toMatch(/^Research only, not for outreach:/);
   });
   it('never takes CareMetric\'s own agency, one CMS shows closed, or an answer that does not hold together', () => {

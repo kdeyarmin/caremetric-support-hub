@@ -7,7 +7,7 @@ import { factSheetText, onFactsChange, products as factProducts } from '../agent
 import { catalogBlocks, catalogGuidance, catalogNumbers } from '../agents/content/features.mjs';
 import { allowedNumbers, callsDataPublic, normalizeTerms, percentsOf, textProblems, unclearCopy } from '../agents/content/validate.mjs';
 import { linkTags, tagLinks, untagLinks } from '../agents/links.mjs';
-import { researchOnlyPrefix } from './roster.mjs';
+import { currentOutreachEvidence } from './roster.mjs';
 import { mentionsOpen } from './opens.mjs';
 import { withCampaign } from './campaign.mjs';
 import { agencyReportSubject, agencyTrialUrl, emailAngles } from './agency-campaign.mjs';
@@ -120,7 +120,6 @@ ${playbookText()}`;
 export let growthSystem = buildGrowthSystem();
 onFactsChange(() => { growthSystem = buildGrowthSystem(); });
 
-const day=86400000;
 // A sentence about CareMetric or one of its products, however the model capitalized the name, or one in the first person ("we cover",
 // "our data", "I built"): the founder writes as CareMetric, so "I", "we" and "our" are the company too. Only a sentence about the
 // organization itself ("Your team serves 12 counties") may repeat its numbers. "US" (the country) and a lower-case "i" are not pronouns here.
@@ -458,8 +457,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   const product=playbooks[o.product];
   if (!product) return null;
   // Research-only lines (an agency's size and market position, roster.mjs) are for fit and ranking: a draft never sees them.
-  const currentEvidence=(o.evidence??[]).filter(e=>!String(e.claim??'').startsWith(researchOnlyPrefix))
-    .filter(e=>Date.parse(e.observed_at)<=Date.now() && Date.now()-Date.parse(e.observed_at)<=30*day);
+  const currentEvidence=currentOutreachEvidence(o.evidence);
   const intelProduct=o.product==='caremetric-intel';
   const kind=intelProduct?prospectKind({name:o.name,evidence:currentEvidence}):null;
   if(intelProduct&&work.kind==='outreach'&&kind==='excluded')return rejected('excluded_setting');
