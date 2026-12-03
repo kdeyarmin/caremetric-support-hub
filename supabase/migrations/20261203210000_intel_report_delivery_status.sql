@@ -1,7 +1,7 @@
 -- Record actual delivered follow-ups against the precise inbound report which created the opportunity.
 -- All matches require the original capture receipt and original contact. An outbound prospect is not a form submission.
 create function private.sync_intel_report_contact(p_message uuid) returns void
-language sql security definer set search_path = '' set timezone = 'UTC' as $
+language sql security definer set search_path = '' set timezone = 'UTC' as $$
   with matched as (
     update private.leads l set status = 'contacted', updated_at = clock_timestamp()
     from private.growth_messages m
