@@ -65,3 +65,12 @@ it('binds evidence to the current operator, recognizes conjoined labels and reje
  expect(legacyIntelSetting({name,evidence:said('An adult family home refers residents to Valley Care.'),rosterSettings:['home_health']})).toBe('home_health');
  expect(legacyIntelSetting({name,evidence:said('CMS Provider of Services file, 2026Q3: Oak Care (CCN 397001) is a Medicare-certified hospice in Erie, PA.'),rosterSettings:['home_health']})).toBe('home_health');
 });
+
+it('recognizes the existing deep-research date suffix without relaxing identity parsing',()=>{
+ const name='Valley Care';
+ const evidence=claim=>[{claim}];
+ expect(legacyIntelSetting({name,evidence:evidence('Valley Care is an adult family home. (dated 2026-12-01)')})).toBe('excluded');
+ expect(legacyIntelSetting({name,evidence:evidence('Valley Care is an adult family home. (dated 2026-12-01)'),rosterSettings:['home_health']})).toBe('excluded');
+ expect(legacyIntelSetting({name,evidence:evidence('Valley Care is an assisted living facility. (dated 2026-12-01)')})).toBe('assisted_living');
+ expect(legacyIntelSetting({name,evidence:evidence('An adult family home refers residents to Valley Care. (dated 2026-12-01)')})).toBe('general');
+});

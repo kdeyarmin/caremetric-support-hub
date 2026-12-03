@@ -64,7 +64,8 @@ function identityKinds(name,evidence){
   const self=named?new RegExp('^'+escaped(named)+'\\s+(is|operates|runs|provides)\\s+','i'):null;
   const kinds=[];
   for(const item of evidence??[]){
-    const claim=String(item?.claim??'').trim();
+    // Deep research appends this exact date annotation after the claim. It is metadata, not part of the identity assertion.
+    const claim=String(item?.claim??'').trim().replace(/ \(dated \d{4}-\d{2}-\d{2}\)$/,'').trim();
     const match=self?.exec(claim);
     if(match){
       const predicate=claim.slice(match[0].length);
