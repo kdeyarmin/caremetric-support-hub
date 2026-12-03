@@ -105,16 +105,17 @@ describe('composing the end-of-day summary', () => {
 describe('the end-of-day summary task', () => {
   // Fired at noon Eastern on Nov 18 (17:00 UTC).
   const scheduled = { id: 't1', agentKey: 'chief_of_staff', kind: 'summary.daily', sourceKind: 'schedule', requestKey: 'schedule:00000000-0000-4000-8000-000000000001:20261118T170000Z' };
-  const fixture = ({ enabled = true, hour = 17, held = 0, cutoff = null, results = [{ channel: 'email', delivery: 'sent' }] } = {}) => {
+  const fixture = ({ enabled = true, hour = 17, held = 0, cutoff = null, results = [{ channel: 'email', delivery: 'sent' }], handlerOptions = {}, storeOverrides = {} } = {}) => {
     const store = {
       summaryFacts: vi.fn(async () => day({ notifications: { held: [], heldCount: held, sent: [], sentCount: 0 } })),
       summaryCutoff: vi.fn(async () => (cutoff instanceof Error ? Promise.reject(cutoff) : cutoff)),
       briefFacts: vi.fn(async () => facts()),
       startRun: vi.fn(async () => 'run-1'), finishRun: vi.fn(async () => {}),
+      ...storeOverrides,
     };
     const notifier = { send: vi.fn(async () => results) };
-    const handlers = summaryHandlers({ store, notifier, publicOrigin: origin, features, settings: { enabled: () => enabled, hour: () => hour }, log: () => {} });
-    return { store, notifier, run: (task, at) => handlers['summary.daily'](task, { now: () => at }) };
+    const handlers = summaryHandlers({ store, notifier, publicOrigin: origin, features, settings: { enabled: () => enabled, hour: () => hour }, log: () => {}, ...handlerOptions });
+    return { store, notifier, run: (task, at, signal) => handlers['summary.daily'](task, { now: () => at, signal }) };
   };
 
   it('waits, queued, until the owner\'s hour', async () => {
@@ -131,7 +132,10 @@ describe('the end-of-day summary task', () => {
     expect(store.summaryFacts).toHaveBeenCalledWith({ since: new Date('2026-11-17T22:00:00Z'), until: new Date('2026-11-18T22:00:00Z') });
     expect(notifier.send).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: 'summary:2026-11-18', attention: 'now', agentKey: 'chief_of_staff', taskId: 't1' }));
     // It records where its window ended, for the next one to start from.
-    expect(outcome).toEqual({ result: { date: '2026-11-18', until: '2026-11-18T22:00:00.000Z', needsYou: 0, held: 0, delivery: ['email:sent'] } });
+    expect(outcome).toEqual({ result: { date: '2026-11-18', until: '2026-11-18T22:00:00.000Z', needsYou: 0, held: 0, delivery: ['email:sent'], launch: {
+      since: '2026-11-17T05:00:00.000Z', until: '2026-11-18T05:00:00.000Z', previousSince: '2026-11-16T05:00:00.000Z',
+      website: { metric: null, state: 'unavailable' }, current: { facts: 'unavailable', lifecycle: 'unavailable' }, previous: { facts: 'unavailable', lifecycle: 'unavailable' },
+    } } });
     expect(store.finishRun).toHaveBeenCalledWith('run-1', 'completed', {}, 'Sent the end-of-day summary: Nothing needs your decision right now.', null);
   });
 
@@ -172,6 +176,69 @@ describe('the end-of-day summary task', () => {
   it('tries again when the provider refused it', async () => {
     const { run } = fixture({ results: [{ channel: 'email', delivery: 'failed' }] });
     await expect(run(scheduled, new Date('2026-11-18T22:00:05Z'))).rejects.toMatchObject({ code: 'notification_failed', transient: true });
+  });
+
+  const launchFeatures = new Set([...features, 'platform.agents.scorecard.v1', 'platform.agents.app-growth.v1']);
+  const launchFacts = ({ since, until }) => ({
+    since: since.toISOString(), until: until.toISOString(), lifecycleStartedAt: '2026-11-01T00:00:00Z',
+    products: [{ product: 'caremetric-intel', countyReports: 1, trialStarts: 99, verifiedTrialStarts: 2, verifiedPaid: 1,
+      activated: 0, delivered: 3, replies: 1, bounces: 0, complaints: 0 }],
+  });
+
+  it('adds complete calendar-day launch metrics without changing the owner\'s summary window or sending another email', async () => {
+    const visitors = vi.fn(async () => ({ state: 'read', metric: 'anonymous_sessions',
+      products: { 'caremetric-intel': { state: 'read', visitors: 20, previous: 12 } } }));
+    const scorecardFacts = vi.fn(async bounds => launchFacts(bounds));
+    const { run, store, notifier } = fixture({ hour: 18, cutoff: '2026-11-17T22:00:00Z',
+      storeOverrides: { scorecardFacts }, handlerOptions: { features: launchFeatures, visitors } });
+    await run(scheduled, new Date('2026-11-18T23:00:05Z'));
+    expect(store.summaryFacts).toHaveBeenCalledWith({ since: new Date('2026-11-17T22:00:00Z'), until: new Date('2026-11-18T23:00:00Z') });
+    expect(scorecardFacts.mock.calls.map(([range]) => [range.since.toISOString(), range.until.toISOString()])).toEqual([
+      ['2026-11-17T05:00:00.000Z', '2026-11-18T05:00:00.000Z'],
+      ['2026-11-16T05:00:00.000Z', '2026-11-17T05:00:00.000Z'],
+    ]);
+    expect(visitors).toHaveBeenCalledWith(expect.objectContaining({
+      before: new Date('2026-11-16T05:00:00Z'), since: new Date('2026-11-17T05:00:00Z'), until: new Date('2026-11-18T05:00:00Z'),
+    }));
+    expect(notifier.send).toHaveBeenCalledTimes(1);
+    const mail = notifier.send.mock.calls[0][0];
+    expect(mail.dedupeKey).toBe('summary:2026-11-18');
+    expect(mail.body).toMatch(/CareMetric Intel/);
+    expect(mail.body).toMatch(/anonymous.*sessions/i);
+    expect(mail.body).toContain('Trial signup forms: 99 (previous day 99)');
+    expect(mail.body).toContain('Verified trial starts: 2 (previous day 2)');
+  });
+
+  it('keeps the original reporting day and email key on a retry after midnight', async () => {
+    const visitors = vi.fn(async () => ({ state: 'not_configured' }));
+    const scorecardFacts = vi.fn(async bounds => launchFacts(bounds));
+    const { run, notifier } = fixture({ storeOverrides: { scorecardFacts }, handlerOptions: { features: launchFeatures, visitors } });
+    await run(scheduled, new Date('2026-11-19T06:00:00Z'));
+    expect(visitors).toHaveBeenCalledWith(expect.objectContaining({ since: new Date('2026-11-17T05:00:00Z'), until: new Date('2026-11-18T05:00:00Z') }));
+    expect(notifier.send).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: 'summary:2026-11-18' }));
+  });
+
+  it('still sends actionable work and explicit unknown metrics when the launch sources fail', async () => {
+    const visitors = vi.fn(async () => { throw new Error('provider unavailable'); });
+    const scorecardFacts = vi.fn(async () => { throw new Error('database unavailable'); });
+    const { run, notifier } = fixture({ storeOverrides: { scorecardFacts }, handlerOptions: { features: launchFeatures, visitors } });
+    await run(scheduled, new Date('2026-11-18T22:00:05Z'));
+    expect(notifier.send).toHaveBeenCalledTimes(1);
+    const mail = notifier.send.mock.calls[0][0];
+    expect(mail.body).toContain('What the team did');
+    expect(mail.body).toMatch(/unavailable|could not be read/i);
+    expect(mail.body).not.toContain('provider unavailable');
+    expect(mail.body).not.toContain('database unavailable');
+    expect(mail.body).not.toMatch(/(?:visits|sign-ups|paying)[^\n]*: 0/i);
+  });
+
+  it('does not send after cancellation during an optional source read', async () => {
+    const controller = new AbortController();
+    const visitors = vi.fn(async () => { controller.abort(); throw new Error('request stopped'); });
+    const { run, notifier } = fixture({ storeOverrides: { scorecardFacts: vi.fn(async bounds => launchFacts(bounds)) },
+      handlerOptions: { features: launchFeatures, visitors } });
+    await expect(run(scheduled, new Date('2026-11-18T22:00:05Z'), controller.signal)).rejects.toMatchObject({ code: 'task_timeout', transient: true });
+    expect(notifier.send).not.toHaveBeenCalled();
   });
 
   it('is not registered until the database declares it', () => {

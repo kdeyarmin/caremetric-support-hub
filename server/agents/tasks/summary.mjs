@@ -4,6 +4,7 @@ import { kindList } from '../growth/words.mjs';
 import { briefNeeds, briefWatch, growthSection } from './brief.mjs';
 import { watchdogFindings } from './watchdog.mjs';
 import { dueMoment, mustHaveReached, plural, recordRun } from './shared.mjs';
+import { composeLaunchMetrics, launchWindow } from './launch-metrics.mjs';
 
 /**
  * The Chief of Staff's end-of-day summary (owner decision 2026-11-18): "I only want emails when something needs my decision or for me
@@ -115,7 +116,7 @@ const channelList = byChannel => Object.entries(byChannel ?? {}).filter(([, n]) 
  * `facts` are the brief's (what needs the owner now), `day` the summary's own (private.agent_summary_facts: the window's work, what came
  * in and went out, the approvals waiting by kind and the alerts held or sent), `growth` the window's growth figures or null.
  */
-export function composeSummary(facts, day, { now = new Date(), since, publicOrigin, services = {}, labels = {}, growth = null, watchdog = [], truth = false } = {}) {
+export function composeSummary(facts, day, { now = new Date(), since, publicOrigin, services = {}, labels = {}, growth = null, watchdog = [], truth = false, launch = null } = {}) {
   const generated = facts?.generatedAt ?? now;
   const findings = Array.isArray(watchdog) ? watchdog : [];
   const growthPart = growthSection(growth);
@@ -182,6 +183,7 @@ export function composeSummary(facts, day, { now = new Date(), since, publicOrig
     headline,
     decisions ? `Needs you:\n${needs.map(([label, value]) => `- ${label}: ${value}`).join('\n')}` : null,
     sentLines.length ? `Already emailed to you since the last summary, because it could not wait:\n${sentLines.map(line => `- ${line}`).join('\n')}` : null,
+    launch?.body,
     `What the team did ${sinceWords}: ${doneLine}`,
     `What came in:\n${inRows.map(([label, value]) => `- ${label}: ${value}`).join('\n')}`,
     `What went out:\n${outRows.map(([label, value]) => `- ${label}: ${value}`).join('\n')}`,
@@ -199,6 +201,7 @@ export function composeSummary(facts, day, { now = new Date(), since, publicOrig
       { type: 'callout', tone: decisions ? 'warning' : 'success', title: decisions ? 'Needs your decision.' : 'All clear.', text: headline },
       ...(decisions ? [{ type: 'details', rows: needs }] : []),
       ...(sentLines.length ? [{ type: 'paragraph', text: 'Already emailed to you since the last summary, because it could not wait:' }, ...list(sentLines)] : []),
+      ...(launch?.blocks ?? []),
       { type: 'paragraph', text: `What the team did ${sinceWords}: ${doneLine}` },
       ...(byAgent.length ? [{ type: 'details', rows: byAgent }] : []),
       { type: 'paragraph', text: 'What came in' },
@@ -217,7 +220,7 @@ export function composeSummary(facts, day, { now = new Date(), since, publicOrig
  * used: `enabled` (One end-of-day summary) and `hour` (Summary time). The notifier reads "Email new messages and approvals right away" itself.
  */
 export function summaryHandlers({ store, notifier, publicOrigin, services = {}, labels = {}, features = null, toolkit = null, watchdogIdleDays = 3,
-  settings = {}, log = line => console.warn(line) }) {
+  settings = {}, visitors = null, log = line => console.warn(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   if (!has(summaryFeature) || typeof store?.summaryFacts !== 'function') return {};
   const truth = has('platform.agents.support-truth.v1');
@@ -241,6 +244,24 @@ export function summaryHandlers({ store, notifier, publicOrigin, services = {}, 
     }
   }
 
+  async function launchFacts(moment, signal) {
+    const window = launchWindow(moment);
+    const optional = async (source, read) => {
+      try { return await read(); } catch {
+        if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
+        log(JSON.stringify({ event: 'hub_agent_summary_launch_unread', source }));
+        return null;
+      }
+    };
+    const canRead = has('platform.agents.scorecard.v1') && typeof store.scorecardFacts === 'function';
+    const [current, previous, seen] = await Promise.all([
+      canRead ? optional('current', () => store.scorecardFacts({ since: window.since, until: window.until })) : null,
+      canRead ? optional('previous', () => store.scorecardFacts({ since: window.before, until: window.since })) : null,
+      visitors ? optional('visitors', () => visitors({ ...window, signal })) : null,
+    ]);
+    return composeLaunchMetrics({ current, previous, visitors: seen, verifiedLifecycle: has('platform.agents.app-growth.v1'), window });
+  }
+
   const week = 7 * 24 * 3_600_000;
   async function windowStart(until, fallback) {
     let cutoff = null;
@@ -252,7 +273,7 @@ export function summaryHandlers({ store, notifier, publicOrigin, services = {}, 
     return new Date(Math.max(last.getTime(), until.getTime() - week));
   }
 
-  async function summary(task, { now = () => new Date() } = {}) {
+  async function summary(task, { now = () => new Date(), signal } = {}) {
     const moment = now();
     const owner = task.sourceKind === 'owner';
     // The day is the one the schedule fired for, so a retry after midnight keeps its key and its window.
@@ -270,8 +291,9 @@ export function summaryHandlers({ store, notifier, publicOrigin, services = {}, 
     // Switched off, nothing is sent, unless updates were held before it was switched off: those are still delivered, once. The window
     // still ends here, so turning it on again starts from today.
     if (!owner && !on && !count(day?.notifications?.heldCount)) return { result: { date, until: until.toISOString(), skipped: 'summary_off' } };
-    const [facts, growth, findings] = await Promise.all([store.briefFacts(), growthFacts(since, until), watchdog(moment)]);
-    const content = composeSummary(facts, day, { now: moment, since, publicOrigin, services, labels, growth, watchdog: findings, truth });
+    const [facts, growth, findings, launch] = await Promise.all([store.briefFacts(), growthFacts(since, until), watchdog(moment), launchFacts(until, signal)]);
+    if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
+    const content = composeSummary(facts, day, { now: moment, since, publicOrigin, services, labels, growth, watchdog: findings, truth, launch });
     const results = await notifier.send({
       severity: content.needsYou > 0 ? 'warning' : 'info', subject: content.subject, body: content.body, blocks: content.blocks,
       dedupeKey: owner ? `summary:owner:${task.id}` : `summary:${date}`, agentKey: task.agentKey, taskId: task.id, attention: 'now',
@@ -285,7 +307,7 @@ export function summaryHandlers({ store, notifier, publicOrigin, services = {}, 
       errorCode: reached ? null : 'not_delivered',
     });
     mustHaveReached(results);
-    return { result: { date, ...(owner ? {} : { until: until.toISOString() }), needsYou: content.needsYou, held: count(day?.notifications?.heldCount), delivery } };
+    return { result: { date, ...(owner ? {} : { until: until.toISOString() }), needsYou: content.needsYou, held: count(day?.notifications?.heldCount), delivery, launch: launch.result } };
   }
   return { 'summary.daily': summary };
 }
