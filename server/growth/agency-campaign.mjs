@@ -39,6 +39,45 @@ const copy = {
   },
 };
 
+// Version 4 is for new messages only. The old blocks and renderer remain exact for previously approved emails.
+// State-licensed residential categories are distinct; no Medicare share, physician certification, CMS quality
+// claims, or guaranteed licensing coverage for those markets. These features are from the reviewed Intel catalog.
+const currentCopy = Object.freeze({
+  home_health:copy.home_health,
+  hospice:copy.hospice,
+  both:copy.both,
+  personal_care:{
+    title:'For personal care home teams',
+    market:'Research local demographics and comparable personal care homes using state licensing information where available.',
+    field:'Research nearby providers and community referral partners, then plan visits and save follow-ups.',
+    results:'Review the outreach activity and results your team records.',
+  },
+  assisted_living:{
+    title:'For assisted living teams',
+    market:'Research local demographics, assisted living communities and licensed bed supply where data is available.',
+    field:'Research nearby providers and community partners, prepare visits and track follow-ups.',
+    results:'Review the outreach activity and results your team records.',
+  },
+  general:{
+    title:'For healthcare marketing teams',
+    market:'Research your local market and relevant healthcare organizations using the data available for your setting.',
+    field:'Prepare outreach visits, save account notes and keep follow-up tasks together.',
+    results:'Review the outreach activity and results your team records.',
+  },
+});
+export const currentReportSettings=Object.freeze(Object.keys(currentCopy));
+function currentAngle(words,angle){
+  switch(angle){
+    case 'referral_sources':return {heading:'Research relevant outreach accounts',points:[['Know your market',words.market],['Plan your outreach',words.field],['Review the results',words.results]]};
+    case 'territory':return {heading:'Plan outreach around your territory',points:[['Know your market',words.market],['Plan your outreach',words.field],['Review the results',words.results]]};
+    case 'competitors':return {heading:'Understand your local market',points:[['Know your market',words.market],['Plan your outreach',words.field],['Review the results',words.results]]};
+    case 'visit_prep':return {heading:'Prepare for the next visit',points:[['Plan your outreach',words.field],['Know your market',words.market],['Review the results',words.results]]};
+    case 'slipping_sources':return {heading:'Keep track of follow-ups',points:[['Plan your outreach',words.field],['Review the results',words.results],['Know your market',words.market]]};
+    // An outcomes packet is setting/entitlement dependent; use the reviewed general feature blocks instead of implying eligibility.
+    default:return null;
+  }
+}
+
 export const agencyFounderQuote = 'I manage a home health and hospice company. I built CareMetric Intel to research my competitors and find potential referral sources for my own team.';
 
 /** The account brief's lead angles (playbook.mjs). Email 1's fixed blocks follow the one the draft used. Any other value keeps the general blocks. */
@@ -107,8 +146,8 @@ export function agencyReportSubject(value) {
 const offerDetail = () => intelIntroOfferSummary();
 const trialDetail = 'Try it with your team in one county.';
 
-function content(touch, { setting, trialUrl, reportUrl, ownReport, angle = null }) {
-  const words = copy[setting];
+function content(touch, { setting, trialUrl, reportUrl, ownReport, angle = null, version = 3 }) {
+  const words = version===4?currentCopy[setting]:copy[setting];
   const trialDays = products.intel.trialDays;
   const founding = products.intel.offers.some((item) => item.startsWith(INTEL_FOUNDING_PREFIX));
   const trial = { label: `Start your ${trialDays}-day free trial`, url: trialUrl };
@@ -118,7 +157,7 @@ function content(touch, { setting, trialUrl, reportUrl, ownReport, angle = null 
     ? (reportUrl.endsWith('/view') ? 'Read online or download a PDF.' : 'Opens as a printable PDF.')
     : 'Choose your state and county. We’ll email the report as a PDF.';
   // Email 1 follows the brief's angle. Email 2 and 3 stay the general blocks, so the sequence still says what the product does.
-  const angled = touch === 1 ? angleBlocks[angle] : null;
+  const angled = touch===1?(version===4?currentAngle(words,angle):angleBlocks[angle]):null;
   if (touch === 1) return {
     heading: angled?.heading ?? words.title,
     points: angled?.points ?? [['Know your market', words.market], ['Plan your outreach', words.field], ['Review the results', words.results]],
@@ -141,7 +180,8 @@ export const firstWithoutTrial = (touch, version) => Number(touch) === 1 && Numb
 
 export function agencyCampaignText(touch, links) {
   const noTrial = firstWithoutTrial(touch, links.version);
-  if (!copy[links.setting] || (!links.trialUrl && !noTrial) || !links.reportUrl) return null;
+  const words=links.version===4?currentCopy:copy;
+  if (!Object.hasOwn(words,links.setting) || (!links.trialUrl && !noTrial) || !links.reportUrl) return null;
   const { heading, points, offerTitle, trial, report, note } = content(touch, links);
   const trialLine = `${trialDetail}\n${trial.label}\n${trial.url}`;
   const reportCaption = `${report.label}\n${note}`;
