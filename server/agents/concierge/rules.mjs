@@ -145,7 +145,8 @@ export function withoutTrialPhrase(text) {
   return out + source.slice(from);
 }
 
-/** { category, reasons } for a message; `subject` is only the subject of an email conversation. */
+/** { category, reasons } for a message; reasons are fixed IDs from the winning category, never matched text.
+ * `subject` is only the subject of an email conversation. The order and scope of the rules are policy, not diagnostics. */
 export function categorize({ text, subject = null } = {}) {
   const body = String(text ?? '').slice(0, limit);
   const whole = `${subject ?? ''}\n${body}`.slice(0, limit);
