@@ -28,6 +28,7 @@ export function growthStore(pool) {
     colleagueDraft:(primaryId,contactId,unsubscribeHash)=>server('private.growth_colleague_draft',[primaryId,contactId,unsubscribeHash]),
     manage:(token,operation,data)=>withSession(pool,token,db=>run(db,'hub.growth_manage',[operation,data])),
     snapshot:(offset=0)=>server('private.growth_snapshot',[offset]),
+    recipientRole:(opportunity,contact,version,contactVersion)=>server('private.growth_recipient_role',[opportunity,contact,version,contactVersion]),
     event:(product,data)=>server('private.growth_record_event',[product,data]),
     appEvent:(keyHash,data)=>server('private.growth_app_event',[keyHash,data]),
     intelIndustry:(keyHash,data)=>server('private.intel_industry_receive',[keyHash,data]),
