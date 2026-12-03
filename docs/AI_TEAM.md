@@ -382,6 +382,14 @@ through the day. Now, while **Settings → AI team → One end-of-day summary** 
   - **Held for this summary instead of separate emails**: the subject of each message that would have been its own email.
   - **Worth knowing**: as in the brief.
 - **The scheduled morning brief is not sent**: the summary carries its "Needs you" list. **Run now** still sends a brief.
+- **Intel launch metrics** appear in this same daily email: website visits (anonymous browser-tab sessions, or explicitly labeled GA4
+  active users), trial signup forms, verified trial starts and new paying customers, recorded first-value activations, county reports,
+  and outreach deliveries, replies, bounces and complaints. This section compares the last completed **Eastern calendar day** with
+  the preceding day, with dates shown; the team's work and messages still cover the period since the last summary. Calendar boundaries
+  preserve GA4's date-only measurement. Existing source reports exclude test forms and internal organizations where applicable;
+  missing sources and incomplete lifecycle/visitor coverage say unavailable, never zero. Trial forms are not confirmed accounts, and
+  paid customers require a first confirmed positive invoice payment, not a subscription status or renewal. No visitor-to-trial rate is
+  inferred. This uses the existing analytics connection and scorecard aggregates; the summary time and one-email schedule are unchanged.
 - **Every message the team sends you says how much of your attention it needs** (`attention` in `server/agents/notify.mjs`):
   - *Right away, always:* an urgent customer message (also texted), a lead still unanswered after hours, something only you can
     fix (a product down and back up, Meta or LinkedIn refusing the team, the model key refused, cold email paused by the bounce

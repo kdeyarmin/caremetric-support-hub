@@ -31,11 +31,11 @@ import { summaryHandlers } from './summary.mjs';
 export function builtInHandlers({ store, notifier, model = null }, {
   publicOrigin, fetchImpl = fetch, log, services = {}, communications = null, features = null, guides = null, customerTextToAi = false, autoAcknowledge = false, leadSecrets = {}, lifecycle = {},
   marketed = null, searchConsoleSites = undefined, inboundFollowup = false, toolkit = null, watchdogIdleDays = 3,
-  feed = null, rosterStates = null, contentCountyTopics = false, summary = {},
+  feed = null, rosterStates = null, contentCountyTopics = false, summary = {}, visitors = null,
 } = {}) {
   const targets = probeTargets({ publicOrigin });
   const labels = Object.fromEntries([...targets, ...formTargets].map(target => [target.key, target.label]));
-  const summaries = summaryHandlers({ store, notifier, publicOrigin, services, labels, features, toolkit, watchdogIdleDays, settings: summary, log });
+  const summaries = summaryHandlers({ store, notifier, publicOrigin, services, labels, features, toolkit, watchdogIdleDays, settings: summary, visitors, log });
   // The morning brief steps aside only for a summary this server can send.
   const inSummary = () => Boolean(summaries['summary.daily']) && live(summary.enabled) === true;
   return {
