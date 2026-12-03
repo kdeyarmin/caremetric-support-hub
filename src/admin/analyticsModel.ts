@@ -46,6 +46,13 @@ export const intelInboundMetrics = [
   ["trial_accounts_without_usable_contact", "Trial starts without a usable contact"],
 ] as const;
 
+export const intelReportBreakdown = [
+  ["report_requests", "All county report requests"],
+  ["internal_report_requests", "Staff requests"],
+  ["test_report_requests", "Other test requests"],
+  ["report_requests_without_usable_email", "Requests without a usable contact"],
+] as const;
+
 export const intelTrialMetrics = [
   ["trials", "Current external trials"], ["endingWithin7Days", "Trial ends within 7 days"],
   ["cardConfirmed", "Card confirmation recorded"], ["territoryRecorded", "Territory selection recorded (lifetime)"],
@@ -92,6 +99,7 @@ export function analyticsCsv(data: AnalyticsData): string {
     const [start, end] = range[period];
     for (const key of products) for (const field of Object.keys(metricLabels) as (keyof AnalyticsProduct)[]) add("Acquisition / " + period, productName(key), metricLabels[field], start, end, data[period].products[key]?.[field] ?? null, "count");
     for (const [field, label] of intelInboundMetrics) add("Intel outside acquisition / " + period, "CareMetric Intel", label, start, end, data[period].intelInbound?.[field] ?? null, "count");
+    for (const [field, label] of intelReportBreakdown) add("Intel county report requests / " + period, "CareMetric Intel", label, start, end, data[period].intelInbound?.[field] ?? null, "count");
     for (const visitor of data.visitors) add("Traffic / " + period, productName(visitor.product), visitor.metric ?? "Traffic", start, end, visitor[period], "count", stateLabel(visitor.state));
     for (const channel of data.advertising) {
       const row = channel[period];
