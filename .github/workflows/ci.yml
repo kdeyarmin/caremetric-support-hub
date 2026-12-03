@@ -54,10 +54,23 @@ jobs:
       VITE_DEMO_MODE: "true"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      - name: Verify changed Intel catalog against deployed pages
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 3
+        run: |
+          # The PR checkout is a synthetic merge commit; compare it with its base parent.
+          # Unrelated PRs and post-merge builds do not depend on the live marketing site.
+          if ! git diff --quiet HEAD^1 HEAD -- server/agents/content/intel-features.json scripts/refresh-product-features.mjs; then
+            npm run refresh:features -- --only caremetric-intel --check
+          else
+            echo 'Intel catalog and refresh parser unchanged.'
+          fi
       - run: npm ci
       - uses: denoland/setup-deno@v2
         with:
