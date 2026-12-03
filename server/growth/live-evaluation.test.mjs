@@ -5,6 +5,7 @@ import { criticPromptVersion, messageArms } from './draft.mjs';
 import { reportTouchAngle, reviewTouchAngle } from './playbook.mjs';
 import { growthEvaluationVersion } from './evaluation.mjs';
 import { scorecardFeature, scorecardHandlers } from '../agents/scorecard/index.mjs';
+import { crowdedFromClaim, reasonNow } from './reason-now.mjs';
 
 // Monday 16 November 2026, 06:50 Eastern (EST): the scheduled run is due.
 const monday = new Date('2026-11-16T11:50:00Z');
@@ -76,6 +77,19 @@ describe('the twelve live evaluation cases', () => {
       expect(item.opportunity.domain).toMatch(/\.example$/);
       expect(item.opportunity.evidence.every(source => Date.parse(source.observed_at) > monday.getTime() - 30 * 86_400_000)).toBe(true);
     }
+  });
+  it('carries the same readable Medicare dates and county counts as production research', () => {
+    for (const trigger of ['new_agency', 'new_owner']) {
+      const item = cases.find(value => value.trigger === trigger && !value.brief);
+      expect(reasonNow({ sources: item.opportunity.evidence, setting: 'home_health', now: monday }), trigger)
+        .toMatchObject({ kind: 'record', sourceId: `cms-${trigger}` });
+    }
+    for (const item of cases.filter(value => value.brief)) {
+      expect(crowdedFromClaim(item.briefPart.countyFact.claim), item.key).toMatchObject({ count: 31, kind: 'home health agencies' });
+    }
+    // The no-brief CMS-record case still measures writing without any reason to invent urgency.
+    const plainRecord = cases.find(value => value.trigger === 'cms_record' && !value.brief);
+    expect(reasonNow({ sources: plainRecord.opportunity.evidence, setting: 'home_health', now: monday })).toBeNull();
   });
 });
 

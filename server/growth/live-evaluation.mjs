@@ -31,6 +31,8 @@ import { dueMoment } from '../agents/tasks/shared.mjs';
 import { draftMessage, weaknessMeanings } from './draft.mjs';
 import { hasGrowthReach, liveEvaluationVersion } from './reach.mjs';
 import { recentReleases } from './reason-now.mjs';
+import { rosterClaim } from './roster.mjs';
+import { figureSentence } from './brief.mjs';
 
 const product = 'caremetric-intel';
 const day = 86_400_000;
@@ -61,19 +63,22 @@ const isoDay = date => date.toISOString().slice(0, 10);
 /** The evidence one invented agency carries for its trigger: what the sweep reads from the roster and the agency's own site. */
 function evidenceFor(trigger, agency, now) {
   const seen = new Date(now.getTime() - 2 * day).toISOString();
-  const record = `CMS Provider of Services file, 2026Q3: ${agency.name} (CCN ${agency.ccn}) is a Medicare-certified home health agency in ${agency.city}, PA`;
+  // Use the actual research renderers: ISO dates in prose and a differently ordered county sentence bypassed the reason selector,
+  // making these cases lose evidence that a real roster record and account brief supply.
+  const record = rosterClaim({ ...agency, setting: 'home_health', state: 'PA', control_type: trigger === 'cms_record' ? 'Non-profit' : 'Proprietary',
+    ...(trigger === 'new_agency' ? { certification_date: isoDay(new Date(now.getTime() - 120 * day)), signals: [{ type: 'newly_certified', detected_in: '2026Q3' }] } : {}),
+    ...(trigger === 'new_owner' ? { change_of_ownership_date: isoDay(new Date(now.getTime() - 90 * day)) } : {}),
+  }, '2026Q3');
   const site = { id: `site-${trigger}`, source_url: `https://${agency.domain}/about`, confidence: 'high', observed_at: seen,
     claim: `${agency.name}'s website says it provides skilled nursing, physical therapy and home health aide visits across ${agency.county}.` };
   const cms = claim => ({ id: `cms-${trigger}`, source_url: 'https://data.cms.gov/provider-data/', confidence: 'high', observed_at: seen, claim });
-  if (trigger === 'new_agency') return [cms(`${record}; certified ${isoDay(new Date(now.getTime() - 120 * day))}; ownership type: Proprietary; newly listed by CMS in 2026Q3.`), site];
-  if (trigger === 'new_owner') return [cms(`${record}; ownership type: Proprietary; change of ownership recorded ${isoDay(new Date(now.getTime() - 90 * day))}.`), site];
-  if (trigger === 'cms_record') return [cms(`${record}; ownership type: Non-profit.`), site];
+  if (trigger !== 'web') return [cms(record), site];
   return [site, { id: `news-${trigger}`, source_url: `https://${agency.domain}/news`, confidence: 'high', observed_at: seen,
     claim: `${agency.name} posted on its website that it is hiring a community liaison to work with hospitals in ${agency.county}.` }];
 }
 
 /** The writer part of an account brief, as brief.mjs saves it: what the agency is, its triggers, its likely problems and a cited opening. */
-function briefFor(trigger, agency, evidence) {
+function briefFor(trigger, agency, evidence, now) {
   const site = evidence.find(item => item.id.startsWith('site-'));
   return {
     setting: 'home_health', briefVersion: 1,
@@ -82,13 +87,14 @@ function briefFor(trigger, agency, evidence) {
     // A trigger only where the evidence states one, dated where it gives a date: the Medicare record's change of ownership or
     // certification, and the agency's own news page. The CMS record alone states no trigger (until 2026-11-24 it was given the hiring one).
     triggers: trigger === 'cms_record' ? [] : [{ fact: trigger === 'new_owner' ? 'A change of ownership was recorded with CMS this year.' : trigger === 'new_agency' ? 'It was newly certified by Medicare this year.'
-      : 'It is hiring a community liaison to work with hospitals.', date: trigger === 'web' ? null : evidence[0].claim.match(/\b(\d{4}-\d{2}-\d{2})\b/)?.[1] ?? null,
+      : 'It is hiring a community liaison to work with hospitals.', date: trigger === 'web' ? null : isoDay(new Date(now.getTime() - (trigger === 'new_owner' ? 90 : 120) * day)),
       sourceUrl: (trigger === 'web' ? evidence.find(item => item.id.startsWith('news-')) : evidence[0]).source_url }],
     pains: [{ question: 'Which hospitals and physicians send home health patients in the county today?', capability: 'referral sources' },
       { question: 'Which referral sources have slowed down in recent months?', capability: 'slipping sources' }],
     angle: trigger === 'web' ? 'hospital_outcomes' : 'referral_sources',
     hook: { sentence: site.claim, sourceUrl: site.source_url },
-    countyFact: { key: 'home_health_agencies_in_county', claim: `${agency.county}, PA had 31 Medicare-certified home health agencies located in it in 2024 (CMS).`, source: 'CMS' },
+    countyFact: { key: 'home_health_agencies_in_county', claim: figureSentence({ value: 31, unit: 'count',
+      label: 'Home health agencies located in the county', short_source: 'CMS Post-Acute Care Utilization, 2024' }, agency.county), source: 'CMS' },
   };
 }
 
@@ -110,7 +116,7 @@ export function liveEvaluationCases(now = new Date(), policy = {}) {
       const token = createHash('sha256').update(id).digest('hex').slice(0, 16);
       cases.push({ key: `${trigger}.${brief ? 'brief' : 'plain'}.${link}`, trigger, brief, link, opportunity,
         report: link === 'report' ? { label: `Free market report for ${agency.name}`, url: `https://www.caremetricintel.com/report/live-eval.${token}` } : null,
-        briefPart: brief ? briefFor(trigger, agency, evidence) : null });
+        briefPart: brief ? briefFor(trigger, agency, evidence, now) : null });
     });
   });
   return cases;

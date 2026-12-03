@@ -502,7 +502,9 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   // is Intel's to name: CareBase's emails never get one.
   const firstTouch=work.kind==='outreach'&&outreachTouch===1&&!reask&&!lead;
   const briefTriggers=(briefed?.triggers??[]).map(trigger=>({fact:trigger.fact,date:trigger.date||null,sourceId:sources.find(source=>source.source_url===trigger.sourceUrl)?.id??null}));
-  const reason=firstTouch?reasonNow({sources,triggers:briefTriggers,releases:o.product==='caremetric-intel'?releases:[],setting:kind??'agency',now:new Date(),paymentCut:isMedicareAgency(kind)&&briefed?.paymentCut===true}):null;
+  // The brief's setting-checked county fact is evidence too. Include it before choosing the reason, so a crowded county can be
+  // selected ahead of general release news; it remains a check-only citation in the stored message.
+  const reason=firstTouch?reasonNow({sources:county?[...sources,county]:sources,triggers:briefTriggers,releases:o.product==='caremetric-intel'?releases:[],setting:kind??'agency',now:new Date(),paymentCut:isMedicareAgency(kind)&&briefed?.paymentCut===true}):null;
   if(firstTouch)arms.reason=reason?.kind??'none';
   const shortForm=arms.form==='short';
   const variant=arms.length;
