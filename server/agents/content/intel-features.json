@@ -1,11 +1,15 @@
 {
-  "reviewed": "2026-11-29",
+  "reviewed": "2026-12-02",
   "product": "caremetric-intel",
   "sources": {
     "home": "https://www.caremetricintel.com/",
-    "features": "https://www.caremetricintel.com/features"
+    "features": "https://www.caremetricintel.com/features",
+    "platform": "https://www.caremetricintel.com/platform",
+    "solutions": "https://www.caremetricintel.com/solutions",
+    "data": "https://www.caremetricintel.com/data",
+    "faq": "https://www.caremetricintel.com/faq"
   },
-  "contentSha256": "4b53fb2b2678f8bf",
+  "contentSha256": "2dbeac4d56790f2c",
   "edits": [
     "A trial's card and billing terms are left out of the answers: the fact sheet states them.",
     "EMR vendors named on the page are written generically: \"(or have a supported EMR deliver it on a schedule)\"",
@@ -16,7 +20,7 @@
     "Other products named on the page are written generically: \"accounts to a supported CRM as companies\"",
     "Other products named on the page are written generically: \"connect an AI app that supports MCP to Intel\""
   ],
-  "overview": "Research markets, understand competitors and grow referral relationships in one healthcare CRM. Built for hospitals, practices, behavioral health, therapy, senior care, home health, hospice and other healthcare organizations.",
+  "overview": "Healthcare market intelligence and referral CRM for organizations across specialties. Find opportunities, focus outreach and measure results.",
   "legend": "Features without a label are available to every role on every plan, within the plan’s territory and service-line allowance. Labels name additional role or plan requirements. The 30-day trial includes Multi-state features in one county, with your choice of healthcare service lines.",
   "publishedCount": 129,
   "pillars": [
@@ -416,6 +420,11 @@
           "access": null
         },
         {
+          "name": "New providers",
+          "does": "Providers new to your service area: physicians, nurse practitioners and physician assistants with a new NPI, home health agencies, hospices, nursing homes and hospitals newly certified by Medicare, and personal care and assisted living homes new on their state’s licensing list. Each person chooses the kinds that alert them, in the notification bell and by a daily or weekly email, and can download the list.",
+          "access": null
+        },
+        {
           "name": "New physicians",
           "does": "Physicians newly listed in your area in the last 45 days, and people already on your book whose practice address or facility changed.",
           "access": null
@@ -632,11 +641,6 @@
           "name": "Locations",
           "does": "Add locations and assign each person as a marketer or manager. People then see their locations’ accounts, and reports follow the same rule.",
           "access": "Owners · Team: 3, Multi-state: 10"
-        },
-        {
-          "name": "Book balance",
-          "does": "Proposes a split of accounts across the marketers you choose by referral potential and drive time. Nothing moves until a manager applies it.",
-          "access": "Multi-state · owners & location managers"
         },
         {
           "name": "Account briefs and Ask the book",
@@ -1101,6 +1105,7 @@
   ],
   "caveats": [
     "The catalog counts each supported source file or feed once, including sources awaiting their first load. Record totals are estimates; multiple records can describe the same provider. Geographic totals reflect loaded boundaries. Research coverage varies by dataset, territory, and plan.",
+    "Feature availability and usage limits vary by plan.",
     "Feature availability and usage limits vary by plan. Opportunity scores support research and outreach planning. AI-assisted features depend on supported reports and configured services. Expense compliance tools support your compliance program; they are not legal advice.",
     "Coverage depends on the dataset, geography, reporting period, and your plan. Not every field is available in every market. Medicare measures describe the populations and periods included in the source; these patterns do not confirm individual referrals.",
     "Feature availability, territory and usage limits vary by plan. Research coverage varies by dataset, geography and care setting. Market data signals support research and planning; they do not confirm referrals. Your organization’s results come from what your team records or imports. Patient-identifying columns are dropped from referral imports, and notes should never name a patient.",

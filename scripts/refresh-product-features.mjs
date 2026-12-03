@@ -3,14 +3,15 @@
  * Rebuilds the product feature catalogs the AI team writes from (server/agents/content/features.mjs), from each product's own public
  * pages:
  * - CareMetric Intel (intel-features.json): https://www.caremetricintel.com/features (every feature, its area and the plan or role it
- *   needs) and the home page (why each area matters, the data behind it with its sources and limits, the care settings, the manager view,
- *   and the questions and answers).
+ *   needs), the home page (overview), /platform (why each area matters), /solutions (care settings and manager view), /data (data and
+ *   its sources and limits), and /faq (questions and answers).
  * - CareMetric CareBase (carebase-features.json): https://cmcarebase.com/features (every capability by area with the plan or add-on it
  *   needs, the newest tools, the resident lifecycle and what each role sees and does), the home page (its figures, why it matters, the
  *   tools that set it apart, before and after, and each chapter's requirements) and /faq (the questions and answers).
  *
  *   npm run refresh:features                                    # fetch every page
  *   node scripts/refresh-product-features.mjs --from <folder>     # from saved copies: intel-home.html, intel-features.html,
+ *                                                               # intel-platform.html, intel-solutions.html, intel-data.html, intel-faq.html,
  *                                                               # carebase-home.html, carebase-features.html, carebase-faq.html
  *   npm run refresh:features -- --check                         # fail if a committed catalog differs from the live pages
  *   npm run refresh:features -- --only caremetric-intel         # one product (caremetric-intel or carebase); combines with the others
@@ -83,7 +84,13 @@ function sanitize(value) {
 /** The existing creative targeting segments, in their configured order. They are not product eligibility. */
 const intelPrimarySettings = ['Home health agencies', 'Hospice agencies', 'Hospitals', 'Nursing homes', 'Personal care homes'];
 
-export function extractIntel(home, features) {
+export function extractIntel(home, features, detail = {}) {
+  // The December site redesign moved the full marketing sections off the compact homepage.
+  // Keep the old two-argument extractor usable for archived HTML and fixture tests, but the live refresh always fetches the detail routes.
+  const platform = detail.platform ?? home;
+  const solutions = detail.solutions ?? home;
+  const dataPage = detail.data ?? home;
+  const faqPage = detail.faq ?? home;
   const areas = [...features.matchAll(/<section id="([a-z-]+)" class="cm-features-area"[\s\S]*?<\/section>/g)].map(([section, key]) => ({
     key,
     name: clean(first(/<h2[^>]*>([\s\S]*?)<\/h2>/, section)),
@@ -97,12 +104,12 @@ export function extractIntel(home, features) {
       };
     }),
   }));
-  const pillars = [...home.matchAll(/<article class="cm-capability-card">([\s\S]*?)<\/article>/g)].map(([, card]) => card)
+  const pillars = [...platform.matchAll(/<article class="cm-capability-card">([\s\S]*?)<\/article>/g)].map(([, card]) => card)
     .filter(card => /cm-feature-number/.test(card) && /cm-feature-tag/.test(card))
     .map(card => ({ title: clean(first(/<h3>([\s\S]*?)<\/h3>/, card)), why: clean(first(/<\/h3>\s*<p>([\s\S]*?)<\/p>/, card)), area: clean(first(/<span class="cm-feature-tag">([\s\S]*?)<\/span>/, card)) }));
   const cardsOf = html => [...html.matchAll(/<h3>([\s\S]*?)<\/h3>\s*<p>([\s\S]*?)<\/p>/g)].map(([, name, text]) => ({ name: clean(name), text: clean(text) }));
   // Scope to the care-settings section, including the compact additional-settings list introduced by the mobile redesign.
-  const settingsSection = sectionOf(home, 'care-settings');
+  const settingsSection = sectionOf(solutions, 'care-settings');
   const settingCards = [...settingsSection.matchAll(/<article class="cm-capability-card">([\s\S]*?)<\/article>/g)]
     .flatMap(([, card]) => cardsOf(card));
   const compact = first(/<div class="cm-also-settings">[\s\S]*?<ul>([\s\S]*?)<\/ul>/, settingsSection) ?? '';
@@ -113,18 +120,18 @@ export function extractIntel(home, features) {
   const settings = intelPrimarySettings.map(name => settingCards.find(card => card.name.toLowerCase() === name.toLowerCase())).filter(Boolean);
   const otherSettings = settingCards.filter(card => !settings.includes(card));
   // The manager view: its own section's numbered outcomes ("Focus the work before the week starts", ...).
-  const managers = cardsOf(first(/<ul class="cm-outcome-list">([\s\S]*?)<\/ul>/, sectionOf(home, 'for-managers')) ?? '');
+  const managers = cardsOf(first(/<ul class="cm-outcome-list">([\s\S]*?)<\/ul>/, sectionOf(solutions, 'for-managers')) ?? '');
   // The site's own figures about its data ("The data behind every decision", section#by-the-numbers): each a figure, what it counts and a
   // line on it. The owner approved them on 2026-11-16 as the only figures about its data the team may state.
-  const scaleSection = sectionOf(home, 'by-the-numbers');
+  const scaleSection = sectionOf(dataPage, 'by-the-numbers');
   const dynamicScale = /\bcm-data-scale-grid\b/.test(scaleSection);
   const displayedScale = [...plain(scaleSection).matchAll(/<dt>(?:<span><\/span>)?<strong>([\s\S]*?)<\/strong><span>([\s\S]*?)<\/span><\/dt><dd>([\s\S]*?)<\/dd>/g)]
     .map(([, figure, label, text]) => ({ figure: clean(figure), label: clean(label), text: clean(text.replace(/<span>/g, ' <span>')) }));
   // Live inventory values are volatile, and estimated stored records are not unique people or loaded datasets.
   // Carry metric definitions rather than turning a momentary count into a static approved marketing claim.
   const liveScale = dynamicScale ? displayedScale.map(({ label, text }) => ({ label, text })) : undefined;
-  const tabs = Object.fromEntries([...home.matchAll(/id="(_R_[^"]+-tab-\d+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*<span>([\s\S]*?)<\/span>/g)].map(([, tab, label]) => [tab, clean(label)]));
-  const data = [...home.matchAll(/role="tabpanel" aria-labelledby="([^"]+)"[^>]*class="cm-data-panel"[^>]*>([\s\S]*?<p class="cm-data-limit">[\s\S]*?<\/p>)/g)].map(([, tab, panel]) => ({
+  const tabs = Object.fromEntries([...dataPage.matchAll(/id="(_R_[^"]+-tab-\d+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*<span>([\s\S]*?)<\/span>/g)].map(([, tab, label]) => [tab, clean(label)]));
+  const data = [...dataPage.matchAll(/role="tabpanel" aria-labelledby="([^"]+)"[^>]*class="cm-data-panel"[^>]*>([\s\S]*?<p class="cm-data-limit">[\s\S]*?<\/p>)/g)].map(([, tab, panel]) => ({
     family: tabs[tab] ?? null,
     headline: clean(first(/<h3>([\s\S]*?)<\/h3>/, panel)),
     includes: [...panel.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, item]) => clean(item)),
@@ -133,8 +140,9 @@ export function extractIntel(home, features) {
     decision: clean(first(/<\/h4>\s*<p>([\s\S]*?)<\/p>/, panel)),
     limit: clean(first(/<p class="cm-data-limit">([\s\S]*?)<\/p>/, panel)),
   }));
-  const faq = [];
-  for (const [, block] of home.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+  // The new FAQ page publishes the questions and answers in accessible <details> elements.
+  const faq = detail.faq === undefined ? [] : [...sectionOf(faqPage, 'questions').matchAll(/<details\b[^>]*>\s*<summary>([\s\S]*?)<\/summary>\s*<p>([\s\S]*?)<\/p>\s*<\/details>/g)].map(([, question, answer]) => ({ question: clean(question), answer: clean(answer) }));
+  if (detail.faq === undefined) for (const [, block] of home.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
     let found;
     try { found = JSON.parse(block); } catch { continue; }
     for (const node of found?.['@graph'] ?? [found]) {
@@ -166,7 +174,7 @@ export function extractIntel(home, features) {
   const caveats = [];
   const scaleNote = clean(first(/<p class="cm-data-scale-note">([\s\S]*?)<\/p>/, scaleSection));
   if (scaleNote) caveats.push(scaleNote);
-  for (const html of [home, features]) {
+  for (const html of [home, platform, dataPage, solutions, faqPage, features]) {
     for (const [, fragment] of html.matchAll(/<p[^>]*>((?:Feature availability|Coverage depends|Available research and analysis)[\s\S]*?)<\/p>/g)) {
       const text = clean(fragment);
       if (!caveats.includes(text)) caveats.push(text);
@@ -280,11 +288,14 @@ export function extractCarebase({ home, features, faq }) {
 export const products = {
   'caremetric-intel': {
     file: 'intel-features.json', site: 'https://www.caremetricintel.com',
-    pages: { home: ['/', 'intel-home.html'], features: ['/features', 'intel-features.html'] },
-    extract: ({ home, features }) => extractIntel(home, features),
+    pages: { home: ['/', 'intel-home.html'], features: ['/features', 'intel-features.html'], platform: ['/platform', 'intel-platform.html'], solutions: ['/solutions', 'intel-solutions.html'], data: ['/data', 'intel-data.html'], faq: ['/faq', 'intel-faq.html'] },
+    extract: ({ home, features, ...detail }) => extractIntel(home, features, detail),
     check: body => {
       const total = body.areas.reduce((sum, area) => sum + area.features.length, 0);
       // All configured targeting segments, all compact additional settings, and no stray pillar.
+      if (!body.overview || !body.legend || body.faq.length < 10 || new Set(body.faq.map(item => item.question)).size !== body.faq.length || body.faq.some(item => !item.question || !item.answer)) {
+        throw new Error('Intel catalog overview, legend or FAQ is missing, incomplete or duplicated; verify all published source routes.');
+      }
       const strays = [...body.settings, ...body.otherSettings, ...body.managers].filter(card => body.pillars.some(pillar => pillar.title === card.name)).length;
       const expectedSettings = ['Physician practices & clinics', 'Behavioral health', 'Rehabilitation & therapy', 'Diagnostics, dialysis & DME', 'Other healthcare organizations'];
       if (body.liveScale && (body.liveScale.length !== 6 || !expectedSettings.every(name => body.otherSettings.some(item => item.name === name)))) {
@@ -294,6 +305,14 @@ export const products = {
         throw new Error(`Intel's pages changed shape (areas ${body.areas.length}, features ${total}, data ${body.data.length}, pillars ${body.pillars.length}, settings ${body.settings.length}, managers ${body.managers.length}, figures ${body.scale.length}${strays ? `, ${strays} pillars read as settings or managers` : ''}); update the extractor.`);
       }
       if (body.publishedCount && body.publishedCount !== total) throw new Error(`Intel's features page says ${body.publishedCount} features but ${total} were read.`);
+      // Reject same-count stale pages that still advertise the feature retired in Intel #761 or omit #766.
+      if (body.areas.some(area => area.features.some(feature => /\bbook[\s-]+balanc(?:e|ing)\b/i.test(feature.name)))) {
+        throw new Error('Intel catalog includes retired Book balance; verify the deployed feature page.');
+      }
+      const discovery = body.areas.flatMap(area => area.features.filter(feature => feature.name === 'New providers').map(feature => ({ area, feature })));
+      if (discovery.length !== 1 || discovery[0].area.key !== 'prospecting' || discovery[0].feature.access !== null) {
+        throw new Error('Intel New providers is missing, duplicated or has an unreviewed area/access label; verify the deployed feature page.');
+      }
       return `${body.areas.length} areas, ${total} features, ${body.data.length} data families and ${body.faq.length} answers`;
     },
   },

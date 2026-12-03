@@ -4,7 +4,7 @@
  * and the Social Media Manager write from it, and their checks allow its numbers.
  *
  * `npm run refresh:features` reads both catalogs from the products' own public pages (`-- --check` says whether they have moved on):
- * - CareMetric Intel (intel-features.json), from https://www.caremetricintel.com/features and its home page: every published feature
+ * - CareMetric Intel (intel-features.json), from Intel's /features, home, /platform, /solutions, /data and /faq pages: every published feature
  *   with its area and the plan or role it needs, why each part matters, the data behind it (what is included, the source, the decision it
  *   helps make and its limit), each care setting, the manager view, the questions and answers, and the site's own caveats.
  * - CareMetric CareBase (carebase-features.json), from https://cmcarebase.com/features, its home page and /faq: every capability by
@@ -72,7 +72,7 @@ function carebaseText(catalog) {
 function intelText(catalog) {
   const total = catalog.areas.reduce((sum, area) => sum + area.features.length, 0);
   const lines = [
-    `CareMetric Intel features and data (published at ${catalog.sources.features} and ${catalog.sources.home}, read ${catalog.reviewed})`,
+    `CareMetric Intel features and data (published at ${Object.values(catalog.sources).join(', ')}, read ${catalog.reviewed})`,
     `What it is: ${catalog.overview}`,
     `${total} features in ${catalog.areas.length} areas. ${catalog.legend}`,
     '',
@@ -136,7 +136,7 @@ const intelWords = [
  * How to use a product catalog, for any prompt that carries one (`catalogBlocks`). The catalog follows the prompt as its own cached
  * block, one per product the request is about.
  */
-export const catalogGuidance = `What each product does: when a product's own published catalog follows these instructions ("CareMetric Intel features and data" or "CareMetric CareBase capabilities"), use it to be specific. Name the feature or capability that answers the reader, and say why it matters in the catalog's own terms: the decision it helps make, the work it saves, the record it keeps. Stay inside what it says: a feature with a plan or role label is not on every plan, and a module may not be in every subscription. Never present public data as confirmed referrals, a tool as making anyone compliant or survey-ready, or a readiness score as a prediction of survey results; never promise savings. Quote none of its percentages, and repeat none of its questions as claims. For Intel, never define the product by a single care setting: general descriptions must address healthcare organizations across specialties, while sector-specific examples remain relevant to their audience. Never let one feature stand for the whole product: across your work, show the range of what it does. For Intel, email campaigns are one feature on two plans, never the point of the product (the fact sheet's "How to present it"): do not lead with emailing referral sources or make email the whole subject; show it as one part of the workspace.`;
+export const catalogGuidance = `What each product does: when a product's own published catalog follows these instructions ("CareMetric Intel features and data" or "CareMetric CareBase capabilities"), use it to be specific. Name the feature or capability that answers the reader, and say why it matters in the catalog's own terms: the decision it helps make, the work it saves, the record it keeps. Stay inside what it says: a feature with a plan or role label is not on every plan, and a module may not be in every subscription. Never present public data as confirmed referrals, a tool as making anyone compliant or survey-ready, or a readiness score as a prediction of survey results; never promise savings. Quote none of its percentages, and repeat none of its questions as claims. For Intel, never define the product by a single care setting: general descriptions must address healthcare organizations across specialties, while sector-specific examples remain relevant to their audience. Never let one feature stand for the whole product: across your work, show the range of what it does. For Intel, New providers is separate from New physicians and competitor watch. Describe source-based discovery and optional personal alerts within plan scope, with email limited to eligible recipients. Never imply a new NPI is licensure, a newly listed provider is a confirmed referral, every listing is a newly opened business, or that adult family homes are included. Do not advertise retired Book balance or automated account splits; account claims, releases and authorized handoffs remain available. For Intel, email campaigns are one feature on two plans, never the point of the product (the fact sheet's "How to present it"): do not lead with emailing referral sources or make email the whole subject; show it as one part of the workspace.`;
 
 /**
  * The system-prompt blocks for these products' catalogs (cached; products without one are left out, each product once). `cache` is the

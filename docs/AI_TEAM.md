@@ -1421,7 +1421,7 @@ articles step switches.
 The fact sheet keeps prices, offers and who each product is for. What each product **does**, and why it matters, comes from the products'
 own published pages, kept in `server/agents/content/features.mjs` (`intel-features.json`, `carebase-features.json`):
 
-- **CareMetric Intel**: all 128 features on https://www.caremetricintel.com/features, by area, with the plan or role each needs; why each
+- **CareMetric Intel**: all 129 features on https://www.caremetricintel.com/features, by area, with the plan or role each needs; why each
   part matters; the data behind it (providers, facilities, Medicare use and share, demographics, payers and Medicare Advantage, community
   need, competitors, and the organization's own results), each with its sources, the decision it helps make and its limit; each care
   setting the site describes, without treating active marketing segments as product eligibility; the manager view; the questions and answers; the caveats.
@@ -1462,6 +1462,7 @@ owner's direction lives there (`server/agents/content/facts.mjs`, docs/GTM_FACTS
   rule, the Social Media Manager's checks and the growth writer's checks refuse an empty buzzword, a string of one- or two-word fragments
   or a sentence over 30 words (`unclearCopy` in `server/agents/content/validate.mjs`).
 
+Intel's compact homepage now links to `/platform`, `/solutions`, `/data` and `/faq`; the refresh reads those live pages alongside `/` and `/features`.
 `npm run refresh:features` rebuilds both catalogs from the live pages and `npm run refresh:features -- --check` says whether they have
 changed. Other products' names are written generically (the EMR vendors Intel names for its CSV imports), and the CareBase FAQ's sentences
 about demos and sales calls are left out, because the team offers neither; each catalog lists its edits. Prices are never taken from the

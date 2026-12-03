@@ -48,6 +48,23 @@ describe('reading Intel\'s published features', () => {
     expect(JSON.stringify(catalog)).not.toMatch(/WellSky|MatrixCare|HCHB|Axxess/);
   });
 
+  it('reads the redesigned homepage and the four separate detail routes without importing duplicate homepage content', () => {
+    const overview = '<p class="cm-hero-description">Compact healthcare marketing CRM.</p>';
+    const solutions = homePage.match(/<section id="care-settings"[\s\S]*?<\/section>/)[0] + homePage.match(/<section id="for-managers"[\s\S]*?<\/section>/)[0];
+    const platform = homePage.match(/<article class="cm-capability-card">[\s\S]*?<\/article>/)[0];
+    const data = homePage.match(/<section id="by-the-numbers"[\s\S]*?<\/section>/)[0] + homePage.match(/<button id="_R_1_-tab-0"[\s\S]*?<p class="cm-data-limit">[\s\S]*?<\/p><\/div>/)[0];
+    const faq = '<section id="questions"><div class="cm-faq-list"><details><summary>Is CareMetric Intel a CRM?<svg></svg></summary><p>Yes.</p></details><details><summary>How do we purchase a subscription?</summary><p>From Billing.</p></details></div></section>';
+    const pages = { home: overview, features: featuresPage(), platform, solutions, data, faq };
+    const actual = products['caremetric-intel'].extract(pages);
+    expect(actual).toEqual({ ...extractIntel(homePage, featuresPage()), overview: 'Compact healthcare marketing CRM.' });
+    const committed = JSON.parse(readFileSync(new URL('../server/agents/content/intel-features.json', import.meta.url), 'utf8'));
+    expect(() => products['caremetric-intel'].check({ ...committed, faq: [] })).toThrow(/FAQ is missing/);
+    expect(products['caremetric-intel'].pages).toMatchObject({
+      platform: ['/platform', 'intel-platform.html'], solutions: ['/solutions', 'intel-solutions.html'],
+      data: ['/data', 'intel-data.html'], faq: ['/faq', 'intel-faq.html'],
+    });
+  });
+
   it('reads compact additional healthcare settings and keeps volatile inventory counts out of approved claims', () => {
     const metrics = [
       ['257', 'Source files & feeds across 150+ datasets', 'Source files and feeds counted once.'],
@@ -70,6 +87,29 @@ describe('reading Intel\'s published features', () => {
     expect(JSON.stringify(catalog.liveScale)).not.toMatch(/257|9\.5M|41,195/);
     expect(extractIntel(page.replace('257', '258'), featuresPage())).toEqual(catalog);
     expect(() => extractIntel(page.replace('41,195', '30,000'), featuresPage())).toThrow(/no longer supports/);
+  });
+
+  it('rejects a stale same-count Intel catalog and changed discovery access', () => {
+    const { check } = products['caremetric-intel'];
+    const current = JSON.parse(readFileSync(new URL('../server/agents/content/intel-features.json', import.meta.url), 'utf8'));
+    const stale = structuredClone(current);
+    const prospecting = stale.areas.find(area => area.key === 'prospecting');
+    prospecting.features = prospecting.features.filter(feature => feature.name !== 'New providers');
+    stale.areas.find(area => area.name === 'Manager and team tools').features.push({ name: 'Book balance', does: 'Proposes account splits.', access: 'Multi-state' });
+    expect(stale.areas.reduce((sum, area) => sum + area.features.length, 0)).toBe(current.publishedCount);
+    expect(() => check(stale)).toThrow(/retired Book balance/);
+    const wrongAccess = structuredClone(current);
+    wrongAccess.areas.find(area => area.key === 'prospecting').features.find(feature => feature.name === 'New providers').access = 'Multi-state';
+    expect(() => check(wrongAccess)).toThrow(/unreviewed area\/access label/);
+    const missing = structuredClone(current);
+    missing.areas.find(area => area.key === 'prospecting').features = prospecting.features;
+    missing.publishedCount -= 1;
+    expect(() => check(missing)).toThrow(/New providers is missing/);
+    const duplicate = structuredClone(current);
+    const discovery = duplicate.areas.find(area => area.key === 'prospecting').features.find(feature => feature.name === 'New providers');
+    duplicate.areas.find(area => area.name === 'Manager and team tools').features.push(discovery);
+    duplicate.publishedCount += 1;
+    expect(() => check(duplicate)).toThrow(/duplicated/);
   });
 
   it('fails loudly when a pillar is read as a care setting or a manager outcome', () => {

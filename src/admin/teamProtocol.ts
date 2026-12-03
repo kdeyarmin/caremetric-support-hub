@@ -362,6 +362,7 @@ export const writingCheckReasons: Record<string, string> = {
   public_data: "it calls Intel's data public; it names the source instead (Medicare data, CMS ratings)",
   retired_offer: "it states an offer CareMetric Intel no longer has (a percentage off, founding member pricing or a price lock) or one its pricing page does not confirm",
   retired_report_offer: "it offers the retired agency market review instead of Intel’s free county market report",
+  retired_intel_feature: "it advertises retired Intel Book balance or automated account splitting",
   personal_attribute: "it refers to the reader's personal attributes, which ads may not",
   ai_mention: "it mentions AI or how it was written",
   name_echo: "it repeats the person's name back to them",

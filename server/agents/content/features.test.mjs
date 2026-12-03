@@ -25,6 +25,22 @@ describe('CareMetric Intel\'s published feature catalog', () => {
     expect(intel.reviewed).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('uses the current provider discovery catalog and never markets retired account splitting', () => {
+    const prospecting = intel.areas.find(area => area.key === 'prospecting');
+    const names = intel.areas.flatMap(area => area.features.map(feature => feature.name));
+    const discovery = prospecting.features.find(feature => feature.name === 'New providers');
+    expect(discovery).toMatchObject({ access: null });
+    expect(discovery.does).toContain('notification bell');
+    expect(discovery.does).toContain('daily or weekly email');
+    expect(names).toContain('New physicians');
+    expect(names).toContain('Claim, release and hand off');
+    expect(names).not.toContain('Book balance');
+    for (const text of [featuresText('caremetric-intel'), products.intel.capabilities.join('\n')]) {
+      expect(text).toContain('New providers');
+      expect(text).not.toMatch(/\bbook[\s-]+balanc(?:e|ing)\b/i);
+    }
+  });
+
   it('describes every care setting the fact sheet names, in the site\'s words', () => {
     // The currently configured creative segments are not the limits of product eligibility.
     const settings = intel.settings.map(setting => setting.name.toLowerCase());
