@@ -221,7 +221,7 @@ it('repairs a draft once, telling the writer what to fix, and reports why one wa
  expect(twice.run).toHaveBeenCalledTimes(2);
 });
 it('sends a website lead who accepts a trial offer to signup and keeps the email campaign tags', async () => {
-  const signup = 'https://www.caremetricintel.com/login?signup=true';
+  const signup = 'https://www.caremetricintel.com/start';
   const lead = { ...opportunity, product: 'caremetric-intel', memory: { lead: { kind: 'county_report', at: now } } };
   const run = vi.fn();
   for (const url of ['https://www.caremetricintel.com/', signup]) {
@@ -232,9 +232,9 @@ it('sends a website lead who accepts a trial offer to signup and keeps the email
   expect(run).toHaveBeenCalledTimes(2);
   expect(JSON.parse(run.mock.calls[0][1].user).nextStep.url).toBe(signup);
   expect(JSON.parse(run.mock.calls[1][1].user).fix).toMatch(/exact signup address/);
-  expect(result?.body).toContain(signup + '&utm_source=caremetric&utm_medium=email&utm_campaign=growth-intel-touch1');
+  expect(result?.body).toContain(signup + '?utm_source=caremetric&utm_medium=email&utm_campaign=growth-intel-touch1');
   const fallback = await draftMessage({ opportunity: lead, work, task: {}, model: { configured: false } });
-  expect(fallback.body).toContain(signup + '&utm_source=caremetric');
+  expect(fallback.body).toContain(signup + '?utm_source=caremetric');
 });
 
 it('records the arms a message was written under and follows a website lead or a re-ask with their own plan',async()=>{

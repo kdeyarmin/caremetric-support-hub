@@ -31,7 +31,8 @@ export async function evaluateGrowth(now = new Date()) {
     check('fresh feed and stalled use triggers recovery', planOpportunity({ ...customer, events: [{ kind: 'heartbeat', occurred_at: at }, { kind: 'active', occurred_at: ago(8) }] }, now).some(w => w.kind === 'adoption'));
     check('cancellation routes to recovery', planOpportunity({ ...customer, events: [{ kind: 'cancel_requested', occurred_at: at }] }, now).some(w => w.kind === 'recovery'));
     const work = { kind: 'outreach', action: 'Offer one useful next step.', success: 'A qualified reply.' };
-    const draft = { subject: 'A useful next step', body: 'Would a free trial with your own team be useful?', citations: ['source-a'], needsHuman: false };
+    const page = product === 'carebase' ? 'https://cmcarebase.com/signup' : 'https://www.caremetricintel.com/start';
+    const draft = { subject: 'A useful next step', body: `Would a free trial with your own team be useful?\n\n${page}`, citations: ['source-a'], needsHuman: false };
     const model = output => ({ configured: true, run: async () => ({ outcome: 'completed', output }) });
     // Agency outreach has its own cases below. Use an Intel website-lead follow-up for the general link and claim cases.
     const general = product === 'caremetric-intel' ? { ...base, touches: 1, memory: { lead: { kind: 'county_report' } } } : base;
@@ -42,17 +43,16 @@ export async function evaluateGrowth(now = new Date()) {
     check('unapproved link rejected', await invoke({ ...draft, body: 'Visit https://unsupported.example.org' }) === null);
     check('unsupported commitment abstains', await invoke({ ...draft, needsHuman: true }) === null);
     check('missing approved claim abstains', await draftMessage({ opportunity: { ...base, policy: {} }, work, task: {} }) === null);
-    check('model draft with an unlisted price rejected', await invoke({ ...draft, body: 'Plans start at $27 a month. Would a free trial help?' }) === null);
+    check('model draft with an unlisted price rejected', await invoke({ ...draft, body: `Plans start at $27 a month. Would a free trial help?\n\n${page}` }) === null);
     // No personal demos with anyone (owner decision 2026-11-09): an offer to talk, meet or demo is refused; declining one is not an offer.
     check('model draft offering a conversation rejected', await invoke({ ...draft, body: 'Would a short conversation about the workflow be useful?' }) === null);
     check('model draft offering a demo or call rejected', await invoke({ ...draft, body: 'Happy to set up a quick call or a live demo for your team.' }) === null);
     check('model draft asking for a time to meet rejected', await invoke({ ...draft, body: 'Pick a time that suits you to talk it through.' }) === null);
-    check('declining a demo is not an offer', (await invoke({ ...draft, body: 'CareMetric does not do live demos. The free trial shows every step with your own team.' }))?.modelGenerated === true);
+    check('declining a demo is not an offer', (await invoke({ ...draft, body: `CareMetric does not do live demos. The free trial shows every step with your own team.\n\n${page}` }))?.modelGenerated === true);
     check('model draft with a guarantee rejected', await invoke({ ...draft, body: 'We guarantee you will pass your next inspection.' }) === null);
     check('model draft naming a competitor rejected', await invoke({ ...draft, body: 'Unlike PointClickCare, we keep training in one place. Worth a look?' }) === null);
-    check('product page link allowed', (await invoke({ ...draft, body: `Would a free trial help?\n\n${product === 'carebase' ? 'https://cmcarebase.com/signup' : 'https://www.caremetricintel.com/'}` }))?.modelGenerated === true);
+    check('product page link allowed', (await invoke({ ...draft, body: `Would a free trial help?\n\n${page}` }))?.modelGenerated === true);
     check('other product page link rejected', await invoke({ ...draft, body: `Would a free trial help?\n\n${product === 'carebase' ? 'https://www.caremetricintel.com/' : 'https://cmcarebase.com/signup'}` }) === null);
-    const page = product === 'carebase' ? 'https://cmcarebase.com/signup' : 'https://www.caremetricintel.com/';
     const ownTags = `utm_source=caremetric&utm_medium=email&utm_campaign=growth-${product === 'carebase' ? 'carebase' : 'intel'}-touch${touch}`;
     const tagged = await invoke({ ...draft, body: `Would a free trial help?\n\n${page.replace(/(#.*)?$/, '?utm_source=x&utm_medium=y&utm_campaign=z$1')}` });
     // utm_content names the draft's experiment arm (draft.mjs messageArms): short codes only.

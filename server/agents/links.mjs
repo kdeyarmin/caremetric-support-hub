@@ -16,8 +16,8 @@ import { productPages } from './content/facts.mjs';
 export const tagKeys = Object.freeze(['source', 'medium', 'campaign', 'content']);
 const valuePattern = /^[a-z0-9](?:[a-z0-9_-]{0,38}[a-z0-9])?$/;
 const pageUrls = new Set(productPages.map(page => page.url));
-// Signup has a fixed routing query. Keep it in the exact page allowlist comparison after validating the campaign tags.
-const taggedPattern = /^(https:\/\/[^\s?#<>"'()[\]]+)(?:(\?signup=true)&|\?)((?:utm_[a-z]+=[^&#\s]*)(?:&utm_[a-z]+=[^&#\s]*)*)(#[A-Za-z0-9_-]+)?$/;
+// A tagged product link: the page's address without query or fragment, the utm tags, then the page's own fragment if it has one.
+const taggedPattern = /^(https:\/\/[^\s?#<>"'()[\]]+)\?((?:utm_[a-z]+=[^&#\s]*)(?:&utm_[a-z]+=[^&#\s]*)*)(#[A-Za-z0-9_-]+)?$/;
 
 /** True when `value` is an allowed tag value: 1 to 40 lowercase letters, digits, "-" or "_", starting and ending with a letter or digit. */
 export const validTagValue = value => typeof value === 'string' && valuePattern.test(value);
@@ -48,7 +48,7 @@ export function taggedUrl(url, { source, medium, campaign, content = null } = {}
   for (const [key, tag] of Object.entries(tags)) if (!validTagValue(tag)) throw new TypeError(`utm_${key} must be short, lowercase letters, digits, "-" or "_".`);
   const hashAt = value.indexOf('#');
   const [base, hash] = hashAt === -1 ? [value, ''] : [value.slice(0, hashAt), value.slice(hashAt)];
-  return `${base}${base.includes('?') ? '&' : '?'}${Object.entries(tags).map(([key, tag]) => `utm_${key}=${tag}`).join('&')}${hash}`;
+  return `${base}?${Object.entries(tags).map(([key, tag]) => `utm_${key}=${tag}`).join('&')}${hash}`;
 }
 
 /**
@@ -59,7 +59,7 @@ export function taggedUrl(url, { source, medium, campaign, content = null } = {}
 export function untaggedUrl(url, extraUrls = []) {
   const match = taggedPattern.exec(String(url ?? ''));
   if (!match) return null;
-  const [, base, fixedQuery = '', query, hash = ''] = match;
+  const [, base, query, hash = ''] = match;
   const seen = new Set();
   for (const pair of query.split('&')) {
     // Exactly one "=": a value is everything after it, so "x=name@example.com" is read whole and fails.
@@ -71,7 +71,7 @@ export function untaggedUrl(url, extraUrls = []) {
     seen.add(key);
   }
   if (!['source', 'medium', 'campaign'].every(key => seen.has(key))) return null;
-  const page = `${base}${fixedQuery}${hash}`;
+  const page = `${base}${hash}`;
   return pageUrls.has(page) || extraUrls.includes(page) ? page : null;
 }
 

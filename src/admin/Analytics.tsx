@@ -33,7 +33,7 @@ function Comparison({ data, fields, scope }: { data: AnalyticsData; fields: (key
   </tbody></table></div>;
 }
 function Trend({ data, scope }: { data: AnalyticsData; scope: ProductScope }) {
-  const [metric, setMetric] = useState<TrendMetric>("trialStarts");
+  const [metric, setMetric] = useState<TrendMetric>("verifiedTrialStarts");
   const rows = data.trend.map(row => ({ ...row, value: metric === "aiSpendCents" ? row.aiSpendCents : metricTotal(row, metric, scope) }));
   const max = Math.max(1, ...rows.map(row => row.value ?? 0));
   const label = metric === "aiSpendCents" ? "Portfolio AI cost" : metricLabels[metric];

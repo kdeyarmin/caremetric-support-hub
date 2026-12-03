@@ -474,7 +474,12 @@ describe('approved creative from the Creative Director', () => {
     const post = h.store.proposeAction.mock.calls[0][0];
     expect(post.input).toMatchObject({ videoUrl: `https://help.caremetric.ai/api/creative/a/${token}.mp4`, imageUrl: null, creativeAssetId: asset.id });
     expect(post.preview).toContain('Video: approved creative');
-    if (platform !== 'instagram') expect(post.input.message).toContain('https://www.caremetricintel.com/');
+    if (platform === 'instagram') {
+      expect(post.input.message).toContain('caremetricintel.com/county-report');
+      expect(post.input.link).toBeNull();
+    } else {
+      expect(post.input.message).toContain(`https://www.caremetricintel.com/county-report?utm_source=${platform}&utm_medium=social&`);
+    }
   });
 
   it.each([['facebook', 'meta', 'meta.video_landscape'], ['linkedin', 'linkedin', 'linkedin.video_landscape']])('uses the owner\'s own 16:9 video for a %s post', async (platform, assetPlatform, placement) => {
