@@ -7,6 +7,7 @@ import { planOpportunity, products } from './policy.mjs';
 import { marketedNow, markets } from '../agents/marketing.mjs';
 import { draftMessage, outdatedWords } from './draft.mjs';
 import { recentReleases } from './reason-now.mjs';
+import { growthRecipientRoleFeature, safeRecipientRole } from './recipient-role.mjs';
 import { growthBriefFeature } from './brief.mjs';
 import { growthReportViewsFeature } from './views.mjs';
 import { growthLearningFeature } from './learning.mjs';
@@ -106,6 +107,8 @@ async function oneAnswer(call,signal) {
 export function growthHandlers({growth,model,notifier,features=null,marketed=null,clock=()=>Date.now()}) {
   if(!growth)return {};
   const autonomy=declared(features);
+  const recipientRoles=(features instanceof Set?features.has(growthRecipientRoleFeature):Array.isArray(features)&&features.includes(growthRecipientRoleFeature))
+    &&typeof growth.store.recipientRole==='function';
   const reengaging=features instanceof Set?features.has(growthReengageFeature):Array.isArray(features)&&features.includes(growthReengageFeature);
   // Team review 2026-11-17, stage 5 (platform.agents.support-truth.v1): a self-service trial nobody may write to is covered by the
   // Account Manager's customer emails, so its onboarding, activation and trial work is not planned to pile up open.
@@ -275,7 +278,12 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           // feed at most every six hours, and none when the feed is off or does not answer.
           const releases=work.kind==='outreach'&&o.product==='caremetric-intel'&&Number(o.touches??0)===0&&!o.memory?.reengagedAt&&!o.memory?.lead
             ?await recentReleases(growth.roster?.feed,{signal}):[];
-          const draft=await oneAnswer(()=>draftMessage({opportunity:o,work,task,model,signal,memo,report,brief,critic,views,releases,
+          // Read only after the existing send/permission/address/time guards, and only for the exact snapshot recipient.
+          const recipientRole=recipientRoles&&model?.configured&&work.kind==='outreach'&&o.product==='caremetric-intel'&&o.contact_id
+            &&Number.isInteger(o.version)&&Number.isInteger(o.contact_version)
+            ?safeRecipientRole(await growth.store.recipientRole(o.id,o.contact_id,o.version,o.contact_version)):undefined;
+          signal?.throwIfAborted();
+          const draft=await oneAnswer(()=>draftMessage({opportunity:o,work,task,model,signal,memo,report,brief,critic,views,releases,recipientRole,
             offers:{oneFact:live(growth.offers?.oneFact)===true,oneOffer:live(growth.offers?.oneOffer)===true,bookingUrl:live(growth.offers?.bookingUrl)??null},
             onReject:code=>{rejected[code]=(rejected[code]??0)+1;}}),signal);
           if(!draft){if(model?.configured){unanswered.set(wanted,clock());undrafted++;}continue;}
