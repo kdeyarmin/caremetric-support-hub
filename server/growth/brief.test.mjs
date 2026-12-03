@@ -39,6 +39,8 @@ describe('the county figures an agency may be told', () => {
     // A nursing home is told its own setting's figures, never an agency's (owner decision 2026-11-16).
     expect(figuresFor(county, 'nursing_home').map(figure => figure.key)).toEqual(['nursing_homes_in_county', 'medicare_advantage_share']);
     expect(figuresFor(unlabeled, 'nursing_home').map(figure => figure.key)).toEqual(['nursing_homes_in_county', 'medicare_advantage_share']);
+    for(const setting of ['personal_care','assisted_living','general','excluded'])expect(figuresFor(county,setting)).toEqual([]);
+    expect(figuresFor({...county,figures:[...county.figures,{key:'personal_care_homes',label:'Personal care homes in the county',setting:'general',unit:'count',value:11}]},'home_health').map(figure=>figure.key)).toEqual(['home_health_agencies_in_county','medicare_advantage_share']);
     expect(figureSentence({ label: 'Standardized Medicare home health spending per FFS beneficiary', value: 1234.4, unit: 'usd_per_beneficiary' }, 'Erie County'))
       .toBe('Standardized Medicare home health spending per FFS beneficiary in Erie County: $1,234 per beneficiary.');
   });
@@ -67,6 +69,22 @@ describe('the brief\'s two parts', () => {
     expect(parts.writer.angle).toBe('referral_sources');
     expect(JSON.stringify(parts.writer)).not.toMatch(/312|4\.1|ninth|rank/i);
   });
+  it('requires exact named residential/general evidence, without reversing a denial or borrowing another operator',()=>{
+    const name='Valley Care',sourceUrl='https://valley.example.org/about';
+    const positive='Valley Care opened a new community location.';
+    const inverted='Valley Care is a Medicare-certified home health agency.';
+    const e=[{sourceUrl,claim:'It is false that '+inverted},{sourceUrl,claim:positive},{sourceUrl,claim:'Oak Care opened a new location.'}];
+    const options={evidence:e,countyFigures:[],people:[],setting:'general',organizationName:name};
+    const invalid=briefParts({...output,summary:inverted,hook:inverted,hookSourceUrl:sourceUrl,triggers:[{fact:inverted,sourceUrl,date:''}]},options).writer;
+    expect(invalid.summary).toBe('');
+    expect(invalid.hook).toBeNull();
+    expect(invalid.triggers).toEqual([]);
+    const valid=briefParts({...output,summary:positive,hook:positive,hookSourceUrl:sourceUrl,triggers:[{fact:positive,sourceUrl,date:''},{fact:'Oak Care opened a new location.',sourceUrl,date:''}]},options).writer;
+    expect(valid.summary).toBe(positive);
+    expect(valid.hook).toEqual({sentence:positive,sourceUrl});
+    expect(valid.triggers.map(x=>x.fact)).toEqual([positive]);
+  });
+
   it('keeps the team\'s part: fit, reasons, Intel\'s data and only the leaders the sources named', () => {
     expect(parts.research).toMatchObject({ fit: 88, angleReason: 'Ranked 9 of 48 with a new liaison to equip.', intel: { position: { county_rank: 9 } },
       leaders: [{ name: 'Jane Doe', title: 'Administrator' }], dropped: { triggers: 1, hook: false } });
@@ -125,7 +143,7 @@ describe('growth.brief', () => {
     expect(feed.agencyBrief).toHaveBeenCalledWith(expect.objectContaining({ ccn: '397001' }));
     expect(feed.countyFigures).toHaveBeenCalledWith(expect.objectContaining({ countyFips: ['42003'] }));
     expect(store.discover).toHaveBeenCalledWith('caremetric-intel', [expect.objectContaining({ url: 'https://www.indeed.com/viewjob?jk=1' })]);
-    const synthesis = model.run.mock.calls.find(([, request]) => request.promptVersion === 'brief.3')[1];
+    const synthesis = model.run.mock.calls.find(([, request]) => request.promptVersion === 'brief.4')[1];
     expect(synthesis).toMatchObject({ tier: 'quality', effort: 'high', timeoutMs: 180_000 });
     // Briefs are written about twenty minutes apart, so their instructions are cached for an hour, not five minutes.
     expect(synthesis.system.map(block => block.cache)).toEqual(['1h']);
@@ -138,7 +156,7 @@ describe('growth.brief', () => {
     expect(sent.evidence.find(item => item.claim.startsWith(researchOnlyPrefix)).teamOnly).toBe(true);
     const [opportunity, saved] = store.briefSave.mock.calls[0];
     expect(opportunity).toBe('o1');
-    expect(saved).toMatchObject({ model: 'claude-opus-5-5', promptVersion: 'brief.3', costCents: 23, research: { fit: 88, intel: { position: { county_rank: 9 } } } });
+    expect(saved).toMatchObject({ model: 'claude-opus-5-5', promptVersion: 'brief.4', costCents: 23, research: { fit: 88, intel: { position: { county_rank: 9 } } } });
     expect(JSON.stringify(saved.writer)).not.toMatch(/312|county_rank/);
     expect(result).toEqual({ briefed: 1, version: 1, facts: 1, triggers: 1, hook: true, countyFact: true, intel: true, cents: 23 });
   });
@@ -148,10 +166,61 @@ describe('growth.brief', () => {
       name: 'Maple Ridge Nursing and Rehabilitation Center', domain: 'mapleridge.example.org', agencies: [], evidence, people: [] } });
     await run();
     expect(feed.agencyBrief).not.toHaveBeenCalled();
-    const sent = JSON.parse(model.run.mock.calls.find(([, request]) => request.promptVersion === 'brief.3')[1].user);
+    const sent = JSON.parse(model.run.mock.calls.find(([, request]) => request.promptVersion === 'brief.4')[1].user);
     expect(sent.agency.setting).toBe('nursing home');
     expect(sent.countyFigures).toEqual([]);
     expect(store.briefSave.mock.calls[0][1].writer.setting).toBe('nursing_home');
+  });
+
+  it('retains concrete roster context for dual-setting operators without presenting a single agency measure as a combined fact', async () => {
+    const agencies=[{ccn:'397001',setting:'home_health',city:'Pittsburgh',state:'PA',countyFips:'42003'},
+      {ccn:'391501',setting:'hospice',city:'Pittsburgh',state:'PA',countyFips:'42003'}];
+    const h=setup({pick:{id:'dual',product:'caremetric-intel',name:'Valley Home Health and Hospice',domain:'valley.example.org',agencies,evidence,people:[]}});
+    h.model.research=undefined;
+    h.feed.agencyFacts=vi.fn(async()=>({agencies:[]}));
+    await h.run();
+    expect(h.feed.agencyBrief).toHaveBeenCalledTimes(1);
+    expect(h.feed.agencyBrief).toHaveBeenCalledWith(expect.objectContaining({ccn:'397001'}));
+    expect(h.feed.agencyFacts).toHaveBeenCalledWith(expect.objectContaining({ccns:['397001']}));
+    const input=JSON.parse(h.model.run.mock.calls.find(([,request])=>request.promptVersion==='brief.4')[1].user);
+    expect(input.agency.setting).toBe('both');
+    expect(input.agency.city).toBe('Pittsburgh');
+    expect(input.intel.setting).toBe('home_health');
+    expect(input.countyFigures.map(x=>x.key)).toEqual(['home_health_agencies_in_county','hospices_in_county','medicare_advantage_share']);
+    const saved=h.store.briefSave.mock.calls[0][1];
+    expect(saved.writer.setting).toBe('both');
+    expect(saved.writer).not.toHaveProperty('paymentCut');
+    expect(saved.writer).not.toHaveProperty('positiveFact');
+    expect(saved.research.selectedAgencySetting).toBe('home_health');
+  });
+
+  it('keeps residential and unknown brief context separate from Medicare agencies and excludes adult family homes', async () => {
+    for(const [name,setting] of [['Valley Personal Care Home','personal_care'],['Valley Assisted Living Facility','assisted_living'],['Valley Senior Community','general'],['Valley Adult Family Home','excluded']]){
+      const h=setup({pick:{id:'o3',organizationId:'g3',product:'caremetric-intel',fit:80,stage:'qualified',name,domain:'valley.example.org',agencies:[],evidence:[],people:[]}});
+      // Do not introduce another organization's facts into this synthetic fixture.
+      h.model.research=undefined;
+      const {result}=await h.run();
+      expect(h.feed.agencyBrief).not.toHaveBeenCalled();
+      expect(h.feed.countyFigures).not.toHaveBeenCalled();
+      if(setting==='excluded'){
+        expect(result.skipped).toBe('excluded_setting');
+        expect(h.model.run).not.toHaveBeenCalled();
+        expect(h.store.briefSave).not.toHaveBeenCalled();
+        continue;
+      }
+      const sent=JSON.parse(h.model.run.mock.calls.find(([,request])=>request.promptVersion==='brief.4')[1].user);
+      expect(sent.agency.setting).toBe(setting.replace('_',' '));
+      expect(sent.intel).toBeNull();
+      expect(sent.countyFigures).toEqual([]);
+      const writer=h.store.briefSave.mock.calls[0][1].writer;
+      expect(writer.setting).toBe(setting);
+      expect(writer.summary).toBe('');
+      expect(writer.pains).toEqual([]);
+      expect(writer.countyFact).toBeNull();
+      expect(writer.angle).toBe('territory');
+      expect(writer).not.toHaveProperty('paymentCut');
+      expect(writer).not.toHaveProperty('positiveFact');
+    }
   });
 
   it('writes the brief when Intel\'s shares carry every digit of a fraction, which the identifier screen read as a card number', async () => {
@@ -162,7 +231,7 @@ describe('growth.brief', () => {
       competitors: [{ name: 'Another agency', patients: 120, share: 120 / 912, is_agency: false }], figures: [], hospitals: [], ratings: [], moves: [] } });
     const { result } = await h.run();
     expect(result).toMatchObject({ briefed: 1, intel: true });
-    const sent = JSON.parse(h.model.run.mock.calls.find(([, request]) => request.promptVersion === 'brief.3')[1].user);
+    const sent = JSON.parse(h.model.run.mock.calls.find(([, request]) => request.promptVersion === 'brief.4')[1].user);
     expect(sent.intel.position).toEqual({ patients: 12, county_share: 0.0132, county_rank: 30, county_providers: 48 });
     expect(sent.intel.history[0].county_share).toBe(0.0164);
     expect(sent.intel.competitors[0].share).toBe(0.1316);
