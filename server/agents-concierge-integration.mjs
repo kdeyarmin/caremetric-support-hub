@@ -11,6 +11,7 @@ import { communications } from './communications.mjs';
 import { gateway } from './gateway.mjs';
 import { agentTeam } from './agents/index.mjs';
 import { testPhones } from './test-phones.mjs';
+import { verifyClassificationReport } from './agents-concierge-classification-report-integration.mjs';
 const phones = testPhones(import.meta.url);
 
 const databaseUrl = process.env.HUB_TEST_DATABASE_URL;
@@ -81,6 +82,7 @@ const seedAgents = (await admin.query('select key, status, autonomy, daily_budge
 const seedSchedules = (await admin.query('select id, next_run_at, last_run_at, last_task_id, enabled from private.agent_schedules')).rows;
 
 try {
+  await verifyClassificationReport(admin);
   await admin.query("insert into auth.users(id,email,is_anonymous) values($1,'concierge-owner@test.invalid',false)", [owner]);
   await admin.query("insert into private.staff_permissions(user_id,permission) values($1,'platform.admin')", [owner]);
   await admin.query("insert into private.sms_identities(user_id,phone_e164,verified_at) values($1,$2,now())", [owner, ownerPhone]);
