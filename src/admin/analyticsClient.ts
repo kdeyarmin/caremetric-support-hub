@@ -15,6 +15,8 @@ const product = z.object({
   delivered: count, replies: count, bounces: count, complaints: count,
 });
 const intelInbound = z.object({
+  report_requests: count.optional(), internal_report_requests: count.optional(),
+  test_report_requests: count.optional(), report_requests_without_usable_email: count.optional(),
   outside_report_requests: count, outside_billing_trial_accounts: count, internal_billing_trial_accounts: count,
   test_billing_trial_accounts: count, trial_accounts_without_usable_contact: count,
 });

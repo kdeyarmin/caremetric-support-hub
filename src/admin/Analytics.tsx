@@ -6,7 +6,7 @@ import { FinancialAnalytics } from "./FinancialAnalytics";
 import { useAdminRead } from "./useAdminRead";
 import { timeLabel } from "./readState";
 import { loadAnalytics, type AnalyticsData, type AnalyticsPeriod, type AnalyticsProduct } from "./analyticsClient";
-import { intelInboundMetrics, intelFeatureFields, intelFeatureRows, intelSourceLabels, intelSourceMetrics, intelAttributionMetrics, intelConversionMetrics, intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
+import { intelReportBreakdown, intelInboundMetrics, intelFeatureFields, intelFeatureRows, intelSourceLabels, intelSourceMetrics, intelAttributionMetrics, intelConversionMetrics, intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
 import "./admin.css";
 import "./analytics.css";
 
@@ -128,6 +128,17 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
         const current = data.current.intelInbound?.[field] ?? null;
         return <Metric key={field} label={label} value={numberLabel(current)} current={current} previous={data.previous.intelInbound?.[field] ?? null} />;
       })}</div>
+      <details>
+        <summary>County report request breakdown</summary>
+        <div className="analytics-table-wrap">
+          <table className="analytics-table" aria-label="County report requests by contact type">
+            <thead><tr><th scope="col">Requests</th><th scope="col">This period</th><th scope="col">Previous period</th></tr></thead>
+            <tbody>{[...intelReportBreakdown, ["outside_report_requests", "Outside requests"] as const].map(([field, label]) => (
+              <tr key={field}><th scope="row">{label}</th><td>{numberLabel(data.current.intelInbound?.[field])}</td><td>{numberLabel(data.previous.intelInbound?.[field])}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </details>
     </section><IntelTrials data={data} /><IntelFeatures data={data} /><IntelGrowthEvidence data={data} /></>}
     <Trend key={scope} data={data} scope={scope} />
     <Traffic data={data} scope={scope} />
