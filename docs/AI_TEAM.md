@@ -338,9 +338,14 @@ rule), a campaign an ad platform refused with none created since, qualified or c
 overdue and no new draft (by known hold: an address check, a draft you turned down, the bounce guard), cold email bouncing over 5% in 30 days (and whether the guard is
 on), the daily cap reached with approved emails waiting, most strong fits with no address, and an ad budget with nothing running. It
 said nothing the week every county snapshot was blocked and the month's flight failed ([review](AI_WORKFORCE_REVIEW_2026-11-17.md)).
-An overdue next step with no address hold recorded points to Growth for review; it does not prove that the writer failed, that no
-older draft exists, or that another outreach touch is allowed. Autonomy warnings count item reviews recorded during supervision,
+Completed outreach sequences and organizations whose cold outreach has stopped are excluded from the overdue-draft count.
+The count uses primary touches only, including the one additional touch permitted for an authorized re-ask. Real address holds
+remain visible. An overdue next step with no address hold recorded points to Growth for review; it does not prove that the writer
+failed or that no older draft exists. Autonomy warnings count item reviews recorded during supervision,
 excluding the owner's separate decision to make a step automatic. They do not undo that decision.
+Email attempts, replies and bounce figures here describe the Hub growth ledger; Instantly campaigns are tracked separately.
+The Hub's Send growth email switch has been off since November 28 when Instantly took over cold outreach; these reports do not
+resume it or treat the historical Hub channel as the whole sales program.
 
 **Telling the owner the truth (team review, 2026-11-17, stage 5;** `platform.agents.support-truth.v1`,
 `20261117240000_support_truth.sql`; [review](AI_WORKFORCE_REVIEW_2026-11-17_TEAM.md)**).**
@@ -385,9 +390,11 @@ through the day. Now, while **Settings → AI team → One end-of-day summary** 
   - **What went out**: replies sent from Communications and what the team carried out (prospect emails, customer emails, social
     posts, ad changes, articles).
   - **Held for this summary instead of separate emails**: the subject of each message that would have been its own email.
-    Repeated communications queue updates appear once, using the latest held snapshot within the summary window (not a fresh
-    live count). Individual ticket alerts remain separate. Grouping happens before the display limit and overflow count;
-    the AI team page retains every notification in its history.
+    Repeated communications queue updates appear once, with current overdue review and processing counts using the same
+    waiting threshold as reminders. If both counts are zero, the summary says no overdue exceptions or processing remain
+    and points to the earlier alerts in history. A failed queue read fails the summary instead of claiming it is clear.
+    Individual ticket alerts retain their own historical subjects. Grouping happens before the display limit and overflow
+    count; the AI team page retains every original notification.
   - **Worth knowing**: as in the brief.
 - **The scheduled morning brief is not sent**: the summary carries its "Needs you" list. **Run now** still sends a brief.
 - **Intel launch metrics** appear in this same daily email: website visits (anonymous browser-tab sessions, or explicitly labeled GA4

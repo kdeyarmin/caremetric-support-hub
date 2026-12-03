@@ -1,4 +1,4 @@
--- Keep the latest held communications queue snapshot in the owner's summary. The notification
+-- Group held communications queue alerts and refresh their counts for the owner's summary. The notification
 -- ledger remains complete; sent emails, unrelated notifications and individual tickets are unchanged.
 -- Counts and the 25-item cap use the same grouped set, so replaced snapshots are not reported as hidden.
 
@@ -9,6 +9,11 @@ declare
   v_outbound jsonb;
   v_held jsonb;
   v_held_count bigint;
+  v_queue jsonb;
+  v_queue_owner bigint;
+  v_queue_team bigint;
+  v_queue_hours integer;
+  v_queue_subject text;
 begin
   perform private.require_hub_app_server();
   if p_since is null or p_until is null or p_until <= p_since or p_until - p_since > interval '8 days' then
@@ -34,23 +39,49 @@ begin
   into v_inbound, v_outbound
   from thread;
 
-  -- A communications exception digest is a snapshot of one queue, not another independent request.
-  -- Match the producer's durable key (not its human-readable subject), and keep the latest state even
-  -- when its count decreases or changes to a workforce-only update. Individual ticket alerts retain
-  -- their own identities. Group before the display limit so repeat snapshots cannot crowd them out.
-  with ranked as (
-    select n.*, row_number() over (
-      partition by case when n.channel = 'email' and n.agent_key is null
-        and n.dedupe_key ~ '^communications-waiting:[0-9]{4}-[0-9]{2}-[0-9]{2}:(exceptions:[a-f0-9]{24}|workforce-update)$'
-        then 'communications-resolution' else 'notification:' || n.id::text end
-      order by n.created_at desc, n.id desc) as snapshot_rank
+  -- The latest held queue alert can be stale after the owner resolves its cases. Read current overdue
+  -- counts only when this summary has such an alert. A read failure fails the summary, never "all clear".
+  if exists (select 1 from private.owner_notifications n
+    where n.status = 'held' and n.created_at >= p_since and n.created_at < p_until
+      and n.channel = 'email' and n.agent_key is null
+      and n.dedupe_key ~ '^communications-waiting:[0-9]{4}-[0-9]{2}-[0-9]{2}:(exceptions:[a-f0-9]{24}|workforce-update)$') then
+    select greatest(1, least(72, round(coalesce((select case when jsonb_typeof(value) = 'number'
+      then (value #>> '{}')::numeric end from private.hub_settings where key = 'support.unanswered_hours'), 8))))::integer
+      into v_queue_hours;
+    v_queue := private.communications_resolution_waiting(v_queue_hours, 1);
+    if jsonb_typeof(v_queue -> 'ownerCount') is distinct from 'number'
+      or jsonb_typeof(v_queue -> 'workforceCount') is distinct from 'number' then
+      raise exception 'Communications queue counts are unavailable.' using errcode = '55000';
+    end if;
+    v_queue_owner := (v_queue ->> 'ownerCount')::bigint;
+    v_queue_team := (v_queue ->> 'workforceCount')::bigint;
+    if v_queue_owner < 0 or v_queue_team < 0 then
+      raise exception 'Communications queue counts are invalid.' using errcode = '55000';
+    end if;
+    v_queue_subject := case when v_queue_owner = 0 and v_queue_team = 0
+      then 'Communications queue now: no overdue exceptions or processing (earlier alerts retained in history)'
+      else format('Communications queue now: %s awaiting your review; %s in processing or recovery', v_queue_owner, v_queue_team) end;
+  end if;
+
+  -- Match the producer's durable key, not its human-readable subject. Group before the display cap
+  -- so repeated snapshots cannot crowd out individual ticket alerts. The ledger stays unchanged.
+  with identified as (
+    select n.*, case when n.channel = 'email' and n.agent_key is null
+      and n.dedupe_key ~ '^communications-waiting:[0-9]{4}-[0-9]{2}-[0-9]{2}:(exceptions:[a-f0-9]{24}|workforce-update)$'
+      then 'communications-resolution' else 'notification:' || n.id::text end as summary_key
     from private.owner_notifications n
     where n.status = 'held' and n.created_at >= p_since and n.created_at < p_until
+  ), ranked as (
+    select n.*, row_number() over (partition by n.summary_key order by n.created_at desc, n.id desc) as snapshot_rank
+    from identified n
   ), snapshots as (
     select * from ranked where snapshot_rank = 1
   )
   select
-    (select coalesce(jsonb_agg(jsonb_build_object('subject', n.subject, 'attention', n.attention,
+    (select coalesce(jsonb_agg(jsonb_build_object(
+                    'subject', case when n.summary_key = 'communications-resolution' then v_queue_subject else n.subject end,
+                    'attention', case when n.summary_key = 'communications-resolution'
+                      then case when v_queue_owner > 0 then 'decision' else 'update' end else n.attention end,
                     'agent', n.agent_key, 'name', a.display_name, 'at', n.created_at)
                   order by n.created_at, n.id), '[]'::jsonb)
      from (select * from snapshots order by created_at desc, id desc limit 25) n

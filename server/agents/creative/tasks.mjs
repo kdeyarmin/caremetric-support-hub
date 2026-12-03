@@ -23,6 +23,7 @@ import { weekStart, easternDate } from '../accounts/week.mjs';
 import { marketedNow, markets } from '../marketing.mjs';
 import { delivered } from '../notify.mjs';
 import { reviewImage } from './vision.mjs';
+import { legacyCreativeReviewFeature, reviewLegacyCreative } from './legacy-review.mjs';
 import { dueMoment, permanent, plural, recordRun } from '../tasks/shared.mjs';
 import { catalogBlocks, focusFor } from '../content/features.mjs';
 import { badgeText, checkCopy, checkData, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, verdictOf, withoutFigure } from './compliance.mjs';
@@ -81,7 +82,7 @@ export function copyFindings({ product, platform, copy, offerCode = null, kit = 
  * @param {object} [options.heygen] heygen.mjs client (used only when the provider is heygen and it is configured)
  * @param {object} [options.meta] @param {object} [options.linkedin] the Social Media Manager's clients, read for ad results
  */
-export function creativeHandlers({ store, notifier, model = null, meta = null, linkedin = null, heygen = null, settings = {}, publicOrigin = null, marketed = null,
+export function creativeHandlers({ store, notifier, model = null, meta = null, linkedin = null, heygen = null, settings = {}, publicOrigin = null, marketed = null, features = null,
   renderBudgetMs = 150_000, log = line => console.warn(line) }) {
   // Read on each run: the cap and the video provider are Hub settings (Settings → Creative) that change without a restart.
   const capNow = () => (Number.isInteger(settings.dailyRenderCap) && settings.dailyRenderCap >= 0 ? settings.dailyRenderCap : 40);
@@ -396,6 +397,30 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     const offered = await offeredNow();
     const counts = { rendered: 0, proposed: 0, blocked: 0, failed: 0, submitted: 0 };
     const cap = capNow();
+    // November's stored warnings predate the owner's block-or-note policy. Recheck at most five original PNGs per scheduled sweep;
+    // the database compares the action, asset version and file hash before replacing the obsolete proposal. Normal proposal/execution
+    // still decides whether a passing asset may be handed over. Neither this step nor its SQL operation publishes anything.
+    const legacy = features instanceof Set ? features.has(legacyCreativeReviewFeature) : Array.isArray(features) && features.includes(legacyCreativeReviewFeature);
+    if (legacy && task.agent?.autonomy === 'act' && cap > 0 && visionNow() && model?.configured
+      && typeof store.creativeLegacyReviews === 'function' && typeof store.creativeLegacyReviewFinish === 'function') {
+      for (const asset of await store.creativeLegacyReviews(5, offered)) {
+        signal?.throwIfAborted();
+        if (Date.now() - started >= renderBudgetMs) break;
+        const findings = copyFindings({ product: asset.product, platform: asset.platform,
+          copy: { ...contentOf(asset), layout: asset.layout }, offerCode: asset.offerCode, kit: asset.brandKit ?? {}, facts: await factsOf(asset) });
+        const result = await reviewLegacyCreative({ asset, findings, minScore: visionMinScore(), run: async request => {
+          try { return await model.run(task, request, { signal }); }
+          catch (error) { if (signal?.aborted) throw aborted(); return { outcome: 'unavailable', code: error?.code }; }
+        } });
+        signal?.throwIfAborted();
+        if (result.deferred) { counts.legacyDeferred = (counts.legacyDeferred ?? 0) + 1; break; }
+        const saved = await store.creativeLegacyReviewFinish(asset.id, asset.actionId, asset.updatedAt, asset.fileSha256, result.compliance);
+        if (saved?.changed) {
+          counts.rechecked = (counts.rechecked ?? 0) + 1;
+          if (saved.status === 'blocked') counts.blocked += 1;
+        }
+      }
+    }
     // Images blocked only by checks this release corrects (the first image review, a snapshot's figure read as a number) go back to the
     // queue once (20261117180000_work_recovery.sql); the vision-blocked ones only while the review is on, so none passes unseen.
     if (typeof store.creativeRenderRequeue === 'function') {
@@ -432,8 +457,8 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
         dedupeKey: `creative:ready:${easternDate(now())}`, agentKey: task.agentKey, taskId: task.id, attention: 'decision' });
       if (!sent.some(delivered) && !sent.some(item => item.delivery === 'duplicate')) log(JSON.stringify({ event: 'hub_creative_ready_unsent' }));
     }
-    if (Object.values(counts).some(Boolean)) {
-      await recordRun({ store, log }, task, { promptVersion: 'creative-render.1', summary: `Rendered ${plural(counts.rendered, 'asset')}, proposed ${counts.proposed}, blocked ${counts.blocked}, failed ${counts.failed}${counts.submitted ? `, ${counts.submitted} sent to HeyGen` : ''}${counts.requeued ? `, ${plural(counts.requeued, 'blocked image')} queued again` : ''}; ${renderedToday} of ${cap} renders today.` });
+    if (Object.entries(counts).some(([key, value]) => key !== 'legacyDeferred' && Boolean(value))) {
+      await recordRun({ store, log }, task, { promptVersion: 'creative-render.1', summary: `Rendered ${plural(counts.rendered, 'asset')}, proposed ${counts.proposed}, blocked ${counts.blocked}, failed ${counts.failed}${counts.submitted ? `, ${counts.submitted} sent to HeyGen` : ''}${counts.requeued ? `, ${plural(counts.requeued, 'blocked image')} queued again` : ''}${counts.rechecked ? `, ${plural(counts.rechecked, 'legacy image')} checked again` : ''}; ${renderedToday} of ${cap} renders today.` });
     }
     return { result: { ...counts, renderedToday, cap } };
   }

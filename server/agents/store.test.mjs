@@ -9,6 +9,22 @@ const harness = (result = null) => {
 const when = new Date('2026-11-02T13:00:00Z');
 
 describe('agent store', () => {
+  it('carries legacy creative rechecks through the guarded reader and compare-and-save writer', async () => {
+    const calls = [];
+    const pool = { connect: async () => ({ query: async (sql, args) => {
+      if (/^select/.test(sql)) { calls.push([sql, args]); return { rows: [{ result: { changed: true, status: 'ready' } }] }; }
+      return { rows: [] };
+    }, release() {} }) };
+    const store = sqlAgentStore(pool, { creative: true });
+    const compliance = { version: 'creative-compliance.5', verdict: 'pass', reasons: [], review: { score: 3 } };
+    await store.creativeLegacyReviews(2, ['caremetric-intel']);
+    await store.creativeLegacyReviewFinish('asset', 'action', when, 'a'.repeat(64), compliance);
+    expect(calls).toEqual([
+      ['select private.creative_legacy_reviews($1, $2) as result', [2, ['caremetric-intel']]],
+      ['select private.creative_legacy_review_finish($1, $2, $3, $4, $5) as result', ['asset', 'action', when, 'a'.repeat(64), JSON.stringify(compliance)]],
+    ]);
+  });
+
   it('exposes paid video receipts only with the ledger, handover and execution fencing', async () => {
     const calls = [];
     const pool = { connect: async () => ({ query: async (sql, args) => {

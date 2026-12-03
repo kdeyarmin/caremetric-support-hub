@@ -253,6 +253,12 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           // withdrawn message (the owner took the hand-over back), or a change of the opportunity, contact or policy, opens the work
           // again. A database that does not report these fields yet keeps the old behaviour.
           if(unchangedSinceCancelled(existing,o))continue;
+          // Settle address holds even while sending is off. Under Strict, an unconfirmable shared address returns to review and
+          // frees its never-contacted opportunity for a better contact. This is internal housekeeping, with no drafting or sending.
+          if(holding&&work.kind==='outreach'&&o.contact_id) {
+            const hold=await growth.store.draftHold(o.contact_id);
+            if(hold){held[hold]=(held[hold]??0)+1;continue;}
+          }
           // While "Send growth email" is off (Settings → Customer growth), a prospect's email could only wait unsent, expire after a week
           // and be written again: none is written (owner direction, December 2, 2026: nobody reviews drafts that cannot be sent). The
           // work stays planned, and the first sweep after sending is turned on writes it.
@@ -263,12 +269,6 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           // for again for six hours. One such prospect, retried every sweep, would otherwise spend the day's whole budget.
           const wanted=`draft:${o.id}:${work.key}:${o.version??''}:${o.contact_version??''}:${o.policy?.version??''}`;
           if(clock()-(unanswered.get(wanted)??-Infinity)<assessRetryMs)continue;
-          // A first email waits for its address's check, and cold email for a tripped bounce guard (verify.mjs): no model call is paid
-          // for an email that could not be sent.
-          if(holding&&work.kind==='outreach'&&o.contact_id) {
-            const hold=await growth.store.draftHold(o.contact_id);
-            if(hold){held[hold]=(held[hold]??0)+1;continue;}
-          }
           // The agency's account brief, for its first cold email: while briefs are on, that email waits up to a day for one.
           let brief=null;
           const critic=briefing&&live(growth.briefs?.critic)===true;

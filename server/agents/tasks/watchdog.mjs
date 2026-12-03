@@ -67,16 +67,16 @@ export function lossFindings(losses) {
   const bounce = losses.bounce ?? {};
   const sent30 = num(bounce.sent30), bounced30 = num(bounce.bounced30);
   if (bounce.guard?.tripped === true) {
-    findings.push({ key: 'lost:bounce', rank: 2, needsYou: true, text: 'Cold email is paused by the bounce guard. Resume it on Growth (Send guard) once the sender\'s domain records and the address checks are in order.' });
+    findings.push({ key: 'lost:bounce', rank: 2, needsYou: true, text: 'Hub cold email is paused by the bounce guard. Resume it on Growth (Send guard) once the sender\'s domain records and the address checks are in order.' });
   } else if (sent30 >= 10 && bounced30 * 100 > 5 * sent30) {
     const off = bounce.guard?.on === true ? '' : ' The bounce guard is off (Settings → Customer growth → Pause cold email at this bounce rate).';
     findings.push({ key: 'lost:bounce', rank: 3,
-      text: `${bounced30} of ${sent30} cold emails in the last 30 days bounced (${Math.round((100 * bounced30) / sent30)}%); keep it under 2% before raising "Most cold emails a day".${off}` });
+      text: `${bounced30} of ${sent30} Hub cold email attempts in the last 30 days bounced (${Math.round((100 * bounced30) / sent30)}%); keep it under 2% before raising "Most cold emails a day".${off}` });
   }
   const cap = losses.cap ?? {};
   if (num(cap.cap) > 0 && num(cap.yesterday) >= num(cap.cap) && num(cap.waiting) > 0) {
     findings.push({ key: 'lost:cap', rank: 4,
-      text: `Cold email reached its cap of ${num(cap.cap)} yesterday with ${plural(num(cap.waiting), 'approved email')} waiting. Raise "Most cold emails a day" (Settings → Customer growth) only while bounces stay under 2%.` });
+      text: `Hub cold email reached its cap of ${num(cap.cap)} yesterday with ${plural(num(cap.waiting), 'approved email')} waiting. Raise "Most cold emails a day" (Settings → Customer growth) only while bounces stay under 2%.` });
   }
   const reach = losses.reach ?? {};
   if (num(reach.withoutAddress) >= 10 && num(reach.withoutAddress) * 2 > num(reach.strongFits)) {
@@ -135,11 +135,11 @@ export function watchdogFindings(facts, { idleDays = 3, now = new Date(), toolki
     }
   }
   const flow = facts.funnel ?? {};
-  const stages = [['found', 'prospects found'], ['qualified', 'prospects qualified'], ['emailed', 'emails sent'], ['replied', 'replies']];
+  const stages = [['found', 'prospects found'], ['qualified', 'prospects qualified'], ['emailed', 'email attempts'], ['replied', 'replies recorded']];
   for (let i = 1; i < stages.length; i += 1) {
     const [before, beforeLabel] = stages[i - 1], [stage, label] = stages[i];
     if (Number(flow[before]) >= 5 && Number(flow[stage]) === 0) {
-      findings.push({ key: `stalled:${stage}`, rank: 3, text: `This week: ${flow[before]} ${beforeLabel}, but no ${label}.${stage === 'emailed' ? hintFor('marketing_manager', toolkit) : ''}` });
+      findings.push({ key: `stalled:${stage}`, rank: 3, text: `Hub growth records this week: ${flow[before]} ${beforeLabel}, but no ${label}.${stage === 'emailed' ? hintFor('marketing_manager', toolkit) : ''}${['emailed', 'replied'].includes(stage) ? ' Instantly campaigns are tracked separately.' : ''}` });
       break;
     }
   }

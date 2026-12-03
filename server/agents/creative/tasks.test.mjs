@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { actionExecutor } from '../actions.mjs';
 import { agentTeam } from '../index.mjs';
 import { creativeExecutors } from './executor.mjs';
 import { creativeConfig, creativeFeature, creativeTeam } from './index.mjs';
 import { creativeHandlers } from './tasks.mjs';
+import { legacyCreativeReviewFeature } from './legacy-review.mjs';
 import { kit, syntheticPng } from './fixtures.mjs';
 
 const kinds = ['creative.plan', 'creative.refresh', 'creative.render', 'creative.report', 'creative.request'];
@@ -90,6 +92,58 @@ describe('registration', () => {
 });
 
 describe('the work', () => {
+  it('rechecks legacy proposals on the normal render schedule with version and file guards, then uses the normal ready queue', async () => {
+    const h = harness({ autonomy: 'act' });
+    const png = syntheticPng(1080, 1080);
+    const asset = { id: assetId, actionId: 'old-action', updatedAt: '2026-11-30T13:19:10Z', product: 'caremetric-intel',
+      ...copyOf('proof', 'headline'), kind: 'static', provider: 'internal', status: 'proposed', platform: 'meta', placement: 'meta.feed_square', width: 1080, height: 1080,
+      fileBase64: png.toString('base64'), fileSha256: createHash('sha256').update(png).digest('hex'), brandKit: fullKit,
+      compliance: { version: 'creative-compliance.4', verdict: 'warn', reasons: [{ rule: 'text_heavy', level: 'warn', message: 'Text covers 21%.' }] } };
+    h.store.creativeLegacyReviews = vi.fn(async () => [asset]);
+    h.store.creativeLegacyReviewFinish = vi.fn(async (...args) => {
+      h.store.creativeReady.mockResolvedValue([{ ...asset, status: 'ready', compliance: args[4] }]);
+      return { changed: true, status: 'ready' };
+    });
+    const model = { configured: true, run: vi.fn(async () => ({ outcome: 'completed', output: { textSeen: '', defects: [], score: 3, reader: 'Useful.', fix: 'None.' } })) };
+    const run = creativeHandlers({ store: h.store, model, notifier: h.notifier, features: new Set([legacyCreativeReviewFeature]),
+      settings: { visionReview: true }, log: () => {} })['creative.render'];
+    const done = await run(h.task('creative.render'), { now });
+    expect(done.result).toMatchObject({ rechecked: 1, proposed: 1 });
+    expect(h.store.creativeLegacyReviews).toHaveBeenCalledWith(5, ['carebase', 'caremetric-intel']);
+    expect(h.store.creativeLegacyReviewFinish).toHaveBeenCalledWith(assetId, 'old-action', asset.updatedAt, asset.fileSha256,
+      expect.objectContaining({ verdict: 'pass', version: 'creative-compliance.5', review: expect.objectContaining({ score: 3 }) }));
+    expect(h.store.proposeAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'creative.asset', targetId: assetId }));
+    expect(h.store.creativeHandoff).not.toHaveBeenCalled();
+    expect(h.store.creativeMarkLive).not.toHaveBeenCalled();
+
+    // A lost race must never advance the old proposal or manufacture a fresh passing ready asset.
+    h.store.creativeReady.mockResolvedValue([]);
+    h.store.creativeLegacyReviewFinish.mockResolvedValue({ changed: false, reason: 'asset_changed' });
+    h.store.proposeAction.mockClear();
+    expect((await run(h.task('creative.render'), { now })).result).not.toHaveProperty('rechecked');
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+
+    model.run.mockResolvedValue({ outcome: 'budget_exhausted' });
+    h.store.creativeLegacyReviewFinish.mockClear();
+    expect((await run(h.task('creative.render'), { now })).result.legacyDeferred).toBe(1);
+    expect(h.store.creativeLegacyReviewFinish).not.toHaveBeenCalled();
+  });
+
+  it('leaves the legacy queue alone before migration, while reviews are off or while the agent only proposes', async () => {
+    const h = harness();
+    h.store.creativeLegacyReviews = vi.fn();
+    h.store.creativeLegacyReviewFinish = vi.fn();
+    for (const { features, visionReview, autonomy } of [
+      { features: [], visionReview: true, autonomy: 'act' },
+      { features: [legacyCreativeReviewFeature], visionReview: false, autonomy: 'act' },
+      { features: [legacyCreativeReviewFeature], visionReview: true, autonomy: 'propose' },
+    ]) {
+      const run = creativeHandlers({ store: h.store, notifier: h.notifier, model: { configured: true }, features, settings: { visionReview } })['creative.render'];
+      await run(h.task('creative.render', { agent: { autonomy, config: {} } }), { now });
+    }
+    expect(h.store.creativeLegacyReviews).not.toHaveBeenCalled();
+  });
+
   it('turns plan output into briefs and queues drafting, writing nothing in Observe', async () => {
     const { store, handlers, task: make } = harness({ model: modelOf() });
     const done = await handlers['creative.plan'](make('creative.plan'), { now });

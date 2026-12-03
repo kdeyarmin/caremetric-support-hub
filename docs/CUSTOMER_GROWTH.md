@@ -850,7 +850,8 @@ addresses bounced; `20261124150000_first_replies.sql`):
   agency's website) is written to only once its mail server confirmed it. One that can no longer be
   confirmed (a catch-all domain, which accepts any address, or no clear answer after three tries) goes to your review: its waiting
   emails are cancelled, the business's never-emailed opportunities are free for another contact, and the people finder looks there
-  again for a named person, as for an address that does not exist. A named person's address keeps the rule above. Check and Off are
+  again for a named person, as for an address that does not exist. This internal cleanup continues while Send growth email is off;
+  it does not draft or send an email. A named person's address keeps the rule above. Check and Off are
   unchanged. Shared addresses whose three tries ended while the service refused every check (from November 18) were given one more.
 
 The send claim (`private.growth_claim_message`) is unchanged and still decides every send; the checks above only make an email wait.

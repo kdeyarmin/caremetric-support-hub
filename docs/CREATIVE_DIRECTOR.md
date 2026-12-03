@@ -473,3 +473,15 @@ Since 2026-11-17 (`20261117180000_work_recovery.sql`, feature `platform.agents.w
 - **A blocked snapshot frees its county.** A county counts as pictured only while its snapshot is still in the works or one of its images
   survived the checks (`private.creative_brief_pictured`). A county whose snapshot was all blocked waits a week, not eight, and gives the
   week its room back, up to twice the week's number of snapshots opened.
+
+Since 2026-12-03 (`platform.agents.creative-legacy-recheck.v1`), the regular ten-minute render sweep also revisits up to five pending
+internal PNGs with soft warnings stored under `creative-compliance.4`. The December 2 rules changed new images to pass or block,
+but the ten November 30 proposals remained in the old review queue. Each original file is checked by SHA-256 and dimensions, its
+copy and platform limits are checked under today's rules, and the image reviewer looks at those bytes again at the current minimum
+score. The existing model budget applies. An unavailable reviewer leaves the proposal for a later sweep; a new blocking finding
+keeps the asset blocked.
+
+The guarded database operation compares the original action, asset version and file hash and checks that creative approval is still
+handed over. It supersedes the old proposal as a system decision, with no human decider, and returns a passing asset to the normal
+ready queue. The normal proposal and execution checks still govern its hand-over. Already blocked, approved, live, expired or
+decided assets and owner-uploaded artwork are excluded. Rechecking itself never publishes, launches an ad or changes a budget.

@@ -874,3 +874,21 @@ it('keeps unreadable contact searches retryable instead of recording a 90-day ab
  await growthHandlers({growth:{store,contacts},features:autonomy})['growth.pipeline']({id:'t',agent:{autonomy:'act'},kind:'growth.pipeline'});
  expect(store.recordContactSearch).not.toHaveBeenCalled();expect(store.recordContact).toHaveBeenCalledTimes(3);
 });
+
+it('settles an unconfirmable address while sending is off, without drafting or proposing email',async()=>{
+ const opportunity={...base,eligibility:'permitted',contact_id:'contact',version:1,contact_version:1,policy:{version:1}};
+ for(const hold of ['address_review','address_unconfirmed',null]) {
+  const store={snapshot:vi.fn(async()=>({total:1,items:[opportunity]})),plan:vi.fn(async()=>'work'),
+   draftHold:vi.fn(async()=>hold),draft:vi.fn(),propose:vi.fn()};
+  const model={configured:true,run:vi.fn()};
+  const handler=growthHandlers({growth:{store,signingReady:true,enabled:false},model,
+   features:new Set(['platform.agents.growth-address-check.v1'])})['growth.pipeline'];
+  const result=await handler({id:'task',agent:{autonomy:'act'},kind:'growth.pipeline'});
+  expect(store.draftHold).toHaveBeenCalledWith('contact');
+  expect(result.result).toMatchObject({drafted:0,held:{[hold??'sending_off']:1}});
+  expect(store.draft).not.toHaveBeenCalled();expect(store.propose).not.toHaveBeenCalled();expect(model.run).not.toHaveBeenCalled();
+  store.draftHold.mockClear();
+  await handler({id:'task',agent:{autonomy:'observe'},kind:'growth.pipeline'});
+  expect(store.draftHold).not.toHaveBeenCalled();
+ }
+});

@@ -23,7 +23,7 @@ describe('the watchdog', () => {
       thinSteps: [{ category: 'cold_email', label: 'Cold email', reviewed: 2, rejected: 1 }],
     }, { now, toolkit });
     expect(findings.map(item => item.key)).toEqual(['failing:marketing_manager', 'stuck:marketing_manager', 'stalled:emailed', 'thin:cold_email']);
-    expect(findings[2].text).toBe('This week: 6 prospects qualified, but no emails sent. Likely cause: Turn on Settings → Email → Growth email service.');
+    expect(findings[2].text).toBe('Hub growth records this week: 6 prospects qualified, but no email attempts. Likely cause: Turn on Settings → Email → Growth email service. Instantly campaigns are tracked separately.');
     expect(findings[3].text).toContain('Cold email runs on its own with 2 item reviews recorded during supervision (1 turned down)');
     expect(watchdogFindings(null)).toEqual([]);
   });
@@ -46,7 +46,7 @@ describe('the watchdog', () => {
     expect(text['lost:creative']).toBe('39 of the 61 images made this week were blocked by the team\'s own checks, most for the image review saw a problem (18).');
     expect(text['lost:launch:linkedin']).toBe('LinkedIn refused a new ad campaign (linkedin permission) on 2026-11-16, and none has been created since. Reconnect LinkedIn under Settings → Social media.');
     expect(text['lost:held']).toBe('14 qualified or contacted prospects have a next step more than a day overdue and no new draft: 11 waiting for an address check, 3 behind a draft you turned down. Review their next steps on Growth.');
-    expect(text['lost:bounce']).toBe('4 of 32 cold emails in the last 30 days bounced (13%); keep it under 2% before raising "Most cold emails a day".');
+    expect(text['lost:bounce']).toBe('4 of 32 Hub cold email attempts in the last 30 days bounced (13%); keep it under 2% before raising "Most cold emails a day".');
     expect(text['lost:cap']).toContain('reached its cap of 10 yesterday with 6 approved emails waiting');
     expect(text['lost:reach']).toBe('90 of the 135 strong-fit prospects have no address the team may write to.');
     expect(text['lost:ads']).toBe('An ad budget of $50 a month is set, but no campaign was created this month and no creative is live (43 approved images waiting).');
@@ -63,6 +63,11 @@ describe('the watchdog', () => {
     expect(lossFindings({ bounce: { guard: { on: true, tripped: true }, sent30: 20, bounced30: 3 } })[0]).toMatchObject({ key: 'lost:bounce', rank: 2 });
     expect(lossFindings({ launchFailed: { platform: 'meta', code: 'meta_invalid_request', at: '2026-11-16T14:21:00Z' } })[0].text).not.toContain('Reconnect');
     expect(lossFindings(null)).toEqual([]);
+  });
+
+  it('labels the Hub email channel without claiming Instantly or all sales had no replies', () => {
+    const findings = watchdogFindings({ funnel: { found: 30, qualified: 25, emailed: 22, replied: 0 } }, { now });
+    expect(findings).toEqual([{ key: 'stalled:replied', text: 'Hub growth records this week: 22 email attempts, but no replies recorded. Instantly campaigns are tracked separately.' }]);
   });
 
   it('adds its findings to the morning brief\'s list of what is worth knowing', () => {

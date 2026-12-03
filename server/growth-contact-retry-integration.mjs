@@ -20,7 +20,7 @@ const seed = async (name, days) => {
 };
 const listed = async () => (await store.contactCandidates(20)).map(item=>item.id);
 try {
- const gate=await readFile(new URL('../supabase/migrations/20261203060100_growth_contact_retry_contract.sql',import.meta.url),'utf8');
+ const gate=await readFile(new URL('../supabase/migrations/20261203155928_growth_contact_retry_contract.sql',import.meta.url),'utf8');
  await admin.query(gate);
  const drift=await admin.connect();
  try {
