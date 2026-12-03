@@ -274,6 +274,8 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     const prospect = matched.category === 'general' && salesConversation({ sourceSystem: snapshot.sourceSystem ?? null, inquiryType: snapshot.inquiryType });
     const ruleCategory = prospect ? 'sales' : matched.category;
     const reasons = prospect ? ['sales.conversation'] : matched.reasons;
+    // Retain the same fixed, text-free IDs on every completed classification path.
+    const classified = { category: ruleCategory, rules: reasons };
     let { severity } = decide({ category: ruleCategory, phi: screen.flagged });
     // Only the first readChars characters were screened and categorized. A message that fills them may say more, so it is never
     // quieter than a warning, and nothing is offered to the customer or sent to the model for it: not even one that opens like an
@@ -288,15 +290,15 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
       const disposition = await store.communicationNoticeDisposition({ id: snapshot.id, messageId: inbound.id, taskId: task.id, attempt: task.attempts });
       if (['optional_promotion','marketing_digest','internal_demo_notice','internal_digest'].includes(disposition)) {
         await recordRun({ store, log }, task, { promptVersion: 'communication.notice.1', summary: `CM-${snapshot.reference}: verified informational notice closed; no external response.` });
-        return { result: { outcome: 'closed', reference: snapshot.reference, resolution: 'no_action', reason: disposition } };
+        return { result: { outcome: 'closed', reference: snapshot.reference, resolution: 'no_action', reason: disposition, ...classified } };
       }
       vendorFinance = disposition === 'vendor_finance';
     }
     if (severity === null && !unread) {
-      if (!actsForResolution) return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference } };
+      if (!actsForResolution) return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference, ...classified } };
       if (routineNoAction({ snapshot, body: inbound.body, category: ruleCategory, reasons, flagged: screen.flagged, unread })) {
         await recordRun({ store, log }, task, { promptVersion: 'rules.1', summary: `CM-${snapshot.reference}: verified routine automatic reply; no response required.` });
-        return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference, resolution: 'no_action' } };
+        return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference, resolution: 'no_action', ...classified } };
       }
       // Delivery failures, uncertain machine mail and sensitive automatic notices must not silently disappear.
       severity = 'warning';
@@ -314,7 +316,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
       delegated = await store.communicationReviewHandoff({ id: snapshot.id, messageId: inbound.id, ...specialist }) === true;
       if (delegated && severity !== 'urgent') {
         await recordRun({ store, log }, task, { promptVersion: 'rules.1', summary: `CM-${snapshot.reference}: delegated to ${specialist.agentKey} for ${specialist.category} review.` });
-        return { result: { outcome: 'delegated', reference: snapshot.reference, category: ruleCategory, resolution: 'queued', agent: specialist.agentKey, reviewCategory: specialist.category } };
+        return { result: { outcome: 'delegated', reference: snapshot.reference, ...classified, severity, resolution: 'queued', agent: specialist.agentKey, reviewCategory: specialist.category, delivery: [] } };
       }
     }
     const minutes = minutesBetween(inbound.at, now());
@@ -325,7 +327,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     let ownerAlerted = !deferOwner;
     const delivery = ownerAlerted ? await tellOwner({ task, snapshot, payload, words: alert, severity, now }) : [];
 
-    if (delegated) return { result: { outcome: 'delegated', reference: snapshot.reference, category: ruleCategory, resolution: 'queued', agent: specialist.agentKey, reviewCategory: specialist.category, delivery } };
+    if (delegated) return { result: { outcome: 'delegated', reference: snapshot.reference, ...classified, severity, resolution: 'queued', agent: specialist.agentKey, reviewCategory: specialist.category, delivery } };
 
     // A text while texts are not triaged: the owner has the alert, and nothing is offered back by text.
     if (!settings.channels.includes(snapshot.channel)) {
@@ -425,6 +427,7 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
         outcome: 'alerted', reference: snapshot.reference, channel: snapshot.channel, product: snapshot.productSlug ?? null, category, phi,
         severity, delivery, reply: proposal.reply, ...(proposal.template ? { template: proposal.template } : {}), screen: screen.kinds, rules: reasons,
         ...(actsForResolution ? { resolution: proposal.reply === 'answer_approved' || proposal.reply === 'already_proposed' ? 'queued' : 'exception' } : {}),
+        ...(category !== ruleCategory ? { ruleCategory } : {}),
         ...(unread ? { unread: true } : {}), ...inferred,
         ...(asked ? { draft: asked.state, ...(asked.reason ? { draftReason: asked.reason } : {}) } : {}),
       },
