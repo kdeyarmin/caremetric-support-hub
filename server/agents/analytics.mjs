@@ -17,6 +17,7 @@ const sum = values => values.length > 0 && values.every(v => v !== null) ? value
 const productKeys = ['caremetric-intel', 'carebase'];
 const fields = ['countyReports', 'trialStarts', 'verifiedTrialStarts', 'activated', 'verifiedPaid', 'delivered', 'replies', 'bounces', 'complaints'];
 const verifiedFields = new Set(['verifiedTrialStarts', 'verifiedPaid']);
+const inboundFields = ['outside_report_requests', 'outside_billing_trial_accounts', 'internal_billing_trial_accounts', 'test_billing_trial_accounts', 'trial_accounts_without_usable_contact'];
 export function analyticsWindow(period, now = new Date()) {
   if (!periods.includes(period)) throw new RangeError('Invalid analytics period.');
   const today = easternDate(now);
@@ -45,10 +46,12 @@ function factsOf(raw, range) {
     const row = Array.isArray(raw?.products) ? raw.products.find(p => p.product === key) : null;
     return [key, Object.fromEntries(fields.map(field => [field, verifiedFields.has(field) && !covered ? null : count(row?.[field])]))];
   }));
-  return { ...range, products, aiSpendCents: known(raw?.aiSpendCents), marketingSpendCents: known(raw?.marketingSpendCents) };
+  const intelInbound = Object.fromEntries(inboundFields.map(field => [field, count(raw?.intelInbound?.[field])]));
+  return { ...range, products, intelInbound, aiSpendCents: known(raw?.aiSpendCents), marketingSpendCents: known(raw?.marketingSpendCents) };
 }
 function aggregate(rows) {
   return { products: Object.fromEntries(productKeys.map(key => [key, Object.fromEntries(fields.map(field => [field, sum(rows.map(row => row.products[key][field]))]))])),
+    intelInbound: Object.fromEntries(inboundFields.map(field => [field, sum(rows.map(row => row.intelInbound[field]))])),
     aiSpendCents: sum(rows.map(row => row.aiSpendCents)), marketingSpendCents: sum(rows.map(row => row.marketingSpendCents)) };
 }
 export function billingSummary(snapshot) {

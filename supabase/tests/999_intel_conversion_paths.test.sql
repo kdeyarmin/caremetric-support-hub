@@ -32,5 +32,11 @@ select is((select count(*)::integer from private.intel_organic_release_catalog c
 select is((select count(*)::integer from private.intel_organic_release_catalog c cross join jsonb_each_text(c.messages) msg
   where c.sequence between 3 and 8 and msg.key in ('facebook','linkedin') and msg.value like '%utm_source='||msg.key||'&utm_medium=social&%'),12,
   'Clickable organic destinations identify their platform and medium');
+select ok(not has_function_privilege('authenticated','private.intel_inbound_acquisition(timestamptz,timestamptz)','EXECUTE'),
+  'Acquisition classification is available only through the existing authorized aggregate reader');
+select is((private.intel_inbound_acquisition(now()-interval '1 hour',now())->>'outside_report_requests')::integer,0,
+  'Synthetic county reports from a reserved domain are excluded from outside requests');
+select is(private.agent_scorecard_facts_json(now()-interval '1 hour',now())->'intelInbound',
+  private.intel_inbound_acquisition(now()-interval '1 hour',now()),'The dashboard and the standalone audit use the same classification');
 select * from finish();
 rollback;

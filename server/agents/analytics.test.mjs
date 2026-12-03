@@ -9,6 +9,17 @@ const fields = ['countyReports', 'trialStarts', 'verifiedTrialStarts', 'activate
 const emptyBilling = { mode: 'live', accounts: [], total: 0, truncated: false, coupons: [] };
 const clock = () => new Date('2026-11-29T12:00:00Z');
 const facts = value => ({ lifecycleStartedAt: '2026-01-01T00:00:00Z', products: keys.map(product => ({ product, ...Object.fromEntries(fields.map(field => [field, value])) })), aiSpendCents: 125, marketingSpendCents: 50 });
+it('distinguishes outside trials, tests and missing contacts even when billing records three starts', async () => {
+  const evidence = { outside_report_requests: 1, outside_billing_trial_accounts: 0, internal_billing_trial_accounts: 0, test_billing_trial_accounts: 1, trial_accounts_without_usable_contact: 2 };
+  const store = { scorecardFacts: async () => ({ ...facts(3), intelInbound: evidence }), accountsSnapshot: async () => emptyBilling };
+  const result = await analyticsDashboard({ store, now: clock })('7');
+  expect(result.current.products['caremetric-intel'].verifiedTrialStarts).toBe(3);
+  expect(result.current.intelInbound).toEqual(evidence);
+  expect(result.trend[0].intelInbound).toEqual(evidence);
+  const missing = await analyticsDashboard({ store: { ...store, scorecardFacts: async () => facts(0) }, now: clock })('7');
+  expect(missing.current.intelInbound.outside_billing_trial_accounts).toBeNull();
+});
+
 describe('current Intel trial cohort', () => {
   const trial = (over = {}) => ({ tenant: 'fixture-a', product: 'caremetric-intel', status: 'trialing',
     trialStart: '2026-11-23T12:00:00Z', trialEnd: '2026-12-23T12:00:00Z',
