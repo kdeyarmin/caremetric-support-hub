@@ -121,6 +121,7 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.intel-paid-start-amendment.v1','20261202050000_intel_paid_elapsed_start_review.sql'],
   ['platform.agents.growth-recipient-role.v1','20261203150938_growth_recipient_role_contract.sql'],
   ['platform.agents.growth-outreach-continuity.v1','20261203151002_growth_outreach_continuity_contract.sql'],
+  ['platform.agents.growth-contact-retry.v1','20261203060100_growth_contact_retry_contract.sql'],
 ].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8').then(sql=>
   feature==='platform.agents.intel-industry-sync.v1'?sql.slice(sql.indexOf('-- Only advertise the additive contract'))
   :feature==='platform.agents.intel-paid-video-ledger.v1'?sql.slice(sql.indexOf('-- Advertise only the ledger capability'))

@@ -141,9 +141,9 @@ describe('the contact finder', () => {
   });
 
   it('treats a robots.txt it cannot read as forbidding the site, and a missing one as allowing it (RFC 9309)', async () => {
-    for (const robots of [page('Service unavailable', { status: 503 }), () => { throw new TypeError('fetch failed'); }]) {
+    for (const robots of [page('Slow down', { status: 429 }), page('Service unavailable', { status: 503 }), () => { throw new TypeError('fetch failed'); }]) {
       const { fetchImpl, calls } = site({ 'https://example.org/robots.txt': robots, 'https://example.org/contact': page('info@example.org') });
-      expect(await growthContactFinder({ fetchImpl, lookup: publicLookup }).find('example.org')).toEqual({ email: null, reason: 'robots' });
+      expect(await growthContactFinder({ fetchImpl, lookup: publicLookup }).find('example.org')).toEqual({ email: null, reason: 'unreachable' });
       expect(calls.map(call => call.url)).toEqual(['https://example.org/robots.txt']);
     }
     // Rules are rules whatever the content type they are served with.
@@ -151,6 +151,20 @@ describe('the contact finder', () => {
     expect(await growthContactFinder({ fetchImpl: binary, lookup: publicLookup }).find('example.org')).toEqual({ email: null, reason: 'robots' });
     const { fetchImpl: missing } = site({ 'https://example.org/robots.txt': page('Gone', { status: 410 }), 'https://example.org/contact': page('info@example.org') });
     expect(await growthContactFinder({ fetchImpl: missing, lookup: publicLookup }).find('example.org')).toEqual({ email: 'info@example.org', sourceUrl: 'https://example.org/contact' });
+  });
+
+  it('keeps transient page and DNS failures distinct from a completed search with no address', async () => {
+    for (const failure of [page('Busy', { status: 503 }), page('Slow down', { status: 429 }), () => { throw new Error('timeout'); }]) {
+      const { fetchImpl } = site({ 'https://example.org/contact': failure });
+      expect(await growthContactFinder({ fetchImpl, lookup: publicLookup }).find('example.org')).toEqual({ email: null, reason: 'unreachable' });
+    }
+    const lookup = vi.fn(async () => { throw Object.assign(new Error('Temporary DNS failure'), { code: 'EAI_AGAIN' }); });
+    expect(await growthContactFinder({ lookup }).find('example.org')).toEqual({ email: null, reason: 'unreachable' });
+  });
+
+  it('keeps a usable address even when an earlier page was temporarily unavailable', async () => {
+    const { fetchImpl } = site({ 'https://example.org/': page('Busy', { status: 503 }), 'https://example.org/contact': page('info@example.org') });
+    expect(await growthContactFinder({ fetchImpl, lookup: publicLookup }).find('example.org')).toEqual({ email: 'info@example.org', sourceUrl: 'https://example.org/contact' });
   });
 
   it('honours robots.txt: a site that forbids every page is not read', async () => {

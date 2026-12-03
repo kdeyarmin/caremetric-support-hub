@@ -1,3 +1,4 @@
+import { growthContactRetryFeature } from './contacts.mjs';
 import { hasGrowthPriority } from './priority.mjs';
 import { live } from '../live.mjs';
 import { contentBrief } from './content.mjs';
@@ -108,6 +109,8 @@ async function oneAnswer(call,signal) {
 export function growthHandlers({growth,model,notifier,features=null,marketed=null,clock=()=>Date.now()}) {
   if(!growth)return {};
   const autonomy=declared(features);
+  const contactRetry=(features instanceof Set?features.has(growthContactRetryFeature):Array.isArray(features)&&features.includes(growthContactRetryFeature))
+    &&typeof growth.store.recordContactSearch==='function';
   const recipientRoles=(features instanceof Set?features.has(growthRecipientRoleFeature):Array.isArray(features)&&features.includes(growthRecipientRoleFeature))
     &&typeof growth.store.recipientRole==='function';
   const outreachContinuity=(features instanceof Set?features.has(growthOutreachContinuityFeature):Array.isArray(features)&&features.includes(growthOutreachContinuityFeature))
@@ -152,15 +155,17 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     for(const group of batches(targets,contactSearchConcurrency)) {
       signal?.throwIfAborted(); if(spent())break;
       const answers=await Promise.all(group.map(async target=>{
-        try {return await growth.contacts.find(target.domain,{signal});} catch(error) {if(signal?.aborted)throw error;return {email:null};}
+        try {return await growth.contacts.find(target.domain,{signal});} catch(error) {if(signal?.aborted)throw error;return {email:null,reason:'unreachable'};}
       }));
       signal?.throwIfAborted();
       for(const [index,target] of group.entries()) {
         const found=answers[index]??{email:null}; counts.searched++;
         let recorded=null;
-        try {recorded=await growth.store.recordContact(target.id,found.email??null,found.email?found.sourceUrl:null);}
-        catch(error) {if(error?.code!=='22023')throw error; recorded=await growth.store.recordContact(target.id,null,null);}
-        if(recorded?.found)counts.found++; else counts.none++;
+        try {recorded=contactRetry
+          ?await growth.store.recordContactSearch(target.id,found.email??null,found.email?found.sourceUrl:null,found.reason==='unreachable'&&!found.email?'unreachable':'complete')
+          :await growth.store.recordContact(target.id,found.email??null,found.email?found.sourceUrl:null);}
+        catch(error) {if(error?.code!=='22023')throw error; recorded=contactRetry?await growth.store.recordContactSearch(target.id,null,null,'complete'):await growth.store.recordContact(target.id,null,null);}
+        if(recorded?.found)counts.found++; else if(recorded?.retrying)counts.retrying=(counts.retrying??0)+1; else counts.none++;
         const site=found.site;
         if(!site?.claim||!/^https:\/\//.test(site.url??''))continue;
         for(const product of productsByDomain?.get(target.domain)??[]) {

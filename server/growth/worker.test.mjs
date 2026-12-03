@@ -3,6 +3,7 @@ import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fix
 afterEach(resetAppCatalogFacts);
 import {assessLimit,assessRetryMs,colleagueLimit,colleagueUnsubscribeKey,contactSearchConcurrency,contactSearchLimit,growthColleaguesFeature,growthDay,growthEmail,growthExecutors,growthHandlers,sweepContactLimit,workBudgetMs} from './worker.mjs';
 import {discoveryQueriesPerDay} from './playbook.mjs';
+import {growthContactRetryFeature} from './contacts.mjs';
 import {growthLearningFeature} from './learning.mjs';
 const base={id:'opp',product:'carebase',stage:'qualified',owner_agent:'marketing_manager',internal:false,next_at:'2026-01-01T00:00:00Z',touches:0,work:[],events:[],eligibility:'review'};
 it('Observe inspects but creates no work or proposals',async()=>{
@@ -853,4 +854,23 @@ it('only reads current-contact confirmed history for gated Intel follow-ups and 
   expect(input.touchPlan).not.toMatch(/was sent with the first|first email offered|repeat touch 1/);
   expect(request.user).not.toMatch(/PRIVATE-CANARY|private-token/);
  }
+});
+
+it('keeps unreadable contact searches retryable instead of recording a 90-day absence',async()=>{
+ const targets=[{id:'down',domain:'down.example'},{id:'empty',domain:'empty.example'},{id:'throws',domain:'throws.example'}];
+ const store={snapshot:vi.fn(async()=>({total:0,items:[]})),autoQualify:vi.fn(),contactCandidates:vi.fn(async()=>targets),
+  recordContact:vi.fn(),recordContactSearch:vi.fn(async(_id,_email,_url,outcome)=>outcome==='unreachable'?{found:false,retrying:true}:{found:false})};
+ const contacts={configured:true,find:vi.fn(async domain=>{
+  if(domain==='throws.example')throw new Error('timeout');
+  return {email:null,reason:domain==='down.example'?'unreachable':'none'};
+ })};
+ const result=await growthHandlers({growth:{store,contacts},features:new Set([...autonomy,growthContactRetryFeature])})['growth.pipeline']({id:'t',agent:{autonomy:'act'},kind:'growth.pipeline'});
+ expect(result.result.contacts).toEqual({searched:3,found:0,none:1,described:0,retrying:2});
+ expect(store.recordContactSearch.mock.calls).toEqual([['down',null,null,'unreachable'],['empty',null,null,'complete'],['throws',null,null,'unreachable']]);
+ expect(store.recordContact).not.toHaveBeenCalled();
+ expect(JSON.stringify(result)).not.toContain('example');
+ // A server with an older database uses only its existing operation until the contract is present.
+ store.recordContactSearch.mockClear();
+ await growthHandlers({growth:{store,contacts},features:autonomy})['growth.pipeline']({id:'t',agent:{autonomy:'act'},kind:'growth.pipeline'});
+ expect(store.recordContactSearch).not.toHaveBeenCalled();expect(store.recordContact).toHaveBeenCalledTimes(3);
 });

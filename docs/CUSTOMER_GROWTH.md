@@ -90,8 +90,11 @@ the owner, model-written or not.
   It keeps one **role address** on that exact domain (`info@`, `contact@`, `office@`, `hello@`, `inquiries@`, `admissions@`,
   `sales@` and a few more); the database admits nothing else as a found contact (`growth_contacts.source_kind = 'role_address'`)
   and refuses one on another domain, one found off the business's site, or one that unsubscribed. A personal address is never
-  kept, and no phone number is ever read or texted. A business with none is not read again for 90 days. Only the address and
-  the page it was on are stored.
+  kept, and no phone number is ever read or texted. A completed search with no usable address waits 90 days. A temporary
+  website, DNS or rate-limit failure waits one day before retrying, behind businesses not yet searched; it is counted as retrying,
+  not as a business with no address. Robots rules are still honoured, including when robots.txt is temporarily unreadable.
+  This starts with the contact-retry migration: historical searches keep their existing dates because their failure reasons were
+  not recorded. Only the address, its source page and search/retry timestamps are stored.
 - **Qualification.** Researched prospects whose fresh, cited assessment meets the active rules (`private.growth_qualification_rules`,
   `qualify.1`: fit 75 or more, assessed and evidenced within 30 days, a permitted verified contact that has not unsubscribed,
   not a customer or internal, no "not now" or "not interested") move to qualified before each pipeline sweep. The rule version
