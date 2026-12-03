@@ -91,6 +91,12 @@ try {
   assert.equal(await readRole(found.contactId,1), 'unknown', 'stale opportunity');
   assert.equal(await readRole(found.contactId,0,1), 'unknown', 'stale contact');
   try {
+    // Imported provenance does not establish a personal mailbox. Even a permitted imported shared address must be general.
+    await admin.query("update private.growth_contacts set source_kind='imported',email=$2 where id=$1", [found.contactId,`office@${domain}`]);
+    assert.equal(await readRole(), 'unknown', 'shared imported mailbox cannot establish executive context');
+    await admin.query("update private.growth_contacts set email=$2 where id=$1", [found.contactId,contact.email]);
+    assert.equal(await readRole(), 'executive', 'a permitted imported personal mailbox retains its stored category');
+    await admin.query("update private.growth_contacts set source_kind='enriched' where id=$1", [found.contactId]);
     await admin.query('update private.growth_contacts set role=$2 where id=$1', [found.contactId,'Administrator https://example.test/private-token']);
     assert.equal(await readRole(), 'unknown', 'unrecognized or injected raw title never leaves the database');
     await admin.query("update private.growth_contacts set role='Admissions Director' where id=$1", [found.contactId]);
@@ -98,7 +104,7 @@ try {
     await admin.query("update private.growth_contacts set eligibility='review' where id=$1", [found.contactId]);
     assert.equal(await readRole(), 'unknown', 'unpermitted recipient');
   } finally {
-    await admin.query("update private.growth_contacts set role='Administrator',eligibility='permitted' where id=$1", [found.contactId]);
+    await admin.query("update private.growth_contacts set role='Administrator',eligibility='permitted',source_kind='enriched',email=$2 where id=$1", [found.contactId,contact.email]);
   }
   await assert.rejects(pool.query('select role from private.growth_contacts limit 1'), refused('42501'));
 

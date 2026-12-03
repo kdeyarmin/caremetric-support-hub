@@ -11,6 +11,7 @@ begin
   if to_regprocedure(fn) is null or not has_function_privilege('hub_app_server',fn,'execute')
     or exists(select 1 from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,fn,'execute'))
     or position('private.require_hub_app_server()' in pg_get_functiondef(fn::regprocedure)) = 0
+    or position('not private.growth_generic_address(c.email)' in lower(pg_get_functiondef(fn::regprocedure))) = 0
     or has_table_privilege('hub_app_server','private.growth_contacts','SELECT')
     or has_any_column_privilege('hub_app_server','private.growth_contacts','SELECT') then
     raise exception 'Recipient category must remain restricted to the Hub application server' using errcode = '55000';

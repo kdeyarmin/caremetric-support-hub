@@ -14,7 +14,8 @@ begin
     where o.id = p_opportunity and c.id = p_contact
       and o.version = p_version and c.version = p_contact_version
       and o.product = 'caremetric-intel' and not g.internal
-      and c.eligibility = 'permitted' and c.verified_at is not null and c.source_kind <> 'role_address';
+      and c.eligibility = 'permitted' and c.verified_at is not null and c.source_kind <> 'role_address'
+      and not private.growth_generic_address(c.email);
   return case
     when v_role in ('owner','administrator','executive director','chief executive officer','ceo','president','chief operating officer','coo','facility administrator') then 'executive'
     when v_role in ('director of business development','business development director','director of marketing','marketing director','director of sales and marketing','sales and marketing director','director of sales & marketing','marketing manager') then 'marketing_lead'
