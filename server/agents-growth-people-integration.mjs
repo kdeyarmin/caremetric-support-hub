@@ -81,6 +81,27 @@ try {
   await assert.rejects(pool.query("select hub.growth_people_decide(array[$1]::uuid[],'permit')", [found.contactId]), error => ['28000', '42501'].includes(error?.code));
   assert.equal((await row("select private.growth_message_class('marketing_manager','marketing','enriched') as c")).c, 'growth.cold_email', 'A found person is cold email');
 
+  // The real restricted application login sees only a closed category for this exact current permitted recipient.
+  const readRole = async (id=found.contactId, versionOffset=0, contactOffset=0) => {
+    const v = await row('select o.version,c.version as cv from private.growth_opportunities o join private.growth_contacts c on c.id=o.contact_id where o.id=$1', [opp]);
+    return store.recipientRole(opp,id,v.version+versionOffset,v.cv+contactOffset);
+  };
+  assert.equal(await readRole(), 'executive');
+  assert.equal(await readRole(randomUUID()), 'unknown', 'another recipient cannot supply the role');
+  assert.equal(await readRole(found.contactId,1), 'unknown', 'stale opportunity');
+  assert.equal(await readRole(found.contactId,0,1), 'unknown', 'stale contact');
+  try {
+    await admin.query('update private.growth_contacts set role=$2 where id=$1', [found.contactId,'Administrator https://example.test/private-token']);
+    assert.equal(await readRole(), 'unknown', 'unrecognized or injected raw title never leaves the database');
+    await admin.query("update private.growth_contacts set role='Admissions Director' where id=$1", [found.contactId]);
+    assert.equal(await readRole(), 'admissions');
+    await admin.query("update private.growth_contacts set eligibility='review' where id=$1", [found.contactId]);
+    assert.equal(await readRole(), 'unknown', 'unpermitted recipient');
+  } finally {
+    await admin.query("update private.growth_contacts set role='Administrator',eligibility='permitted' where id=$1", [found.contactId]);
+  }
+  await assert.rejects(pool.query('select role from private.growth_contacts limit 1'), refused('42501'));
+
   // ---- 6. An imported list ------------------------------------------------------------------------------------------------------
   const listDomain = domainOf('imported-agency');
   const imported = await ownerCall('hub.growth_import', [JSON.stringify([
