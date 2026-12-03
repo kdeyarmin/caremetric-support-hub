@@ -485,3 +485,17 @@ The guarded database operation compares the original action, asset version and f
 handed over. It supersedes the old proposal as a system decision, with no human decider, and returns a passing asset to the normal
 ready queue. The normal proposal and execution checks still govern its hand-over. Already blocked, approved, live, expired or
 decided assets and owner-uploaded artwork are excluded. Rechecking itself never publishes, launches an ad or changes a budget.
+
+The follow-up `platform.agents.creative-legacy-recheck.v2` reconstructs the layout's full drawn-text report, including supporting
+descriptions and defaults, and requires the reconstructed PNG's SHA-256 to equal the stored original before using that report.
+The model still sees only the original bytes; the reconstructed file is discarded. A changed layout or unavailable brand file leaves
+the item untouched for investigation while the sweep checks its next candidate; a shared model or budget failure stops further review
+calls for that sweep. This corrects the first legacy recheck's incomplete text context, which mistook legitimate
+30-day trial descriptions for unexpected figures. A system-blocked legacy item may receive one fresh review only when its original
+action, audit, unchanged asset version and file all match, its score meets the current minimum, and figure mismatches are its only
+visual defects. The corrected review carries `legacy-drawn.1` and the image hash; a separate `creative.legacy_context_rechecked`
+audit preserves the first result. Weak scores, other hard defects, owner decisions and unrelated blocked images stay excluded.
+Asset-specific failures get a separate `creative.legacy_deferred` audit keyed to the unchanged asset version, action and file hash.
+The reader waits 30 minutes before retrying that snapshot, prioritizes snapshots never deferred, then retries the oldest deferrals
+first. Changes invalidate the backoff immediately. This keeps repeated failures from hiding later assets behind the five-item limit;
+the source artwork, proposal and review history remain untouched.

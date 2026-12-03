@@ -6,6 +6,7 @@ import { creativeExecutors } from './executor.mjs';
 import { creativeConfig, creativeFeature, creativeTeam } from './index.mjs';
 import { creativeHandlers } from './tasks.mjs';
 import { legacyCreativeReviewFeature } from './legacy-review.mjs';
+import { renderStatic } from './render.mjs';
 import { kit, syntheticPng } from './fixtures.mjs';
 
 const kinds = ['creative.plan', 'creative.refresh', 'creative.render', 'creative.report', 'creative.request'];
@@ -33,6 +34,7 @@ function harness({ autonomy = 'propose', model = null, marketed = null, claimed 
     creativeRenderJobs: vi.fn(async () => []), creativeRenderJob: vi.fn(async () => true),
     creativeRenderFinish: vi.fn(async () => ({ changed: true })),
     creativeReady: vi.fn(async () => []), creativeAssetProposed: vi.fn(async () => true), creativeBrandFile: vi.fn(async () => syntheticPng()),
+    creativeLegacyReviewDefer: vi.fn(async () => ({ changed: true })),
     creativeLiveAssets: vi.fn(async () => []), creativeOpenTargets: vi.fn(async () => []), creativePerformanceSave: vi.fn(async () => 0), creativeLearningsSave: vi.fn(async () => 0),
     creativeLeads: vi.fn(async () => []), creativeBriefFacts: vi.fn(async () => ({ waiting: 0, learnings: [] })),
     proposeAction: vi.fn(async () => ({ id: `a${++next}`, status: 'proposed', created: true })), enqueue: vi.fn(async () => `task-${++next}`),
@@ -94,7 +96,8 @@ describe('registration', () => {
 describe('the work', () => {
   it('rechecks legacy proposals on the normal render schedule with version and file guards, then uses the normal ready queue', async () => {
     const h = harness({ autonomy: 'act' });
-    const png = syntheticPng(1080, 1080);
+    const { png } = await renderStatic({ product: 'caremetric-intel', layout: 'headline', width: 1080, height: 1080,
+      content: copyOf('proof', 'headline'), kit: fullKit });
     const asset = { id: assetId, actionId: 'old-action', updatedAt: '2026-11-30T13:19:10Z', product: 'caremetric-intel',
       ...copyOf('proof', 'headline'), kind: 'static', provider: 'internal', status: 'proposed', platform: 'meta', placement: 'meta.feed_square', width: 1080, height: 1080,
       fileBase64: png.toString('base64'), fileSha256: createHash('sha256').update(png).digest('hex'), brandKit: fullKit,
@@ -111,7 +114,9 @@ describe('the work', () => {
     expect(done.result).toMatchObject({ rechecked: 1, proposed: 1 });
     expect(h.store.creativeLegacyReviews).toHaveBeenCalledWith(5, ['carebase', 'caremetric-intel']);
     expect(h.store.creativeLegacyReviewFinish).toHaveBeenCalledWith(assetId, 'old-action', asset.updatedAt, asset.fileSha256,
-      expect.objectContaining({ verdict: 'pass', version: 'creative-compliance.5', review: expect.objectContaining({ score: 3 }) }));
+      expect.objectContaining({ verdict: 'pass', version: 'creative-compliance.5',
+        review: expect.objectContaining({ score: 3, contextVersion: 'legacy-drawn.1', fileSha256: asset.fileSha256 }) }));
+    expect(JSON.parse(model.run.mock.calls[0][1].user).drawn).toContainEqual({ element: 'body', text: 'Free trial' });
     expect(h.store.proposeAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'creative.asset', targetId: assetId }));
     expect(h.store.creativeHandoff).not.toHaveBeenCalled();
     expect(h.store.creativeMarkLive).not.toHaveBeenCalled();
@@ -123,10 +128,45 @@ describe('the work', () => {
     expect((await run(h.task('creative.render'), { now })).result).not.toHaveProperty('rechecked');
     expect(h.store.proposeAction).not.toHaveBeenCalled();
 
-    model.run.mockResolvedValue({ outcome: 'budget_exhausted' });
-    h.store.creativeLegacyReviewFinish.mockClear();
-    expect((await run(h.task('creative.render'), { now })).result.legacyDeferred).toBe(1);
-    expect(h.store.creativeLegacyReviewFinish).not.toHaveBeenCalled();
+    h.store.creativeLegacyReviews.mockResolvedValue([asset, { ...asset, id: 'later-asset' }]);
+    for (const outcome of ['budget_exhausted', 'unavailable']) {
+      model.run.mockClear().mockResolvedValue({ outcome });
+      h.store.creativeLegacyReviewFinish.mockClear();
+      expect((await run(h.task('creative.render'), { now })).result.legacyDeferred).toBe(1);
+      expect(model.run).toHaveBeenCalledOnce();
+      expect(h.store.creativeLegacyReviewFinish).not.toHaveBeenCalled();
+      expect(h.store.creativeLegacyReviewDefer).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    ['changed layout', { description: 'See your territory clearly' }, 'layout_context_changed'],
+    ['unavailable layout', { product: 'unknown' }, 'layout_context_unavailable'],
+    ['changed file', { fileSha256: '0'.repeat(64) }, 'file_changed'],
+    ['unavailable file', { fileBase64: null }, 'file_unavailable'],
+    ['ineligible asset', { status: 'live' }, 'not_legacy_review'],
+  ])('continues after one %s and reviews the next original image', async (_, firstOverrides, reason) => {
+    const h = harness({ autonomy: 'act' });
+    const { png } = await renderStatic({ product: 'caremetric-intel', layout: 'headline', width: 1080, height: 1080,
+      content: copyOf('proof', 'headline'), kit: fullKit });
+    const asset = { id: assetId, actionId: 'valid-action', updatedAt: '2026-11-30T13:19:10Z', product: 'caremetric-intel',
+      ...copyOf('proof', 'headline'), kind: 'static', provider: 'internal', status: 'proposed', platform: 'meta', placement: 'meta.feed_square', width: 1080, height: 1080,
+      fileBase64: png.toString('base64'), fileSha256: createHash('sha256').update(png).digest('hex'), brandKit: fullKit,
+      compliance: { version: 'creative-compliance.4', verdict: 'warn', reasons: [{ rule: 'text_heavy', level: 'warn', message: 'Text covers 21%.' }] } };
+    h.store.creativeLegacyReviews = vi.fn(async () => [{ ...asset, id: 'deferred-asset', actionId: 'deferred-action', ...firstOverrides }, asset]);
+    h.store.creativeLegacyReviewFinish = vi.fn(async () => ({ changed: true, status: 'ready' }));
+    const model = { configured: true, run: vi.fn(async () => ({ outcome: 'completed', output: { textSeen: '', defects: [], score: 3, reader: 'Useful.', fix: 'None.' } })) };
+    const run = creativeHandlers({ store: h.store, model, notifier: h.notifier, features: new Set([legacyCreativeReviewFeature]),
+      settings: { visionReview: true }, log: () => {} })['creative.render'];
+    const done = await run(h.task('creative.render'), { now });
+    expect(done.result).toMatchObject({ legacyDeferred: 1, rechecked: 1 });
+    expect(model.run).toHaveBeenCalledOnce();
+    expect(h.store.creativeLegacyReviewDefer).toHaveBeenCalledOnce();
+    expect(h.store.creativeLegacyReviewDefer).toHaveBeenCalledWith('deferred-asset', 'deferred-action', asset.updatedAt,
+      firstOverrides.fileSha256 ?? asset.fileSha256, reason);
+    expect(h.store.creativeLegacyReviewFinish).toHaveBeenCalledOnce();
+    expect(h.store.creativeLegacyReviewFinish).toHaveBeenCalledWith(assetId, 'valid-action', asset.updatedAt, asset.fileSha256,
+      expect.objectContaining({ verdict: 'pass', review: expect.objectContaining({ contextVersion: 'legacy-drawn.1', fileSha256: asset.fileSha256 }) }));
   });
 
   it('leaves the legacy queue alone before migration, while reviews are off or while the agent only proposes', async () => {

@@ -47,6 +47,7 @@ export const creativeProducts = Object.freeze(['carebase', 'caremetric-intel']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const day = 86_400_000;
 const modelAttempts = 3;
+const legacyAssetDeferrals = new Set(['not_legacy_review', 'file_unavailable', 'file_changed', 'layout_context_changed', 'layout_context_unavailable', 'image_too_large']);
 const platformNames = { meta: 'Meta', linkedin: 'LinkedIn', google: 'Google display', youtube: 'YouTube' };
 export const creativeGoals = {
   tip: 'Earn attention with a practical tip and send people to the product page', capability: 'Show one capability and drive free-trial starts',
@@ -402,18 +403,28 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     // still decides whether a passing asset may be handed over. Neither this step nor its SQL operation publishes anything.
     const legacy = features instanceof Set ? features.has(legacyCreativeReviewFeature) : Array.isArray(features) && features.includes(legacyCreativeReviewFeature);
     if (legacy && task.agent?.autonomy === 'act' && cap > 0 && visionNow() && model?.configured
-      && typeof store.creativeLegacyReviews === 'function' && typeof store.creativeLegacyReviewFinish === 'function') {
+      && typeof store.creativeLegacyReviews === 'function' && typeof store.creativeLegacyReviewFinish === 'function'
+      && typeof store.creativeLegacyReviewDefer === 'function') {
       for (const asset of await store.creativeLegacyReviews(5, offered)) {
         signal?.throwIfAborted();
         if (Date.now() - started >= renderBudgetMs) break;
         const findings = copyFindings({ product: asset.product, platform: asset.platform,
           copy: { ...contentOf(asset), layout: asset.layout }, offerCode: asset.offerCode, kit: asset.brandKit ?? {}, facts: await factsOf(asset) });
-        const result = await reviewLegacyCreative({ asset, findings, minScore: visionMinScore(), run: async request => {
+        const result = await reviewLegacyCreative({ asset, findings, files: await brandFiles(asset, asset.brandKit ?? {}), minScore: visionMinScore(), run: async request => {
           try { return await model.run(task, request, { signal }); }
           catch (error) { if (signal?.aborted) throw aborted(); return { outcome: 'unavailable', code: error?.code }; }
         } });
         signal?.throwIfAborted();
-        if (result.deferred) { counts.legacyDeferred = (counts.legacyDeferred ?? 0) + 1; break; }
+        if (result.deferred) {
+          counts.legacyDeferred = (counts.legacyDeferred ?? 0) + 1;
+          // Preserve the asset and record a snapshot-specific backoff, so five persistent failures cannot hide later candidates.
+          // Shared reviewer/budget failures stop further model calls; a local file/layout failure only defers this asset.
+          if (legacyAssetDeferrals.has(result.deferred)) {
+            await store.creativeLegacyReviewDefer(asset.id, asset.actionId, asset.updatedAt, asset.fileSha256, result.deferred);
+            continue;
+          }
+          break;
+        }
         const saved = await store.creativeLegacyReviewFinish(asset.id, asset.actionId, asset.updatedAt, asset.fileSha256, result.compliance);
         if (saved?.changed) {
           counts.rechecked = (counts.rechecked ?? 0) + 1;
