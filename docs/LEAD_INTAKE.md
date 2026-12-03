@@ -172,6 +172,13 @@ The Hub's Platform Engineer checks each product's main lead endpoint every few h
   privilege for any browser, service or server role. The Hub server records a lead only through
   `private.lead_intake(source, lead)`, which refuses every session user but `hub_app_server` and does its work in
   `private.lead_record` (executable by no role, so the database tests can exercise it directly).
+- **Our own submissions are tests (2026-12-03).** A lead from the owner's address (Settings → AI team → Your email for alerts
+  and the daily summary) or any CareMetric domain is stored as a test (`private.leads_mark_internal`, before insert,
+  using `private.growth_internal_address`). It is left out of the scorecard, the daily launch email, the trial alert,
+  the ad conversions reported to Google, Meta and LinkedIn, and the growth pipeline's follow-up (whose capture also
+  refuses such an address, reason `internal`). A demo or contact request from our address still opens its conversation,
+  so the inbox can be tried. Before this, the owner's own county report requests were followed up as prospects and
+  counted in the scorecard (funnel review of December 3, 2026).
 - **Conversations.** A `demo_request`, `consultation` or `contact` that is not a test opens a `web_form` conversation
   whose source is `carebase.web`, `intel.web` or `advisors.web` ("CareBase website", "Intel website", "Advisors
   website" in Communications), keyed by the externalId. Its subject is "Demo request: …", "Consultation request: …"
