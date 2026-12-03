@@ -403,6 +403,21 @@ describe('Intel trial terms', () => {
   });
 });
 
+describe('retired Intel Book balance (Intel #761)', () => {
+  it('refuses retired claims without blocking provider discovery, account handoffs or a factual support answer', () => {
+    for (const words of ['Multi-state includes Book balance.', 'Use book-balancing to assign the team.', 'Automatically split accounts across marketers.']) {
+      expect(textProblems(words, { product: 'caremetric-intel' })).toContain('retired_intel_feature');
+      expect(textProblems(words, { product: 'intel', answer: true })).toContain('retired_intel_feature');
+    }
+    for (const words of ['Find new providers in your service area.', 'Claim, release or hand off accounts.']) {
+      expect(textProblems(words, { product: 'intel' })).not.toContain('retired_intel_feature');
+    }
+    expect(textProblems('Book balance was removed. Authorized handoffs remain available.', { product: 'intel', answer: true })).not.toContain('retired_intel_feature');
+    expect(textProblems('Book balance was removed. Use Book balance now.', { product: 'intel', answer: true })).toContain('retired_intel_feature');
+    expect(textProblems('Book balance', { product: 'carebase' })).not.toContain('retired_intel_feature');
+  });
+});
+
 describe('retired Intel agency market report (issue #334)', () => {
   const retiredSentence = 'To see your own market first, request the free market report for your agency, or start the 30-day free trial.';
   const retiredLink = 'https://www.caremetricintel.com/market-review?utm_source=help_center&utm_medium=article&utm_campaign=content-intel';

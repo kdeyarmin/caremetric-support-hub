@@ -57,19 +57,18 @@ Never add the agency's name, its results, any number or years, or a superlative.
 
 **Prices and offers:** quote only from the fact sheet, and only when the play calls for it or the reader asks.
 
-| Plan | Monthly billing | Annual billing | Fits |
+| Plan | Monthly billing (introductory → renewal) | Annual billing (introductory → renewal) | Fits |
 | --- | --- | --- | --- |
-| Local | $99 per month | $82.50 per month ($990 per year) | One office, one line, up to 10 counties, 1 marketer included and $29 per month for each additional marketer, AI field help |
-| Team | $199 per month | $165.83 per month ($1,990 per year) | Two lines, 1 state, 3 locations, 1 marketer included and $39 per month for each additional marketer, campaigns, manager tools, the AI Assistant |
-| Multi-state | $499 per month | $415.83 per month ($4,990 per year) | Up to 3 states, 10 locations, 5 marketers included and $35 per month for each additional marketer, forecasting, book balance, white-label reports |
+| Local | $99 → $129 per month | $990 → $1,290 per year | One office, one line, up to 10 counties, 1 marketer included and $29 per month for each additional marketer, AI field help |
+| Team | $199 → $249 per month | $1,990 → $2,490 per year | Two lines, 1 state, 3 locations, 1 marketer included and $39 per month for each additional marketer, campaigns, manager tools, the AI Assistant |
+| Multi-state | $499 → $599 per month | $4,990 → $5,990 per year | Up to 3 states, 10 locations, 5 marketers included and $35 per month for each additional marketer, admissions forecasting, white-label reports |
 | Enterprise | Custom | Annual, from about $1,500 per month | Larger footprints and other care settings by agreement |
 
 Since 2026-11-28 (owner decision) only marketers take a seat: organization admins (up to two), intake staff and one manager
 per location are free.
 
 - 30-day free trial, one county, 3 marketer seats (organization admins, intake staff and a manager per location free). No credit card is needed to start it (owner decision 2026-11-23). A card added in Billing before it ends keeps the plan chosen at sign-up, which then bills automatically unless canceled; without a card the trial simply ends.
-- Founding member pricing (since 2026-11-28, in place of the Founders Sale for Intel): a subscription started while it is offered
-  keeps its plan price and the price of each additional marketer while it stays active. Never quote a discount for Intel.
+- Use only the fact sheet's current introductory plan rates: eligible new Local, Team and Multi-state organizations receive the displayed introductory rate for the first 12 paid months after the free trial, then the displayed regular renewal rate applies. Additional marketers and add-ons are separately priced and not discounted. Existing agreements retain their original terms; cancellation and restart do not reset the introductory period. One introductory period per organization. Never promise lifetime pricing or quote a percentage discount for Intel.
 - Free onboarding on every plan. Annual billing saves about 17%.
 
 ## 3. Who buys and why now
@@ -143,7 +142,7 @@ each theme and how prominently:
 
 | Rank | Theme | Who leads with it | What Intel has | How we market it |
 | --- | --- | --- | --- | --- |
-| 1 | Find the right referral sources with data | Trella, Definitive, Isoratec, Outfield, Salesforce | Provider directory, Target Builder, referral-source rankings by home health certifications, hospice care-plan oversight, new physicians, referral discovery, physician share, lead scores | **Lead.** Public Medicare data, every figure labeled with its release. Echoes the founder's own reason for building it. |
+| 1 | Find the right referral sources with data | Trella, Definitive, Isoratec, Outfield, Salesforce | Provider directory, Target Builder, referral-source rankings by home health certifications, hospice care-plan oversight, New providers with optional personal alerts, new physicians, referral discovery, physician share, lead scores | **Lead.** Public Medicare data, every figure labeled with its release. Echoes the founder's own reason for building it. |
 | 2 | Competitor and market-share intelligence | Trella, Definitive | Share rankings, a watchlist with alerts on star rating, owner and service-area changes, revocations, side-by-side trends, a plain-language comparison card, a county roll-up PDF | **Lead.** Ties directly to the 2026 need to take share. |
 | 3 | AI built into the work | Trella, Definitive, SPOTIO, WellSky, Salesforce | Pre-visit card on every plan; written visit debrief, notes summary and paid card reader on Growth and Pro; Ask the book; AI proposes, the person confirms | **Lead, by task.** Describe what it does after a visit. Text only. |
 | 4 | Time back for field reps, on a phone | Trella, WelcomeHome, SPOTIO, Outfield | Today page, suggested route, phone visit log with check-in, visit templates, card scan, receipt photo to expense, check-ins to mileage | **Lead.** Say "less paperwork" concretely; no hours-saved figure is approved. |
@@ -190,7 +189,7 @@ twice in a row.
 
 | Pillar | The promise | Features behind it | A line the team can use | Plan notes |
 | --- | --- | --- | --- | --- |
-| 1. Find every referral source in your market | Know which physicians, hospitals and facilities matter before the first visit | Directory, Target Builder, referral-source rankings, home health certifications, hospice care-plan oversight, new physicians, referral discovery, physician share | "See which physicians in your county certify the most Medicare home health patients, then save them to a list." | Every plan, within the plan's territory |
+| 1. Find every referral source in your market | Know which physicians, hospitals and facilities matter before the first visit | Directory, Target Builder, referral-source rankings, home health certifications, hospice care-plan oversight, New providers with optional personal alerts, new physicians, referral discovery, physician share | "See which physicians in your county certify the most Medicare home health patients, then save them to a list." | Every plan, within the plan's territory |
 | 2. Know your competition | See who is winning in each county and hear about changes first | Share rankings, watchlist alerts, compare and trends, county roll-up PDF, the plain-language comparison card | "Get an alert when a competitor's star rating, owner or service area changes." | Every plan; the scheduled leadership brief is for agency admins and managers |
 | 3. Run the whole marketing program in one place | Research, accounts, visits and results share one record | Marketing book, stages, contacts by role, Today, call plan, route, account history, book hand-off, results reports | "Give every account an owner, every visit a next step, and every referral a place in the report." | Every plan |
 | 4. Walk into every visit prepared | Better visits and less paperwork afterwards | Pre-visit card, phone visit log, visit templates, written visit debrief, card scan, receipt photo, mileage from check-ins | "After a visit, type what happened. The AI drafts the note and next step, and nothing saves until you check it." | Pre-visit card on every plan; visit debrief and AI card reading on Growth and Pro |

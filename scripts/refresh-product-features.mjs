@@ -294,6 +294,14 @@ export const products = {
         throw new Error(`Intel's pages changed shape (areas ${body.areas.length}, features ${total}, data ${body.data.length}, pillars ${body.pillars.length}, settings ${body.settings.length}, managers ${body.managers.length}, figures ${body.scale.length}${strays ? `, ${strays} pillars read as settings or managers` : ''}); update the extractor.`);
       }
       if (body.publishedCount && body.publishedCount !== total) throw new Error(`Intel's features page says ${body.publishedCount} features but ${total} were read.`);
+      // Reject same-count stale pages that still advertise the feature retired in Intel #761 or omit #766.
+      if (body.areas.some(area => area.features.some(feature => /\bbook[\s-]+balanc(?:e|ing)\b/i.test(feature.name)))) {
+        throw new Error('Intel catalog includes retired Book balance; verify the deployed feature page.');
+      }
+      const discovery = body.areas.flatMap(area => area.features.filter(feature => feature.name === 'New providers').map(feature => ({ area, feature })));
+      if (discovery.length !== 1 || discovery[0].area.key !== 'prospecting' || discovery[0].feature.access !== null) {
+        throw new Error('Intel New providers is missing, duplicated or has an unreviewed area/access label; verify the deployed feature page.');
+      }
       return `${body.areas.length} areas, ${total} features, ${body.data.length} data families and ${body.faq.length} answers`;
     },
   },

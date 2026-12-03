@@ -72,6 +72,29 @@ describe('reading Intel\'s published features', () => {
     expect(() => extractIntel(page.replace('41,195', '30,000'), featuresPage())).toThrow(/no longer supports/);
   });
 
+  it('rejects a stale same-count Intel catalog and changed discovery access', () => {
+    const { check } = products['caremetric-intel'];
+    const current = JSON.parse(readFileSync(new URL('../server/agents/content/intel-features.json', import.meta.url), 'utf8'));
+    const stale = structuredClone(current);
+    const prospecting = stale.areas.find(area => area.key === 'prospecting');
+    prospecting.features = prospecting.features.filter(feature => feature.name !== 'New providers');
+    stale.areas.find(area => area.name === 'Manager and team tools').features.push({ name: 'Book balance', does: 'Proposes account splits.', access: 'Multi-state' });
+    expect(stale.areas.reduce((sum, area) => sum + area.features.length, 0)).toBe(current.publishedCount);
+    expect(() => check(stale)).toThrow(/retired Book balance/);
+    const wrongAccess = structuredClone(current);
+    wrongAccess.areas.find(area => area.key === 'prospecting').features.find(feature => feature.name === 'New providers').access = 'Multi-state';
+    expect(() => check(wrongAccess)).toThrow(/unreviewed area\/access label/);
+    const missing = structuredClone(current);
+    missing.areas.find(area => area.key === 'prospecting').features = prospecting.features;
+    missing.publishedCount -= 1;
+    expect(() => check(missing)).toThrow(/New providers is missing/);
+    const duplicate = structuredClone(current);
+    const discovery = duplicate.areas.find(area => area.key === 'prospecting').features.find(feature => feature.name === 'New providers');
+    duplicate.areas.find(area => area.name === 'Manager and team tools').features.push(discovery);
+    duplicate.publishedCount += 1;
+    expect(() => check(duplicate)).toThrow(/duplicated/);
+  });
+
   it('fails loudly when a pillar is read as a care setting or a manager outcome', () => {
     const { check } = products['caremetric-intel'];
     const committed = JSON.parse(readFileSync(new URL('../server/agents/content/intel-features.json', import.meta.url), 'utf8'));

@@ -299,6 +299,12 @@ const aboutIntel = /\b(?:caremetric\s+)?intel\b/i;
 // county market reports must remain valid.
 const retiredIntelAgencyReport = /\bfree\s+agency(?:[-\s]+specific)?\s+market\s+(?:report|review)\b|\b(?:request|claim|order|sign\s+up\s+for)\s+(?:(?:a|the|your)\s+)?free\s+market\s+(?:report|review)\s+for\s+(?:your|an?|the)\s+agency\b|\b(?:https?:\/\/)?(?:www\.)?caremetricintel\.com\/market-review(?=[/?#\s)\]"']|$)/i;
 
+// Intel #761 retired the feature; keep truthful support answers about its removal possible.
+const retiredIntelBookBalance = /\bbook[\s-]+balanc(?:e|ing)\b|\b(?:automatically\s+split|propose(?:s|d)?\s+(?:a\s+)?split\s+of)\s+accounts\s+(?:across|among|between)\s+(?:the\s+)?marketers\b/i;
+const retiredIntelFeatureClaim = (text, answer) => retiredIntelBookBalance.test(answer
+  ? text.replace(/\bBook balance (?:was|has been) (?:removed|retired)\.(?=\s|$)/gi, '')
+  : text);
+
 // Intel's fixed introductory offer is checked against the verified catalog in facts.mjs.
 
 /**
@@ -356,6 +362,7 @@ export function textProblems(value, { product = null, numbers = null, percents =
   if (forbiddenTerms.test(text)) reasons.add('vocabulary');
   if ((product === 'intel' || (product !== 'carebase' && aboutIntel.test(text))) && cardRequiredToStart.test(text)) reasons.add('trial_terms');
   if ((product === 'intel' || product === 'caremetric-intel' || (product !== 'carebase' && aboutIntel.test(text))) && retiredIntelAgencyReport.test(text)) reasons.add('retired_report_offer');
+  if ((intelOnly || (product !== 'carebase' && aboutIntel.test(text))) && retiredIntelFeatureClaim(text, answer)) reasons.add('retired_intel_feature');
   if ((product === 'intel' || (product !== 'carebase' && aboutIntel.test(text))) && publicDataWords.test(text)) reasons.add('public_data');
   if ((product === 'intel' || (product !== 'carebase' && aboutIntel.test(text)))
     && intelOfferMismatch(text)) reasons.add('retired_offer');

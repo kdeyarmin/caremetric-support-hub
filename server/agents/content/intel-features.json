@@ -1,11 +1,11 @@
 {
-  "reviewed": "2026-11-29",
+  "reviewed": "2026-12-02",
   "product": "caremetric-intel",
   "sources": {
     "home": "https://www.caremetricintel.com/",
     "features": "https://www.caremetricintel.com/features"
   },
-  "contentSha256": "4b53fb2b2678f8bf",
+  "contentSha256": "88f945d3370a3f42",
   "edits": [
     "A trial's card and billing terms are left out of the answers: the fact sheet states them.",
     "EMR vendors named on the page are written generically: \"(or have a supported EMR deliver it on a schedule)\"",
@@ -416,6 +416,11 @@
           "access": null
         },
         {
+          "name": "New providers",
+          "does": "Providers new to your service area: physicians, nurse practitioners and physician assistants with a new NPI, home health agencies, hospices, nursing homes and hospitals newly certified by Medicare, and personal care and assisted living homes new on their state’s licensing list. Each person chooses the kinds that alert them, in the notification bell and by a daily or weekly email, and can download the list.",
+          "access": null
+        },
+        {
           "name": "New physicians",
           "does": "Physicians newly listed in your area in the last 45 days, and people already on your book whose practice address or facility changed.",
           "access": null
@@ -632,11 +637,6 @@
           "name": "Locations",
           "does": "Add locations and assign each person as a marketer or manager. People then see their locations’ accounts, and reports follow the same rule.",
           "access": "Owners · Team: 3, Multi-state: 10"
-        },
-        {
-          "name": "Book balance",
-          "does": "Proposes a split of accounts across the marketers you choose by referral potential and drive time. Nothing moves until a manager applies it.",
-          "access": "Multi-state · owners & location managers"
         },
         {
           "name": "Account briefs and Ask the book",
