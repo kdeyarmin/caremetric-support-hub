@@ -94,14 +94,14 @@ describe('the second email follows whether the report was opened', () => {
 
   it('offers the free trial in both second emails, in plain words, and never says whether the report was opened or what the trial needs', () => {
     for (const plan of [viewedTouchAngle, unviewedTouchAngle]) {
-      expect(plan).toMatch(/^Second email to an agency whose market report was sent with the first\. Do not say or hint that you know whether anyone opened it\./);
+      expect(plan).toMatch(/^Second outreach step for an agency with a market report\. Do not say or hint that you know whether anyone received or opened it\./);
       // The writer writes the opening; the email's own sections offer the trial (campaign.mjs).
-      expect(plan).toMatch(/The email adds: three steps for the week in CareMetric Intel, verified introductory pricing when available, the 30-day free trial button, and a link back to the report\./);
+      expect(plan).toMatch(/The email adds: three steps for the week in CareMetric Intel, verified introductory pricing when available, the 30-day free trial button, and a link to the report\./);
       expect(plan).toMatch(/No link in your words, and nothing about the credit card or billing\./);
       expect(plan).not.toMatch(/credit card is required|canceling before it ends|card terms/);
     }
     // After an open the opening moves on from the report; otherwise it leads with a page of it.
-    expect(viewedTouchAngle).toMatch(/Pick up where a report leaves an agency/);
+    expect(viewedTouchAngle).toMatch(/Explain the practical value of a market report/);
     expect(unviewedTouchAngle).toMatch(/lead with one part of the report/);
   });
 });

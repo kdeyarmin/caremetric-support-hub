@@ -205,7 +205,7 @@ describe('the report-led first email (owner direction 2026-11-15)', () => {
     const offered = await second("Does your team plan the week around the hospitals your county's residents use?");
     expect(offered.sent).toMatchObject({ modelGenerated: true });
     expect(offered.sent.body).toMatch(/Start your 30-day free trial\nhttps:\/\/www\.caremetricintel\.com\/login\?signup=true&utm_source=caremetric&utm_medium=email&utm_campaign=growth-intel-touch2/);
-    expect(offered.plan).toMatch(/verified introductory pricing when available, the 30-day free trial button, and a link back to the report/);
+    expect(offered.plan).toMatch(/verified introductory pricing when available, the 30-day free trial button, and a link to the report/);
     expect(offered.sent.body).toContain('A week of outreach');
     expect(offered.sent.body).toContain('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
     expect((await second('You can try it risk-free for 30 days on one county:')).sent).toBeNull();
@@ -234,7 +234,8 @@ describe('the report-led first email (owner direction 2026-11-15)', () => {
     const second = reply('A different angle.', ['web-1']);
     await draftMessage({ opportunity: { ...web, touches: 1 }, work, task: {}, model: second });
     expect(JSON.parse(second.run.mock.calls[0][1].user).touchPlan).toBe(reviewFollowupAngle);
-    expect(reviewFollowupAngle).toMatch(/different angle/);
+    expect(reviewFollowupAngle).toMatch(/complementary angle when prior planned focus is available/);
+    expect(reviewFollowupAngle).toContain('Write a self-contained opening');
   });
 
   it('gives a nursing home an email in a nursing home\'s own words, with no market report, and never withholds the free county report from it (owner decisions 2026-11-16, 2026-11-17 and 2026-11-19)', async () => {
