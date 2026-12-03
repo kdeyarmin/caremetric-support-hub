@@ -3,6 +3,7 @@ import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fix
 afterEach(resetAppCatalogFacts);
 import {assessLimit,assessRetryMs,colleagueLimit,colleagueUnsubscribeKey,contactSearchConcurrency,contactSearchLimit,growthColleaguesFeature,growthDay,growthEmail,growthExecutors,growthHandlers,sweepContactLimit,workBudgetMs} from './worker.mjs';
 import {discoveryQueriesPerDay} from './playbook.mjs';
+import {growthContactRetryFeature} from './contacts.mjs';
 import {growthLearningFeature} from './learning.mjs';
 const base={id:'opp',product:'carebase',stage:'qualified',owner_agent:'marketing_manager',internal:false,next_at:'2026-01-01T00:00:00Z',touches:0,work:[],events:[],eligibility:'review'};
 it('Observe inspects but creates no work or proposals',async()=>{
@@ -852,5 +853,63 @@ it('only reads current-contact confirmed history for gated Intel follow-ups and 
   expect(input.touchPlan).toContain('self-contained opening');
   expect(input.touchPlan).not.toMatch(/was sent with the first|first email offered|repeat touch 1/);
   expect(request.user).not.toMatch(/PRIVATE-CANARY|private-token/);
+ }
+});
+
+it('keeps unreadable contact searches retryable instead of recording a 90-day absence',async()=>{
+ const targets=[{id:'down',domain:'down.example'},{id:'empty',domain:'empty.example'},{id:'throws',domain:'throws.example'}];
+ const store={snapshot:vi.fn(async()=>({total:0,items:[]})),autoQualify:vi.fn(),contactCandidates:vi.fn(async()=>targets),
+  recordContact:vi.fn(),recordContactSearch:vi.fn(async(_id,_email,_url,outcome)=>outcome==='unreachable'?{found:false,retrying:true}:{found:false})};
+ const contacts={configured:true,find:vi.fn(async domain=>{
+  if(domain==='throws.example')throw new Error('timeout');
+  return {email:null,reason:domain==='down.example'?'unreachable':'none'};
+ })};
+ const result=await growthHandlers({growth:{store,contacts},features:new Set([...autonomy,growthContactRetryFeature])})['growth.pipeline']({id:'t',agent:{autonomy:'act'},kind:'growth.pipeline'});
+ expect(result.result.contacts).toEqual({searched:3,found:0,none:1,described:0,retrying:2});
+ expect(store.recordContactSearch.mock.calls).toEqual([['down',null,null,'unreachable'],['empty',null,null,'complete'],['throws',null,null,'unreachable']]);
+ expect(store.recordContact).not.toHaveBeenCalled();
+ expect(JSON.stringify(result)).not.toContain('example');
+ // A server with an older database uses only its existing operation until the contract is present.
+ store.recordContactSearch.mockClear();
+ await growthHandlers({growth:{store,contacts},features:autonomy})['growth.pipeline']({id:'t',agent:{autonomy:'act'},kind:'growth.pipeline'});
+ expect(store.recordContactSearch).not.toHaveBeenCalled();expect(store.recordContact).toHaveBeenCalledTimes(3);
+});
+
+it('settles an unconfirmable address while sending is off, without drafting or proposing email',async()=>{
+ const opportunity={...base,eligibility:'permitted',contact_id:'contact',version:1,contact_version:1,policy:{version:1}};
+ for(const hold of ['address_review','address_unconfirmed',null]) {
+  const store={snapshot:vi.fn(async()=>({total:1,items:[opportunity]})),plan:vi.fn(async()=>'work'),
+   draftHold:vi.fn(async()=>hold),draft:vi.fn(),propose:vi.fn()};
+  const model={configured:true,run:vi.fn()};
+  const handler=growthHandlers({growth:{store,signingReady:true,enabled:false},model,
+   features:new Set(['platform.agents.growth-address-check.v1'])})['growth.pipeline'];
+  const result=await handler({id:'task',agent:{autonomy:'act'},kind:'growth.pipeline'});
+  expect(store.draftHold).toHaveBeenCalledWith('contact');
+  expect(result.result).toMatchObject({drafted:0,held:{[hold??'sending_off']:1}});
+  expect(store.draft).not.toHaveBeenCalled();expect(store.propose).not.toHaveBeenCalled();expect(model.run).not.toHaveBeenCalled();
+  store.draftHold.mockClear();
+  await handler({id:'task',agent:{autonomy:'observe'},kind:'growth.pipeline'});
+  expect(store.draftHold).not.toHaveBeenCalled();
+ }
+});
+
+it('settles holds before reusing existing drafts or proposals, and never submits a draft while sending is off',async()=>{
+ for(const message_status of ['draft','proposed'])for(const enabled of [false,true])for(const hold of ['address_review','address_unconfirmed',null]) {
+  const opportunity={...base,eligibility:'permitted',contact_id:'contact',version:1,contact_version:1,policy:{version:1},
+   work:[{id:'work',trigger_key:'outreach:0',status:'open',message_id:'existing-message',message_status}]};
+  const store={snapshot:vi.fn(async()=>({total:1,items:[opportunity]})),plan:vi.fn(async()=>'work'),
+   draftHold:vi.fn(async()=>hold),draft:vi.fn(),propose:vi.fn()};
+  const model={configured:true,run:vi.fn()};
+  const handler=growthHandlers({growth:{store,signingReady:true,enabled},model,
+   features:new Set(['platform.agents.growth-address-check.v1'])})['growth.pipeline'];
+  const result=await handler({id:'task',agent:{autonomy:'act'},kind:'growth.pipeline'});
+  expect(store.draftHold).toHaveBeenCalledWith('contact');
+  expect(result.result.drafted).toBe(0);
+  expect(store.draft).not.toHaveBeenCalled();expect(model.run).not.toHaveBeenCalled();
+  if(enabled&&hold===null&&message_status==='draft') {
+   expect(store.propose).toHaveBeenCalledWith('task','existing-message');
+   expect(store.draftHold.mock.invocationCallOrder[0]).toBeLessThan(store.propose.mock.invocationCallOrder[0]);
+  } else expect(store.propose).not.toHaveBeenCalled();
+  if(hold||!enabled)expect(result.result.held).toEqual({[hold??'sending_off']:1});
  }
 });

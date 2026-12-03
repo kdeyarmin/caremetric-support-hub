@@ -28,7 +28,7 @@ const blockedBecause = {
   data_figure: 'a figure that differs from its data', contrast: 'text too faint for its background', platform: 'a platform limit', brand_colors: 'a color outside the brand',
   unsubstantiated_claim: 'a claim the fact sheet does not support', plain_language: 'copy that is not plain', offer_mismatch: 'an offer billing does not have',
 };
-const heldBecause = { address_unchecked: 'waiting for an address check', address_unconfirmed: 'waiting for a shared address to be confirmed', rejected: 'behind a draft you turned down', bounce_guard: 'behind the bounce guard', other: 'for another reason' };
+const heldBecause = { address_unchecked: 'waiting for an address check', address_unconfirmed: 'waiting for a shared address to be confirmed', rejected: 'behind a draft you turned down', bounce_guard: 'behind the bounce guard', other: 'with no address hold recorded' };
 const counted = record => Object.entries(record ?? {}).map(([key, count]) => [key, num(count)]).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1]);
 const words = code => String(code ?? '').replaceAll('_', ' ');
 // Why an agent's tasks skipped, for the owner.
@@ -60,21 +60,23 @@ export function lossFindings(losses) {
   const heldTotal = held.reduce((sum, [, count]) => sum + count, 0);
   if (heldTotal >= 3) {
     findings.push({ key: 'lost:held', rank: 3,
-      text: `${plural(heldTotal, 'qualified prospect')} waited more than a day with nothing drafted: ${held.map(([reason, count]) => `${count} ${heldBecause[reason] ?? words(reason)}`).join(', ')}.` });
+      // These facts include contacted prospects and only check for messages since next_at. An older draft or a completed touch plan
+      // may explain the wait; no address hold is not evidence that the writer failed or permission to send another email.
+      text: `${heldTotal} qualified or contacted prospects have a next step more than a day overdue and no new draft: ${held.map(([reason, count]) => `${count} ${heldBecause[reason] ?? words(reason)}`).join(', ')}. Review their next steps on Growth.` });
   }
   const bounce = losses.bounce ?? {};
   const sent30 = num(bounce.sent30), bounced30 = num(bounce.bounced30);
   if (bounce.guard?.tripped === true) {
-    findings.push({ key: 'lost:bounce', rank: 2, needsYou: true, text: 'Cold email is paused by the bounce guard. Resume it on Growth (Send guard) once the sender\'s domain records and the address checks are in order.' });
+    findings.push({ key: 'lost:bounce', rank: 2, needsYou: true, text: 'Hub cold email is paused by the bounce guard. Resume it on Growth (Send guard) once the sender\'s domain records and the address checks are in order.' });
   } else if (sent30 >= 10 && bounced30 * 100 > 5 * sent30) {
     const off = bounce.guard?.on === true ? '' : ' The bounce guard is off (Settings → Customer growth → Pause cold email at this bounce rate).';
     findings.push({ key: 'lost:bounce', rank: 3,
-      text: `${bounced30} of ${sent30} cold emails in the last 30 days bounced (${Math.round((100 * bounced30) / sent30)}%); keep it under 2% before raising "Most cold emails a day".${off}` });
+      text: `${bounced30} of ${sent30} Hub cold email attempts in the last 30 days bounced (${Math.round((100 * bounced30) / sent30)}%); keep it under 2% before raising "Most cold emails a day".${off}` });
   }
   const cap = losses.cap ?? {};
   if (num(cap.cap) > 0 && num(cap.yesterday) >= num(cap.cap) && num(cap.waiting) > 0) {
     findings.push({ key: 'lost:cap', rank: 4,
-      text: `Cold email reached its cap of ${num(cap.cap)} yesterday with ${plural(num(cap.waiting), 'approved email')} waiting. Raise "Most cold emails a day" (Settings → Customer growth) only while bounces stay under 2%.` });
+      text: `Hub cold email reached its cap of ${num(cap.cap)} yesterday with ${plural(num(cap.waiting), 'approved email')} waiting. Raise "Most cold emails a day" (Settings → Customer growth) only while bounces stay under 2%.` });
   }
   const reach = losses.reach ?? {};
   if (num(reach.withoutAddress) >= 10 && num(reach.withoutAddress) * 2 > num(reach.strongFits)) {
@@ -121,10 +123,11 @@ export function watchdogFindings(facts, { idleDays = 3, now = new Date(), toolki
       findings.push({ key: `idle:${agent.key}`, rank: 1, text: `${agent.name} has ${quiet === null ? 'never run' : `not run for ${plural(quiet, 'day')}`}.${hintFor(agent.key, toolkit)}` });
     }
     if (Number(agent.failed7d) >= 3) findings.push({ key: `failing:${agent.key}`, rank: 2, text: `${agent.name}: ${plural(Number(agent.failed7d), 'task')} failed in the last seven days.` });
-    // Every task of the last 14 days skipped: named with the commonest reason that is not the calendar (a day it does not work).
+    // Every task of the last 14 days skipped: name actionable reasons. A weekly report intentionally carried by the scorecard is
+    // healthy consolidation, just as a day it does not work is a calendar decision. Neither proves that the agent did nothing.
     if (num(agent.tasks14d) >= 5 && agent.worked14d !== undefined && num(agent.worked14d) === 0) {
-      const reason = counted(agent.skipped14d).map(([code]) => code).find(code => !code.startsWith('not_'));
-      if (reason) findings.push({ key: `skipping:${agent.key}`, rank: 2, text: `${agent.name} did nothing for 14 days: every task skipped, most often because ${skipBecause[reason] ?? words(reason)}.` });
+      const reason = counted(agent.skipped14d).map(([code]) => code).find(code => !code.startsWith('not_') && code !== 'in_scorecard');
+      if (reason) findings.push({ key: `skipping:${agent.key}`, rank: 2, text: `${agent.name} has no completed work recorded in the last 14 days. ${plural(num(agent.skipped14d[reason]), 'task')} skipped because ${skipBecause[reason] ?? words(reason)}.` });
     }
     const waiting = Date.parse(agent.oldestOverdueAt ?? '');
     if (Number.isFinite(waiting) && now.getTime() - waiting > 3_600_000) {
@@ -132,17 +135,17 @@ export function watchdogFindings(facts, { idleDays = 3, now = new Date(), toolki
     }
   }
   const flow = facts.funnel ?? {};
-  const stages = [['found', 'prospects found'], ['qualified', 'prospects qualified'], ['emailed', 'emails sent'], ['replied', 'replies']];
+  const stages = [['found', 'prospects found'], ['qualified', 'prospects qualified'], ['emailed', 'email attempts'], ['replied', 'replies recorded']];
   for (let i = 1; i < stages.length; i += 1) {
     const [before, beforeLabel] = stages[i - 1], [stage, label] = stages[i];
     if (Number(flow[before]) >= 5 && Number(flow[stage]) === 0) {
-      findings.push({ key: `stalled:${stage}`, rank: 3, text: `This week: ${flow[before]} ${beforeLabel}, but no ${label}.${stage === 'emailed' ? hintFor('marketing_manager', toolkit) : ''}` });
+      findings.push({ key: `stalled:${stage}`, rank: 3, text: `Hub growth records this week: ${flow[before]} ${beforeLabel}, but no ${label}.${stage === 'emailed' ? hintFor('marketing_manager', toolkit) : ''}${['emailed', 'replied'].includes(stage) ? ' Instantly campaigns are tracked separately.' : ''}` });
       break;
     }
   }
   findings.push(...lossFindings(facts.losses));
   for (const step of Array.isArray(facts.thinSteps) ? facts.thinSteps : []) {
-    findings.push({ key: `thin:${step.category}`, rank: 5, text: `${step.label} runs on its own with ${plural(Number(step.reviewed), 'decision')} of yours behind it (${Number(step.rejected)} turned down). Watch it, or put it back under review on the AI team page.` });
+    findings.push({ key: `thin:${step.category}`, rank: 5, text: `${step.label} runs on its own with ${plural(Number(step.reviewed), 'item review')} recorded during supervision (${Number(step.rejected)} turned down). This count excludes the decision to make it automatic. Watch it, or put it back under review on the AI team page.` });
   }
   return findings.sort((a, b) => a.rank - b.rank).slice(0, 8).map(({ key, text, needsYou }) => ({ key, text, ...(needsYou === true ? { needsYou: true } : {}) }));
 }

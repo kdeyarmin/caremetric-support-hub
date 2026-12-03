@@ -90,8 +90,11 @@ the owner, model-written or not.
   It keeps one **role address** on that exact domain (`info@`, `contact@`, `office@`, `hello@`, `inquiries@`, `admissions@`,
   `sales@` and a few more); the database admits nothing else as a found contact (`growth_contacts.source_kind = 'role_address'`)
   and refuses one on another domain, one found off the business's site, or one that unsubscribed. A personal address is never
-  kept, and no phone number is ever read or texted. A business with none is not read again for 90 days. Only the address and
-  the page it was on are stored.
+  kept, and no phone number is ever read or texted. A completed search with no usable address waits 90 days. A temporary
+  website, DNS or rate-limit failure waits one day before retrying, behind businesses not yet searched; it is counted as retrying,
+  not as a business with no address. Robots rules are still honoured, including when robots.txt is temporarily unreadable.
+  This starts with the contact-retry migration: historical searches keep their existing dates because their failure reasons were
+  not recorded. Only the address, its source page and search/retry timestamps are stored.
 - **Qualification.** Researched prospects whose fresh, cited assessment meets the active rules (`private.growth_qualification_rules`,
   `qualify.1`: fit 75 or more, assessed and evidenced within 30 days, a permitted verified contact that has not unsubscribed,
   not a customer or internal, no "not now" or "not interested") move to qualified before each pipeline sweep. The rule version
@@ -560,7 +563,7 @@ and a reply (`20261116120000_growth_report_views.sql`, gate `20261116120100_grow
 > and its work is written again later; a 3 or better goes on as the Cold email step says (`criticFloor` in `draft.mjs`). From November 25
 > to December 2 an email under 4 waited for you instead (`hold_review`), and 14 were waiting on December 2: they expire on their own.
 > While Settings → Customer growth → "Send growth email" is off (it has been since November 28, when Instantly took over cold email), no
-> prospect email or account brief is written, since it could only expire unsent; from November 28 to December 1 that drafting cost
+> prospect email or account brief is written, and existing drafts are not submitted for approval, since they could only expire unsent; from November 28 to December 1 that drafting cost
 > about $25. The "Prospect emails are waiting on Growth" email is sent only for emails that really wait.
 
 Owner decision 2026-11-16 ([review](AI_WORKFORCE_REVIEW_2026-11-16.md)): research every Intel agency before it is first written to,
@@ -847,7 +850,8 @@ addresses bounced; `20261124150000_first_replies.sql`):
   agency's website) is written to only once its mail server confirmed it. One that can no longer be
   confirmed (a catch-all domain, which accepts any address, or no clear answer after three tries) goes to your review: its waiting
   emails are cancelled, the business's never-emailed opportunities are free for another contact, and the people finder looks there
-  again for a named person, as for an address that does not exist. A named person's address keeps the rule above. Check and Off are
+  again for a named person, as for an address that does not exist. This internal cleanup continues while Send growth email is off;
+  it does not draft or send an email. A named person's address keeps the rule above. Check and Off are
   unchanged. Shared addresses whose three tries ended while the service refused every check (from November 18) were given one more.
 
 The send claim (`private.growth_claim_message`) is unchanged and still decides every send; the checks above only make an email wait.

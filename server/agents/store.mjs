@@ -113,6 +113,9 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
       creativeRenderFinish: (assetId, outcome, file, contentType, compliance, meta = {}) =>
         call('private.creative_render_finish', [assetId, outcome, file, contentType, compliance === null ? null : JSON.stringify(compliance), JSON.stringify(meta ?? {})]),
       creativeReady: (limit, products) => call('private.creative_ready', [limit, products]),
+      creativeLegacyReviews: (limit, products) => call('private.creative_legacy_reviews', [limit, products]),
+      creativeLegacyReviewFinish: (assetId, actionId, updatedAt, sha256, compliance) =>
+        call('private.creative_legacy_review_finish', [assetId, actionId, updatedAt, sha256, JSON.stringify(compliance)]),
       creativeAssetProposed: (assetId, actionId) => call('private.creative_asset_proposed', [assetId, actionId]),
       /** The owner's logo or a screenshot, as bytes. */
       creativeBrandFile: id => call('private.creative_brand_file', [id]),

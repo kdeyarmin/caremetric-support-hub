@@ -1,3 +1,4 @@
+import { growthContactRetryFeature } from './contacts.mjs';
 import { hasGrowthPriority } from './priority.mjs';
 import { live } from '../live.mjs';
 import { contentBrief } from './content.mjs';
@@ -108,6 +109,8 @@ async function oneAnswer(call,signal) {
 export function growthHandlers({growth,model,notifier,features=null,marketed=null,clock=()=>Date.now()}) {
   if(!growth)return {};
   const autonomy=declared(features);
+  const contactRetry=(features instanceof Set?features.has(growthContactRetryFeature):Array.isArray(features)&&features.includes(growthContactRetryFeature))
+    &&typeof growth.store.recordContactSearch==='function';
   const recipientRoles=(features instanceof Set?features.has(growthRecipientRoleFeature):Array.isArray(features)&&features.includes(growthRecipientRoleFeature))
     &&typeof growth.store.recipientRole==='function';
   const outreachContinuity=(features instanceof Set?features.has(growthOutreachContinuityFeature):Array.isArray(features)&&features.includes(growthOutreachContinuityFeature))
@@ -152,15 +155,17 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     for(const group of batches(targets,contactSearchConcurrency)) {
       signal?.throwIfAborted(); if(spent())break;
       const answers=await Promise.all(group.map(async target=>{
-        try {return await growth.contacts.find(target.domain,{signal});} catch(error) {if(signal?.aborted)throw error;return {email:null};}
+        try {return await growth.contacts.find(target.domain,{signal});} catch(error) {if(signal?.aborted)throw error;return {email:null,reason:'unreachable'};}
       }));
       signal?.throwIfAborted();
       for(const [index,target] of group.entries()) {
         const found=answers[index]??{email:null}; counts.searched++;
         let recorded=null;
-        try {recorded=await growth.store.recordContact(target.id,found.email??null,found.email?found.sourceUrl:null);}
-        catch(error) {if(error?.code!=='22023')throw error; recorded=await growth.store.recordContact(target.id,null,null);}
-        if(recorded?.found)counts.found++; else counts.none++;
+        try {recorded=contactRetry
+          ?await growth.store.recordContactSearch(target.id,found.email??null,found.email?found.sourceUrl:null,found.reason==='unreachable'&&!found.email?'unreachable':'complete')
+          :await growth.store.recordContact(target.id,found.email??null,found.email?found.sourceUrl:null);}
+        catch(error) {if(error?.code!=='22023')throw error; recorded=contactRetry?await growth.store.recordContactSearch(target.id,null,null,'complete'):await growth.store.recordContact(target.id,null,null);}
+        if(recorded?.found)counts.found++; else if(recorded?.retrying)counts.retrying=(counts.retrying??0)+1; else counts.none++;
         const site=found.site;
         if(!site?.claim||!/^https:\/\//.test(site.url??''))continue;
         for(const product of productsByDomain?.get(target.domain)??[]) {
@@ -242,28 +247,28 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           if(existing?.status==='resolved'||existing?.status==='cancelled')continue;
           const id=await growth.store.plan(o.id,work);planned++;
           if(!['outreach','onboarding','activation','trial','adoption','renewal','expansion','support','recovery'].includes(work.kind)||o.eligibility!=='permitted'||!growth.signingReady)continue;
+          // Settle address holds even while sending is off. Under Strict, an unconfirmable shared address returns to review and
+          // frees its never-contacted opportunity for a better contact. This also precedes reusing an existing draft: settlement can cancel that message. No drafting or sending happens here.
+          if(holding&&work.kind==='outreach'&&o.contact_id) {
+            const hold=await growth.store.draftHold(o.contact_id);
+            if(hold){held[hold]=(held[hold]??0)+1;continue;}
+          }
+          // While "Send growth email" is off (Settings → Customer growth), a prospect's email could only wait unsent, expire after a week
+          // and be written again: none is written (owner direction, December 2, 2026: nobody reviews drafts that cannot be sent). The
+          // work stays planned, and the first sweep after sending is turned on writes it.
+          if(owner==='marketing_manager'&&growth.enabled===false){held.sending_off=(held.sending_off??0)+1;continue;}
           if(existing?.message_id && existing.message_status!=='cancelled') {if(existing.message_status==='draft')await growth.store.propose(task.id,existing.message_id);continue;}
           // Cancelled for a lasting reason (the contact unsubscribed, the business replied, the business was already contacted) with
           // nothing changed since: a new draft would pay for a model call and get that same cancelled message back, every sweep. Only a
           // withdrawn message (the owner took the hand-over back), or a change of the opportunity, contact or policy, opens the work
           // again. A database that does not report these fields yet keeps the old behaviour.
           if(unchangedSinceCancelled(existing,o))continue;
-          // While "Send growth email" is off (Settings → Customer growth), a prospect's email could only wait unsent, expire after a week
-          // and be written again: none is written (owner direction, December 2, 2026: nobody reviews drafts that cannot be sent). The
-          // work stays planned, and the first sweep after sending is turned on writes it.
-          if(owner==='marketing_manager'&&growth.enabled===false){held.sending_off=(held.sending_off??0)+1;continue;}
           // Out of time: the work is planned, and the next sweep writes its message.
           if(spent())continue;
           // A draft the model could not give, or that failed its checks, under exactly this opportunity, contact and policy: not paid
           // for again for six hours. One such prospect, retried every sweep, would otherwise spend the day's whole budget.
           const wanted=`draft:${o.id}:${work.key}:${o.version??''}:${o.contact_version??''}:${o.policy?.version??''}`;
           if(clock()-(unanswered.get(wanted)??-Infinity)<assessRetryMs)continue;
-          // A first email waits for its address's check, and cold email for a tripped bounce guard (verify.mjs): no model call is paid
-          // for an email that could not be sent.
-          if(holding&&work.kind==='outreach'&&o.contact_id) {
-            const hold=await growth.store.draftHold(o.contact_id);
-            if(hold){held[hold]=(held[hold]??0)+1;continue;}
-          }
           // The agency's account brief, for its first cold email: while briefs are on, that email waits up to a day for one.
           let brief=null;
           const critic=briefing&&live(growth.briefs?.critic)===true;

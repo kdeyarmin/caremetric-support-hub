@@ -121,12 +121,15 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.intel-paid-start-amendment.v1','20261202050000_intel_paid_elapsed_start_review.sql'],
   ['platform.agents.growth-recipient-role.v1','20261203150938_growth_recipient_role_contract.sql'],
   ['platform.agents.growth-outreach-continuity.v1','20261203151002_growth_outreach_continuity_contract.sql'],
+  ['platform.agents.growth-contact-retry.v1','20261203162946_growth_contact_retry_contract.sql'],
+  ['platform.agents.creative-legacy-recheck.v1','20261203162953_legacy_creative_recheck.sql'],
 ].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8').then(sql=>
   feature==='platform.agents.intel-industry-sync.v1'?sql.slice(sql.indexOf('-- Only advertise the additive contract'))
   :feature==='platform.agents.intel-paid-video-ledger.v1'?sql.slice(sql.indexOf('-- Advertise only the ledger capability'))
   :feature==='platform.agents.intel-paid-video-release.v1'?sql.slice(sql.indexOf('-- Advertise the owner-reviewed release capability'))
   :feature==='platform.agents.intel-organic-release.v1'?sql.slice(sql.indexOf('-- Capability declaration only after the owner and server operations exist.'))
-  :feature==='platform.agents.intel-paid-start-amendment.v1'?sql.slice(sql.indexOf('-- Advertise the bounded-start capability')):sql)})));
+  :feature==='platform.agents.intel-paid-start-amendment.v1'?sql.slice(sql.indexOf('-- Advertise the bounded-start capability'))
+  :feature==='platform.agents.creative-legacy-recheck.v1'?sql.slice(sql.indexOf('-- Advertise the bounded legacy creative recheck capability')):sql)})));
 // The owner's 2026-11-15 hand-over (20261115200000_autonomy_handover.sql) lifted two refusals the founder post and paid ads gates read
 // when they were declared: any automatic approval of those kinds, and any autonomy step naming a founder post. Their replays run against
 // that earlier state, restored only inside the rolled-back replay below; the hand-over migration (idempotent) is applied again before

@@ -23,8 +23,8 @@ describe('the watchdog', () => {
       thinSteps: [{ category: 'cold_email', label: 'Cold email', reviewed: 2, rejected: 1 }],
     }, { now, toolkit });
     expect(findings.map(item => item.key)).toEqual(['failing:marketing_manager', 'stuck:marketing_manager', 'stalled:emailed', 'thin:cold_email']);
-    expect(findings[2].text).toBe('This week: 6 prospects qualified, but no emails sent. Likely cause: Turn on Settings → Email → Growth email service.');
-    expect(findings[3].text).toContain('Cold email runs on its own with 2 decisions of yours behind it (1 turned down)');
+    expect(findings[2].text).toBe('Hub growth records this week: 6 prospects qualified, but no email attempts. Likely cause: Turn on Settings → Email → Growth email service. Instantly campaigns are tracked separately.');
+    expect(findings[3].text).toContain('Cold email runs on its own with 2 item reviews recorded during supervision (1 turned down)');
     expect(watchdogFindings(null)).toEqual([]);
   });
 
@@ -45,8 +45,8 @@ describe('the watchdog', () => {
     const text = Object.fromEntries(found.map(item => [item.key, item.text]));
     expect(text['lost:creative']).toBe('39 of the 61 images made this week were blocked by the team\'s own checks, most for the image review saw a problem (18).');
     expect(text['lost:launch:linkedin']).toBe('LinkedIn refused a new ad campaign (linkedin permission) on 2026-11-16, and none has been created since. Reconnect LinkedIn under Settings → Social media.');
-    expect(text['lost:held']).toBe('14 qualified prospects waited more than a day with nothing drafted: 11 waiting for an address check, 3 behind a draft you turned down.');
-    expect(text['lost:bounce']).toBe('4 of 32 cold emails in the last 30 days bounced (13%); keep it under 2% before raising "Most cold emails a day".');
+    expect(text['lost:held']).toBe('14 qualified or contacted prospects have a next step more than a day overdue and no new draft: 11 waiting for an address check, 3 behind a draft you turned down. Review their next steps on Growth.');
+    expect(text['lost:bounce']).toBe('4 of 32 Hub cold email attempts in the last 30 days bounced (13%); keep it under 2% before raising "Most cold emails a day".');
     expect(text['lost:cap']).toContain('reached its cap of 10 yesterday with 6 approved emails waiting');
     expect(text['lost:reach']).toBe('90 of the 135 strong-fit prospects have no address the team may write to.');
     expect(text['lost:ads']).toBe('An ad budget of $50 a month is set, but no campaign was created this month and no creative is live (43 approved images waiting).');
@@ -65,8 +65,39 @@ describe('the watchdog', () => {
     expect(lossFindings(null)).toEqual([]);
   });
 
+  it('labels the Hub email channel without claiming Instantly or all sales had no replies', () => {
+    const findings = watchdogFindings({ funnel: { found: 30, qualified: 25, emailed: 22, replied: 0 } }, { now });
+    expect(findings).toEqual([{ key: 'stalled:replied', text: 'Hub growth records this week: 22 email attempts, but no replies recorded. Instantly campaigns are tracked separately.' }]);
+  });
+
   it('adds its findings to the morning brief\'s list of what is worth knowing', () => {
     const brief = composeBrief({ approvals: { count: 0 }, yesterday: {}, agents: [] }, { now, watchdog: [{ key: 'idle:x', text: 'Marketing Manager has not run for 5 days.' }] });
     expect(brief.body).toContain('- Watchdog: Marketing Manager has not run for 5 days.');
+  });
+
+  it('does not call a consolidated sales review inactivity, but still reports other blockers and failures', () => {
+    const sales = agent({ key: 'sales_executive', name: 'Sales Executive', tasks14d: 14, worked14d: 0, skipped14d: { in_scorecard: 14 } });
+    expect(watchdogFindings({ agents: [sales] }, { now })).toEqual([]);
+    const blocked = watchdogFindings({ agents: [{ ...sales, failed7d: 3, skipped14d: { in_scorecard: 13, observe_only: 1 } }] }, { now });
+    expect(blocked.map(item => item.key)).toEqual(['failing:sales_executive', 'skipping:sales_executive']);
+    expect(blocked[1].text).toContain('1 task skipped because it is on Observe, so it may not propose');
+    expect(watchdogFindings({ agents: [{ ...sales, lastRunAt: '2026-11-01T09:00:00Z' }] }, { now })[0].key).toBe('idle:sales_executive');
+  });
+
+  it('names what is known about overdue next steps without inventing a cause for the rest', () => {
+    const [finding] = lossFindings({ held: { other: 13, address_unconfirmed: 2, bounce_guard: 1 } });
+    expect(finding.text).toContain('16 qualified or contacted prospects');
+    expect(finding.text).toContain('13 with no address hold recorded');
+    expect(finding.text).toContain('2 waiting for a shared address to be confirmed');
+    expect(finding.text).toContain('1 behind the bounce guard');
+    expect(finding.text).toContain('Review their next steps on Growth.');
+    expect(finding.text).not.toContain('for another reason');
+  });
+
+  it('distinguishes a lack of item reviews from the owner\'s decision to hand over a step', () => {
+    const [finding] = watchdogFindings({ thinSteps: [{ category: 'creative_approve', label: 'Creative approvals', reviewed: 0, rejected: 0 }] }, { now });
+    expect(finding.text).toContain('0 item reviews recorded during supervision');
+    expect(finding.text).toContain('This count excludes the decision to make it automatic.');
+    expect(finding.text).not.toContain('0 decisions of yours');
   });
 });

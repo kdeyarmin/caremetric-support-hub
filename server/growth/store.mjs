@@ -20,6 +20,7 @@ export function growthStore(pool) {
     discover:(product,rows)=>server('private.growth_discover',[product,JSON.stringify(rows)]),
     contactCandidates:limit=>server('private.growth_contact_candidates',[limit]),
     recordContact:(id,email,sourceUrl)=>server('private.growth_record_contact',[id,email,sourceUrl]),
+    recordContactSearch:(id,email,sourceUrl,outcome)=>server('private.growth_record_contact_search',[id,email,sourceUrl,outcome]),
     autoQualify:limit=>server('private.growth_auto_qualify',[limit]),
     // One re-ask after not now or a silent sequence (20261113172000_growth_reengage.sql).
     reengage:limit=>server('private.growth_reengage',[limit]),

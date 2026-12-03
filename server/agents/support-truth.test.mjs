@@ -87,7 +87,7 @@ describe('the watchdog by cadence', () => {
       skipped14d: { not_a_writing_day: 10, no_topic: 4 } });
     const [finding] = watchdogFindings({ agents: [content] }, { now });
     expect(finding).toEqual({ key: 'skipping:content_marketer',
-      text: 'Content Marketer did nothing for 14 days: every task skipped, most often because it has no topic left to write about (add topics, or it stays idle).' });
+      text: 'Content Marketer has no completed work recorded in the last 14 days. 4 tasks skipped because it has no topic left to write about (add topics, or it stays idle).' });
     expect(watchdogFindings({ agents: [{ ...content, worked14d: 1 }] }, { now })).toEqual([]);
     expect(watchdogFindings({ agents: [{ ...content, skipped14d: { not_a_writing_day: 14 } }] }, { now })).toEqual([]);
   });

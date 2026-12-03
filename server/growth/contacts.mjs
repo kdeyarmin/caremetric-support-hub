@@ -67,6 +67,7 @@ export function siteSummary(html, url) {
   const claim = clip(`The organization's own home page. ${parts.join(' ')}`, siteSummaryLimit);
   return screenIdentifiers(claim).flagged ? null : { url, claim };
 }
+export const growthContactRetryFeature = 'platform.agents.growth-contact-retry.v1';
 export const finderAgent = 'CareMetricContactFinder';
 const pageBytes = 300_000;
 const robotsBytes = 100_000;
@@ -242,14 +243,12 @@ export function growthContactFinder({ fetchImpl = null, lookup = dnsLookup } = {
   const fetchPage = fetchImpl ?? pinnedFetch(lookup);
   async function safeHost(host) {
     if (isIP(host)) return false;
-    try {
-      const addresses = await lookup(host, { all: true });
-      return Array.isArray(addresses) && addresses.length > 0 && addresses.every(entry => !privateAddress(entry.address));
-    } catch { return false; }
+    const addresses = await lookup(host, { all: true });
+    return Array.isArray(addresses) && addresses.length > 0 && addresses.every(entry => !privateAddress(entry.address));
   }
 
   // One GET on the business's own hosts, following at most two redirects that stay on them and that `allowed` (robots.txt) permits.
-  // Says how it ended: 'ok' with { url, text }; 'missing' for a 4xx answer; 'unreachable' for a 5xx answer; 'refused' when the
+  // Says how it ended: 'ok' with { url, text }; 'missing' for a terminal 4xx answer; 'unreachable' for a 5xx, 408 or 429 answer; 'refused' when the
   // address, a redirect or the content type is not one this finder reads. A network error or timeout throws.
   async function fetchOnHosts(url, hosts, limit, signal, accept, allowed, anyType) {
     let target = new URL(url);
@@ -275,7 +274,7 @@ export function growthContactFinder({ fetchImpl = null, lookup = dnsLookup } = {
       }
       if (!response.ok) {
         await response.body?.cancel?.().catch(() => {});
-        return { outcome: response.status >= 400 && response.status < 500 ? 'missing' : 'unreachable' };
+        return { outcome: response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status) ? 'missing' : 'unreachable' };
       }
       const type = String(response.headers.get('content-type') ?? '').toLowerCase();
       if (!anyType && !type.startsWith('text/html') && !type.startsWith('text/plain')) { await response.body?.cancel?.().catch(() => {}); return { outcome: 'refused' }; }
@@ -288,9 +287,10 @@ export function growthContactFinder({ fetchImpl = null, lookup = dnsLookup } = {
   function siteOf(host, signal) {
     const hosts = [host, `www.${host}`];
     // Each host's robots.txt, read once: the business's domain first, its www. name only if a redirect leads there. As RFC 9309
-    // sets out, a robots.txt that answers 4xx means no rules, and one that cannot be read (a 5xx answer, a network error or
+    // sets out, a missing robots.txt means no rules, and one that cannot be read (a 5xx, 408 or 429 answer, a network error or
     // timeout, or a redirect this finder does not follow) means the whole site is off limits. Its content type does not matter.
     const robotsByHost = new Map();
+    let unavailable = false;
     const robotsFor = async name => {
       if (!robotsByHost.has(name)) {
         let text = disallowAll;
@@ -298,8 +298,10 @@ export function growthContactFinder({ fetchImpl = null, lookup = dnsLookup } = {
           const result = await fetchOnHosts(`https://${name}/robots.txt`, hosts, robotsBytes, signal, 'text/plain', null, true);
           if (result.outcome === 'ok') text = result.text;
           else if (result.outcome === 'missing') text = '';
+          else if (result.outcome === 'unreachable') unavailable = true;
         } catch (error) {
           if (signal?.aborted) throw error;
+          if (error?.code !== 'EPRIVATEADDRESS') unavailable = true;
         }
         robotsByHost.set(name, text);
       }
@@ -315,12 +317,14 @@ export function growthContactFinder({ fetchImpl = null, lookup = dnsLookup } = {
       async read(path) {
         try {
           const result = await fetchOnHosts(`https://${host}${path}`, hosts, pageBytes, signal, 'text/html', allowed, false);
+          if (result.outcome === 'unreachable') unavailable = true;
           if (path === '/' && result.movedTo && !moved) moved = result.movedTo;
           return result.outcome === 'ok' ? { url: result.url, text: result.text } : null;
-        } catch (error) { if (signal?.aborted) throw error; return null; }
+        } catch (error) { if (signal?.aborted) throw error; if (error?.code !== 'EPRIVATEADDRESS') unavailable = true; return null; }
       },
       /** The other host the home page redirected to, if it did (its name only; never read here). */
       movedTo: () => moved,
+      unavailable: () => unavailable,
     };
   }
 
@@ -362,7 +366,7 @@ export function growthContactFinder({ fetchImpl = null, lookup = dnsLookup } = {
     }
     const checked = { ...(wanted ? { phoneSeen } : {}), ...(judged ? { judged } : {}), ...(site.movedTo() ? { movedTo: site.movedTo() } : {}) };
     if (email) return { email, sourceUrl, ...(summary ? { site: summary } : {}), ...checked };
-    return { email: null, reason: read === 0 ? 'robots' : 'none', ...(summary ? { site: summary } : {}), ...checked };
+    return { email: null, reason: site.unavailable() ? 'unreachable' : read === 0 ? 'robots' : 'none', ...(summary ? { site: summary } : {}), ...checked };
   }
 
   /**

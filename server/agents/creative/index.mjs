@@ -54,7 +54,7 @@ export function creativeTeam({ creative = null, features = null, fetchImpl = fet
   return {
     declared: true, enabled, config, heygen,
     handlers: ({ store, notifier, model, meta = null, linkedin = null, publicOrigin, marketed = null, log }) => {
-      const handlers = creativeHandlers({ store, notifier, model, meta, linkedin, heygen, publicOrigin, marketed, log,
+      const handlers = creativeHandlers({ store, notifier, model, meta, linkedin, heygen, publicOrigin, marketed, features, log,
         settings: { get dailyRenderCap() { return config().dailyRenderCap; }, get videoProvider() { return config().videoProvider; },
           get visionReview() { return config().visionReview === true; }, get visionMinScore() { return config().visionMinScore; } } });
       // Scheduled sweeps are disposable while switched off. A brief's sole drafting task must wait
