@@ -12,7 +12,7 @@ language plpgsql stable set search_path='' as $$ begin return; end; $$;
 update private.growth_opportunities set next_at=now()+interval '1 day';
 update private.growth_policies set max_touches=3 where product='caremetric-intel';
 insert into private.hub_settings(key,kind,value) values('growth.presend_check','text','"strict"') on conflict(key) do update set value=excluded.value;
-insert into private.hub_settings(key,kind,value) values('growth.bounce_guard_percent','number','null') on conflict(key) do update set value=excluded.value;
+insert into private.hub_settings(key,kind,value) values('growth.bounce_guard_percent','number',null) on conflict(key) do update set value=excluded.value;
 insert into private.growth_organizations(id,name,domain) values
  ('fc100000-0000-4000-8000-000000000001','Cohort fixture','watchdog-cohort.example.org');
 insert into private.growth_contacts(id,organization_id,email,eligibility,verified_at,source_kind,source_url,mailbox_result) values

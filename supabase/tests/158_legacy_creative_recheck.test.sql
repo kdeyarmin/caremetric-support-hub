@@ -13,7 +13,7 @@ create or replace function private.require_hub_app_server() returns void
 language plpgsql stable set search_path = '' as $$ begin return; end; $$;
 
 update private.agents set status='active',autonomy='act',config=config || '{"auto_approve_kinds":["creative.asset"]}'::jsonb where key='creative_director';
-update private.agent_autonomy_steps set status='automatic' where category='creative_assets';
+update private.agent_autonomy_steps set status='automatic',automatic_at=coalesce(automatic_at,now()) where category='creative_assets';
 update private.hub_settings set value='true'::jsonb where key in ('creative.enabled','creative.vision_review');
 update private.hub_settings set value='3'::jsonb where key='creative.vision_min_score';
 update private.marketing_products set marketed=true where product='caremetric-intel';
@@ -75,7 +75,7 @@ update private.agent_autonomy_steps set status='held' where category='creative_a
 select is(jsonb_array_length(private.creative_legacy_reviews(5,array['caremetric-intel'])),0,'Keep approving closes the reader immediately');
 select is((select private.creative_legacy_review_finish(id,action_id,original_updated,encode(sha256(png),'hex'),passed)->>'reason'
   from legacy_fixture where name='held'),'automation_changed','A concurrent hand-back to the owner closes the writer');
-update private.agent_autonomy_steps set status='automatic' where category='creative_assets';
+update private.agent_autonomy_steps set status='automatic',automatic_at=coalesce(automatic_at,now()) where category='creative_assets';
 update private.hub_settings set value='4'::jsonb where key='creative.vision_min_score';
 select is((select private.creative_legacy_review_finish(id,action_id,original_updated,encode(sha256(png),'hex'),passed)->>'reason'
   from legacy_fixture where name='threshold'),'review_threshold_changed','Raising the live minimum prevents an old passing score from proceeding');
