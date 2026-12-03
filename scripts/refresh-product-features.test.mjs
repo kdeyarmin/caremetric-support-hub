@@ -48,6 +48,23 @@ describe('reading Intel\'s published features', () => {
     expect(JSON.stringify(catalog)).not.toMatch(/WellSky|MatrixCare|HCHB|Axxess/);
   });
 
+  it('reads the redesigned homepage and the four separate detail routes without importing duplicate homepage content', () => {
+    const overview = '<p class="cm-hero-description">Compact healthcare marketing CRM.</p>';
+    const solutions = homePage.match(/<section id="care-settings"[\s\S]*?<\/section>/)[0] + homePage.match(/<section id="for-managers"[\s\S]*?<\/section>/)[0];
+    const platform = homePage.match(/<article class="cm-capability-card">[\s\S]*?<\/article>/)[0];
+    const data = homePage.match(/<section id="by-the-numbers"[\s\S]*?<\/section>/)[0] + homePage.match(/<button id="_R_1_-tab-0"[\s\S]*?<p class="cm-data-limit">[\s\S]*?<\/p><\/div>/)[0];
+    const faq = '<section id="questions"><div class="cm-faq-list"><details><summary>Is CareMetric Intel a CRM?<svg></svg></summary><p>Yes.</p></details><details><summary>How do we purchase a subscription?</summary><p>From Billing.</p></details></div></section>';
+    const pages = { home: overview, features: featuresPage(), platform, solutions, data, faq };
+    const actual = products['caremetric-intel'].extract(pages);
+    expect(actual).toEqual({ ...extractIntel(homePage, featuresPage()), overview: 'Compact healthcare marketing CRM.' });
+    const committed = JSON.parse(readFileSync(new URL('../server/agents/content/intel-features.json', import.meta.url), 'utf8'));
+    expect(() => products['caremetric-intel'].check({ ...committed, faq: [] })).toThrow(/FAQ is missing/);
+    expect(products['caremetric-intel'].pages).toMatchObject({
+      platform: ['/platform', 'intel-platform.html'], solutions: ['/solutions', 'intel-solutions.html'],
+      data: ['/data', 'intel-data.html'], faq: ['/faq', 'intel-faq.html'],
+    });
+  });
+
   it('reads compact additional healthcare settings and keeps volatile inventory counts out of approved claims', () => {
     const metrics = [
       ['257', 'Source files & feeds across 150+ datasets', 'Source files and feeds counted once.'],

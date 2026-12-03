@@ -4,7 +4,7 @@
  * and the Social Media Manager write from it, and their checks allow its numbers.
  *
  * `npm run refresh:features` reads both catalogs from the products' own public pages (`-- --check` says whether they have moved on):
- * - CareMetric Intel (intel-features.json), from https://www.caremetricintel.com/features and its home page: every published feature
+ * - CareMetric Intel (intel-features.json), from Intel's /features, home, /platform, /solutions, /data and /faq pages: every published feature
  *   with its area and the plan or role it needs, why each part matters, the data behind it (what is included, the source, the decision it
  *   helps make and its limit), each care setting, the manager view, the questions and answers, and the site's own caveats.
  * - CareMetric CareBase (carebase-features.json), from https://cmcarebase.com/features, its home page and /faq: every capability by
@@ -72,7 +72,7 @@ function carebaseText(catalog) {
 function intelText(catalog) {
   const total = catalog.areas.reduce((sum, area) => sum + area.features.length, 0);
   const lines = [
-    `CareMetric Intel features and data (published at ${catalog.sources.features} and ${catalog.sources.home}, read ${catalog.reviewed})`,
+    `CareMetric Intel features and data (published at ${Object.values(catalog.sources).join(', ')}, read ${catalog.reviewed})`,
     `What it is: ${catalog.overview}`,
     `${total} features in ${catalog.areas.length} areas. ${catalog.legend}`,
     '',
