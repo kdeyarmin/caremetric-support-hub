@@ -15,12 +15,17 @@ export const rosterSchema=z.object({sync:z.object({period:z.string().nullable(),
  items:z.array(z.object({ccn:z.string(),name:z.string(),setting:z.string(),city:z.string().nullable(),state:z.string(),rank:z.number(),reasons:z.array(z.string()),status:z.string(),reason:z.string().nullable(),attempts:z.number(),resolveAfter:z.string().nullable(),confirmation:z.string().nullable(),domain:z.string().nullable(),organizationId:z.string().nullable(),
   siteSearchedAt:z.string().nullable().optional(),suggested:z.array(z.string()).default([])})),
  services:z.object({feed:z.object({declared:z.boolean(),enabled:z.boolean(),signing:z.boolean()}),states:z.array(z.string()),daily:z.number(),research:z.boolean(),sites:z.boolean().default(false),companyList:z.boolean().default(false),useSite:z.boolean().default(false)})});
-export const companiesSchema=z.object({companies:z.array(z.object({name:z.string(),domain:z.string().nullable(),city:z.string().nullable(),state:z.string(),zip:z.string().nullable()}))});
+// LinkedIn company lists by market (issue #368; server/growth/linkedin-cohorts.mjs).
+const cohortCompanySchema=z.object({name:z.string(),domain:z.string(),city:z.string().nullable(),state:z.string().nullable(),zip:z.string().nullable(),
+ ccns:z.array(z.string()),markets:z.array(z.string()),states:z.array(z.string())});
+export const cohortsSchema=z.object({cohorts:z.array(z.object({market:z.string(),source:z.string().nullable(),companies:z.array(cohortCompanySchema),count:z.number(),
+ version:z.string().nullable(),uploadable:z.boolean(),states:z.array(z.string())})),omitted:z.array(z.object({reason:z.string(),count:z.number()})),minimum:z.number()});
 const csvCell=(value:string|null)=>{const raw=value??'';const safe=/^[=+@\-\t\r]/.test(raw)?`'${raw}`:raw;return /[",\n\r]/.test(safe)?`"${safe.replace(/"/g,'""')}"`:safe;};
-/** The roster's agencies in LinkedIn's company-list template (Campaign Manager → Audiences → Upload a list → Company). */
-export function companyListCsv(rows:z.infer<typeof companiesSchema>['companies']):string {
- const header=['companyname','companywebsite','companyemaildomain','city','state','zipcode','companycountry'];
- return [header.join(','),...rows.map(row=>[row.name,row.domain?`https://${row.domain}`:'',row.domain??'',row.city,row.state,row.zip,'US'].map(csvCell).join(','))].join('\n');
+/** LinkedIn's company-list template, its headers exactly as Campaign Manager's template file has them: LinkedIn refuses a list whose headers
+ * were changed or removed (Campaign Manager → Audiences → Upload a list → Company). */
+export const linkedinCompanyHeader=['companyname','companywebsite','companyemaildomain','linkedincompanypageurl','stocksymbol','industry','city','state','companycountry','zipcode'] as const;
+export function companyListCsv(rows:{name:string;domain:string;city:string|null;state:string|null;zip:string|null}[]):string {
+ return [linkedinCompanyHeader.join(','),...rows.map(row=>[row.name,row.domain,row.domain,'','','',row.city,row.state,'US',row.zip].map(csvCell).join(','))].join('\r\n')+'\r\n';
 }
 export const peopleSchema=z.object({waiting:z.number(),creditsToday:z.number(),creditCap:z.number(),
  items:z.array(z.object({id:z.string(),name:z.string(),role:z.string(),email:z.string(),source:z.string(),found:z.string().nullable().default(null),sourceUrl:z.string().nullable().default(null),

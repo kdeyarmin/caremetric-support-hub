@@ -64,7 +64,8 @@ export function growthStore(pool) {
     matchNext:(limit,daily)=>server('private.growth_roster_match_next',[limit,daily]),
     matchRecord:(org,data)=>server('private.growth_roster_match_record',[org,data]),
     // The roster's agencies for LinkedIn's company list (20261113230000_ads_buildout.sql).
-    rosterCompanies:token=>withSession(pool,token,db=>run(db,'hub.growth_roster_companies',[])),
+    // Every roster agency with its market and confirmed website, for the LinkedIn company lists by market (issue #368).
+    linkedinCohortRows:token=>withSession(pool,token,db=>run(db,'hub.growth_linkedin_cohort_rows',[])),
     // Decision-makers and imported lists (20261113180000_growth_people.sql).
     peopleCandidates:limit=>server('private.growth_people_candidates',[limit]),
     peopleRecord:(org,people)=>server('private.growth_people_record',[org,JSON.stringify(people)]),

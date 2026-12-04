@@ -539,7 +539,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
             // Intel's free county report serves every kind of organization (2026-11-19), so no product's audience is narrowed to agencies.
             const audience = platform === 'meta' ? `your website visitors (Custom Audience ${config().metaAudienceId}) in ${where}`
               : isolated ? `people in ${where} in Hospitals and Health Care who are Directors, VPs, CxOs, Partners or Owners OR work in Marketing or Business Development; no audience expansion or offsite delivery` 
-                : `people in ${where} in Hospitals and Health Care, manager level or above (upload the roster company list in Campaign Manager to narrow it further)`;
+                : `people in ${where} in Hospitals and Health Care, manager level or above (to narrow it, upload one of Growth's LinkedIn company lists in Campaign Manager; a market's own list only with that market's own ads or the all-markets ones)`;
             const ad = slot.firstAd;
             const how = !onItsOwn(kind)
               ? `It is created ${pausedWords[platform]}: nothing runs or spends until you start it. It starts with no ads: add its first ad in ${managers[platform]} (your approved creative is on the Creative screen). Once an ad is running in it, the team's daily ad review can propose more.${flightNote(slot)}`

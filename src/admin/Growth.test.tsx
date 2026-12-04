@@ -148,7 +148,44 @@ it('reads a CSV of prospects, quoted fields included, and refuses one without it
  expect(importRows('email\njane@x.org').error).toMatch(/name and domain/);
  expect(importRows('name,domain').error).toMatch(/at least one/);
  expect(importRows('name,domain\nOnly Name,').error).toMatch(/Every row must include a name and a domain/);
- expect(companyListCsv([{name:'=CMD()',domain:'valley.org',city:'PA',state:'PA',zip:'19103'}])).toContain("'=CMD()");
+ expect(companyListCsv([{name:'=CMD()',domain:'valley.org',city:'Erie',state:'Pennsylvania',zip:'16501'}])).toContain("'=CMD()");
+});
+it('writes a company list in LinkedIn\'s template, its ten headers unchanged',async()=>{
+ const {companyListCsv}=await import('./growthClient');
+ expect(companyListCsv([{name:'Valley Hospice, Inc.',domain:'valleyhospice.org',city:'Erie',state:'Pennsylvania',zip:'16501'}])).toBe(
+  'companyname,companywebsite,companyemaildomain,linkedincompanypageurl,stocksymbol,industry,city,state,companycountry,zipcode\r\n'+
+  '"Valley Hospice, Inc.",valleyhospice.org,valleyhospice.org,,,,Erie,Pennsylvania,US,16501\r\n');
+});
+it('builds the LinkedIn company lists by market on request, offering a file only for a list LinkedIn accepts',async()=>{
+ const roster={sync:{period:'2026Q3',states:['PA'],complete:true,syncedAt:'2026-11-12T12:00:00Z',rows:1},counts:{graduated:1},total:1,items:[],
+  services:{feed:{declared:true,enabled:true,signing:true},states:['PA'],daily:25,research:true,companyList:true}};
+ const company=(n:number)=>({name:`Agency ${n}`,domain:`agency${n}.example`,city:'Erie',state:'Pennsylvania',zip:'16501',ccns:[`39${7000+n}`],markets:['home_health'],states:['PA']});
+ const empty_=(market:string,source:string|null)=>({market,source,companies:[],count:0,version:null,uploadable:false,states:[]});
+ const cohorts={minimum:300,omitted:[{reason:'unverified',count:12},{reason:'name_overlap',count:3}],cohorts:[
+  {market:'home_health',source:'medicare_roster',companies:Array.from({length:300},(_,i)=>company(i)),count:300,version:'0123456789ab',uploadable:true,states:['PA']},
+  {...empty_('hospice','medicare_roster'),companies:[company(900)],count:1,version:'ba9876543210',states:['PA']},
+  empty_('skilled_nursing',null),empty_('personal_care',null),empty_('assisted_living',null),empty_('all_markets','medicare_roster')]};
+ const operations:string[]=[];
+ const request=vi.fn(async(_url:unknown,init:RequestInit)=>{const op=JSON.parse(String(init.body)).operation;operations.push(op);
+  return new Response(JSON.stringify(op==='roster'?roster:op==='linkedinCohorts'?cohorts:{...empty,services:{...empty.services,roster:true}}));});
+ vi.stubGlobal('fetch',request);
+ const created:Blob[]=[];const original={create:URL.createObjectURL,revoke:URL.revokeObjectURL};
+ URL.createObjectURL=vi.fn((blob:Blob)=>{created.push(blob);return 'blob:list';});URL.revokeObjectURL=vi.fn();
+ try {
+ render(<MemoryRouter><Growth/></MemoryRouter>);
+ fireEvent.click(await screen.findByRole('button',{name:'Prospect research and contact review'}));
+ fireEvent.click(await screen.findByRole('button',{name:'Build the LinkedIn company lists'}));
+ expect(await screen.findByRole('button',{name:'Download the Home health list'})).toBeTruthy();
+ expect(operations.filter(op=>op==='linkedinCohorts')).toHaveLength(1);
+ // A list under LinkedIn's minimum, a market with no source and the more-than-one list have no file.
+ expect(screen.queryByRole('button',{name:'Download the Hospice list'})).toBeNull();
+ expect(screen.getAllByText('No source yet')).toHaveLength(3);
+ expect(screen.getAllByText(/LinkedIn needs at least 300 companies/)).toHaveLength(2);
+ expect(screen.getByText(/12 own website not confirmed yet; 3 same name as a provider in another market/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Download the Home health list'}));
+ expect(created).toHaveLength(1);
+ expect((await created[0].text()).split('\r\n')).toHaveLength(302);
+ } finally { URL.createObjectURL=original.create;URL.revokeObjectURL=original.revoke; }
 });
 it('lists found people for the owner to permit, once the people migration is live',async()=>{
  const people={waiting:2,creditsToday:3,creditCap:10,items:[

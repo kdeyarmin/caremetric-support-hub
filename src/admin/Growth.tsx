@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { growthPost, growthMutation, workspaceSchema, detailSchema, rosterSchema, peopleSchema, learningSchema, sendGuardSchema, briefSchema, companiesSchema, companyListCsv, importRows } from './growthClient';
+import { growthPost, growthMutation, workspaceSchema, detailSchema, rosterSchema, peopleSchema, learningSchema, sendGuardSchema, briefSchema, cohortsSchema, companyListCsv, importRows } from './growthClient';
 import type { GrowthOpportunity, GrowthPolicy } from './growthClient';
 import type { z } from 'zod';
 import { OwnerSequencesPanel } from './OwnerSequences';
@@ -67,6 +67,35 @@ function SuggestedSites({ccn,name,sites,canUse,onDone}:{ccn:string;name:string;s
    <button type="button" className="button button-primary" disabled={busy} onClick={()=>{void use(pending);}}>Yes, use {pending}</button>
    <button type="button" className="button" disabled={busy} onClick={()=>setPending('')}>Cancel</button></>}</>;
 }
+const cohortNames:Record<string,string>={home_health:'Home health',hospice:'Hospice',skilled_nursing:'Skilled nursing',personal_care:'Personal care homes',
+ assisted_living:'Assisted living',all_markets:'More than one market'};
+const omittedWords:Record<string,string>={closed:'closed in the CMS roster',unverified:'own website not confirmed yet',customer:'already a customer',internal:'internal',
+ disqualified:'disqualified',name_overlap:'same name as a provider in another market, so possibly one business',conflicting_record:'conflicting records',unknown_market:'market not known'};
+/**
+ * LinkedIn company lists by market (issue #368): a list for each of Intel's five markets, and one for companies in more than one, for the
+ * owner to upload in Campaign Manager. A market's video may only target its own list; the more-than-one list takes the all-markets video.
+ */
+function LinkedinCohorts() {
+ const [data,setData]=useState<z.infer<typeof cohortsSchema>|null>(null),[failure,setFailure]=useState(''),[busy,setBusy]=useState(false);
+ const load=async()=>{setBusy(true);setFailure('');try{setData(await growthPost('linkedinCohorts',{},cohortsSchema));}catch(e){setFailure(e instanceof Error?e.message:'The company lists could not be built.');}finally{setBusy(false);}};
+ const download=(cohort:z.infer<typeof cohortsSchema>['cohorts'][number])=>{
+  const url=URL.createObjectURL(new Blob([companyListCsv(cohort.companies)],{type:'text/csv'}));const link=document.createElement('a');
+  link.href=url;link.download=`caremetric-intel-linkedin-${cohort.market.replace(/_/g,'-')}-${cohort.version}.csv`;link.click();URL.revokeObjectURL(url);
+ };
+ return <div><h3>LinkedIn company lists</h3>
+  <p>One list for each market, for Campaign Manager → Audiences → Upload a list → Company. A company is on a market's list only when the roster says it is in that market and its own website is confirmed. A company in more than one market is only on the last list: use that list with the all-markets video only, never a market's own video.</p>
+  {!data&&<button type="button" className="button" disabled={busy} onClick={()=>{void load();}}>{busy?'Building the lists…':'Build the LinkedIn company lists'}</button>}
+  {failure&&<p role="alert">{failure}</p>}
+  {data&&<><table><thead><tr><th>List</th><th>Companies</th><th>File</th></tr></thead><tbody>{data.cohorts.map(cohort=><tr key={cohort.market}>
+   <td>{cohortNames[cohort.market]??cohort.market}{cohort.count>0&&<><br/><small>{cohort.states.length} {cohort.states.length===1?'state':'states'}</small></>}</td>
+   <td>{cohort.source?cohort.count:'No source yet'}</td>
+   <td>{!cohort.source?<small>Intel's marketing feed sends the Hub only home health agencies and hospices.</small>
+    :cohort.uploadable?<button type="button" className="button" onClick={()=>download(cohort)} aria-label={`Download the ${cohortNames[cohort.market]??cohort.market} list`}>Download version {cohort.version}</button>
+    :<small>LinkedIn needs at least {data.minimum} companies in a list.</small>}</td></tr>)}</tbody></table>
+   {data.omitted.length>0&&<p><small>Left off every list: {data.omitted.map(item=>`${item.count} ${omittedWords[item.reason]??item.reason}`).join('; ')}.</small></p>}
+   <p><small>A list is a file to upload; the Hub creates no LinkedIn audience and changes no campaign. LinkedIn shows an audience only once at least 300 of its members match.</small></p></>}
+ </div>;
+}
 const rosterStatus:Record<string,string>={new:'Waiting',resolving:'Looking up',unresolved:'Not found yet',excluded:'Excluded',graduated:'In the pipeline'};
 const rosterReason:Record<string,string>={no_site:'no website matched',not_confirmed:'website not confirmed as theirs',retry:'search unavailable; retrying',shared_host:'website shared with other agencies',closed:'closed in the CMS roster',invalid_site:'website refused'};
 /** The Medicare roster from Intel's feed (Settings → Customer growth): where the read is, and the best-ranked agencies. */
@@ -87,10 +116,7 @@ function RosterPanel({revision}:{revision:number}) {
   <p>Roster {data.sync.period??'not read yet'}{data.sync.syncedAt?` · read ${new Date(data.sync.syncedAt).toLocaleDateString()}`:''}{data.sync.period&&!data.sync.complete?' · reading':''} · {Object.entries(rosterStatus).map(([key,label])=>`${label}: ${data.counts[key]??0}`).join(' · ')}</p>
   {data.items.length>0&&<table><thead><tr><th>Agency</th><th>Place</th><th>Rank</th><th>Status</th><th>Website</th></tr></thead><tbody>{data.items.map(t=><tr key={t.ccn}><td>{t.name}<br/><small>{t.setting==='hospice'?'Hospice':'Home health'} · CCN {t.ccn}</small></td><td>{[t.city,t.state].filter(Boolean).join(', ')}</td><td>{t.rank}{t.reasons.length>0&&<><br/><small>{t.reasons.join('; ')}</small></>}</td><td>{rosterStatus[t.status]??t.status}{t.reason&&<><br/><small>{rosterReason[t.reason]??t.reason}{t.resolveAfter?` · again ${new Date(t.resolveAfter).toLocaleDateString()}`:''}</small></>}</td><td>{t.domain??''}{t.confirmation&&<><br/><small>confirmed by {t.confirmation==='phone'?'its CMS telephone number':t.confirmation==='owner'?'you':'its name and place'}</small></>}{!t.domain&&t.suggested.length>0&&<SuggestedSites ccn={t.ccn} name={t.name} sites={t.suggested} canUse={data.services.useSite&&t.status==='unresolved'} onDone={message=>{setNotice(message);setReload(r=>r+1);}}/>}{!t.domain&&t.siteSearchedAt&&<><br/><small>Searched the web {new Date(t.siteSearchedAt).toLocaleDateString()}</small></>}</td></tr>)}</tbody></table>}
   {data.total>50&&<><button disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-50))}>Previous agencies</button><button disabled={offset+50>=data.total} onClick={()=>setOffset(offset+50)}>Next agencies</button></>}
-  {data.services.companyList&&data.total>0&&<p><button className="button" onClick={()=>{void growthPost('rosterCompanies',{},companiesSchema).then(answer=>{
-   const url=URL.createObjectURL(new Blob([companyListCsv(answer.companies)],{type:'text/csv'}));const link=document.createElement('a');link.href=url;link.download='caremetric-roster-companies.csv';link.click();URL.revokeObjectURL(url);
-  }).catch(e=>setFailure(e instanceof Error?e.message:'The company list could not be built.'));}}>Download the LinkedIn company list</button>
-   <br/><small>Every roster agency in LinkedIn's company-list format. Upload it in Campaign Manager → Audiences to show LinkedIn ads to people who work there.</small></p>}
+  {data.services.companyList&&data.total>0&&<LinkedinCohorts/>}
  </section>;
 }
 /** What the Hub does about people's addresses, as the owner chose on the Settings page. */
