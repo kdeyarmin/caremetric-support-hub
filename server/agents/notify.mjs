@@ -55,7 +55,9 @@ export function renderOwnerEmail({ subject, body, severity = 'info', publicOrigi
     referenceLink,
     blocks: [...(custom ?? [
       tone ? { type: 'callout', tone, title: severity === 'urgent' ? 'Needs your attention' : 'Worth a look', text: first } : { type: 'paragraph', text: first },
-      ...rest.map(text => ({ type: 'paragraph', text })),
+      // A paragraph of several lines (a list of references, one a line) keeps its line breaks: as a plain paragraph the lines ran
+      // together into one block of text (the owner's digest of December 4, 2026).
+      ...rest.map(text => ({ type: text.includes('\n') ? 'message' : 'paragraph', text })),
     ].filter(block => block.text)),
     ...(referenceLink ? [{
       type: 'button',
