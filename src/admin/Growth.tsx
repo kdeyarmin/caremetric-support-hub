@@ -69,8 +69,14 @@ function SuggestedSites({ccn,name,sites,canUse,onDone}:{ccn:string;name:string;s
 }
 const cohortNames:Record<string,string>={home_health:'Home health',hospice:'Hospice',skilled_nursing:'Skilled nursing',personal_care:'Personal care homes',
  assisted_living:'Assisted living',all_markets:'More than one market'};
-const omittedWords:Record<string,string>={closed:'closed in the CMS roster',unverified:'own website not confirmed yet',customer:'already a customer',internal:'internal',
- disqualified:'disqualified',name_overlap:'same name as a provider in another market, so possibly one business',conflicting_record:'conflicting records',unknown_market:'market not known'};
+const omittedWords:Record<string,string>={closed:'closed or no longer licensed',unverified:'own website not confirmed yet',customer:'already a customer',internal:'internal',
+ disqualified:'disqualified',name_overlap:'same name as a provider in another market, so possibly one business',conflicting_record:'conflicting records',unknown_market:'market not known',
+ source_terms:"from a state list whose terms don't allow advertising use",family_home:'family-home programs',name_withheld:'name withheld by the state',
+ ambiguous_record:'identity in doubt (listed twice, or one website for two chains)',shared_website:'website on a shared host, not their own'};
+// Where a market's companies come from, and what a market with none has yet to receive.
+const cohortSourceWords:Record<string,string>={medicare_roster:'Medicare roster',medicare_directory:'CMS nursing home directory',state_licensing:'State licensing lists',mixed:'Several sources'};
+const noSourceWords:Record<string,string>={skilled_nursing:"Intel's nursing home directory isn't loaded into the Hub yet.",
+ personal_care:"Intel's personal care home lists aren't loaded into the Hub yet.",assisted_living:"Intel's assisted living lists aren't loaded into the Hub yet."};
 /**
  * LinkedIn company lists by market (issue #368): a list for each of Intel's five markets, and one for companies in more than one, for the
  * owner to upload in Campaign Manager. A market's video may only target its own list; the more-than-one list takes the all-markets video.
@@ -83,13 +89,13 @@ function LinkedinCohorts() {
   link.href=url;link.download=`caremetric-intel-linkedin-${cohort.market.replace(/_/g,'-')}-${cohort.version}.csv`;link.click();URL.revokeObjectURL(url);
  };
  return <div><h3>LinkedIn company lists</h3>
-  <p>One list for each market, for Campaign Manager → Audiences → Upload a list → Company. A company is on a market's list only when the roster says it is in that market and its own website is confirmed. A company in more than one market is only on the last list: use that list with the all-markets video only, never a market's own video.</p>
+  <p>One list for each market, for Campaign Manager → Audiences → Upload a list → Company. A company is on a market's list only when its source says it is in that market (the Medicare roster for home health and hospice, CMS's nursing home directory, a state's licensing list for personal care and assisted living), the source's terms allow advertising use, and its own website is confirmed. Customers are left off by their linked organization, their website or their name. A company in more than one market is only on the last list: use that list with the all-markets video only, never a market's own video.</p>
   {!data&&<button type="button" className="button" disabled={busy} onClick={()=>{void load();}}>{busy?'Building the lists…':'Build the LinkedIn company lists'}</button>}
   {failure&&<p role="alert">{failure}</p>}
   {data&&<><table><thead><tr><th>List</th><th>Companies</th><th>File</th></tr></thead><tbody>{data.cohorts.map(cohort=><tr key={cohort.market}>
-   <td>{cohortNames[cohort.market]??cohort.market}{cohort.count>0&&<><br/><small>{cohort.states.length} {cohort.states.length===1?'state':'states'}</small></>}</td>
+   <td>{cohortNames[cohort.market]??cohort.market}{cohort.source&&<><br/><small>{cohortSourceWords[cohort.source]??cohort.source}{cohort.count>0&&` · ${cohort.states.length} ${cohort.states.length===1?'state':'states'}`}</small></>}</td>
    <td>{cohort.source?cohort.count:'No source yet'}</td>
-   <td>{!cohort.source?<small>Intel's marketing feed sends the Hub only home health agencies and hospices.</small>
+   <td>{!cohort.source?<small>{noSourceWords[cohort.market]??'No records for this market have reached the Hub yet.'}</small>
     :cohort.uploadable?<button type="button" className="button" onClick={()=>download(cohort)} aria-label={`Download the ${cohortNames[cohort.market]??cohort.market} list`}>Download version {cohort.version}</button>
     :<small>LinkedIn needs at least {data.minimum} companies in a list.</small>}</td></tr>)}</tbody></table>
    {data.omitted.length>0&&<p><small>Left off every list: {data.omitted.map(item=>`${item.count} ${omittedWords[item.reason]??item.reason}`).join('; ')}.</small></p>}

@@ -66,6 +66,8 @@ export function growthStore(pool) {
     // The roster's agencies for LinkedIn's company list (20261113230000_ads_buildout.sql).
     // Every roster agency with its market and confirmed website, for the LinkedIn company lists by market (issue #368).
     linkedinCohortRows:token=>withSession(pool,token,db=>run(db,'hub.growth_linkedin_cohort_rows',[])),
+    // The customers' websites and names, so a customer is on no list even when the company found is not linked to it (20261204120000).
+    linkedinCustomerMarkers:token=>withSession(pool,token,db=>run(db,'hub.growth_linkedin_customer_markers',[])),
     // Decision-makers and imported lists (20261113180000_growth_people.sql).
     peopleCandidates:limit=>server('private.growth_people_candidates',[limit]),
     peopleRecord:(org,people)=>server('private.growth_people_record',[org,JSON.stringify(people)]),

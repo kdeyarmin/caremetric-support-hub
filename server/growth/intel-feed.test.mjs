@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { intelCountyReportUrl, intelFeedFeature, intelFeedReader, intelFeedUrl, routeSignature } from './intel-feed.mjs';
+import { directoryRecordOf, intelCountyReportUrl, intelFeedFeature, intelFeedReader, intelFeedUrl, routeSignature } from './intel-feed.mjs';
+import { buildLinkedinCohorts } from './linkedin-cohorts.mjs';
 import { leadSignature } from '../leads.mjs';
 
 const key = 'feed-secret-0123456789abcdef0123456789';
@@ -186,5 +187,35 @@ describe('county report', () => {
     expect(await reader(none, { key: '' }).countyReport(ask)).toEqual({ missing: true });
     expect(none).not.toHaveBeenCalled();
     expect(await reader(vi.fn(async () => { throw new TypeError('fetch failed'); })).countyReport(ask)).toEqual({ sent: false, why: 'unreachable' });
+  });
+});
+
+describe('company directory', () => {
+  const entry = (extra = {}) => ({ key: 'license:CT|personal_care_home|1934', market: 'personal_care', source: 'state_licensing',
+    name: 'Maple Residential Care Home', operator: 'Maple Care LLC', chain_id: null, category: 'Residential Care Home', city: 'Hartford', state: 'CT',
+    zip: '06103', county_fips: '09110', phone: null, ccn: null, license_number: '1934', source_issues: [], as_of: '2026-11-25', use: 'permitted', ...extra });
+  const directory = (items, extra = {}) => ({ contract: 'caremetric.marketing-feed.v1', action: 'company_directory', market: 'personal_care',
+    source_line: 'Source: CMS and state licensing agencies.', items, summary: null, next_cursor: null, ...extra });
+
+  it('asks for one market\'s page and reads it, with what Intel withheld on the first page', async () => {
+    const summary = { listed: 1, withheld: [{ reason: 'source_terms', count: 3 }, { reason: 'family_home', count: 2 }],
+      sources: [{ state: 'CT', source: 'state_licensing', use: 'permitted', basis: 'Public Domain', checked: '2026-12-04', rows: 4 },
+        { state: 'NC', source: 'state_licensing', use: 'restricted', basis: 'Non-commercial use only', checked: '2026-11-19', rows: 2 }] };
+    const fetchImpl = answer(directory([entry()], { summary, next_cursor: 'WyJDVCJd' }));
+    const result = await reader(fetchImpl).companyDirectory({ market: 'personal_care', states: ['CT', 'NC'] });
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ action: 'company_directory', market: 'personal_care', states: ['CT', 'NC'], limit: 500 });
+    expect(result.summary.withheld).toEqual(summary.withheld);
+    expect(result.next_cursor).toBe('WyJDVCJd');
+    // An item becomes a directory record the cohort builder reads.
+    const record = directoryRecordOf(result.items[0]);
+    expect(record).toMatchObject({ key: 'license:CT|personal_care_home|1934', market: 'personal_care', operator: 'Maple Care LLC', use: 'permitted', sourceIssues: [] });
+    expect(buildLinkedinCohorts([], { directory: [record] }).omitted).toEqual([{ reason: 'unverified', count: 1 }]);
+  });
+
+  it('refuses a page with a record whose terms are not permitted, of an unknown market, or with a malformed key', async () => {
+    for (const bad of [entry({ use: 'unreviewed' }), entry({ market: 'adult_family_home' }), entry({ key: 'license:ct|x|1' })]) {
+      await expect(reader(answer(directory([bad]))).companyDirectory({ market: 'personal_care', states: ['CT'] }))
+        .rejects.toMatchObject({ code: 'feed_response_invalid' });
+    }
   });
 });

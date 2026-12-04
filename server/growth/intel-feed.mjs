@@ -53,6 +53,28 @@ const item = z.object({
 });
 const rosterSchema = z.object({ contract: z.literal(intelFeedContract), action: z.literal('roster'), period: z.string().regex(/^\d{4}Q[1-4]$/).nullable(),
   source_line: z.string().max(1000), items: z.array(item).max(500), next_cursor: z.string().regex(/^[0-9A-Z]{6,10}$/).nullable() });
+// company_directory (Intel's server/lib/companyDirectory.ts): one market's providers for the LinkedIn company lists. Intel sends only records
+// whose source's terms allow advertising use, so every item says "permitted"; any other value is refused, never assumed.
+const directoryMarkets = ['home_health', 'hospice', 'skilled_nursing', 'personal_care', 'assisted_living'];
+const directoryItem = z.object({
+  key: z.string().regex(/^(?:ccn:[0-9A-Z]{6,10}|license:[A-Z]{2}\|[a-z_]{1,60}\|.{1,64})$/), market: z.enum(directoryMarkets),
+  source: z.enum(['cms_provider_of_services', 'cms_nursing_home_directory', 'state_licensing']), name: z.string().min(1).max(300),
+  operator: z.string().max(300).nullable(), chain_id: z.string().max(40).nullable(), category: z.string().max(200),
+  city: z.string().max(200).nullable(), state: z.string().regex(/^[A-Z]{2}$/), zip: z.string().regex(/^\d{5}$/).nullable(),
+  county_fips: z.string().regex(/^\d{5}$/).nullable(), phone: z.string().regex(/^\d{10}$/).nullable(), ccn: z.string().regex(/^[0-9A-Z]{6,10}$/).nullable(),
+  license_number: z.string().max(60).nullable(), source_issues: z.array(z.string().regex(/^[a-z_]{1,40}$/)).max(12), as_of: z.string().max(10).nullable(),
+  use: z.literal('permitted'),
+});
+const directorySchema = z.object({ contract: z.literal(intelFeedContract), action: z.literal('company_directory'), market: z.enum(directoryMarkets),
+  source_line: z.string().max(1000), items: z.array(directoryItem).max(500),
+  summary: z.object({ listed: z.number().int().min(0), withheld: z.array(z.object({ reason: z.string().regex(/^[a-z_]{1,40}$/), count: z.number().int().min(0) })).max(10),
+    sources: z.array(z.object({ state: z.string().regex(/^[A-Z]{2}$/).nullable(), source: z.string().max(40), use: z.enum(['permitted', 'restricted', 'unreviewed']),
+      basis: z.string().max(500), checked: z.string().max(10).nullable(), rows: z.number().int().min(0) })).max(60) }).nullable(),
+  next_cursor: z.string().regex(/^[A-Za-z0-9_-]{4,400}$/).nullable() });
+/** A directory item as linkedin-cohorts.mjs reads a directory record. */
+export const directoryRecordOf = item => ({ key: item.key, market: item.market, ccn: item.ccn, name: item.name, operator: item.operator,
+  chainId: item.chain_id, category: item.category, city: item.city, state: item.state, zip: item.zip, phone: item.phone, use: item.use,
+  sourceIssues: item.source_issues, licenseNumber: item.license_number });
 const owner = z.object({ name: z.string().min(1).max(200), kind: z.enum(['individual', 'organization']).nullable(), role: z.string().max(200).nullable(),
   percentage: z.number().min(0).max(100).nullable(), data_year: z.string().max(10).nullable() });
 const factsSchema = z.object({ contract: z.literal(intelFeedContract), action: z.literal('agency_facts'), source_line: z.string().max(1000),
@@ -191,6 +213,13 @@ export function intelFeedReader({ features = null, enabled = false, key = '', fe
      * one is, by a number it publishes or its name and place, or none. The numbers go to Intel in this request only.
      */
     agencyMatch: ({ candidates, signal } = {}) => call({ action: 'agency_match', candidates }, matchSchema, { signal }),
+    /**
+     * One page of a market's company directory for the LinkedIn company lists (`market`: home_health, hospice, skilled_nursing,
+     * personal_care or assisted_living). The first page also says what Intel withheld and why: a state whose terms do not allow advertising
+     * use, a family-home program, a withheld name, a hospital's swing beds, a closed agency.
+     */
+    companyDirectory: ({ market, states, cursor = null, limit = 500, signal } = {}) =>
+      call({ action: 'company_directory', market, states, ...(cursor ? { cursor } : {}), limit }, directorySchema, { signal }),
     /** Up to 25 agencies' owners (CMS All Owners), HHVBP score and Hospice Care Index, for research only. */
     agencyFacts: ({ ccns, signal } = {}) => call({ action: 'agency_facts', ccns }, factsSchema, { signal }),
     /** One agency's market report as data (share, rank, county leaders, hospitals, ratings, moves): research only, never quoted to it. */

@@ -95,11 +95,15 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
       }
       if(operation==='linkedinCohorts') {
         // LinkedIn company lists by market (issue #368; Growth → Medicare roster → LinkedIn company lists): one list a market, the
-        // multi-market companies on their own list, and why every other agency is on none. The owner uploads them; nothing is sent.
+        // multi-market companies on their own list, and why every other agency is on none. A customer is known by a linked organization,
+        // its website or its name. The owner uploads them; nothing is sent.
         if(!features?.has('platform.agents.ads.v1'))throw new HttpError(503,'Apply the paid ads database migration first.');
         parse(z.object({}).strict(),data);
         return safe(async()=>{
-          try{return buildLinkedinCohorts(await store.linkedinCohortRows(token));}
+          try{
+            const rows=await store.linkedinCohortRows(token);
+            return buildLinkedinCohorts(rows,{customers:await store.linkedinCustomerMarkers(token)});
+          }
           catch(e){if(e?.code==='42883')throw new HttpError(503,'Apply the LinkedIn company lists database migration first.');throw e;}
         });
       }

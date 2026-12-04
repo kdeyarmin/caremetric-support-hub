@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { brandKey, buildLinkedinCohorts, cohortMarkets, cohortVersion, linkedinListMinimum, stateName } from './linkedin-cohorts.mjs';
+import { brandKey, buildLinkedinCohorts, cohortMarkets, cohortVersion, linkedinListMinimum, ownCompanyWebsite, stateName } from './linkedin-cohorts.mjs';
 
 // Synthetic roster rows only (issue #368: test with synthetic records).
 let next = 0;
@@ -164,5 +164,171 @@ describe('brand keys', () => {
     expect(brandKey('Home Health Care Services LLC')).toBe('');
     expect(brandKey('A&B Home Care')).toBe('');
     expect(brandKey(null)).toBe('');
+  });
+});
+
+// Synthetic rows of Intel's company directory (company_directory), with a website the team confirmed unless a test says otherwise.
+const directoryRow = (market, extra = {}) => {
+  next += 1;
+  const licensed = market === 'personal_care' || market === 'assisted_living';
+  return { key: licensed ? `license:CT|personal_care_home|${next}` : `ccn:39${String(5000 + next).padStart(4, '0')}`, market,
+    ccn: licensed ? null : `39${String(5000 + next).padStart(4, '0')}`, name: `Synthetic ${next} Residence`, operator: null, chainId: null,
+    category: licensed ? 'Residential Care Home' : 'Nursing home', city: 'Hartford', state: 'CT', zip: '06103', use: 'permitted', sourceIssues: [],
+    status: 'graduated', organizationId: `dorg-${next}`, organization: `Synthetic ${next} Residence`, domain: `residence${next}.example`,
+    confirmation: 'name', internal: false, customer: false, disqualified: false, ...extra };
+};
+const unconfirmed = { status: 'new', organizationId: null, organization: null, domain: null, confirmation: null };
+const inPennsylvania = { city: 'Erie', state: 'PA', zip: '16501' };
+
+describe('the three markets from Intel\'s company directory', () => {
+  it('puts a verified nursing home, personal care home and assisted living residence each on its own market list', () => {
+    const snf = directoryRow('skilled_nursing', { name: 'Hilltop Manor', organization: 'Hilltop Manor', domain: 'hilltopmanor.example' });
+    const pc = directoryRow('personal_care', { name: 'Maple Residential Care Home', organization: 'Maple Residential Care Home', domain: 'maplerch.example' });
+    const al = directoryRow('assisted_living', { name: 'Prairie Assisted Living', organization: 'Prairie Assisted Living', domain: 'prairieal.example' });
+    const result = buildLinkedinCohorts([row()], { directory: [snf, pc, al] });
+    expect(domainsOf(result, 'skilled_nursing')).toEqual(['hilltopmanor.example']);
+    expect(domainsOf(result, 'personal_care')).toEqual(['maplerch.example']);
+    expect(domainsOf(result, 'assisted_living')).toEqual(['prairieal.example']);
+    expect(list(result, 'skilled_nursing').source).toBe('medicare_directory');
+    expect(list(result, 'personal_care').source).toBe('state_licensing');
+    expect(list(result, 'skilled_nursing').companies[0]).toMatchObject({ ccns: [snf.ccn], keys: [snf.key], markets: ['skilled_nursing'], state: 'Connecticut' });
+  });
+
+  it('takes each state\'s own personal care category as the directory files it, never re-sorting by the words', () => {
+    const homes = [['Residential Care Facility', 'IA'], ['Rest Home', 'MA'], ['Adult Home', 'NY'], ['Basic Care Facility', 'ND']]
+      .map(([category, state], i) => directoryRow('personal_care', { category, state, name: `Equivalent ${i} Home`, organization: `Equivalent ${i} Home`,
+        domain: `equivalent${i}.example` }));
+    const memory = directoryRow('assisted_living', { category: 'Dementia-Specific Assisted Living Program', name: 'Riverbend Memory Care',
+      organization: 'Riverbend Memory Care', domain: 'riverbend.example' });
+    const result = buildLinkedinCohorts([], { directory: [...homes, memory] });
+    expect(list(result, 'personal_care').count).toBe(4);
+    expect(list(result, 'personal_care').states).toEqual(['IA', 'MA', 'ND', 'NY']);
+    expect(domainsOf(result, 'assisted_living')).toEqual(['riverbend.example']);
+  });
+
+  it('has no list for a market the Hub read no record of, and lists a market once its records arrive unconfirmed', () => {
+    const result = buildLinkedinCohorts([row()], { directory: [directoryRow('assisted_living', unconfirmed)] });
+    expect(list(result, 'skilled_nursing').source).toBeNull();
+    expect(list(result, 'assisted_living')).toMatchObject({ source: 'state_licensing', count: 0 });
+    expect(omittedCount(result, 'unverified')).toBe(1);
+  });
+
+  it('puts a company running a nursing home and an assisted living residence on the all-markets list only', () => {
+    const shared = { organizationId: 'dorg-both', organization: 'Keystone Senior Communities', domain: 'keystone-senior.example' };
+    const result = buildLinkedinCohorts([], { directory: [directoryRow('skilled_nursing', shared), directoryRow('assisted_living', shared)] });
+    expect(domainsOf(result, 'all_markets')).toEqual(['keystone-senior.example']);
+    expect(list(result, 'all_markets').companies[0].markets).toEqual(['assisted_living', 'skilled_nursing']);
+    expect(list(result, 'skilled_nursing').count + list(result, 'assisted_living').count).toBe(0);
+  });
+
+  it('keeps the roster\'s record of a CCN the directory also lists', () => {
+    const agency = row({ name: 'Lakeview Home Health', organization: 'Lakeview Home Health', domain: 'lakeview.example' });
+    const same = { ...directoryRow('home_health', unconfirmed), key: `ccn:${agency.ccn}`, ccn: agency.ccn, name: 'LAKEVIEW HOME HEALTH' };
+    const result = buildLinkedinCohorts([agency], { directory: [same] });
+    expect(domainsOf(result, 'home_health')).toEqual(['lakeview.example']);
+    expect(omittedCount(result, 'conflicting_record')).toBe(0);
+  });
+});
+
+describe('source terms, family homes and withheld names', () => {
+  it('uses no record whose source\'s terms do not allow advertising, not even its name as evidence', () => {
+    const hh = row({ name: 'Penn Home Health', organization: 'Penn Home Health', domain: 'pennhh.example' });
+    const restricted = directoryRow('assisted_living', { use: 'restricted', name: 'Penn Assisted Living', organization: 'Penn Assisted Living' });
+    const unreviewed = directoryRow('personal_care', { use: 'unreviewed' });
+    const missing = directoryRow('personal_care', { use: undefined });
+    const result = buildLinkedinCohorts([hh], { directory: [restricted, unreviewed, missing] });
+    expect(domainsOf(result, 'home_health')).toEqual(['pennhh.example']);
+    expect(list(result, 'assisted_living').count + list(result, 'personal_care').count).toBe(0);
+    expect(omittedCount(result, 'source_terms')).toBe(3);
+  });
+
+  it('never lists an adult family home, a foster family home or a family care home', () => {
+    const homes = ['Adult Family Home', 'Community Care Foster Family Home', 'Family Care Home'].map(category => directoryRow('personal_care', { category }));
+    const flagged = directoryRow('assisted_living', { familyHome: true });
+    const result = buildLinkedinCohorts([], { directory: [...homes, flagged] });
+    expect(result.cohorts.every(c => c.count === 0)).toBe(true);
+    expect(omittedCount(result, 'family_home')).toBe(4);
+  });
+
+  it('never lists a home under the neutral name its source gave it because a person owns it', () => {
+    const result = buildLinkedinCohorts([], { directory: [directoryRow('personal_care', { name: 'Residential care home (license RCH.0002001)' })] });
+    expect(omittedCount(result, 'name_withheld')).toBe(1);
+    expect(list(result, 'personal_care').count).toBe(0);
+  });
+});
+
+describe('ambiguous companies', () => {
+  it('leaves out a home health company whose brand runs an assisted living residence in its state, confirmed or not', () => {
+    const hh = row({ name: 'Brightwater Home Health', organization: 'Brightwater Home Health', domain: 'brightwater-hh.example' });
+    const al = directoryRow('assisted_living', { ...unconfirmed, ...inPennsylvania, name: 'Brightwater Senior Living' });
+    const result = buildLinkedinCohorts([hh], { directory: [al] });
+    expect(domainsOf(result, 'home_health')).toEqual([]);
+    expect(omittedCount(result, 'name_overlap')).toBe(1);
+  });
+
+  it('counts the company that runs a provider as evidence too: a nursing home chain\'s name', () => {
+    const hh = row({ name: 'Keystone Home Health', organization: 'Keystone Home Health', domain: 'keystone-hh.example' });
+    const snf = directoryRow('skilled_nursing', { ...unconfirmed, ...inPennsylvania, name: 'Hilltop Manor', operator: 'Keystone Healthcare Group', chainId: '123' });
+    const result = buildLinkedinCohorts([hh], { directory: [snf] });
+    expect(domainsOf(result, 'home_health')).toEqual([]);
+    expect(omittedCount(result, 'name_overlap')).toBe(1);
+  });
+
+  it('takes a name shared only with a provider in another state for a common word, not one business', () => {
+    const hh = row({ name: 'Premier Home Health', organization: 'Premier Home Health', domain: 'premier-hh.example' });
+    const snf = directoryRow('skilled_nursing', { ...unconfirmed, name: 'Premier Nursing and Rehabilitation Center' });
+    const al = directoryRow('assisted_living', { ...unconfirmed, name: 'Premier Assisted Living', state: null, zip: null });
+    expect(domainsOf(buildLinkedinCohorts([hh], { directory: [snf] }), 'home_health')).toEqual(['premier-hh.example']);
+    // A record with no state could be anywhere, so it still counts.
+    const unplaced = buildLinkedinCohorts([hh], { directory: [snf, al] });
+    expect(domainsOf(unplaced, 'home_health')).toEqual([]);
+    expect(omittedCount(unplaced, 'name_overlap')).toBe(1);
+  });
+
+  it('leaves out a record its source doubts, and a website confirmed for nursing homes of two different chains', () => {
+    const twice = directoryRow('personal_care', { sourceIssues: ['listed_twice'] });
+    const shared = { organizationId: 'dorg-mgmt', organization: 'Management Partners', domain: 'mgmt.example' };
+    const a = directoryRow('skilled_nursing', { ...shared, chainId: '100', operator: 'North Chain' });
+    const b = directoryRow('skilled_nursing', { ...shared, chainId: '200', operator: 'South Chain' });
+    const result = buildLinkedinCohorts([], { directory: [twice, a, b] });
+    expect(result.cohorts.every(c => c.count === 0)).toBe(true);
+    expect(omittedCount(result, 'ambiguous_record')).toBe(3);
+  });
+
+  it('counts a license past its expiration date as closed', () => {
+    const result = buildLinkedinCohorts([], { directory: [directoryRow('assisted_living', { sourceIssues: ['past_expiration'] })] });
+    expect(omittedCount(result, 'closed')).toBe(1);
+  });
+});
+
+describe('verified websites', () => {
+  it('needs a phone, name or owner\'s confirmation for a directory record', () => {
+    const result = buildLinkedinCohorts([], { directory: [directoryRow('personal_care', { confirmation: null }),
+      directoryRow('personal_care', { confirmation: 'guessed' }), directoryRow('personal_care', { confirmation: 'owner' })] });
+    expect(list(result, 'personal_care').count).toBe(1);
+    expect(omittedCount(result, 'unverified')).toBe(2);
+  });
+
+  it('never lists a website on a shared host, which LinkedIn would match to the host\'s own company', () => {
+    const hosted = ['deermeadows.weebly.com', 'acme.wixsite.com', 'facebook.com', 'caring.com', 'example.business.site', 'county.pa.us', 'agency.gov']
+      .map(domain => row({ domain }));
+    const result = buildLinkedinCohorts(hosted);
+    expect(list(result, 'home_health').count).toBe(0);
+    expect(omittedCount(result, 'shared_website')).toBe(hosted.length);
+    expect(ownCompanyWebsite('caringfamilyhealth.com')).toBe(true);
+    expect(ownCompanyWebsite('www.lakeview-hh.example')).toBe(true);
+  });
+});
+
+describe('customers', () => {
+  it('knows a customer by its website, a host under it, or its name, besides a linked organization', () => {
+    const byDomain = row({ domain: 'acme-health.example' });
+    const bySubdomain = row({ setting: 'hospice', domain: 'hospice.acme-health.example', name: 'Acme Hospice West', organization: 'Acme Hospice West' });
+    const byName = directoryRow('assisted_living', { name: 'Lakeview Senior Living', organization: 'Lakeview Senior Living', domain: 'lakeview-sl.example' });
+    const stranger = row({ name: 'Unrelated Home Health', organization: 'Unrelated Home Health', domain: 'unrelated.example' });
+    const result = buildLinkedinCohorts([byDomain, bySubdomain, stranger], { directory: [byName],
+      customers: { domains: ['acme-health.example', 'not a domain'], names: ['Lakeview Assisted Living LLC'] } });
+    expect(domainsOf(result, 'home_health')).toEqual(['unrelated.example']);
+    expect(omittedCount(result, 'customer')).toBe(3);
   });
 });
