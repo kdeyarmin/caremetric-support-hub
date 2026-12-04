@@ -15,7 +15,8 @@
  * - `creative.refresh` (09:30, once a week, after the Social Media Manager's report): reads the ad results, joined to assets by
  *   utm_content, proposes retiring tired creative and queues new variants of the winners.
  * - `creative.report` (09:45, once a week): the scorecard by asset (ad results and website leads by utm_content), the learnings it supports
- *   (saved for future briefs and the morning brief), emailed to the owner.
+ *   (saved for future briefs and the morning brief), and Intel's week by intended market and by ad campaign, with what names no asset or
+ *   more than one market said as such (#368), emailed to the owner.
  *
  * Only products the team markets (marketing.mjs) get creative. Nothing another person wrote reaches the model or a stored record.
  */
@@ -37,7 +38,7 @@ import {
 import { heygenScript } from './heygen.mjs';
 import { productNames } from './layouts.mjs';
 import { offerFor } from './offers.mjs';
-import { fatigueReason, joinResults, learningsFrom, refreshPlan, scorecard } from './performance.mjs';
+import { campaignResults, fatigueReason, joinResults, learningsFrom, marketNames, marketResults, refreshPlan, scorecard } from './performance.mjs';
 import { renderStatic } from './render.mjs';
 import { placements, videoLengths } from './specs.mjs';
 import { captionsVtt, mp4Info, renderVideo } from './video.mjs';
@@ -480,14 +481,54 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     { platform: 'linkedin', client: linkedin, on: Boolean(linkedin?.configured?.ads) },
   ].filter(source => source.on);
 
-  async function readResults(signal, moment) {
+  // The refresh acts on what it reads (retirements, new briefs), so it joins only the links the daily ad review reads; the report measures
+  // video ads too, by their landing pages (performance.mjs, joinResults).
+  async function readResults(signal, moment, { landingPages = false } = {}) {
     const overviews = [];
     const notes = [];
     for (const source of adSources()) {
       try { overviews.push({ platform: source.platform, overview: await source.client.adsOverview({ signal, now: moment }) }); }
       catch (error) { if (signal?.aborted || error?.transient) throw error; notes.push(`${platformNames[source.platform]} ads could not be read (${String(error?.code ?? 'social_error').replaceAll('_', ' ')}).`); }
     }
-    return { results: joinResults(overviews), notes, sources: overviews.length };
+    return { results: joinResults(overviews, { landingPages }), overviews, notes, sources: overviews.length };
+  }
+
+  const dollars = cents => `$${(cents / 100).toFixed(2)}`;
+  const reasonWords = { no_asset_id: 'no asset id in its link', asset_not_live: 'an asset no longer approved in its link', no_link_read: 'a destination that could not be read' };
+  const campaignMarket = campaign => campaign.market === 'overlap' ? `${marketNames.overlap} (${campaign.markets.map(market => marketNames[market]).join(', ')})`
+    : campaign.market === 'unknown' && campaign.markets.length ? `${marketNames.unknown} (its assets: ${campaign.markets.map(market => marketNames[market]).join(', ')})`
+      : marketNames[campaign.market];
+  const unattributedWords = campaign => Object.entries(campaign.unattributed.reasons).map(([reason, count]) => `${plural(count, 'ad')} with ${reasonWords[reason] ?? reason}`).join(', ');
+  /**
+   * Intel's week by intended market and by ad campaign (#368). A market is the one recorded on each asset; spend, impressions, clicks and
+   * conversions are the platforms' own figures; website leads and trials come from each asset's id in the link. Leads from a link that
+   * names no asset are listed as their link names them, with no market. Nothing is estimated or shared out between markets.
+   */
+  async function intelWeek(rows, overviews, assets, since, until, notes) {
+    const campaigns = campaignResults(overviews, assets);
+    const { markets: byMarket, overlapCampaigns } = marketResults(rows, campaigns);
+    let unnamed = null;
+    try { unnamed = await store.creativeIntelCampaignLeads(since, until); }
+    catch (error) {
+      // Before the database declares the count (20261204001000_creative_intel_campaign_leads.sql), say so instead of reporting none.
+      if (error?.code !== '42883') throw error;
+      notes.push('Intel leads from campaign links that name no asset could not be counted yet: the database does not declare that count.');
+    }
+    const groups = (unnamed?.groups ?? []).slice(0, 10);
+    const unknownCampaigns = campaigns.filter(campaign => campaign.market === 'unknown').length;
+    const unattributedAds = campaigns.reduce((sum, campaign) => sum + campaign.unattributed.ads, 0);
+    const blocks = [
+      ...(byMarket.length ? [{ type: 'paragraph', text: 'CareMetric Intel by intended market' }, { type: 'details', rows: byMarket.map(row => [marketNames[row.market],
+        `${[row.assets ? plural(row.assets, 'asset') : '', row.unattributedAds ? `${plural(row.unattributedAds, 'ad')} not tied to an asset` : ''].filter(Boolean).join(' and ')}: ${row.impressions} impressions, ${row.clicks} clicks, ${dollars(row.spendCents)} spent, ${plural(row.results, 'platform conversion')}, ${plural(row.leads, 'website lead')} (${plural(row.trials, 'trial')})`]) }] : []),
+      ...(campaigns.length ? [{ type: 'paragraph', text: 'Intel ad campaigns this week' }, { type: 'details', rows: campaigns.slice(0, 12).map(campaign => [`${platformNames[campaign.platform] ?? campaign.platform}: ${campaign.name}`,
+        `${campaignMarket(campaign)}. ${campaign.impressions} impressions, ${campaign.clicks} clicks, ${dollars(campaign.spendCents)} spent, ${plural(campaign.results, 'platform conversion')}${campaign.unattributed.ads ? `. Not tied to an asset: ${unattributedWords(campaign)} (${dollars(campaign.unattributed.spendCents)} of the spend)` : ''}`]) },
+        ...(campaigns.length > 12 ? [{ type: 'paragraph', text: `${plural(campaigns.length - 12, 'more campaign')} not listed.` }] : [])] : []),
+      ...(unnamed?.leads ? [{ type: 'paragraph', text: `Intel website leads from ad and social links that name no asset: ${plural(Number(unnamed.leads), 'lead')} (${plural(Number(unnamed.trials), 'trial')}). Their market is not known; they are shown as the link names them.` },
+        { type: 'details', rows: groups.map(group => [`${group.source} / ${group.medium ?? 'no medium'}: ${String(group.campaign).slice(0, 80)}${group.content ? ` (${String(group.content).slice(0, 60)})` : ''}`, `${plural(Number(group.leads), 'lead')}, ${plural(Number(group.trials), 'trial')}`]) }] : []),
+      ...(byMarket.length || campaigns.length || unnamed?.leads ? [{ type: 'paragraph', text: 'An Intel asset\'s market is the one recorded when it was added, never read from an ad\'s name, words or address. "More than one market" is a campaign whose assets were made for different markets; "Market not recorded" is an asset added without one or an ad that names no asset. Spend, impressions, clicks and conversions are the platforms\' own figures; website leads are counted by the asset id in the link.' }] : []),
+    ];
+    const summary = campaigns.length ? ` Intel: ${plural(campaigns.length, 'ad campaign')} this week${overlapCampaigns ? `, ${overlapCampaigns} with more than one market` : ''}${unknownCampaigns ? `, ${unknownCampaigns} whose market is not recorded` : ''}${unattributedAds ? ` (${plural(unattributedAds, 'ad')} not tied to an asset)` : ''}.` : '';
+    return { blocks, summary, campaigns, unnamedLeads: Number(unnamed?.leads ?? 0), unattributedAds, overlapCampaigns };
   }
 
   async function weeklyGate(task, key) {
@@ -577,40 +618,45 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     if (await weeklyGate(task, key)) return { result: { skipped: 'already_sent', week } };
     const offered = await offeredNow();
     const assets = await store.creativeLiveAssets(offered);
-    const { results, notes } = await readResults(signal, moment);
+    const { results, overviews, notes } = await readResults(signal, moment, { landingPages: true });
     const until = new Date(moment.getTime());
-    const leads = await store.creativeLeads(new Date(until.getTime() - 7 * day), until);
+    const since = new Date(until.getTime() - 7 * day);
+    const leads = await store.creativeLeads(since, until);
     const rows = scorecard(assets, results, leads);
+    const intel = offered.includes('caremetric-intel') ? await intelWeek(rows, overviews, assets, since, until, notes) : null;
     const learned = learningsFrom(rows);
     if (learned.length) await store.creativeLearningsSave(learned);
-    if (rows.length) await store.creativePerformanceSave(rows.map(row => ({ id: row.id, performance: { week, impressions: row.impressions, clicks: row.clicks, ctr: row.ctr, cpmCents: row.cpmCents, frequency: Number(row.frequency.toFixed(2)), spendCents: row.spendCents, leads: row.leads, trials: row.trials, fatigued: row.fatigued, signals: row.signals } })));
+    if (rows.length) await store.creativePerformanceSave(rows.map(row => ({ id: row.id, performance: { week, impressions: row.impressions, clicks: row.clicks, ctr: row.ctr, cpmCents: row.cpmCents, frequency: Number(row.frequency.toFixed(2)), spendCents: row.spendCents, leads: row.leads, trials: row.trials, fatigued: row.fatigued, signals: row.signals,
+      ...(row.market ? { market: row.market, campaigns: row.campaigns.slice(0, 5) } : {}) } })));
     const facts = await store.creativeBriefFacts();
     const top = [...rows].sort((a, b) => b.leads - a.leads || b.ctr - a.ctr).slice(0, 8);
     const wins = learned.filter(item => item.verdict === 'win').slice(0, 5);
     const losses = learned.filter(item => item.verdict === 'lose').slice(0, 5);
     const totals = rows.reduce((sum, row) => ({ impressions: sum.impressions + row.impressions, clicks: sum.clicks + row.clicks, leads: sum.leads + row.leads }), { impressions: 0, clicks: 0, leads: 0 });
-    const body = `${plural(rows.length, 'live asset')}: ${totals.impressions} impressions, ${totals.clicks} clicks and ${plural(totals.leads, 'website lead')} this week. ${plural(Number(facts.waiting ?? 0), 'asset')} waiting for your approval. ${plural(wins.length, 'pattern')} winning, ${losses.length} losing.`;
+    const body = `${plural(rows.length, 'live asset')}: ${totals.impressions} impressions, ${totals.clicks} clicks and ${plural(totals.leads, 'website lead')} this week. ${plural(Number(facts.waiting ?? 0), 'asset')} waiting for your approval. ${plural(wins.length, 'pattern')} winning, ${losses.length} losing.${intel?.summary ?? ''}`;
     const blocks = [
       { type: 'callout', tone: 'info', title: 'Creative this week.', text: body },
       ...(top.length ? [{ type: 'paragraph', text: 'Scorecard (by leads, then click-through rate)' }, { type: 'details', rows: top.map(row => [`${productNames[row.product]}, ${platformNames[row.platform]}, ${row.variantLabel} (${row.hookType}, ${row.layout})`, `${row.impressions} impressions, ${(row.ctr * 100).toFixed(2)}% CTR, ${plural(row.leads, 'lead')}${row.fatigued ? ', tired' : ''}`]) }] : []),
       ...(wins.length ? [{ type: 'paragraph', text: 'What is working' }, { type: 'details', rows: wins.map(item => [`${productNames[item.product]}, ${platformNames[item.platform]}: ${item.kind} ${item.value}`, `${Math.round(item.score * 100)}% better than average, ${plural(item.samples, 'asset')}`]) }] : []),
       ...(losses.length ? [{ type: 'paragraph', text: 'What is not' }, { type: 'details', rows: losses.map(item => [`${productNames[item.product]}, ${platformNames[item.platform]}: ${item.kind} ${item.value}`, `${Math.round(-item.score * 100)}% worse than average, ${plural(item.samples, 'asset')}`]) }] : []),
+      ...(intel?.blocks ?? []),
       { type: 'paragraph', text: 'Results are joined to each asset by utm_content (the asset\'s id in its landing address). Learnings feed the next briefs and the morning brief.' },
       ...notes.map(text => ({ type: 'paragraph', text })),
       ...(origin ? [{ type: 'button', label: 'Open the Creative screen', url: `${origin}/admin/creative` }] : []),
     ];
     // No live asset, nothing waiting for approval and nothing that could not be read: no email ("Creative weekly: 0 live assets, 0 leads",
-    // email review 2026-11-17). A report the owner asked for always answers.
-    if (!rows.length && !Number(facts.waiting ?? 0) && !notes.length && task.sourceKind !== 'owner') {
-      await recordRun({ store, log }, task, { promptVersion: 'creative-report.1', summary: 'Nothing to report this week: no live creative and nothing waiting for approval.' });
+    // email review 2026-11-17). An Intel ad campaign or lead that names no asset is still reported (#368). A report the owner asked for always answers.
+    if (!rows.length && !Number(facts.waiting ?? 0) && !notes.length && !intel?.campaigns.length && !intel?.unnamedLeads && task.sourceKind !== 'owner') {
+      await recordRun({ store, log }, task, { promptVersion: 'creative-report.2', summary: 'Nothing to report this week: no live creative and nothing waiting for approval.' });
       return { result: { skipped: 'nothing_to_report', week } };
     }
     const sent = await notifier.send({ severity: 'info', subject: `Creative weekly: ${plural(rows.length, 'live asset')}, ${plural(totals.leads, 'lead')}`, body, blocks,
       dedupeKey: task.sourceKind === 'owner' ? `creative:report:run:${task.id}` : key, agentKey: task.agentKey, taskId: task.id,
       attention: task.sourceKind === 'owner' ? 'now' : 'update' });
     if (task.sourceKind !== 'owner' && sent.every(item => item.delivery === 'duplicate')) return { result: { skipped: sent.some(delivered) ? 'already_sent' : 'earlier_attempt_unconfirmed', week } };
-    await recordRun({ store, log }, task, { promptVersion: 'creative-report.1', summary: `Sent the weekly creative report: ${body}` });
-    return { result: { week, assets: rows.length, learnings: learned.length, leads: totals.leads } };
+    await recordRun({ store, log }, task, { promptVersion: 'creative-report.2', summary: `Sent the weekly creative report: ${body}` });
+    return { result: { week, assets: rows.length, learnings: learned.length, leads: totals.leads,
+      ...(intel ? { intelCampaigns: intel.campaigns.length, overlapCampaigns: intel.overlapCampaigns, unattributedAds: intel.unattributedAds, unnamedLeads: intel.unnamedLeads } : {}) } };
   }
 
   return { 'creative.plan': plan, 'creative.request': request, 'creative.render': render, 'creative.refresh': refresh, 'creative.report': report };

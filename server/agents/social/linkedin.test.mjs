@@ -574,8 +574,9 @@ describe('the LinkedIn client', () => {
     expect(overview.adsets).toEqual([{ id: '610001', name: 'PA operators', active: true, dailyBudget: 2500, currency: 'USD', objective: 'WEBSITE_VISIT', campaign: 'PA operators' }]);
     expect(overview.ads).toEqual([
       { id: '820001', name: 'Survey', adsetId: '610001', active: true, createdAt: '2026-10-20T12:00:00.000Z', imageHash: 'urn:li:image:C4E10AQbest',
-        copy: { message: 'Getting ready for your next DHS inspection?', headline: 'Try CareBase free', description: '30-day free trial', link: 'https://cmcarebase.com/signup' } },
-      { id: '820002', name: 'Creative 820002', adsetId: '610001', active: false, createdAt: null, imageHash: null, copy: { message: '', headline: '', description: '', link: null } },
+        copy: { message: 'Getting ready for your next DHS inspection?', headline: 'Try CareBase free', description: '30-day free trial', link: 'https://cmcarebase.com/signup' },
+        landingPage: 'https://cmcarebase.com/signup' },
+      { id: '820002', name: 'Creative 820002', adsetId: '610001', active: false, createdAt: null, imageHash: null, copy: { message: '', headline: '', description: '', link: null }, landingPage: null },
     ]);
     expect(overview.current).toEqual([{ adId: '820001', impressions: 4000, clicks: 60, spendCents: 8450, frequency: 2, results: 3 }]);
     const creativeFinder = fetchImpl.mock.calls.find(([url]) => new URL(url).pathname.endsWith('/creatives'));
@@ -585,6 +586,27 @@ describe('the LinkedIn client', () => {
     expect(analytics[0]).toContain('pivot=CREATIVE');
     expect(analytics[0]).toContain('accounts=List(urn:li:sponsoredAccount:5080001)');
     expect(analytics[0]).toContain('dateRange=(start:(year:2026,month:11,day:1),end:(year:2026,month:11,day:7))');
+  });
+
+  it('reads a video ad\'s landing page apart from its copy link, under either reference LinkedIn returns (#368)', async () => {
+    const landing = 'https://caremetricintel.com/?utm_source=linkedin&utm_medium=paid_social&utm_campaign=intel-video';
+    const videoPost = { commentary: 'See your market.', contentLandingPage: landing, content: { media: { id: 'urn:li:video:D4E10AQvideo', title: 'CareMetric Intel' } } };
+    const fetchImpl = route([
+      [/\/adCampaigns$/, { elements: [] }],
+      [/\/creatives$/, { elements: [
+        { id: 'urn:li:sponsoredCreative:820010', campaign: 'urn:li:sponsoredCampaign:610002', intendedStatus: 'ACTIVE', content: { reference: 'urn:li:share:7100000000000000020' } },
+        { id: 'urn:li:sponsoredCreative:820011', campaign: 'urn:li:sponsoredCampaign:610002', intendedStatus: 'ACTIVE', content: { videoAd: { reference: 'urn:li:share:7100000000000000021' } } },
+        { id: 'urn:li:sponsoredCreative:820012', campaign: 'urn:li:sponsoredCampaign:610002', intendedStatus: 'ACTIVE',
+          content: { reference: 'urn:li:share:7100000000000000022', videoAd: { reference: 'urn:li:share:7100000000000000023' } } },
+      ] }],
+      [/\/posts\/urn:li:share:71000000000000000(20|21)$/, videoPost],
+      [/\/adAnalytics$/, { elements: [] }],
+    ]);
+    const overview = await client(fetchImpl).adsOverview({ now: new Date('2026-11-08T15:00:00Z') });
+    expect(overview.ads.map(ad => [ad.id, ad.copy.link, ad.landingPage])).toEqual([['820010', null, landing], ['820011', null, landing], ['820012', null, null]]);
+    // Two references that disagree name no post, so nothing is read for that creative.
+    const posts = fetchImpl.mock.calls.map(([url]) => decodeURIComponent(new URL(url).pathname)).filter(path => path.startsWith('/rest/posts/'));
+    expect(posts).toEqual(['/rest/posts/urn:li:share:7100000000000000020', '/rest/posts/urn:li:share:7100000000000000021']);
   });
 
   it.each([[403, 'linkedin_permission'], [401, 'linkedin_token_invalid'], [429, 'linkedin_rate_limited'], [503, 'linkedin_unavailable']])('surfaces a %s sponsored-post read failure instead of caching empty ad copy', async (status, code) => {
