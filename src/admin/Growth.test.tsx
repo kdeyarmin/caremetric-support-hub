@@ -161,7 +161,8 @@ it('builds the LinkedIn company lists by market on request, offering a file only
   services:{feed:{declared:true,enabled:true,signing:true},states:['PA'],daily:25,research:true,companyList:true}};
  const company=(n:number)=>({name:`Agency ${n}`,domain:`agency${n}.example`,city:'Erie',state:'Pennsylvania',zip:'16501',ccns:[`39${7000+n}`],markets:['home_health'],states:['PA']});
  const empty_=(market:string,source:string|null)=>({market,source,companies:[],count:0,version:null,uploadable:false,states:[]});
- const cohorts={minimum:300,omitted:[{reason:'unverified',count:12},{reason:'name_overlap',count:3}],cohorts:[
+ const cohorts={minimum:300,omitted:[{reason:'unverified',count:12},{reason:'customer',count:2},{reason:'name_overlap',count:3},{reason:'source_terms',count:4},
+  {reason:'shared_website',count:1}],cohorts:[
   {market:'home_health',source:'medicare_roster',companies:Array.from({length:300},(_,i)=>company(i)),count:300,version:'0123456789ab',uploadable:true,states:['PA']},
   {...empty_('hospice','medicare_roster'),companies:[company(900)],count:1,version:'ba9876543210',states:['PA']},
   empty_('skilled_nursing',null),empty_('personal_care',null),empty_('assisted_living',null),empty_('all_markets','medicare_roster')]};
@@ -180,8 +181,11 @@ it('builds the LinkedIn company lists by market on request, offering a file only
  // A list under LinkedIn's minimum, a market with no source and the more-than-one list have no file.
  expect(screen.queryByRole('button',{name:'Download the Hospice list'})).toBeNull();
  expect(screen.getAllByText('No source yet')).toHaveLength(3);
+ expect(screen.getByText(/nursing home directory isn't loaded into the Hub yet/)).toBeTruthy();
+ expect(screen.getByText(/assisted living lists aren't loaded into the Hub yet/)).toBeTruthy();
  expect(screen.getAllByText(/LinkedIn needs at least 300 companies/)).toHaveLength(2);
- expect(screen.getByText(/12 own website not confirmed yet; 3 same name as a provider in another market/)).toBeTruthy();
+ expect(screen.getByText(/12 own website not confirmed yet; 2 already a customer; 3 same name as a provider in another market/)).toBeTruthy();
+ expect(screen.getByText(/4 from a state list whose terms don't allow advertising use; 1 website on a shared host/)).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Download the Home health list'}));
  expect(created).toHaveLength(1);
  expect((await created[0].text()).split('\r\n')).toHaveLength(302);

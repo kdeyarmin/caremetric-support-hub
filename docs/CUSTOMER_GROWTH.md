@@ -476,18 +476,33 @@ the LinkedIn company lists** therefore builds one LinkedIn company list a market
 owner-only read `hub.growth_linkedin_cohort_rows()`). It replaced the single "Download the LinkedIn company list", which put home health
 agencies and hospices on one list, with or without a confirmed website, under headers LinkedIn's template does not have.
 
-- **Who is on a market's list.** A roster agency whose own website the team confirmed (by its CMS telephone number, its name and place,
-  or the owner's choice), in the market its Medicare record names. A company is one website: its agencies make one row, at its
-  best-ranked agency's place.
+- **Who is on a market's list.** A provider whose own website the team confirmed (by its CMS telephone number, its name and place,
+  or the owner's choice), in the market its source names: the Medicare roster for home health and hospice; Intel's company directory
+  (`company_directory` in its marketing feed, `docs/HUB_MARKETING_FEED.md` in Intel) for skilled nursing (CMS's nursing home directory)
+  and for personal care homes and assisted living (state licensing lists). A company is one website: its providers make one row, at its
+  best-ranked provider's place. A website on a shared host (a site builder's subdomain, a directory or a social network) is never a
+  company's own, because LinkedIn would match the host's company.
 - **More than one market.** A company with agencies in two markets is on neither market's list, only on the "More than one market"
   list. Only the all-markets (flagship) video may target that list.
 - **Possibly one business.** Names are used only to leave a company out. When a company's name, without the words every provider of its
-  kind uses ("home health", "hospice", "Inc."), is also the name of a provider in another market (Penn Home Health and Penn Hospice), it
-  is on no list, because the two may be one business on LinkedIn.
-- **Never on a list.** Closed agencies, agencies whose website was not confirmed, customers (a Hub tenant, or a CareMetric Intel trial or
-  paid account), internal companies, disqualified ones, and an agency read twice with different facts. The screen counts each reason.
-- **No source yet.** Skilled nursing, personal care homes and assisted living have no list: Intel's marketing feed sends the Hub only
-  home health agencies and hospices. Nothing is inferred for them.
+  kind uses ("home health", "hospice", "Inc."), is also the name of a provider in another market in a state the company is in (Penn Home
+  Health and Penn Hospice), or of the chain that runs one, it is on no list, because the two may be one business on LinkedIn. Only the
+  same state counts: across states such a name is mostly a common word ("Premier", "Liberty"), and on December 4, 2026, 54 of the 67
+  confirmed roster agencies whose name matched a nursing home anywhere matched one only in another state.
+- **Never on a list.** Closed providers (and a license past its date), providers whose website was not confirmed, customers, internal
+  companies, disqualified ones, a provider read twice with different facts, and a provider whose source doubts its identity (listed
+  twice, one license number for two homes) or whose website was confirmed for providers of two different chains. The screen counts each
+  reason. A customer is known by a linked organization (a Hub tenant, or a CareMetric Intel trial or paid account), by its website or a
+  subdomain of it, by a CareMetric Intel tenant's business email domain, and by a CareMetric Intel tenant's name
+  (`hub.growth_linkedin_customer_markers()`, migration `20261204120000`); free mail domains are never a customer's website.
+- **Source terms.** A record is used only when its source's terms allow advertising use. Every CMS file does. A state licensing list
+  does only where its terms were read and allow reuse: Connecticut (public domain), Iowa (CC0) and Colorado (no restrictions), each for
+  its own file. North Carolina (non-commercial use only), Idaho (Idaho Code 74-120: not a mailing list) and Kansas (sales use) are
+  restricted, and every other state is unreviewed until someone reads its terms. Intel decides this (`audienceSourceUse.ts`) and sends
+  only permitted homes; the Hub refuses any record not marked permitted. Family-home programs (adult family homes, foster family homes,
+  family care homes) and homes whose state withheld the name are never on a list.
+- **No source yet.** Skilled nursing, personal care homes and assisted living have no list until Intel's directory rows reach the Hub
+  and their websites are confirmed. Loading them and confirming their websites is the next stage; nothing is inferred for them.
 - **LinkedIn's rules.** Each file uses the ten headers of LinkedIn's own template, unchanged (LinkedIn refuses a list whose headers were
   changed or removed). LinkedIn accepts a list of 300 to 300,000 companies, so a list with fewer than 300 offers no file. Once uploaded,
   LinkedIn needs up to 48 hours to match it and shows the audience only once 300 of its members match; an unused audience expires after

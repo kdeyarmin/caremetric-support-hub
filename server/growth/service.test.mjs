@@ -100,16 +100,24 @@ it('offers the owner\'s "Use this site" only once the database declares it, and 
 it('builds the LinkedIn company lists by market from the owner\'s read, once the paid ads and list migrations are applied',async()=>{
  const rows=[{ccn:'397001',name:'Valley Home Health',setting:'home_health',city:'Erie',state:'PA',zip:'16501',rank:50,status:'graduated',
   organizationId:'org-1',organization:'Valley Home Health',domain:'valleyhh.example',internal:false,customer:false,disqualified:false}];
- const linkedinCohortRows=vi.fn(async()=>rows);
- const without=growthService({store:{linkedinCohortRows},features:new Set(['platform.agents.customer-growth.v1'])});
+ const linkedinCohortRows=vi.fn(async()=>[...rows,{...rows[0],ccn:'397002',name:'Acme Home Health',organizationId:'org-2',organization:'Acme Home Health',
+  domain:'acme-health.example'}]);
+ const linkedinCustomerMarkers=vi.fn(async()=>({domains:['acme-health.example'],names:[]}));
+ const store={linkedinCohortRows,linkedinCustomerMarkers};
+ const without=growthService({store,features:new Set(['platform.agents.customer-growth.v1'])});
  await expect(without.admin('token',{operation:'linkedinCohorts',data:{}})).rejects.toMatchObject({status:503});
- const service=growthService({store:{linkedinCohortRows},features:new Set(['platform.agents.customer-growth.v1','platform.agents.ads.v1'])});
+ const service=growthService({store,features:new Set(['platform.agents.customer-growth.v1','platform.agents.ads.v1'])});
  await expect(service.admin('token',{operation:'linkedinCohorts',data:{market:'hospice'}})).rejects.toMatchObject({status:400});
  const answer=await service.admin('token',{operation:'linkedinCohorts',data:{}});
  expect(linkedinCohortRows).toHaveBeenCalledWith('token');
+ expect(linkedinCustomerMarkers).toHaveBeenCalledWith('token');
+ // A customer known only by its website is on no list.
  expect(answer.cohorts.find(c=>c.market==='home_health').companies.map(c=>c.domain)).toEqual(['valleyhh.example']);
+ expect(answer.omitted).toEqual([{reason:'customer',count:1}]);
  expect(answer.cohorts.filter(c=>c.market!=='home_health').every(c=>c.count===0)).toBe(true);
  linkedinCohortRows.mockRejectedValueOnce(Object.assign(new Error('missing'),{code:'42883'}));
+ await expect(service.admin('token',{operation:'linkedinCohorts',data:{}})).rejects.toMatchObject({status:503,message:expect.stringContaining('LinkedIn company lists')});
+ linkedinCustomerMarkers.mockRejectedValueOnce(Object.assign(new Error('missing'),{code:'42883'}));
  await expect(service.admin('token',{operation:'linkedinCohorts',data:{}})).rejects.toMatchObject({status:503,message:expect.stringContaining('LinkedIn company lists')});
  // The mixed list of every market is gone.
  await expect(service.admin('token',{operation:'rosterCompanies',data:{}})).rejects.toMatchObject({status:400});
