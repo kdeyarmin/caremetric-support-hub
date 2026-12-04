@@ -97,6 +97,24 @@ it('offers the owner\'s "Use this site" only once the database declares it, and 
  expect(rosterUseSite).toHaveBeenCalledWith('token','397001','valleyhh.org');
 });
 
+it('builds the LinkedIn company lists by market from the owner\'s read, once the paid ads and list migrations are applied',async()=>{
+ const rows=[{ccn:'397001',name:'Valley Home Health',setting:'home_health',city:'Erie',state:'PA',zip:'16501',rank:50,status:'graduated',
+  organizationId:'org-1',organization:'Valley Home Health',domain:'valleyhh.example',internal:false,customer:false,disqualified:false}];
+ const linkedinCohortRows=vi.fn(async()=>rows);
+ const without=growthService({store:{linkedinCohortRows},features:new Set(['platform.agents.customer-growth.v1'])});
+ await expect(without.admin('token',{operation:'linkedinCohorts',data:{}})).rejects.toMatchObject({status:503});
+ const service=growthService({store:{linkedinCohortRows},features:new Set(['platform.agents.customer-growth.v1','platform.agents.ads.v1'])});
+ await expect(service.admin('token',{operation:'linkedinCohorts',data:{market:'hospice'}})).rejects.toMatchObject({status:400});
+ const answer=await service.admin('token',{operation:'linkedinCohorts',data:{}});
+ expect(linkedinCohortRows).toHaveBeenCalledWith('token');
+ expect(answer.cohorts.find(c=>c.market==='home_health').companies.map(c=>c.domain)).toEqual(['valleyhh.example']);
+ expect(answer.cohorts.filter(c=>c.market!=='home_health').every(c=>c.count===0)).toBe(true);
+ linkedinCohortRows.mockRejectedValueOnce(Object.assign(new Error('missing'),{code:'42883'}));
+ await expect(service.admin('token',{operation:'linkedinCohorts',data:{}})).rejects.toMatchObject({status:503,message:expect.stringContaining('LinkedIn company lists')});
+ // The mixed list of every market is gone.
+ await expect(service.admin('token',{operation:'rosterCompanies',data:{}})).rejects.toMatchObject({status:400});
+});
+
 const launchId='00000000-0000-4000-8000-000000000009',launchCampaign='01a22025-ddd5-70e2-97ec-decc9bca9484';
 it('state launches pause or resume one campaign once the controls are declared, and words Instantly\'s refusal',async()=>{
  const launches={declared:()=>true,controls:()=>true,campaign:vi.fn(async(token,launch,c,action)=>({id:launch,campaign:c,action}))};

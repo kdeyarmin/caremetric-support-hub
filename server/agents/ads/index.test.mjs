@@ -38,7 +38,7 @@ describe('the weekly paid ads plan', () => {
     expect(proposals[0].input.link).toMatch(/^https:\/\/www\.caremetricintel\.com\/county-report\?/);
     expect(proposals[1].input.link).toMatch(/^https:\/\/www\.caremetricintel\.com\/county-report\?/);
     expect(proposals[2].input.finalUrl).toMatch(/^https:\/\/www\.caremetricintel\.com\/county-report\?/);
-    expect(proposals[0].preview).toContain('manager level or above (upload the roster company list in Campaign Manager to narrow it further)');
+    expect(proposals[0].preview).toContain('manager level or above (to narrow it, upload one of Growth\'s LinkedIn company lists in Campaign Manager; a market\'s own list only with that market\'s own ads or the all-markets ones)');
     for (const proposal of proposals) expect(JSON.stringify(proposal)).not.toMatch(/market-review|market report is for home health/);
     expect(proposals[1].input).toMatchObject({ platform: 'meta', audienceId: '1234567' });
     expect(proposals[2].input.plan.headlines).toHaveLength(10);

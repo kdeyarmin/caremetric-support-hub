@@ -10,6 +10,7 @@ import { receiveIntelIndustry } from './intel-industry.mjs';
 import { receiveIntelFeatureEvidence } from './intel-feature-evidence.mjs';
 import { products, stages } from './policy.mjs';
 import { hasFirstRepliesTwo } from './first-replies.mjs';
+import { buildLinkedinCohorts } from './linkedin-cohorts.mjs';
 const uuid=z.uuid(), text=(n)=>z.string().max(n), instant=z.iso.datetime({offset:true});
 const https=z.union([z.literal(''),z.url().refine(v=>new URL(v).protocol==='https:' && !new URL(v).username && !new URL(v).password)]);
 export const growthSchemas={
@@ -92,11 +93,15 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
         const parsed=parse(z.object({ccn:z.string().regex(/^[A-Z0-9]{6,10}$/),domain:z.string().min(4).max(253).regex(/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/)}).strict(),data);
         return safe(()=>store.rosterUseSite(token,parsed.ccn,parsed.domain));
       }
-      if(operation==='rosterCompanies') {
-        // The roster's agencies as rows for LinkedIn's company-list template (Growth → Medicare roster → Download).
+      if(operation==='linkedinCohorts') {
+        // LinkedIn company lists by market (issue #368; Growth → Medicare roster → LinkedIn company lists): one list a market, the
+        // multi-market companies on their own list, and why every other agency is on none. The owner uploads them; nothing is sent.
         if(!features?.has('platform.agents.ads.v1'))throw new HttpError(503,'Apply the paid ads database migration first.');
         parse(z.object({}).strict(),data);
-        return safe(async()=>({companies:await store.rosterCompanies(token)}));
+        return safe(async()=>{
+          try{return buildLinkedinCohorts(await store.linkedinCohortRows(token));}
+          catch(e){if(e?.code==='42883')throw new HttpError(503,'Apply the LinkedIn company lists database migration first.');throw e;}
+        });
       }
       if(['people','peopleDecide','import'].includes(operation)) {
         if(!features?.has('platform.agents.growth-people.v1'))throw new HttpError(503,'Apply the people database migration first.');

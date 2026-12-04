@@ -468,6 +468,37 @@ checks the table is closed, the two functions are the Hub server's alone and sav
 exists and the task is scheduled, before it declares `platform.agents.growth-roster-match.v1`. The server registers `growth.match`
 only once the database declares it. `server/agents-growth-roster-match-integration.mjs` runs it through the real roles in CI.
 
+## LinkedIn company lists by market (issue #368, December 2026)
+
+Intel serves five markets: home health, hospice, skilled nursing, personal care homes and assisted living. An ad made for one market
+may only reach people who work for a company in that market. **Growth → Prospect research and contact review → Medicare roster → Build
+the LinkedIn company lists** therefore builds one LinkedIn company list a market (`server/growth/linkedin-cohorts.mjs`, from the
+owner-only read `hub.growth_linkedin_cohort_rows()`). It replaced the single "Download the LinkedIn company list", which put home health
+agencies and hospices on one list, with or without a confirmed website, under headers LinkedIn's template does not have.
+
+- **Who is on a market's list.** A roster agency whose own website the team confirmed (by its CMS telephone number, its name and place,
+  or the owner's choice), in the market its Medicare record names. A company is one website: its agencies make one row, at its
+  best-ranked agency's place.
+- **More than one market.** A company with agencies in two markets is on neither market's list, only on the "More than one market"
+  list. Only the all-markets (flagship) video may target that list.
+- **Possibly one business.** Names are used only to leave a company out. When a company's name, without the words every provider of its
+  kind uses ("home health", "hospice", "Inc."), is also the name of a provider in another market (Penn Home Health and Penn Hospice), it
+  is on no list, because the two may be one business on LinkedIn.
+- **Never on a list.** Closed agencies, agencies whose website was not confirmed, customers (a Hub tenant, or a CareMetric Intel trial or
+  paid account), internal companies, disqualified ones, and an agency read twice with different facts. The screen counts each reason.
+- **No source yet.** Skilled nursing, personal care homes and assisted living have no list: Intel's marketing feed sends the Hub only
+  home health agencies and hospices. Nothing is inferred for them.
+- **LinkedIn's rules.** Each file uses the ten headers of LinkedIn's own template, unchanged (LinkedIn refuses a list whose headers were
+  changed or removed). LinkedIn accepts a list of 300 to 300,000 companies, so a list with fewer than 300 offers no file. Once uploaded,
+  LinkedIn needs up to 48 hours to match it and shows the audience only once 300 of its members match; an unused audience expires after
+  90 days. Each file is named with its list's version (a hash of the rows LinkedIn receives), so a changed list has a new file name.
+- **Nothing is sent.** The lists are files the owner uploads in Campaign Manager → Audiences. The Hub creates no LinkedIn audience (its
+  app has no Matched Audiences access) and changes no campaign. A list says who may see an ad, not who will: LinkedIn decides delivery.
+
+On December 4, 2026 the roster gave 195 home health companies in 16 states, 27 hospice companies and 16 in both markets, with 27
+agencies left out as possibly one business; none reached LinkedIn's 300. The roster is read only for the states in Settings → Customer
+growth → States to prospect in, and a company joins a list only once its website is confirmed.
+
 ## Interest and our own trials (2026-11-17)
 
 - **Intent follows what the business did** (`20261117180000_work_recovery.sql`, trigger `growth_event_intent`). It was set only by the
