@@ -37,6 +37,7 @@ function harness({ autonomy = 'propose', model = null, marketed = null, claimed 
     creativeLegacyReviewDefer: vi.fn(async () => ({ changed: true })),
     creativeLiveAssets: vi.fn(async () => []), creativeOpenTargets: vi.fn(async () => []), creativePerformanceSave: vi.fn(async () => 0), creativeLearningsSave: vi.fn(async () => 0),
     creativeLeads: vi.fn(async () => []), creativeBriefFacts: vi.fn(async () => ({ waiting: 0, learnings: [] })),
+    creativeIntelCampaignLeads: vi.fn(async () => ({ leads: 0, trials: 0, groups: [] })),
     proposeAction: vi.fn(async () => ({ id: `a${++next}`, status: 'proposed', created: true })), enqueue: vi.fn(async () => `task-${++next}`),
     notificationCount: vi.fn(async () => 0), startRun: vi.fn(async () => 'r'), finishRun: vi.fn(async () => undefined),
     creativeHandoff: vi.fn(), creativeRetire: vi.fn(), creativeMarkLive: vi.fn(),
@@ -430,6 +431,96 @@ describe('the work', () => {
     expect(notifier.send).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: 'creative:report:2026-11-09' }));
     store.notificationCount.mockResolvedValue(1);
     expect((await handlers['creative.report'](make('creative.report'), { now })).result.skipped).toBe('already_sent');
+  });
+});
+
+describe('Intel results by intended market and campaign (#368)', () => {
+  const homeHealth = '66666666-6666-4666-8666-666666666666';
+  const hospice = '77777777-7777-4777-8777-777777777777';
+  const carebase = '88888888-8888-4888-8888-888888888888';
+  const landing = (id, campaign = 'intel-video') => `https://caremetricintel.com/?utm_source=linkedin&utm_medium=paid_social&utm_campaign=${campaign}${id ? `&utm_content=${id}` : ''}`;
+  const video = (id, videoScope) => ({ id, product: 'caremetric-intel', platform: 'linkedin', placement: 'linkedin.video_vertical', kind: 'video', layout: 'headline', hookType: 'proof',
+    headline: 'See your market', variantLabel: 'A', status: 'live', overlay: {}, videoScope });
+  // Video ads keep no copy link (the daily ad review leaves them alone); the clients read their landing pages apart.
+  const ad = (id, adsetId, landingPage) => ({ id, adsetId, active: true, copy: { message: '', headline: '', description: '', link: null }, landingPage });
+  const shown = (adId, impressions, spendCents, clicks, results = 0) => ({ adId, impressions, clicks, spendCents, results, frequency: 2 });
+  const linkedin = () => ({ configured: { ads: true }, adsOverview: vi.fn(async () => ({
+    adsets: [{ id: '700', name: 'Home health agencies' }, { id: '701', name: 'Agencies, mixed' }, { id: '702', name: 'Intel video release' }],
+    ads: [ad('1', '700', landing(homeHealth)), ad('2', '701', landing(homeHealth)), ad('3', '701', landing(hospice)), ad('4', '702', landing(null))],
+    current: [shown('1', 5000, 12000, 60, 3), shown('2', 1000, 2000, 10), shown('3', 1500, 3000, 20, 1), shown('4', 8000, 15000, 90, 4)],
+    previous: [shown('1', 5000, 9000, 120), shown('2', 1000, 2000, 10), shown('3', 1500, 3000, 20), shown('4', 8000, 15000, 90)],
+  })) });
+  const setup = ({ marketed = null } = {}) => {
+    const store = harness().store;
+    store.creativeLiveAssets.mockResolvedValue([video(homeHealth, 'home_health'), video(hospice, 'hospice'),
+      { ...video(carebase, undefined), product: 'carebase', placement: 'linkedin.feed_square', kind: 'static' }]);
+    store.creativeLeads.mockResolvedValue([{ assetId: homeHealth, leads: 3, trials: 2 }]);
+    store.creativeIntelCampaignLeads.mockResolvedValue({ leads: 4, trials: 3, groups: [{ source: 'linkedin', medium: 'paid_social', campaign: 'intel-video', content: null, leads: 4, trials: 3 }] });
+    const notifier = { send: vi.fn(async () => [{ channel: 'email', delivery: 'sent' }]) };
+    const li = linkedin();
+    const handlers = creativeHandlers({ store, notifier, linkedin: li, marketed, settings: {}, publicOrigin: 'https://help.caremetric.ai', log: () => {} });
+    return { store, notifier, handlers, li };
+  };
+
+  it('reports Intel by recorded market and by campaign, with overlap and unknown said as such and the released video not tied to an asset', async () => {
+    const { store, notifier, handlers } = setup();
+    const done = await handlers['creative.report'](task('creative.report'), { now });
+    expect(done.result).toMatchObject({ assets: 3, leads: 3, intelCampaigns: 3, overlapCampaigns: 1, unattributedAds: 1, unnamedLeads: 4 });
+    const since = store.creativeLeads.mock.calls[0][0];
+    expect(store.creativeIntelCampaignLeads).toHaveBeenCalledWith(since, store.creativeLeads.mock.calls[0][1]);
+    const sent = notifier.send.mock.calls[0][0];
+    expect(sent.body).toContain('Intel: 3 ad campaigns this week, 1 with more than one market, 1 whose market is not recorded (1 ad not tied to an asset).');
+    const text = JSON.stringify(sent.blocks);
+    const details = title => sent.blocks[sent.blocks.findIndex(block => block.type === 'paragraph' && block.text.startsWith(title)) + 1].rows;
+    expect(details('CareMetric Intel by intended market')).toEqual([
+      ['Home health', '1 asset: 6000 impressions, 70 clicks, $140.00 spent, 3 platform conversions, 3 website leads (2 trials)'],
+      ['Hospice', '1 asset: 1500 impressions, 20 clicks, $30.00 spent, 1 platform conversion, 0 website leads (0 trials)'],
+      ['Market not recorded', '1 ad not tied to an asset: 8000 impressions, 90 clicks, $150.00 spent, 4 platform conversions, 0 website leads (0 trials)'],
+    ]);
+    expect(details('Intel ad campaigns this week')).toEqual([
+      ['LinkedIn: Intel video release', 'Market not recorded. 8000 impressions, 90 clicks, $150.00 spent, 4 platform conversions. Not tied to an asset: 1 ad with no asset id in its link ($150.00 of the spend)'],
+      ['LinkedIn: Home health agencies', 'Home health. 5000 impressions, 60 clicks, $120.00 spent, 3 platform conversions'],
+      ['LinkedIn: Agencies, mixed', 'More than one market (Home health, Hospice). 2500 impressions, 30 clicks, $50.00 spent, 1 platform conversion'],
+    ]);
+    expect(text).toContain('Intel website leads from ad and social links that name no asset: 4 leads (3 trials). Their market is not known');
+    expect(details('Intel website leads from ad and social links')).toEqual([['linkedin / paid_social: intel-video', '4 leads, 3 trials']]);
+    expect(text).toContain('never read from an ad\'s name, words or address');
+    // Each Intel asset's week is kept with its market and campaigns; another product's carries neither.
+    const saved = store.creativePerformanceSave.mock.calls[0][0];
+    expect(saved.find(row => row.id === homeHealth).performance).toMatchObject({ market: 'home_health', campaigns: ['linkedin:700', 'linkedin:701'], leads: 3, trials: 2 });
+    expect(saved.find(row => row.id === carebase).performance).not.toHaveProperty('market');
+  });
+
+  it('reports a week in which only an Intel ad that names no asset ran, and says so when the database cannot count its leads yet', async () => {
+    const { store, notifier, handlers } = setup();
+    store.creativeLiveAssets.mockResolvedValue([]);
+    store.creativeLeads.mockResolvedValue([]);
+    store.creativeIntelCampaignLeads.mockRejectedValue(Object.assign(new Error('function does not exist'), { code: '42883' }));
+    const done = await handlers['creative.report'](task('creative.report'), { now });
+    expect(done.result).toMatchObject({ assets: 0, intelCampaigns: 3, unattributedAds: 4, unnamedLeads: 0 });
+    const text = JSON.stringify(notifier.send.mock.calls[0][0].blocks);
+    expect(text).toContain('could not be counted yet');
+    expect(text).toContain('Not tied to an asset: 2 ads with an asset no longer approved in its link ($50.00 of the spend)');
+    // Any other failure is not hidden.
+    store.creativeIntelCampaignLeads.mockRejectedValue(Object.assign(new Error('permission denied'), { code: '42501' }));
+    await expect(handlers['creative.report']({ ...task('creative.report'), sourceKind: 'owner' }, { now })).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('leaves the Intel sections out while the team does not market Intel', async () => {
+    const { store, notifier, handlers } = setup({ marketed: ['carebase'] });
+    const done = await handlers['creative.report']({ ...task('creative.report'), sourceKind: 'owner' }, { now });
+    expect(done.result).not.toHaveProperty('intelCampaigns');
+    expect(store.creativeIntelCampaignLeads).not.toHaveBeenCalled();
+    expect(JSON.stringify(notifier.send.mock.calls[0][0].blocks)).not.toContain('Intel ad campaigns');
+  });
+
+  it('never proposes retiring or briefing a video asset from a video ad\'s landing page in the weekly refresh', async () => {
+    const { store, handlers, li } = setup();
+    const done = await handlers['creative.refresh'](task('creative.refresh'), { now });
+    expect(li.adsOverview).toHaveBeenCalled();
+    expect(done.result).toMatchObject({ assets: 3, retired: 0, refreshed: 0 });
+    expect(store.proposeAction).not.toHaveBeenCalled();
+    expect(store.creativeBriefCreate).not.toHaveBeenCalled();
   });
 });
 

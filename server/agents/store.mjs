@@ -135,6 +135,8 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
       creativePerformanceSave: rows => call('private.creative_performance_save', [JSON.stringify(rows)]),
       creativeLearningsSave: rows => call('private.creative_learnings_save', [JSON.stringify(rows)]),
       creativeLeads: (since, until) => call('private.creative_leads', [since, until]),
+      /** Intel leads from an ad or social link that names no asset, as their link names them (#368): { leads, trials, groups }. */
+      creativeIntelCampaignLeads: (since, until) => call('private.creative_intel_campaign_leads', [since, until]),
       creativeOpenTargets: () => call('private.creative_open_targets'),
       /** Counts for the morning brief. */
       creativeBriefFacts: () => call('private.creative_brief_facts'),

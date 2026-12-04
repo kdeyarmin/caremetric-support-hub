@@ -459,9 +459,13 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
           lifetimeBudget: item.lifetime_budget ? Number(item.lifetime_budget) : null, objective: item.campaign?.objective ?? null, campaign: item.campaign?.name ?? '' })),
         ads: list(ads).map(item => {
           const link = item.creative?.object_story_spec?.link_data ?? {};
+          const copy = { message: String(link.message ?? ''), headline: String(link.name ?? ''), description: String(link.description ?? ''), link: typeof link.link === 'string' ? link.link : null };
+          // A video ad's destination is its call to action's link. It is kept apart from `copy.link`, which the daily ad review acts on,
+          // so the review still leaves video ads alone; only the Creative Director's results read it (#368).
+          const videoLink = item.creative?.object_story_spec?.video_data?.call_to_action?.value?.link;
           return { id: String(item.id), name: String(item.name ?? ''), adsetId: String(item.adset_id ?? ''), active: item.effective_status === 'ACTIVE', createdAt: at(item.created_time), shape: creativeShape(item.creative),
             imageHash: typeof link.image_hash === 'string' ? link.image_hash : (typeof item.creative?.image_hash === 'string' ? item.creative.image_hash : null),
-            copy: { message: String(link.message ?? ''), headline: String(link.name ?? ''), description: String(link.description ?? ''), link: typeof link.link === 'string' ? link.link : null } };
+            copy, landingPage: copy.link ?? (typeof videoLink === 'string' ? videoLink : null) };
         }),
         current: list(current).map(insight), previous: list(previous).map(insight),
       };

@@ -914,20 +914,28 @@ export function linkedinClient({
         const active = creative.intendedStatus === 'ACTIVE';
         let copy = { message: '', headline: '', description: '', link: null };
         let image = null;
+        // A video ad's landing page is the post's contentLandingPage, not an article (#368). It is kept apart from `copy.link`, which the
+        // daily ad review acts on, so the review still leaves video ads alone; only the Creative Director's results read it.
+        let landingPage = null;
+        // LinkedIn 202610+ may return the video ad's post under content.videoAd; two different references are read as none.
+        const legacyReference = creative.content?.reference;
+        const videoReference = creative.content?.videoAd?.reference;
+        const reference = legacyReference != null && videoReference != null && legacyReference !== videoReference ? null : linkedinPost(videoReference ?? legacyReference);
         // The copy lives on the post the creative sponsors; read it for active creatives only (at most 20).
-        if (active && linkedinPost(creative.content?.reference) && ads.filter(ad => ad.active).length < 20) {
+        if (active && reference && ads.filter(ad => ad.active).length < 20) {
           try {
-            const post = await get(`posts/${enc(creative.content.reference)}`, '', { signal, auth: adsAuth });
+            const post = await get(`posts/${enc(reference)}`, '', { signal, auth: adsAuth });
             const article = post?.content?.article ?? {};
             copy = { message: String(post?.commentary ?? ''), headline: String(article.title ?? ''), description: String(article.description ?? ''), link: typeof article.source === 'string' ? article.source : null };
             image = imageUrn(article.thumbnail);
+            landingPage = copy.link ?? (typeof post?.contentLandingPage === 'string' ? post.contentLandingPage : null);
           } catch (error) {
             // A deleted post can be absent, but a refused or interrupted read is not a healthy ad-account snapshot. Let the daily
             // review report access failures (and retry transient reads) instead of caching empty copy as a non-product ad all day.
             if (signal?.aborted || error?.transient || ['linkedin_token_invalid', 'linkedin_permission', 'linkedin_not_configured'].includes(error?.code)) throw error;
           }
         }
-        ads.push({ id, name: String(creative.name ?? `Creative ${id}`), adsetId: campaign, active, createdAt: iso(creative.createdAt), imageHash: image, copy });
+        ads.push({ id, name: String(creative.name ?? `Creative ${id}`), adsetId: campaign, active, createdAt: iso(creative.createdAt), imageHash: image, copy, landingPage });
       }
       const insight = row => {
         const reach = Number(row.approximateMemberReach ?? 0);

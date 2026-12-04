@@ -284,7 +284,9 @@ describe('the Meta client', () => {
         expect(params.get('fields')).toContain('creative{id,image_hash,object_story_spec,object_story_id}');
         return json({ data: [{ id: '50', name: 'Training', adset_id: '40', effective_status: 'ACTIVE', created_time: '2026-10-01T00:00:00Z',
           creative: { id: '60', object_story_spec: { link_data: { message: 'Track training', name: 'Start free', description: '30-day trial', link: 'https://cmcarebase.com/signup', image_hash: 'abc' } } } },
-        { id: '51', name: 'Boosted', adset_id: '41', effective_status: 'ACTIVE', created_time: '2026-10-01T00:00:00Z', creative: { id: '61', object_story_id: '1111_77' } }] });
+        { id: '51', name: 'Boosted', adset_id: '41', effective_status: 'ACTIVE', created_time: '2026-10-01T00:00:00Z', creative: { id: '61', object_story_id: '1111_77' } },
+        { id: '52', name: 'Video', adset_id: '41', effective_status: 'ACTIVE', created_time: '2026-10-01T00:00:00Z',
+          creative: { id: '62', object_story_spec: { video_data: { video_id: '9', message: 'See your market', call_to_action: { type: 'LEARN_MORE', value: { link: 'https://www.caremetricintel.com/?utm_campaign=video' } } } } } }] });
       }],
       [/\/insights$/, (url, params) => json({ data: [{ ad_id: '50', impressions: '2000', inline_link_clicks: '40', spend: '25.50', frequency: '1.8', actions: [{ action_type: 'lead', value: '3' }, { action_type: 'link_click', value: '40' }] }], window: params.get('time_range') })],
     ]));
@@ -292,7 +294,10 @@ describe('the Meta client', () => {
     expect(overview.adsets).toEqual([{ id: '40', name: 'PA operators', active: true, dailyBudget: 2500, lifetimeBudget: null, objective: 'OUTCOME_LEADS', campaign: 'Trials' },
       { id: '41', name: 'Flight', active: true, dailyBudget: null, lifetimeBudget: 5000, objective: 'OUTCOME_TRAFFIC', campaign: 'Flight' }]);
     expect(overview.ads[0]).toMatchObject({ id: '50', adsetId: '40', active: true, shape: 'link', imageHash: 'abc', copy: { message: 'Track training', headline: 'Start free', link: 'https://cmcarebase.com/signup' } });
-    expect(overview.ads[1]).toMatchObject({ id: '51', adsetId: '41', shape: 'existing_post', copy: { link: null } });
+    expect(overview.ads[0].landingPage).toBe('https://cmcarebase.com/signup');
+    expect(overview.ads[1]).toMatchObject({ id: '51', adsetId: '41', shape: 'existing_post', copy: { link: null }, landingPage: null });
+    // A video ad's destination is read for creative results only: its copy keeps no link, so the daily review still leaves it alone (#368).
+    expect(overview.ads[2]).toMatchObject({ id: '52', shape: 'video', copy: { link: null }, landingPage: 'https://www.caremetricintel.com/?utm_campaign=video' });
     expect(overview.current).toEqual([{ adId: '50', impressions: 2000, clicks: 40, spendCents: 2550, frequency: 1.8, results: 3 }]);
   });
 

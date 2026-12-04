@@ -155,7 +155,21 @@ try {
 
   // Leads join by utm_content (test leads never count), learnings save once per pattern, and the brief counts.
   assert.ok(Array.isArray(await store.creativeLeads(new Date(Date.now() - 86_400_000), new Date())));
-  const learning = { product: 'carebase', platform: 'meta', kind: 'hook', value: `problem-${run}`, verdict: 'win', samples: 2, score: 0.4, evidence: {} };
+  // Intel leads from an ad or social link that names no asset are counted as their link names them (#368); a test lead, a lead from
+  // another kind of link and a lead that names an asset (counted under that asset) are not.
+  const campaign = `intel-video-${run}`;
+  const leadIds = [];
+  for (const [n, kind, test, source, content] of [[1, 'trial_signup', false, 'LinkedIn', null], [2, 'county_report', false, 'linkedin', null],
+    [3, 'trial_signup', true, 'linkedin', null], [4, 'trial_signup', false, 'caremetric', null], [5, 'trial_signup', false, 'linkedin', claimedId]]) {
+    leadIds.push((await row(`insert into private.leads (source, kind, external_id, occurred_at, contact_email, test, utm_source, utm_medium, utm_campaign, utm_content)
+      values ('intel', $1, $2, now(), $3, $4, $5, 'paid_social', $6, $7) returning id`, [kind, `creative-it-${run}-${n}`, `lead${n}-${run}@valley.example`, test, source, campaign, content])).id);
+  }
+  const unnamed = await store.creativeIntelCampaignLeads(new Date(Date.now() - 3_600_000), new Date(Date.now() + 3_600_000));
+  assert.deepEqual(unnamed.groups.filter(group => group.campaign === campaign), [{ source: 'linkedin', medium: 'paid_social', campaign, content: null, leads: 2, trials: 1 }]);
+  assert.ok(unnamed.leads >= 2 && unnamed.trials >= 1);
+  await assert.rejects(store.creativeIntelCampaignLeads(new Date(), new Date(Date.now() - 1000)), error => error.code === '22023');
+  await admin.query('delete from private.leads where id = any($1::uuid[])', [leadIds]);
+  const learning ={ product: 'carebase', platform: 'meta', kind: 'hook', value: `problem-${run}`, verdict: 'win', samples: 2, score: 0.4, evidence: {} };
   assert.equal(await store.creativeLearningsSave([learning]), 1);
   assert.equal(await store.creativeLearningsSave([{ ...learning, verdict: 'lose', score: -0.3 }]), 1, 'A pattern keeps one verdict');
   assert.equal((await row('select verdict from private.creative_learnings where pattern_value = $1', [`problem-${run}`])).verdict, 'lose');

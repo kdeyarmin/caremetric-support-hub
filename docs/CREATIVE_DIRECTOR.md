@@ -41,7 +41,7 @@ CareBase is off while it is in its pilot.
 | `creative.request` | Per brief: the plan's, the owner's **New brief**, a winner's refresh, a rejection note's revision | Writes the concept and the final copy on the **quality** tier (Opus), then two to four more variants on the **draft** tier (Sonnet), each on a different hook, so a brief yields three to five variants; checks every word; stores one draft per variant and placement |
 | `creative.render` | Every 10 minutes | Proposes rendered assets, collects finished HeyGen renders, renders drafts (at most Settings → Creative → "Most renders a day", default 40, across every server), checks each finished asset in full and proposes it, or blocks it |
 | `creative.refresh` | 09:30, once a week (Monday, after the Social Media Manager's report) | Reads the ad results, joined to assets by `utm_content`, proposes retiring tired creative and briefs new variants of the winners. Emails the owner only when it proposed something or an ad platform could not be read (since 2026-11-17) |
-| `creative.report` | 09:45, once a week | Emails the owner a scorecard per asset (ad results and website leads by `utm_content`) and saves the learnings it supports. With no live asset, nothing waiting for approval and every ad platform read, it sends nothing (since 2026-11-17) |
+| `creative.report` | 09:45, once a week | Emails the owner a scorecard per asset (ad results and website leads by `utm_content`), CareMetric Intel's week by intended market and by ad campaign (since 2026-12-04, below) and saves the learnings it supports. With no live asset, nothing waiting for approval, no Intel ad campaign or lead that names no asset, and every ad platform read, it sends nothing (since 2026-11-17) |
 
 **Run now** on the AI team page runs any of them on any day.
 
@@ -333,6 +333,17 @@ Results are joined to assets by `utm_content`: an ad whose link carries an asset
 - **Learnings**: each hook, layout, placement and video length is compared with the product-and-platform average (lead rate when there are
   leads, click-through rate otherwise); 15% better is a win, 15% worse a loss. Learnings (`private.creative_learnings`) feed every future
   brief, the weekly report and the Chief of Staff's morning brief ("Creative: … Working best: …").
+- **CareMetric Intel by intended market and campaign** (issue #368, since 2026-12-04): the weekly report lists Intel's impressions, clicks,
+  spend, platform conversions, website leads and trials by the market recorded on each asset (all five markets, home health, hospice,
+  skilled nursing, personal care homes or assisted living; **Market not recorded** for an Intel asset added without one), then each Meta ad
+  set and LinkedIn campaign with an Intel ad that ran this week: its market, **More than one market** when its assets were made for
+  different markets, and **Market not recorded** when any of its Intel ads names no asset, with how many and why (no asset id in the link,
+  an asset no longer approved, or a destination that could not be read) and their share of the spend. Intel website leads from a LinkedIn,
+  Facebook, Instagram or Meta link that names no asset (`private.creative_intel_campaign_leads`) are listed as their link names them, with
+  no market. A market is never read from an ad's name, words or address, and nothing is shared out between markets. The ad clients read a
+  video ad's landing page apart from its copy (`landingPage`), so the report measures video ads while the Social Media Manager's daily
+  review and `creative.refresh` (which proposes retirements and starts briefs) still act only on the link ads they read before. Each Intel
+  asset's saved week carries its `market` and up to five `campaigns` (`platform:id`).
 
 ## The Creative screen (`/admin/creative`)
 
