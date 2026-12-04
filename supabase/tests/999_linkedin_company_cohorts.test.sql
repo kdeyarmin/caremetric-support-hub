@@ -9,12 +9,12 @@ select ok((select p.prosecdef and coalesce(p.proconfig @> array['search_path=""'
   and not has_function_privilege('anon', 'hub.growth_linkedin_cohort_rows()', 'execute')
   and not has_function_privilege('service_role', 'hub.growth_linkedin_cohort_rows()', 'execute'),
   'The roster for the company lists is the owner''s read');
-select ok(to_regprocedure('hub.growth_roster_companies()') is null, 'The mixed company list of every market is gone');
 select throws_ok($$select hub.growth_linkedin_cohort_rows()$$, '28000', null, 'A session that is not the owner''s is refused');
 
 -- Stand in for the owner's session; the rollback undoes it.
 create or replace function hub.authorize_app_admin() returns jsonb
 language sql stable set search_path = '' as $$select '{"user_id":"03680000-0000-4000-8000-000000000001"}'::jsonb$$;
+select throws_ok($$select hub.growth_roster_companies()$$, '0A000', null, 'The mixed company list of every market is retired, even for the owner');
 
 insert into hub.tenants (id, slug, name, status) values ('03680000-0000-4000-8000-0000000000aa', 'pgtap-368-customer', 'pgTAP 368 customer tenant', 'active');
 insert into private.growth_organizations (id, name, domain, internal, tenant_id) values

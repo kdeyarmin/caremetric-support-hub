@@ -25,5 +25,11 @@ end; $$;
 revoke all on function hub.growth_linkedin_cohort_rows() from public, anon, service_role;
 grant execute on function hub.growth_linkedin_cohort_rows() to authenticated;
 
--- The mixed list is gone: the Growth screen offers only the lists by market.
-drop function if exists hub.growth_roster_companies();
+-- The mixed list is retired: the Growth screen offers only the lists by market. The function keeps its name and its owner check, because
+-- the paid ads contract gate (20261113230100_ads_buildout_contract.sql), which server/backend-contract-integration.mjs replays, requires
+-- both; it now refuses every call. Its grants are kept.
+create or replace function hub.growth_roster_companies() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$ begin
+  perform hub.authorize_app_admin();
+  raise exception 'The mixed LinkedIn company list is retired; use hub.growth_linkedin_cohort_rows().' using errcode = '0A000';
+end; $$;
