@@ -1167,6 +1167,22 @@ describe('verified notice disposition', () => {
       expect(h.store.communicationNoticeDisposition).not.toHaveBeenCalled();
     }
   });
+  it('treats every kind the database closed as closed, including kinds added later', async () => {
+    for (const kind of ['vendor_receipt', 'bulk_promotion', 'service_pitch', 'test_bounce', 'sign_in_code', 'a_future_kind']) {
+      const h = fixture({ snapshot: snapshotOf('Learn more. Unsubscribe.', { subject: 'You are invited', sender: { machine: false } }), resolutionFirst: true, extra: { noticeDisposition: true } });
+      h.store.communicationNoticeDisposition = vi.fn(async () => kind);
+      expect((await h.run(acting())).result).toMatchObject({ outcome: 'closed', resolution: 'no_action', reason: kind });
+      expect(h.store.proposeAction).not.toHaveBeenCalled();
+      expect(h.notifier.send).not.toHaveBeenCalled();
+    }
+  });
+  it('offers a message too long to read to the database, which may close it as a promotion', async () => {
+    const long = 'Learn how teams grow. '.repeat(200);
+    const h = fixture({ snapshot: snapshotOf(long, { subject: 'What is new this month' }), resolutionFirst: true, extra: { noticeDisposition: true } });
+    h.store.communicationNoticeDisposition = vi.fn(async () => 'bulk_promotion');
+    expect((await h.run(acting())).result).toMatchObject({ outcome: 'closed', reason: 'bulk_promotion' });
+    expect(h.store.communicationNoticeDisposition).toHaveBeenCalledTimes(1);
+  });
   it('routes a verified vendor invoice to Account Manager', async () => {
     const h = fixture({snapshot:snapshotOf('Your invoice is ready.',{subject:'You have a new invoice from SendGrid (INV123)',sender:{machine:true}}),resolutionFirst:true,extra:{noticeDisposition:true}});
     h.store.communicationNoticeDisposition = vi.fn(async()=> 'vendor_finance');

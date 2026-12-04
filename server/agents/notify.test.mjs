@@ -247,6 +247,14 @@ describe('owner email', () => {
     expect(email.html).toContain('&lt;img src=x&gt;');
   });
 
+  it('keeps a list of references on separate lines', () => {
+    const email = renderOwnerEmail({ subject: '2 exceptions', severity: 'warning', publicOrigin: origin,
+      body: 'Review these.\n\n- #1078, email, one <b>\n- #1079, email, two' });
+    expect(email.html).toContain('- #1078, email, one &lt;b&gt;<br>- #1079, email, two');
+    expect(email.html).not.toContain('<b>');
+    expect(email.text).toContain('- #1078, email, one <b>\n- #1079, email, two');
+  });
+
   it('marks what needs attention and links to the Team screen', () => {
     const urgent = renderOwnerEmail({ subject: 'Hub is down', body: 'The Hub probe failed twice.\n\nWe will keep checking.', severity: 'urgent', publicOrigin: origin });
     expect(urgent.html).toContain('Needs your attention');

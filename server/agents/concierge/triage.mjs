@@ -283,12 +283,16 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     const unread = inbound.body.length >= readChars;
     const actsForResolution = resolutionFirst && task.agent?.autonomy === 'act';
     let vendorFinance = false;
-    if (actsForResolution && noticeDisposition && !followup && !screen.flagged && !unread && severity !== 'urgent'
+    // A message longer than readChars is offered too: the database reads all of it and closes a long one only as a bulk promotion.
+    if (actsForResolution && noticeDisposition && !followup && !screen.flagged && severity !== 'urgent'
         && settings.channels.includes(snapshot.channel) && snapshot.channel === 'email' && snapshot.senderVerified === true) {
       if (typeof store.communicationNoticeDisposition !== 'function') throw new Error('Communications notices declared but unavailable.');
       if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
       const disposition = await store.communicationNoticeDisposition({ id: snapshot.id, messageId: inbound.id, taskId: task.id, attempt: task.attempts });
-      if (['optional_promotion','marketing_digest','internal_demo_notice','internal_digest'].includes(disposition)) {
+      // Every answer but vendor_finance (and none) means the database closed the conversation with a note and an audit receipt
+      // (20261130023609_communications_notices.sql, 20261204130000_self_closing_notices.sql). A kind this server does not name is
+      // still closed: nothing more is proposed or sent for it.
+      if (typeof disposition === 'string' && disposition !== '' && disposition !== 'vendor_finance') {
         await recordRun({ store, log }, task, { promptVersion: 'communication.notice.1', summary: `CM-${snapshot.reference}: verified informational notice closed; no external response.` });
         return { result: { outcome: 'closed', reference: snapshot.reference, resolution: 'no_action', reason: disposition, ...classified } };
       }
