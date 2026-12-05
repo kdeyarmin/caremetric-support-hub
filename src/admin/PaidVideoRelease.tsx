@@ -24,6 +24,14 @@ function campaignGroupStartRejected(result: unknown) {
     detail.fieldErrors.some(item => item?.code === "DATE_TOO_EARLY" && item?.fieldPath === "/CampaignGroup/runSchedule/start");
 }
 
+// LinkedIn refused the campaign request itself (HTTP 422) after its draft campaign group was created: December 2, 2026.
+function campaignRequestRefused(result: unknown) {
+  if (!result || typeof result !== "object" || !("error" in result) || result.error !== "linkedin_invalid_request" || !("linkedin" in result)) return false;
+  const detail = result.linkedin;
+  return detail !== null && typeof detail === "object" && "status" in detail && detail.status === 422 &&
+    "method" in detail && detail.method === "POST" && "resource" in detail && detail.resource === "adCampaigns";
+}
+
 export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVideoClient }) {
   const [state, setState] = useState<PaidVideoState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,6 +59,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
   const frozenStartElapsed = current?.status === "failed" && !release?.activation && !!providerSchedule &&
     (campaignGroupStartRejected(current.result) ||
       (current.result !== null && typeof current.result === "object" && "error" in current.result && ["paid_video_start_elapsed", "linkedin_video_start_elapsed"].includes(String(current.result.error))));
+  const campaignRefused = current?.status === "failed" && !release?.activation && !!providerSchedule && campaignRequestRefused(current.result);
   const asset = state?.assets.find(item => item.id === (release?.binding.assetId ?? assetId));
   const decide = (input: { actionId: string; decision: "approve" | "reject"; note: string }) => providerSchedule
     ? client.decideSchedule({ ...input, expectedBindingHash: providerSchedule.originalBindingHash, expectedScheduleHash: providerSchedule.hash })
@@ -103,7 +112,9 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
         {startRejected && <p className="form-message form-error" role="alert">LinkedIn rejected the campaign’s elapsed start time. Review later start checks the current account, finalized video and complete provider inventory, then proposes a fixed start about 10 minutes ahead inside the original window. The original end and allocation stay unchanged. Review that shorter schedule before approving draft preparation separately.</p>}
         {startRejected && !state.laterStartReviewAvailable && <p>The guarded later-start review is not available yet. Refresh after the reviewed update is installed.</p>}
         {frozenStartElapsed && <p className="form-message form-error" role="alert">The frozen, reviewed provider start has elapsed or is too close to dispatch. Preparation stopped. The schedule will not move automatically, and this screen cannot propose another later start.</p>}
-        {!groupDenied && !startRejected && !frozenStartElapsed && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
+        {campaignRefused && <p className="form-message form-error" role="alert">LinkedIn refused the campaign request after its draft campaign group was created; nothing was spent. Review campaign retry checks that the group is still an empty draft, deletes it, reads the whole ad account again, then proposes a new start about 10 minutes ahead inside the original window. The original end and allocation stay unchanged. Review that schedule before approving draft preparation separately.</p>}
+        {campaignRefused && !state.campaignRetryReviewAvailable && <p>The reviewed campaign retry is not available yet. Refresh after the reviewed update is installed.</p>}
+        {!groupDenied && !startRejected && !frozenStartElapsed && !campaignRefused && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
         {release.draftReceipt && <p>Verified draft campaign {release.draftReceipt.campaignId}; creative {release.draftReceipt.creativeId}. The unchanged flagship and exact copy are bound to this release.</p>}
         {current?.status === "proposed" && <div className="button-row">
           <button type="button" className="button button-primary button-small" disabled={busy || !state.settingsReady || (!!providerSchedule && !state.laterStartReviewAvailable)} onClick={() => void run(approve)}>
@@ -116,12 +127,15 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
         {release.launchReceipt && <p role="status"><strong>Activation verified.</strong> LinkedIn review: {release.launchReceipt.review ?? "not returned"}. Provider serving flag: {release.launchReceipt.providerServing ? "eligible" : "not serving yet"}. Delivery and spend have not yet been observed. Checked {eastern(release.launchReceipt.checkedAt)} Eastern.</p>}
         {current?.status === "failed" && <>
           <p>The December allocation stays reserved while this result is reviewed, preventing a duplicate flight. A partial provider creation must be reconciled before it can continue.</p>
-          {!frozenStartElapsed && <button type="button" className="button button-secondary button-small" disabled={busy || !state.settingsReady || (startRejected && !state.laterStartReviewAvailable)} onClick={() => void run(async () => {
+          {!frozenStartElapsed && <button type="button" className="button button-secondary button-small" disabled={busy || !state.settingsReady || (startRejected && !state.laterStartReviewAvailable) || (campaignRefused && !state.campaignRetryReviewAvailable)} onClick={() => void run(async () => {
             if (startRejected) await client.reviewLaterStart({ releaseId: release.id, actionId: current.id });
+            else if (campaignRefused) await client.reviewCampaignRetry({ releaseId: release.id, actionId: current.id });
             else await client.review({ releaseId: release.id, actionId: current.id });
             await refresh();
-            setNotice(startRejected ? "The later provider start is proposed below. Review the shorter schedule, then approve draft preparation separately." : "The same step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
-          })}>{startRejected ? "Review later start" : groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>}
+            setNotice(startRejected ? "The later provider start is proposed below. Review the shorter schedule, then approve draft preparation separately."
+              : campaignRefused ? "The empty draft group was deleted and a new provider start is proposed below. Review it, then approve draft preparation separately."
+              : "The same step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
+          })}>{startRejected ? "Review later start" : campaignRefused ? "Review campaign retry" : groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>}
         </>}
       </>}
     </>}

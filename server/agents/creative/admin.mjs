@@ -15,7 +15,7 @@ import { themeSummaries } from './themes.mjs';
 import { validateReplacementImport } from './replacement-import.mjs';
 import { paidVideoBinding, paidVideoTemplate } from '../ads/paid-video-release.mjs';
 
-export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts', 'paidVideoState', 'paidVideoRequest', 'paidVideoReview', 'paidVideoLaterStartReview', 'paidVideoScheduleDecision']);
+export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts', 'paidVideoState', 'paidVideoRequest', 'paidVideoReview', 'paidVideoLaterStartReview', 'paidVideoCampaignRetryReview', 'paidVideoScheduleDecision']);
 /** An uploaded video is stored in the database (private.creative_files), which keeps files of at most 60 MB. */
 export const videoUploadLimit = 62_914_560;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -47,7 +47,7 @@ export function imageKind(bytes) {
   return null;
 }
 
-export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, paidStartAmendmentEnabled = false, paidLinkedin = null, paidActions = null,
+export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, paidStartAmendmentEnabled = false, paidCampaignRetryEnabled = false, paidLinkedin = null, paidActions = null,
   session = (token, work) => withSession(pool, token, work) }) {
   const query = (token, operation, args = []) => session(token, async db =>
     (await db.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result).catch(error => { throw reviewed(error); });
@@ -57,7 +57,8 @@ export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, pai
     async paidVideoState(token, input = {}) {
       exactly(input, []);
       if (!paidVideoEnabled) throw new HttpError(503, 'The reviewed paid video release is not installed yet.');
-      return { ...(await query(token, 'hub.get_intel_paid_video_release')), laterStartReviewAvailable: paidStartAmendmentEnabled };
+      return { ...(await query(token, 'hub.get_intel_paid_video_release')), laterStartReviewAvailable: paidStartAmendmentEnabled,
+        campaignRetryReviewAvailable: paidStartAmendmentEnabled && paidCampaignRetryEnabled };
     },
 
     async paidVideoRequest(token, input) {
@@ -103,6 +104,47 @@ export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, pai
         throw new HttpError(409, 'The current account, finalized video and complete provider inventory could not be verified. No later start was proposed.');
       }
       return query(token, 'hub.propose_intel_paid_later_start', [input.releaseId, input.actionId, context.sourceSha256, context.reviewerId, JSON.stringify(proof)]);
+    },
+    /**
+     * The owner's reviewed retry after LinkedIn refused the December campaign request (HTTP 422, December 2, 2026). The database names the
+     * exact refused step and records the request first; the server then deletes that step's empty draft group only while LinkedIn shows
+     * it is still that empty draft, reads the whole account again and proposes one new start. No date, group or proof comes from the browser.
+     */
+    async paidVideoCampaignRetryReview(token, input) {
+      exactly(input, ['releaseId', 'actionId']);
+      if (!paidVideoEnabled || !paidStartAmendmentEnabled || !paidCampaignRetryEnabled ||
+          typeof paidLinkedin?.retireRefusedPaidGroup !== 'function' || typeof paidLinkedin?.inspectPaidStartAmendment !== 'function') {
+        throw new HttpError(503, 'The reviewed campaign retry is not installed yet.');
+      }
+      if (!uuid.test(input.releaseId ?? '') || !uuid.test(input.actionId ?? '')) throw new HttpError(400, 'Invalid release step.');
+      const context = await query(token, 'hub.intel_paid_campaign_retry_review_context', [input.releaseId, input.actionId]);
+      if (context?.already === true) return context;
+      const binding = context?.binding, previous = context?.previousSchedule;
+      const start = Date.parse(binding?.startAt), end = Date.parse(binding?.endAt);
+      if (!binding || Object.entries(paidVideoTemplate).some(([key, value]) => binding[key] !== value) ||
+          !uuid.test(binding.assetId ?? '') || !sha256.test(context?.bindingHash ?? '') || !sha256.test(context?.sourceSha256 ?? '') ||
+          !uuid.test(context?.reviewerId ?? '') || context?.sourceExecution !== 8 || context?.groupId !== '1262996744' ||
+          !/^urn:li:video:[A-Za-z0-9_-]{1,200}$/.test(context?.videoId ?? '') ||
+          !previous || previous.endAt !== binding.endAt || previous.originalBindingHash !== context.bindingHash ||
+          !Number.isFinite(start) || !Number.isFinite(end) || end - start !== 10 * 86400000 ||
+          start < Date.parse('2026-12-01T05:00:00Z') || end > Date.parse('2027-01-01T05:00:00Z') || end <= Date.now()) {
+        throw new HttpError(409, 'The recorded release no longer matches this campaign retry. Refresh the release.');
+      }
+      const parameters = { expectedPaidIdentity: binding.identity, states: [{ code: 'PA', name: 'Pennsylvania' }] };
+      try {
+        const retired = await paidLinkedin.retireRefusedPaidGroup({ expectedPaidIdentity: binding.identity, groupId: context.groupId });
+        if (retired?.retired !== true || retired.groupId !== context.groupId) throw new Error('unverified');
+      } catch {
+        throw new HttpError(409, 'LinkedIn did not confirm that the refused request’s draft group is still empty and now deleted. No retry was proposed.');
+      }
+      let proof;
+      try {
+        proof = await paidLinkedin.inspectPaidStartAmendment({ ...parameters, originalStartAt: binding.startAt, endAt: binding.endAt, videoId: context.videoId });
+        if (proof?.verified !== true) throw new Error('unverified');
+      } catch {
+        throw new HttpError(409, 'The draft group was removed, but the current account, finalized video and complete provider inventory could not be verified. No retry was proposed; try again.');
+      }
+      return query(token, 'hub.propose_intel_paid_campaign_retry', [input.releaseId, input.actionId, context.sourceSha256, context.reviewerId, JSON.stringify(proof)]);
     },
     async paidVideoScheduleDecision(token, input) {
       exactly(input, ['actionId', 'decision', 'expectedBindingHash', 'expectedScheduleHash'], ['note']);

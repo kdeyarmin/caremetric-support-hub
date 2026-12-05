@@ -12,7 +12,7 @@ const providerSchedule = z.object({ id: z.string().uuid(), hash, startAt: z.stri
 const receipt = z.object({ campaignGroupId: z.string(), campaignId: z.string(), creativeId: z.string(), videoId: z.string(), postId: z.string(),
   prepared: z.boolean(), launched: z.boolean(), review: z.string().nullable(), providerServing: z.boolean(), deliveryObserved: z.literal(false), checkedAt: z.string() });
 const stateSchema = z.object({
-  template, settingsReady: z.boolean(), laterStartReviewAvailable: z.boolean().optional(),
+  template, settingsReady: z.boolean(), laterStartReviewAvailable: z.boolean().optional(), campaignRetryReviewAvailable: z.boolean().optional(),
   assets: z.array(z.object({ id: z.string().uuid(), label: z.string(), sha256: z.string(), durationSeconds: z.number(), url: z.string() })),
   release: z.object({ id: z.string().uuid(), binding: template.extend({ assetId: z.string().uuid(), startAt: z.string(), endAt: z.string() }),
     createdAt: z.string(), prepare: action, activation: action.nullable(), draftReceipt: receipt.nullable(), launchReceipt: receipt.nullable(),
@@ -38,6 +38,9 @@ export const paidVideoClient = {
   review: (input: { releaseId: string; actionId: string }) => post("creative/paidVideoReview", input, z.object({ id: z.string().uuid(), status: z.literal("proposed") })),
   reviewLaterStart: (input: { releaseId: string; actionId: string }) => post("creative/paidVideoLaterStartReview", input,
     z.object({ id: z.string().uuid(), status: z.string(), providerSchedule }), 120000),
+  // Deletes the refused request's empty draft group on LinkedIn, then proposes a new start: allow for several provider reads.
+  reviewCampaignRetry: (input: { releaseId: string; actionId: string }) => post("creative/paidVideoCampaignRetryReview", input,
+    z.object({ id: z.string().uuid(), status: z.string(), providerSchedule }), 180000),
   decideSchedule: (input: { actionId: string; decision: "approve" | "reject"; note?: string; expectedBindingHash: string; expectedScheduleHash: string }) =>
     post("creative/paidVideoScheduleDecision", input, decisionSchema, 600000),
   // The standard audited owner decision, with enough time for the video upload and provider readbacks.

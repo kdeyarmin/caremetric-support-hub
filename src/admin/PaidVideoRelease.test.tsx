@@ -16,6 +16,9 @@ const receipt = { campaignGroupId: "701", campaignId: "702", creativeId: "703", 
   prepared: true, launched: false, review: null, providerServing: false, deliveryObserved: false as const, checkedAt: "2026-12-02T15:00:00Z" };
 const providerSchedule = { id: "55555555-5555-4555-8555-555555555555", hash: "b".repeat(64), originalBindingHash: "c".repeat(64),
   startAt: "2026-12-02T15:20:00Z", endAt: "2026-12-12T15:00:00Z" };
+const retrySchedule = { ...providerSchedule, id: "66666666-6666-4666-8666-666666666666", hash: "d".repeat(64), startAt: "2026-12-05T15:20:00Z" };
+const campaignRefusal = { error: "linkedin_invalid_request", linkedin: { method: "POST", status: 422, resource: "adCampaigns",
+  fieldErrors: [{ code: "MISSING_FIELD", fieldPath: "/politicalIntent" }] } };
 function harness() {
   let current = structuredClone(state);
   const execute = async (input: { actionId: string; decision: "approve" | "reject"; note?: string }) => {
@@ -44,6 +47,11 @@ function harness() {
       current.release!.providerSchedule = structuredClone(providerSchedule);
       current.release!.prepare = { ...current.release!.prepare, status: "proposed", result: null, decidedAt: null };
       return { id: prepareId, status: "proposed", providerSchedule: structuredClone(providerSchedule) };
+    }),
+    reviewCampaignRetry: vi.fn(async () => {
+      current.release!.providerSchedule = structuredClone(retrySchedule);
+      current.release!.prepare = { ...current.release!.prepare, status: "proposed", result: null, decidedAt: null };
+      return { id: prepareId, status: "proposed", providerSchedule: structuredClone(retrySchedule) };
     }),
     review: vi.fn(async () => ({ id: prepareId, status: "proposed" as const })),
   } satisfies PaidVideoClient;
@@ -185,6 +193,52 @@ describe("paid release review", () => {
     fireEvent.click(button);
     expect(h.client.reviewLaterStart).not.toHaveBeenCalled();
     expect(h.client.review).not.toHaveBeenCalled();
+  });
+  it("reviews a campaign retry after LinkedIn refused the campaign request, without approving preparation", async () => {
+    const h = harness();
+    const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
+    h.change({ campaignRetryReviewAvailable: true, release: { id: prepareId, binding, providerSchedule, createdAt: binding.startAt, draftReceipt: null,
+      launchReceipt: null, activation: null, prepare: { id: prepareId, status: "failed", decidedAt: providerSchedule.startAt, result: campaignRefusal } } });
+    render(<PaidVideoRelease client={h.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("refused the campaign request"));
+    expect(screen.queryByRole("button", { name: "Review later start" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Return failed step for review" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review campaign retry" }));
+    await waitFor(() => expect(h.client.reviewCampaignRetry).toHaveBeenCalledWith({ releaseId: prepareId, actionId: prepareId }));
+    expect(await screen.findByText(/The empty draft group was deleted/)).toBeTruthy();
+    expect(screen.getByText(/Provider schedule:/).textContent).toContain("Dec 5, 2026, 10:20 AM");
+    expect(screen.getByText(/Provider schedule:/).textContent).toContain("Dec 12, 2026, 10:00 AM");
+    expect(screen.queryByRole("button", { name: "Review campaign retry" })).toBeNull();
+    expect(h.client.review).not.toHaveBeenCalled();
+    expect(h.client.reviewLaterStart).not.toHaveBeenCalled();
+    expect(h.client.decide).not.toHaveBeenCalled();
+    expect(h.client.decideSchedule).not.toHaveBeenCalled();
+  });
+  it.each([{ campaignRetryReviewAvailable: false }, { campaignRetryReviewAvailable: true, settingsReady: false }, {}])(
+    "keeps campaign retry review disabled when controls are unavailable: %j", async controls => {
+      const h = harness();
+      const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
+      h.change({ ...controls, release: { id: prepareId, binding, providerSchedule, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null,
+        activation: null, prepare: { id: prepareId, status: "failed", decidedAt: providerSchedule.startAt, result: campaignRefusal } } });
+      render(<PaidVideoRelease client={h.client} />);
+      fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
+      const button = await screen.findByRole("button", { name: "Review campaign retry" });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(button);
+      expect(h.client.reviewCampaignRetry).not.toHaveBeenCalled();
+      expect(h.client.review).not.toHaveBeenCalled();
+    });
+  it("treats any other refusal of the campaign request as an ordinary failed step", async () => {
+    const h = harness();
+    const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
+    h.change({ campaignRetryReviewAvailable: true, release: { id: prepareId, binding, providerSchedule, createdAt: binding.startAt, draftReceipt: null,
+      launchReceipt: null, activation: null, prepare: { id: prepareId, status: "failed", decidedAt: providerSchedule.startAt,
+        result: { error: "linkedin_invalid_request", linkedin: { method: "POST", status: 400, resource: "adCampaigns" } } } } });
+    render(<PaidVideoRelease client={h.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
+    expect(await screen.findByRole("button", { name: "Return failed step for review" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review campaign retry" })).toBeNull();
   });
   it("blocks proposal when current controls have changed", async () => {
     const h = harness(); h.change({ settingsReady: false }); render(<PaidVideoRelease client={h.client} />);
