@@ -18,6 +18,15 @@ comment asking about another product is left for the owner, and a losing ad for 
 
 > **Since December 5, 2026** (owner decision: one library, one schedule):
 >
+> - **Every Intel post says who it is talking to** (`social-plan.16`; owner direction: "It needs to define who you are talking to").
+>   Each planned post names the reader's kind of organization in its opening ("Hospice marketers, ...", "A tip for nursing home
+>   admissions teams:") and in its `audience` field: home health agencies, hospice agencies, nursing homes, personal care homes, assisted
+>   living facilities, hospitals, or "healthcare organizations" for a post to several kinds at once, whose opening then names healthcare
+>   or senior care as a whole, or at least two of the kinds. Code refuses an Intel post whose first 300 characters don't name its audience
+>   (`postAudience` in `server/agents/social/content.mjs`, rules in `server/agents/content/audience.mjs`; counted as `rejected.audience`),
+>   spreads the week's Intel posts across the five primary markets, and gives a post an approved image made for its audience first, then
+>   one that names none, never one made for another kind (an image's audience is the line above its headline). The post's preview says
+>   whom it is for. CareBase is set aside (owner: "Only Intel"), so its posts are checked as before.
 > - **A brand image is used only for its own product.** An "Approved brand image" on a product's own site (cmcarebase.com,
 >   caremetricintel.com) serves only that product's posts and LinkedIn ads; one on another product's site, or on CareMetric Advisors'
 >   site (its social card), is never used for a post or ad; one on a neutral host may serve either (`brandImagesFor` in

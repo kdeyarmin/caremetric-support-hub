@@ -43,9 +43,9 @@ const modelReturning = output => ({ configured: true, run: vi.fn(async () => ({ 
 describe('the weekly social plan', () => {
   const posts = [
     { platform: 'facebook', product: 'carebase', pillar: 'tip', day: 2, text: 'Annual training hours piling up? Keep each staff member\'s training in one place.', linkId: 'carebase-training-requirements', hashtags: ['PersonalCareHome'] },
-    { platform: 'instagram', product: 'caremetric-intel', pillar: 'engagement', day: 3, text: 'Which county is your team focusing on this month? Link in bio.', linkId: '', hashtags: ['HomeHealth', 'Hospice'] },
+    { platform: 'instagram', product: 'caremetric-intel', pillar: 'engagement', audience: 'home health agencies', day: 3, text: 'Home health teams: which county is your team focusing on this month? Link in bio.', linkId: '', hashtags: ['HomeHealth', 'Hospice'] },
     { platform: 'facebook', product: 'carebase', pillar: 'offer', day: 4, text: 'CareBase ensures compliance in every home.', linkId: '', hashtags: [] },
-    { platform: 'linkedin', product: 'caremetric-intel', pillar: 'capability', day: 2, text: 'CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.', linkId: 'intel-home', hashtags: ['HomeHealth'] },
+    { platform: 'linkedin', product: 'caremetric-intel', pillar: 'capability', audience: 'hospice agencies', day: 2, text: 'Hospice marketing teams: CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.', linkId: 'intel-home', hashtags: ['HomeHealth'] },
     { platform: 'facebook', product: 'carebase', pillar: 'tip', day: 5, text: 'See https://example.org', linkId: 'not-a-page', hashtags: [] },
   ];
 
@@ -62,7 +62,7 @@ describe('the weekly social plan', () => {
     const h = harness({ model });
     const outcome = await h.handlers['social.plan'](task('social.plan'), { now });
     const request = model.run.mock.calls[0][1];
-    expect(request.promptVersion).toBe('social-plan.15');
+    expect(request.promptVersion).toBe('social-plan.16');
     // Each marketed product's published catalog follows the prompt (content/features.mjs).
     expect(request.system.slice(1)).toEqual(catalogBlocks(JSON.parse(request.user).products));
     expect(request.system.length).toBeGreaterThan(1);
@@ -75,7 +75,7 @@ describe('the weekly social plan', () => {
     expect(instagram).toMatchObject({ targetId: 'instagram:2026-11-09:1', input: { platform: 'instagram', link: null, imageUrl: 'https://cdn.example.com/brand-1.jpg', scheduledFor: '2026-11-11T17:15:00.000Z' } });
     expect(h.store.socialSchedule.mock.calls).toEqual([['a1', null], ['a2', null]]);
     expect(h.sent[0]).toMatchObject({ subject: 'Social plan: 2 posts to approve', dedupeKey: 'social:plan:2026-11-09' });
-    expect(JSON.stringify(h.sent[0].blocks)).toContain('CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.\\n\\nGet your free county report.\\n\\nhttps://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post\\n\\n#HomeHealth');
+    expect(JSON.stringify(h.sent[0].blocks)).toContain('Hospice marketing teams: CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.\\n\\nGet your free county report.\\n\\nhttps://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post\\n\\n#HomeHealth');
     expect(outcome).toMatchObject({ status: 'awaiting_approval', result: { proposed: 2, linkedin: 1, rejected: { compliance_assurance: 1, link: 1 } } });
   });
 
@@ -138,9 +138,9 @@ describe('the weekly social plan', () => {
     expect(releaseSlots('2026-12-07', { product: 'caremetric-intel', destinations: { facebook: '1' }, posts: [{ title: 'No file', sha256: null, scheduledFor: '2026-12-08T15:00:00Z' }] })).toEqual([]);
     const monday = () => new Date('2026-12-07T13:15:00Z'); // 08:15 Eastern, the plan's own hour
     const model = modelReturning({ posts: [
-      { platform: 'facebook', product: 'caremetric-intel', pillar: 'tip', day: 1, text: 'Which county is your team focusing on this month? Tell us below.', linkId: 'intel-county-report', hashtags: [] },
-      { platform: 'facebook', product: 'caremetric-intel', pillar: 'engagement', day: 2, text: 'What makes a referral partner meeting worth the drive? Tell us below.', linkId: '', hashtags: [] },
-      { platform: 'instagram', product: 'caremetric-intel', pillar: 'engagement', day: 4, text: 'Which county is your team focusing on this month? Find your free county report at caremetricintel.com.', linkId: '', hashtags: ['HomeHealth'] },
+      { platform: 'facebook', product: 'caremetric-intel', pillar: 'tip', audience: 'nursing homes', day: 1, text: 'Nursing home admissions teams: which county are you focusing on this month? Tell us below.', linkId: 'intel-county-report', hashtags: [] },
+      { platform: 'facebook', product: 'caremetric-intel', pillar: 'engagement', audience: 'assisted living facilities', day: 2, text: 'Assisted living marketing teams: what makes a referral partner meeting worth the drive? Tell us below.', linkId: '', hashtags: [] },
+      { platform: 'instagram', product: 'caremetric-intel', pillar: 'engagement', audience: 'home health agencies', day: 4, text: 'Home health marketers: which county is your team focusing on this month? Find your free county report at caremetricintel.com.', linkId: '', hashtags: ['HomeHealth'] },
     ] });
     const h = harness({ model, marketed: ['caremetric-intel'], imageUrls: ['https://www.caremetricintel.com/marketing/social/healthcare-strategy.jpg'] });
     const outcome = await h.handlers['social.plan'](task('social.plan'), { now: monday });
@@ -430,7 +430,7 @@ describe('only the products the team markets', () => {
   it('plans posts for Intel only while CareBase is in its pilot, and leaves a question about CareBase to the owner', async () => {
     const model = modelReturning({ posts: [
       { platform: 'facebook', product: 'carebase', pillar: 'tip', day: 2, text: 'Annual training hours piling up? Keep each staff member\'s training in one place.', linkId: '', hashtags: [] },
-      { platform: 'facebook', product: 'caremetric-intel', pillar: 'capability', day: 3, text: 'CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.', linkId: 'intel-home', hashtags: ['HomeHealth'] },
+      { platform: 'facebook', product: 'caremetric-intel', pillar: 'capability', audience: 'hospice agencies', day: 3, text: 'Hospice marketing teams: CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.', linkId: 'intel-home', hashtags: ['HomeHealth'] },
     ] });
     const h = harness({ model, marketed: intelOnly });
     const outcome = await h.handlers['social.plan'](task('social.plan'), { now });
@@ -509,13 +509,13 @@ describe('approved creative from the Creative Director', () => {
   const approvedAsset = (over = {}) => ({ id: '22222222-2222-4222-8222-222222222222', token, product: 'caremetric-intel', platform: 'meta', placement: 'meta.feed_square', kind: 'static',
     headline: 'Territory plans from Medicare data', primaryText: 'CareMetric Intel brings targeted marketing and territory analysis into one place for your team.',
     description: 'Free trial', cta: 'Start free trial', landingUrl: 'https://www.caremetricintel.com/?utm_source=meta&utm_medium=paid&utm_campaign=creative-1&utm_content=22222222-2222-4222-8222-222222222222', overlay: {}, ...over });
-  const planModel = () => modelReturning({ posts: [{ platform: 'instagram', product: 'caremetric-intel', pillar: 'tip', day: 2, text: 'Which county sends your agency the most referrals? Map it before you plan the week.', linkId: '', hashtags: ['homehealth'] }] });
+  const planModel = () => modelReturning({ posts: [{ platform: 'instagram', product: 'caremetric-intel', pillar: 'tip', audience: 'home health agencies', day: 2, text: 'Home health marketers: which county sends your agency the most referrals? Map it before you plan the week.', linkId: '', hashtags: ['homehealth'] }] });
 
   it.each(['facebook', 'instagram', 'linkedin'])('proposes an approved %s video with its exact URL and captions', async platform => {
     const asset = approvedAsset({ kind: 'video', videoScope: 'all_markets', contentType: 'video/mp4', placement: platform === 'linkedin' ? 'linkedin.video_square' : 'meta.video_vertical', platform: platform === 'linkedin' ? 'linkedin' : 'meta' });
     const creative = { approved: vi.fn(async ({ platform: wanted }) => wanted === asset.platform ? [asset] : []) };
-    const model = modelReturning({ posts: [{ platform, product: 'caremetric-intel', pillar: 'capability', day: 2,
-      text: 'CareMetric Intel brings territory planning and outreach into one place for your team.', linkId: 'intel-home', hashtags: [] }] });
+    const model = modelReturning({ posts: [{ platform, product: 'caremetric-intel', pillar: 'capability', audience: 'healthcare organizations', day: 2,
+      text: 'Healthcare marketing teams: CareMetric Intel brings territory planning and outreach into one place.', linkId: 'intel-home', hashtags: [] }] });
     const h = harness({ creative, model, videos: true, imageUrls: [], linkedin: linkedinOf() });
     await h.handlers['social.plan'](task('social.plan'), { now });
     expect(h.store.proposeAction).toHaveBeenCalledTimes(1);
@@ -533,8 +533,8 @@ describe('approved creative from the Creative Director', () => {
   it.each([['facebook', 'meta', 'meta.video_landscape'], ['linkedin', 'linkedin', 'linkedin.video_landscape']])('uses the owner\'s own 16:9 video for a %s post', async (platform, assetPlatform, placement) => {
     const asset = approvedAsset({ kind: 'video', videoScope: 'all_markets', contentType: 'video/mp4', placement, platform: assetPlatform, width: 1920, height: 1080 });
     const creative = { approved: vi.fn(async ({ platform: wanted }) => wanted === assetPlatform ? [asset] : []) };
-    const model = modelReturning({ posts: [{ platform, product: 'caremetric-intel', pillar: 'capability', day: 2,
-      text: 'CareMetric Intel brings territory planning and outreach into one place for your team.', linkId: 'intel-home', hashtags: [] }] });
+    const model = modelReturning({ posts: [{ platform, product: 'caremetric-intel', pillar: 'capability', audience: 'healthcare organizations', day: 2,
+      text: 'Healthcare marketing teams: CareMetric Intel brings territory planning and outreach into one place.', linkId: 'intel-home', hashtags: [] }] });
     const h = harness({ creative, model, videos: true, imageUrls: [], linkedin: linkedinOf() });
     await h.handlers['social.plan'](task('social.plan'), { now });
     expect(h.store.proposeAction.mock.calls[0][0].input).toMatchObject({ videoUrl: `https://help.caremetric.ai/api/creative/a/${token}.mp4`, creativeAssetId: asset.id });
@@ -571,6 +571,38 @@ describe('approved creative from the Creative Director', () => {
     expect(post.input.imageUrl).toBe(`https://help.caremetric.ai/api/creative/a/${token}.png`);
     expect(post.input.creativeAssetId).toBe(approvedAsset().id);
     expect(creative.planned).toHaveBeenCalledWith('2026-11-09');
+  });
+
+  // Owner direction, December 5, 2026: "It needs to define who you are talking to."
+  it('refuses an Intel post whose opening never says who it is for, or names another kind than its audience', async () => {
+    const post = (audience, text) => ({ platform: 'facebook', product: 'caremetric-intel', pillar: 'tip', audience, day: 2, text, linkId: '', hashtags: [] });
+    const model = modelReturning({ posts: [
+      post('hospice agencies', 'Hospice marketing teams: which hospitals send your county\'s patients? Map them before you plan the week.'),
+      post('hospice agencies', 'Marketing teams: which hospitals send your county\'s patients? Map them before you plan the week.'),
+      post('hospice agencies', 'Home health marketers: which hospitals send your county\'s patients? Map them before you plan the week.'),
+      post('healthcare organizations', 'Your team: which hospitals send your county\'s patients? Map them before you plan the week.'),
+    ] });
+    const { store, handlers } = harness({ model, marketed: ['caremetric-intel'] });
+    const outcome = await handlers['social.plan'](task('social.plan'), { now });
+    expect(outcome.result.rejected).toEqual({ audience: 3 });
+    expect(store.proposeAction).toHaveBeenCalledTimes(1);
+    expect(store.proposeAction.mock.calls[0][0].preview).toContain('(tip) for hospice agencies, to publish');
+  });
+
+  it('gives a post the approved image made for its audience, then one that names none, never one made for another kind', async () => {
+    const nursing = approvedAsset({ id: '44444444-4444-4444-8444-444444444444', overlay: { kicker: 'For nursing home marketing teams' } });
+    const general = approvedAsset({ id: '55555555-5555-4555-8555-555555555555', overlay: {} });
+    const homeHealth = approvedAsset({ id: '66666666-6666-4666-8666-666666666666', overlay: { kicker: 'For home health marketing teams' } });
+    const chosen = async assets => {
+      const creative = { approved: vi.fn(async ({ platform }) => (platform === 'meta' ? assets : [])), planned: vi.fn(async () => 'task') };
+      const { store, handlers } = harness({ model: planModel(), imageUrls: [], creative });
+      await handlers['social.plan'](task('social.plan'), { now });
+      return store.proposeAction.mock.calls.map(([input]) => input.input).find(input => input.platform === 'instagram')?.creativeAssetId ?? null;
+    };
+    expect(await chosen([nursing, general, homeHealth])).toBe(homeHealth.id);
+    expect(await chosen([nursing, general])).toBe(general.id);
+    // Only an image for nursing homes: the home health post has no image, and Instagram needs one.
+    expect(await chosen([nursing])).toBeNull();
   });
 
   it('never uses approved creative whose price, offer or trial wording changed after it was approved', async () => {
@@ -781,15 +813,15 @@ describe('event posts, article links and stories', () => {
   };
 
   it('offers the week\'s releases and observances only while the owner\'s setting is on, and keeps the data pillar to one post about them', async () => {
-    const data = (day, text) => ({ platform: 'facebook', product: 'caremetric-intel', pillar: 'data', day, text, linkId: '', hashtags: [] });
-    const on = setup({ posts: [data(2, 'National Nurse Practitioner Week starts November 15. Thank the nurse practitioners who refer to you.'), data(4, 'CMS released new home health agency data for 2026.')] });
+    const data = (day, text) => ({ platform: 'facebook', product: 'caremetric-intel', pillar: 'data', audience: 'healthcare organizations', day, text, linkId: '', hashtags: [] });
+    const on = setup({ posts: [data(2, 'Home health and hospice teams: National Nurse Practitioner Week starts November 15. Thank the nurse practitioners who refer to you.'), data(4, 'Home health and hospice teams: CMS released new home health agency data for 2026.')] });
     const done = await on.handlers['social.plan'](task('social.plan'), { now });
     expect(JSON.parse(on.model.run.mock.calls[0][1].user).events).toEqual({ releases: [{ title: 'Home Health Care Agencies', dataYear: '2026', published: '2026-10-28' }],
       observances: [{ name: 'National Nurse Practitioner Week', honors: 'Nurse practitioners', start: '2026-11-15', end: '2026-11-21' }] });
     const dataPosts = on.store.proposeAction.mock.calls.filter(([item]) => item.input.pillar === 'data');
     expect(dataPosts).toHaveLength(1);
     expect(done.result.rejected.data_pillar).toBe(1);
-    const off = setup({ eventPosts: false, posts: [data(2, 'National Nurse Practitioner Week starts November 15. Thank the nurse practitioners who refer to you.')] });
+    const off = setup({ eventPosts: false, posts: [data(2, 'Home health and hospice teams: National Nurse Practitioner Week starts November 15. Thank the nurse practitioners who refer to you.')] });
     await off.handlers['social.plan'](task('social.plan'), { now });
     expect(JSON.parse(off.model.run.mock.calls[0][1].user).events).toBeUndefined();
     expect(off.store.proposeAction.mock.calls.some(([item]) => item.input.pillar === 'data')).toBe(false);
@@ -797,7 +829,7 @@ describe('event posts, article links and stories', () => {
 
   it('lets a post link to an article published lately, by id', async () => {
     const articles = [{ slug: 'county-market-basics', product: 'caremetric-intel', title: 'County market basics' }];
-    const h = setup({ articles, posts: [{ platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', day: 2, text: 'A short guide to reading your county\'s market.', linkId: 'article-county-market-basics', hashtags: [] }] });
+    const h = setup({ articles, posts: [{ platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', audience: 'hospice agencies', day: 2, text: 'Hospice marketers: a short guide to reading your county\'s market.', linkId: 'article-county-market-basics', hashtags: [] }] });
     await h.handlers['social.plan'](task('social.plan'), { now });
     expect(JSON.parse(h.model.run.mock.calls[0][1].user).links['caremetric-intel']).toContainEqual({ id: 'article-county-market-basics', label: 'County market basics' });
     const post = h.store.proposeAction.mock.calls.find(([item]) => item.input.pillar === 'resource')[0];
@@ -814,7 +846,7 @@ describe('event posts, article links and stories', () => {
       const html = await readyArticleResponse(address).text();
       return new Response(html.replace('<head>', `<head><meta name="caremetric-insights-revision" content="${revision}">`), { headers: { 'content-type': 'text/html' } });
     });
-    const post = { platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', day: 2, text: 'A guide to county markets.', linkId: `article-${slug}`, hashtags: [] };
+    const post = { platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', audience: 'hospice agencies', day: 2, text: 'Hospice marketers: a guide to county markets.', linkId: `article-${slug}`, hashtags: [] };
     const ready = setup({ posts: [post], articles: [], stories: [], fetchImpl });
     await ready.handlers['social.plan'](task('social.plan'), { now });
     expect(ready.store.proposeAction).toHaveBeenCalledTimes(1);
@@ -829,7 +861,7 @@ describe('event posts, article links and stories', () => {
   it('omits a Hub article until its Intel canonical page is deployed', async () => {
     const articles = [{ slug: 'county-market-basics', product: 'caremetric-intel', title: 'County market basics' }];
     const fetchImpl = vi.fn(async () => new Response('Not found', { status: 404 }));
-    const h = setup({ articles, fetchImpl, posts: [{ platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', day: 2, text: 'A guide to county markets.', linkId: 'article-county-market-basics', hashtags: [] }] });
+    const h = setup({ articles, fetchImpl, posts: [{ platform: 'facebook', product: 'caremetric-intel', pillar: 'resource', audience: 'hospice agencies', day: 2, text: 'Hospice marketers: a guide to county markets.', linkId: 'article-county-market-basics', hashtags: [] }] });
     await h.handlers['social.plan'](task('social.plan'), { now });
     expect(fetchImpl).toHaveBeenCalledTimes(2); // inventory plus the existing Hub page probe
     expect(JSON.parse(h.model.run.mock.calls[0][1].user).links['caremetric-intel']).not.toContainEqual({ id: 'article-county-market-basics', label: 'County market basics' });
@@ -848,10 +880,10 @@ describe('event posts, article links and stories', () => {
 });
 
 describe('posts for the founder\'s own profile', () => {
-  const founderDraft = (day, text) => ({ platform: 'founder', product: 'caremetric-intel', pillar: 'tip', day, text, linkId: '', hashtags: ['HomeHealth'] });
-  const texts = ['Most agencies I talk to plan visits from memory. Writing down which referral sources you saw last month, and which you did not, changes the week.',
-    'Building CareMetric taught me that a marketer needs one list for the day, not ten reports. That is what we keep trying to make simpler.',
-    'Public Medicare data shows where people live and who serves them. It does not show who refers, so record your own referrals as they come in.'];
+  const founderDraft = (day, text) => ({ platform: 'founder', product: 'caremetric-intel', pillar: 'tip', audience: 'home health agencies', day, text, linkId: '', hashtags: ['HomeHealth'] });
+  const texts = ['Most home health agencies I talk to plan visits from memory. Writing down which referral sources you saw last month, and which you did not, changes the week.',
+    'Building CareMetric taught me that a home health marketer needs one list for the day, not ten reports. That is what we keep trying to make simpler.',
+    'For home health teams, public Medicare data shows where people live and who serves them. It does not show who refers, so record your own referrals as they come in.'];
   const setup = ({ member = true, founderPosts = true, perWeek = 2, readMember = vi.fn(async () => 'urn:li:person:founder') } = {}) => {
     const model = modelReturning({ posts: texts.map((text, index) => founderDraft(index + 2, text)) });
     const linkedin = linkedinOf({ configured: { page: true, ads: true, member }, member: readMember });
@@ -911,7 +943,7 @@ describe('posts for the founder\'s own profile', () => {
 describe('reach outside cold email (team review 2026-11-17, stage 6)', () => {
   const posts = [
     { platform: 'facebook', product: 'carebase', pillar: 'tip', day: 2, text: 'Annual training hours piling up? Keep each staff member\'s training in one place.', linkId: 'carebase-training-requirements', hashtags: ['PersonalCareHome'] },
-    { platform: 'linkedin', product: 'caremetric-intel', pillar: 'capability', day: 2, text: 'CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.', linkId: 'intel-home', hashtags: ['HomeHealth'] },
+    { platform: 'linkedin', product: 'caremetric-intel', pillar: 'capability', audience: 'hospice agencies', day: 2, text: 'Hospice marketing teams: CareMetric Intel keeps outreach, follow-up and recorded referrals in one place.', linkId: 'intel-home', hashtags: ['HomeHealth'] },
   ];
   const reachHarness = ({ refusals = null, leads = null, settings = {}, ...over } = {}) => {
     const h = harness({ settings: { reach: true, ...settings }, ...over });

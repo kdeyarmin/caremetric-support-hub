@@ -27,7 +27,8 @@ import { reviewImage } from './vision.mjs';
 import { legacyCreativeReviewFeature, reviewLegacyCreative } from './legacy-review.mjs';
 import { dueMoment, permanent, plural, recordRun } from '../tasks/shared.mjs';
 import { catalogBlocks, focusFor } from '../content/features.mjs';
-import { badgeText, checkCopy, checkData, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, verdictOf, withoutFigure } from './compliance.mjs';
+import { badgeText, checkAudience, checkCopy, checkData, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, verdictOf, withoutFigure } from './compliance.mjs';
+import { audienceTarget } from '../content/audience.mjs';
 
 import { withFacts } from './data.mjs';
 import {
@@ -169,7 +170,10 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     const inputs = (await store.creativePlanInputs(7)).filter(item => offered.includes(item.product) && item.pillar !== 'story');
     const groups = new Map();
     for (const item of inputs) {
-      const key = item.source === 'social.plan' ? `social:${item.product}:${item.pillar ?? 'tip'}:${week}` : `growth:${item.ref}`;
+      // A week's Intel posts of one pillar are one brief per kind of organization they name, so the creative is for the readers its posts are
+      // for (until December 5, 2026 one brief took every tip post, and the first kind its joined text named, usually home health).
+      const segment = item.source === 'social.plan' ? namedSegment(item.product, item.text) : null;
+      const key = item.source === 'social.plan' ? `social:${item.product}:${item.pillar ?? 'tip'}${segment ? `:${segment}` : ''}:${week}` : `growth:${item.ref}`;
       groups.set(key, [...(groups.get(key) ?? []), item]);
     }
     let created = 0;
@@ -249,7 +253,9 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     if (signal?.aborted) throw aborted();
     // A county snapshot is drawn as its figure, whatever layout the model chose (data.mjs).
     const facts = brief.facts?.stat ? brief.facts : null;
-    const hero = withFacts({ ...normalizeVariant(concept.output.hero, { screenshots, offer }), concept: String(concept.output.concept.bigIdea ?? '').slice(0, 500) }, facts);
+    // Whom the brief is for: every variant's kicker names it, and its copy must too (checkAudience).
+    const target = audienceTarget(brief.product, brief.audience);
+    const hero = withFacts({ ...normalizeVariant(concept.output.hero, { screenshots, offer, target }), concept: String(concept.output.concept.bigIdea ?? '').slice(0, 500) }, facts);
     // The variants are four of the five ads the owner sees, so they are written on the top tier like the concept (the draft tier until
     // December 2, 2026).
     const more = await runModel(task, { promptVersion: variantsPromptVersion, tier: 'quality', system: [{ text: variantsSystem, cache: true }, ...catalogBlocks([brief.product])], schema: variantsSchema, maxTokens: 5000, effort: effort(task),
@@ -257,13 +263,14 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       describe: output => `Wrote ${plural(output.variants.length, 'variant')} of the concept.` }, signal);
     if (more.outcome === 'budget_exhausted') { await store.creativeBriefFinish(briefId, 'open', null); return { status: 'queued', retryAt: nextBudgetDay(task, moment), result: { deferred: 'budget', briefId } }; }
     if (signal?.aborted) throw aborted();
-    const others = more.outcome === 'completed' ? (more.output.variants ?? []).map(raw => withFacts({ ...normalizeVariant(raw, { screenshots, offer }), concept: hero.concept }, facts)) : [];
+    const others = more.outcome === 'completed' ? (more.output.variants ?? []).map(raw => withFacts({ ...normalizeVariant(raw, { screenshots, offer, target }), concept: hero.concept }, facts)) : [];
     const chosen = chooseVariants(hero, others);
     const provider = brief.formats.includes('video') && useHeygen(kit) ? 'heygen' : 'internal';
     // A county snapshot goes to the page its facts name (Intel's free county report); other briefs to the concept's choice.
     const rows = planPlacements({ brief, variants: chosen, landingBase: landingFor(brief.product, facts?.landing ?? concept.output.concept.landingPageId), provider }).map(row => {
       const copy = { layout: row.layout, headline: row.headline, primaryText: row.primaryText, description: row.description, cta: row.cta, altText: row.altText, overlay: row.overlay };
-      return { ...row, compliance: verdictOf([...copyFindings({ product: brief.product, platform: row.platform, copy, offerCode: brief.offerCode, kit, facts }), ...checkText(row.platform, copy)]) };
+      return { ...row, compliance: verdictOf([...copyFindings({ product: brief.product, platform: row.platform, copy, offerCode: brief.offerCode, kit, facts }), ...checkText(row.platform, copy),
+        ...checkAudience({ copy, target })]) };
     });
     const saved = rows.length ? await store.creativeDraftsSave(briefId, task.id, rows) : [];
     const blocked = rows.filter(row => row.compliance.verdict === 'block').length;

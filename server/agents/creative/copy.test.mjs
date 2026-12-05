@@ -83,6 +83,26 @@ describe('creative copy', () => {
     expect(normalizeVariant(variant('offer', 'offer', { overlay: { ...variant().overlay, offerLine: '75% off your first 12 months' } }), { offer: { code: 'FOUNDERS75' } }).layout).toBe('offer');
   });
 
+  // Owner direction, December 5, 2026: every image says who it is for; a missing or wrong line is the brief's own.
+  it('fills the line above the headline with the brief\'s audience when the model left it out or named another', () => {
+    const hospice = { product: 'caremetric-intel', kinds: ['hospice agencies'] };
+    expect(normalizeVariant(variant('problem'), { target: hospice }).overlay.kicker).toBe('For hospice marketing teams');
+    expect(normalizeVariant(variant('problem', 'headline', { overlay: { ...variant().overlay, kicker: 'For nursing home teams' } }), { target: hospice }).overlay.kicker).toBe('For hospice marketing teams');
+    expect(normalizeVariant(variant('problem', 'headline', { overlay: { ...variant().overlay, kicker: 'Hospice liaisons' } }), { target: hospice }).overlay.kicker).toBe('Hospice liaisons');
+    // No target, nothing filled in.
+    expect(normalizeVariant(variant('problem')).overlay.kicker).toBe('');
+    const several = { product: 'caremetric-intel', kinds: ['home health agencies', 'hospice agencies'] };
+    expect(normalizeVariant(variant('problem'), { target: several }).overlay.kicker).toBe('For healthcare marketing teams');
+  });
+
+  it('asks the model to say who every ad is for, and tells it the line in the brief\'s words', () => {
+    for (const system of [conceptSystem, variantsSystem]) expect(system).toContain('Say who the ad is for, every time');
+    const message = JSON.parse(briefUserMessage({ brief: { product: 'caremetric-intel', goal: 'g', audience: audienceFor('caremetric-intel', 'nursing homes'), angle: '', platforms: ['meta'], formats: ['static'], videoLengths: [], offerCode: null }, brandKit: {}, learnings: [] }));
+    expect(message.audienceLine).toBe('For nursing home marketing teams');
+    const open = JSON.parse(briefUserMessage({ brief: { product: 'caremetric-intel', goal: 'g', audience: 'Busy owners', angle: '', platforms: ['meta'], formats: ['static'], videoLengths: [], offerCode: null }, brandKit: {}, learnings: [] }));
+    expect(open.audienceLine).toBeNull();
+  });
+
   it('chooses three to five variants on different hooks, the hero first', () => {
     const chosen = chooseVariants(variant('problem'), [variant('problem'), variant('proof'), variant('offer'), variant('curiosity'), variant('demo'), variant('demo')]);
     expect(chosen.map(item => `${item.label}:${item.hook}`)).toEqual(['A:problem', 'B:proof', 'C:offer', 'D:curiosity', 'E:demo']);
@@ -143,6 +163,12 @@ describe('the HeyGen adapter', () => {
     expect(await client.status('vid_1')).toEqual({ state: 'done', url: 'https://files.heygen.ai/vc.mp4', captioned: true, durationSeconds: 15.2 });
     expect((await client.download('https://files.heygen.ai/vc.mp4')).length).toBeGreaterThan(8);
     await expect(client.download('https://evil.example.com/v.mp4')).rejects.toMatchObject({ code: 'heygen_download_refused' });
+  });
+
+  it('opens the script by saying who the video is for', () => {
+    const script = heygenScript({ headline: 'See your county.', overlay: { kicker: 'For hospice marketing teams', beats: ['Ranked from Medicare data'] }, cta: 'Start free trial' }, 15);
+    expect(script).toBe('For hospice marketing teams. See your county. Ranked from Medicare data Start free trial.');
+    expect(heygenScript({ headline: 'See your county.', overlay: { kicker: 'For hospice marketing teams:' }, cta: '' }, 15)).toBe('For hospice marketing teams. See your county.');
   });
 
   it('writes a script that fits the length', () => {

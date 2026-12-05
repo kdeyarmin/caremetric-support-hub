@@ -24,6 +24,10 @@
  *   one- or two-word fragments, or an overlong sentence (content/validate.mjs `unclearCopy`; block).
  * - public_data: copy about CareMetric Intel that calls its data public, publicly available or free ("public Medicare data"); it names
  *   the source instead, "Medicare data" or "CMS ratings" (owner direction 2026-11-17; content/validate.mjs `publicDataWords`; block).
+ * - audience (`checkAudience`, run when a brief is drafted, where its audience is known): the kicker on the image and the primary text
+ *   both name the kind of organization the brief is for ("For hospice marketing teams"), never only "you" (owner direction 2026-12-05:
+ *   "It needs to define who you are talking to"; content/audience.mjs; block). It adds no new version: the stored verdicts it could
+ *   change are drafts, and the legacy image recheck (legacy-review.mjs) keys on creative-compliance.5.
  *
  * Visual rules (`checkVisual`): brand_colors (every color the asset paints is one of the product's brand colors: its theme's, from the app's
  * own code, or the owner's brand kit; block); contrast (WCAG AA for every text run, block); text_heavy (more than a fifth of the picture is
@@ -47,6 +51,7 @@ import { factSheetText, factsRevision, intelOfferMismatch } from '../content/fac
 import { allowedNumbers, longestSentence, normalizeTerms, textProblems, unclearCopy } from '../content/validate.mjs';
 import { productAmounts } from '../../growth/draft.mjs';
 import { offersMeeting, playbookFor, playbookText } from '../../growth/playbook.mjs';
+import { namesAudience } from '../content/audience.mjs';
 import { contrastRatio, meetsAA } from './brand.mjs';
 import { snapshotAltText } from './data.mjs';
 import { liveOffers, offerFor } from './offers.mjs';
@@ -57,7 +62,7 @@ import { textLimits, validateAsset } from './specs.mjs';
 // .5 (2026-12-02): block or note, never a warning that waits for the owner (above).
 export const complianceVersion = 'creative-compliance.5';
 export const rules = Object.freeze(['phi', 'personal_attributes', 'unsubstantiated_claim', 'government_endorsement', 'offer_mismatch', 'brand_name',
-  'banned_phrase', 'required_disclaimer', 'fact_sheet', 'plain_language', 'public_data', 'brand_colors', 'logo_ground', 'contrast', 'text_heavy', 'images', 'brand_deviation', 'captions', 'platform']);
+  'banned_phrase', 'required_disclaimer', 'fact_sheet', 'plain_language', 'public_data', 'audience', 'brand_colors', 'logo_ground', 'contrast', 'text_heavy', 'images', 'brand_deviation', 'captions', 'platform']);
 
 const block = (rule, message) => ({ rule, level: 'block', message });
 const note = (rule, message) => ({ rule, level: 'note', message });
@@ -323,6 +328,21 @@ export function checkCopy({ product, platform, copy = {}, offerCode = null, bran
   if (offersMeeting(text) && !findings.some(item => item.rule === 'fact_sheet' && item.message.includes(factSheetCodes.call_offer))) {
     findings.push(block('fact_sheet', 'It offers a call, a meeting, a demo or a time to talk; CareMetric does none, so the next step is the free trial or the product\'s own page.'));
   }
+  return findings;
+}
+
+/**
+ * Whether the copy says who it is for: the kicker (drawn on every image and opening every video) and the primary text (shown beside the
+ * image in every feed) each name the brief's kind of organization (`target`, content/audience.mjs `audienceTarget`). Nothing to check when
+ * the brief's audience names no kind of organization.
+ * @returns {{ rule: 'audience', level: 'block', message: string }[]}
+ */
+export function checkAudience({ copy = {}, target = null }) {
+  if (!target) return [];
+  const findings = [];
+  const who = target.kinds.length === 1 ? target.kinds[0] : 'the kinds of organization it is for';
+  if (!namesAudience(copy.overlay?.kicker, target)) findings.push(block('audience', `The line above the headline does not say who it is for: name ${who}.`));
+  if (!namesAudience(copy.primaryText, target)) findings.push(block('audience', `The primary text never says who it is for: name ${who} in its first or second sentence.`));
   return findings;
 }
 
