@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { badgeText, checkCopy, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, rules, termsHold, verdictOf } from './compliance.mjs';
+import { audienceTarget } from '../content/audience.mjs';
+import { badgeText, checkAudience, checkCopy, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, rules, termsHold, verdictOf } from './compliance.mjs';
 
 // Copy that passes every rule, for both products: the fact sheet's own words.
 const clean = {
@@ -255,5 +256,38 @@ describe('approved creative against today\'s terms (outdatedTerms)', () => {
     expect(messages(older).join(' ')).toMatch(/could not be read/);
     expect(termsHold(approved({ overlay: null }))).toBe(true);
     expect(termsHold(approved({ overlay: {} }))).toBe(true);
+  });
+});
+
+// Owner direction, December 5, 2026: an ad that never says who it is for is never used.
+describe('who an ad is for (checkAudience)', () => {
+  const hospice = audienceTarget('caremetric-intel', 'Marketing leaders at hospice agencies');
+  const named = { overlay: { kicker: 'For hospice marketing teams' }, primaryText: 'Hospice marketing teams: see which hospitals send your county\'s patients.' };
+
+  it('passes copy that names its audience above the headline and in the primary text', () => {
+    expect(rules).toContain('audience');
+    expect(checkAudience({ copy: named, target: hospice })).toEqual([]);
+  });
+
+  it('blocks a missing or wrong line above the headline, and primary text that never names the audience', () => {
+    const findings = checkAudience({ copy: { overlay: { kicker: '' }, primaryText: 'See which hospitals send your county\'s patients.' }, target: hospice });
+    expect(findings.map(item => `${item.level}:${item.rule}`)).toEqual(['block:audience', 'block:audience']);
+    expect(findings[0].message).toContain('hospice agencies');
+    expect(verdictOf(findings).verdict).toBe('block');
+    expect(checkAudience({ copy: { ...named, overlay: { kicker: 'For nursing home marketing teams' } }, target: hospice }).map(item => item.rule)).toEqual(['audience']);
+    expect(checkAudience({ copy: { ...named, primaryText: 'Your team: see which hospitals send your patients.' }, target: hospice }).map(item => item.rule)).toEqual(['audience']);
+  });
+
+  it('accepts healthcare as a whole, or two of its kinds, for a brief to several, but not one kind alone', () => {
+    const several = audienceTarget('caremetric-intel', 'Home health, hospice and nursing home marketers');
+    const copy = primaryText => ({ overlay: { kicker: 'For healthcare marketing teams' }, primaryText });
+    expect(checkAudience({ copy: copy('Home health and hospice teams: plan the week from Medicare data.'), target: several })).toEqual([]);
+    expect(checkAudience({ copy: copy('Healthcare marketers: plan the week from Medicare data.'), target: several })).toEqual([]);
+    expect(checkAudience({ copy: copy('Plan the week from Medicare data and see which nursing homes refer.'), target: several }).map(item => item.rule)).toEqual(['audience']);
+  });
+
+  it('checks nothing when the brief names no kind of organization', () => {
+    expect(checkAudience({ copy: { overlay: { kicker: '' }, primaryText: '' }, target: null })).toEqual([]);
+    expect(checkAudience({ copy: {} })).toEqual([]);
   });
 });

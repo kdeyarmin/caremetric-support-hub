@@ -14,6 +14,7 @@ import { careSettingText, catalogGuidance } from '../content/features.mjs';
 import { factSheetText, onFactsChange, intelPrimaryMarketingSegments, intelMarketingPriority } from '../content/facts.mjs';
 import { linkablePages, playbookFor, playbookText } from '../../growth/playbook.mjs';
 import { intelEditorialGuidance } from '../content/intel-editorial.mjs';
+import { audienceKicker, audienceTarget, kindsNamed, namesAudience } from '../content/audience.mjs';
 import { layouts, productNames } from './layouts.mjs';
 import { offerFor } from './offers.mjs';
 import { placementsFor, videoLengths, videoPlacement } from './specs.mjs';
@@ -22,8 +23,10 @@ import { themeFor } from './themes.mjs';
 // creative-concept.11 and creative-variants.11 (2026-11-19): a county snapshot sends the reader to Intel's free county report.
 // creative-concept.15 and creative-variants.15 (workforce review, 2026-12-02): Intel's offer and trial follow the fact sheet. Until then the
 // prompt described founding member pricing ("never goes up"), which the checks have refused since November 29, and a plan Intel no longer has.
-export const conceptPromptVersion = 'creative-concept.15';
-export const variantsPromptVersion = 'creative-variants.15';
+// creative-concept.16 and creative-variants.16 (owner direction, 2026-12-05: "It needs to define who you are talking to"): the kicker is
+// required and names the brief's kind of organization, every layout draws it, and the primary text names it too (checked in code).
+export const conceptPromptVersion = 'creative-concept.16';
+export const variantsPromptVersion = 'creative-variants.16';
 export const hooks = Object.freeze(['problem', 'proof', 'offer', 'curiosity', 'demo']);
 const labels = ['A', 'B', 'C', 'D', 'E'];
 
@@ -59,15 +62,15 @@ export function audienceFor(product, segment = null) {
   const defaults = product === 'caremetric-intel' ? intelPrimaryMarketingSegments : list;
   return `${roles[product] ?? 'Owners and leaders'} at ${segment && list.includes(segment) ? segment : listed(defaults)}`;
 }
-// Words that show a plan item is already about one of Intel's segments.
-const segmentWords = [[/\bhome health\b/i, 'home health agencies'], [/\bhospices?\b/i, 'hospice agencies'], [/\bhospitals?\b/i, 'hospitals'],
-  [/\b(nursing homes?|skilled nursing|SNFs?)\b/i, 'nursing homes'], [/\b(personal care homes?|PCHs?)\b/i, 'personal care homes'], [/\b(assisted living(?: facilities| homes| communities)?|ALFs?)\b/i, 'assisted living facilities']];
+/**
+ * The Intel segment `text` already names, if any: the one it names first (content/audience.mjs), so a post that opens "Hospice teams" and
+ * later mentions the hospitals its residents use is a hospice post. Products with one audience have no segment.
+ */
+export const namedSegment = (product, text = '') => ((segments[product] ?? []).length > 1 ? kindsNamed(text, product).find(kind => segments[product].includes(kind)) ?? null : null);
 /**
  * The Intel segment a planned brief aims at: the one its plan text names, else the next in turn (`turn`, a running count) that this plan
  * has not used yet (`used`), so the plans reach every kind of organization Intel is for. Products with one audience have no segment.
  */
-/** The Intel segment `text` already names, if any. */
-export const namedSegment = (product, text = '') => ((segments[product] ?? []).length > 1 ? segmentWords.find(([pattern]) => pattern.test(text))?.[1] ?? null : null);
 export function segmentFor(product, text = '', turn = 0, used = new Set()) {
   const list = product === 'caremetric-intel' ? intelPrimaryMarketingSegments : segments[product] ?? [];
   if (list.length < 2) return null;
@@ -101,7 +104,7 @@ const craft = `How great ad creative works here:
 - Short hits harder: the fewer the words, the bigger the type. Aim for three to seven words, and make the first two or three carry the punch.
 - Ways to stop the right reader (pick the one that fits the angle, and use a different one in each variant): drop them into a moment they know from their own week; ask the question they already ask themselves about their work; name the frustration out loud; draw a sharp contrast; tell them to stop doing the thing that wastes their time.
 - Never open the headline or the primary text with CareMetric, the product's name, a feature's name or a line that could open any software ad ("Introducing...", "Software for...", "Manage your..."). The hook comes first; the product arrives as the answer.
-- The kicker, the small line above the headline, can call out who the ad is for by their work ("For personal care home administrators"), so the headline can spend every word on the hook.
+- Say who the ad is for, every time. A reader must never wonder whom the ad is talking to, and "you" and "your team" alone never say it. The kicker, the small line above the headline, is required: it names the reader by their work and the kind of organization the brief's audience names, in plain words ("For hospice marketing teams", "For nursing home admissions teams", "For personal care home administrators"; for a brief that names several kinds, "For healthcare marketing teams"). Every image draws it and every video opens with it, so the headline can spend every word on the hook. The primary text names them too, in its first or second sentence ("Home health marketers, ..." or "... your hospice's referral sources"), because the feed shows it beside the image. For CareMetric Intel, code checks both: copy whose kicker or primary text does not name the brief's kind of organization is not used.
 - The first sentence of the primary text is the second hook: the feed shows only its start before "See more", so it keeps the tension the headline opened. A video's first beat does the same; the product arrives once the reader is hooked.
 - Start from the reader, not the product. Picture the person the brief names in a real moment of their work: the Monday planning meeting, the drive between offices, the numbers the owner wants by Friday, the binder before a survey. Name what their team wants or what slows their work down, in their own words, then show how the product gets them there. Benefit first, feature second: the feature is the reason to believe.
 - Be specific and vivid. A concrete picture of their work beats any adjective. The real names of real things (a surveyor, a binder, a referral source, a discharge planner, a territory) beat categories (documentation, stakeholders, operations).
@@ -124,7 +127,7 @@ const buildConceptSystem = () => `You are the Creative Director at CareMetric, a
 
 Who sees the ads (the fact sheet's "who it is for"):
 - CareMetric CareBase: ${lowerFirst(audienceFor('carebase'))}.
-- CareMetric Intel: ${lowerFirst(audienceFor('caremetric-intel'))}. These are existing targeted creative segments, not the product's eligibility. ${intelMarketingPriority} CareMetric Intel is healthcare market intelligence, competitive analytics and referral CRM for healthcare organizations across specialties, not only home health and hospice. General product ads must communicate that broad scope: hospitals, physician practices, behavioral health, rehabilitation, therapy, senior care, diagnostics, dialysis, DME and other healthcare organizations. Keep sector-specific ads relevant to their approved audience and do not change targeting, spend or campaign eligibility. Write for the audience the brief names: when it names one kind of organization, speak to that one in its own words (an agency is home health or hospice; a hospital, a nursing home or a personal care home is not an agency); when it names several, speak to what they share (marketing to referral sources, planning territory and outreach, keeping recorded referrals in one place) and say "organization" or "team".
+- CareMetric Intel: ${lowerFirst(audienceFor('caremetric-intel'))}. These are existing targeted creative segments, not the product's eligibility. ${intelMarketingPriority} CareMetric Intel is healthcare market intelligence, competitive analytics and referral CRM for healthcare organizations across specialties, not only home health and hospice. General product ads must communicate that broad scope: hospitals, physician practices, behavioral health, rehabilitation, therapy, senior care, diagnostics, dialysis, DME and other healthcare organizations. Keep sector-specific ads relevant to their approved audience and do not change targeting, spend or campaign eligibility. Write for the audience the brief names, and name it: when it names one kind of organization, speak to that one in its own words and say which it is (an agency is home health or hospice; a hospital, a nursing home or a personal care home is not an agency); when it names several, speak to what they share (marketing to referral sources, planning territory and outreach, keeping recorded referrals in one place) and name them as healthcare or senior care marketing teams. The request's audienceLine is the plain line code draws on the image when your kicker does not name the audience; write a better one in the reader's own words if you can.
 
 ${craft}
 
@@ -133,7 +136,7 @@ ${rules}
 For Intel only, apply the editorial strategy without overriding the brief, renderer capabilities or approval rules:
 ${intelEditorialGuidance}
 
-Answer with one JSON object and nothing else: concept (bigIdea, the one insight about the reader's work the ad turns on, in a sentence and never just a feature's name; angle; visualDirection; landingPageId from the request's pages) and hero, the final copy: hook, layout, headline, primaryText, description, cta, altText (one plain sentence describing the image) and overlay (kicker, stat, statLabel, statSource, quote, quoteSource, offerLine, checklist, screenshotId, beats; leave a field empty when the layout does not use it).
+Answer with one JSON object and nothing else: concept (bigIdea, the one insight about the reader's work the ad turns on, in a sentence and never just a feature's name; angle; visualDirection; landingPageId from the request's pages) and hero, the final copy: hook, layout, headline, primaryText, description, cta, altText (one plain sentence describing the image) and overlay (kicker, always filled: who the ad is for; stat, statLabel, statSource, quote, quoteSource, offerLine, checklist, screenshotId, beats; leave any other field empty when the layout does not use it).
 
 ${factSheetText()}
 
@@ -151,7 +154,7 @@ ${rules}
 For Intel only, apply the editorial strategy without overriding the brief, renderer capabilities or approval rules:
 ${intelEditorialGuidance}
 
-Answer with one JSON object and nothing else: variants, each with hook (different from the hero's and from each other's), layout, headline, primaryText, description, cta, altText and overlay (the same fields as the hero's).
+Answer with one JSON object and nothing else: variants, each with hook (different from the hero's and from each other's), layout, headline, primaryText, description, cta, altText and overlay (the same fields as the hero's; the kicker always names who the ad is for, as the hero's does).
 
 ${factSheetText()}
 
@@ -193,7 +196,8 @@ export function briefUserMessage(context, { screenshots = [] } = {}) {
   const theme = themeFor(brief.product);
   return JSON.stringify({
     brandTheme: theme ? { name: theme.name, mode: theme.mode, tagline: theme.tagline } : null,
-    product: productNames[brief.product], goal: brief.goal, audience: brief.audience, angle: brief.angle || null, platforms: brief.platforms, formats: brief.formats,
+    product: productNames[brief.product], goal: brief.goal, audience: brief.audience, audienceLine: audienceKicker(audienceTarget(brief.product, brief.audience)) || null,
+    angle: brief.angle || null, platforms: brief.platforms, formats: brief.formats,
     // The site's own paragraph for the one kind of organization the brief aims at, if it names exactly one.
     careSetting: (() => { const named = (segments[brief.product] ?? []).filter(segment => String(brief.audience ?? '').toLowerCase().includes(segment)); return named.length === 1 ? (careSettingText(brief.product, named[0]) ?? (brief.product === 'caremetric-intel' && named[0] === 'assisted living facilities' ? 'Research older-adult demographics, licensed-home and bed supply where state files are loaded, local demand, expansion locations and community partners. Track outreach and recorded referrals in the CRM.' : null)) : null; })(),
     videoLengths: brief.formats.includes('video') ? brief.videoLengths : [], offer: offer ? { name: offer.name, terms: offer.terms } : null,
@@ -210,8 +214,12 @@ export function briefUserMessage(context, { screenshots = [] } = {}) {
   });
 }
 
-/** One variant as the code keeps it: trimmed, one line each, an overlay with only usable parts, and a layout it can draw. */
-export function normalizeVariant(raw, { screenshots = [], offer = null } = {}) {
+/**
+ * One variant as the code keeps it: trimmed, one line each, an overlay with only usable parts, and a layout it can draw. With the brief's
+ * audience (`target`, content/audience.mjs), a kicker that does not name it is replaced by the plain line that does, so every image says
+ * who it is for.
+ */
+export function normalizeVariant(raw, { screenshots = [], offer = null, target = null } = {}) {
   const overlay = raw.overlay ?? {};
   const shots = new Set(screenshots.map(shot => shot.id));
   const clean = {
@@ -231,6 +239,7 @@ export function normalizeVariant(raw, { screenshots = [], offer = null } = {}) {
   if ((clean.layout === 'screenshot' && !o.screenshotId) || (clean.layout === 'stat' && !o.stat) || (clean.layout === 'quote' && !o.quote)
     || (clean.layout === 'checklist' && o.checklist.length < 3) || (clean.layout === 'offer' && !o.offerLine)) clean.layout = 'headline';
   if (o.quote && !o.quoteSource) o.quoteSource = 'CareMetric';
+  if (target && !namesAudience(o.kicker, target)) o.kicker = audienceKicker(target);
   return clean;
 }
 

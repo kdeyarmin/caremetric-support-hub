@@ -280,11 +280,18 @@ export const support = content => {
 };
 const headlineSize = (ctx, value, share = 1) => fit(value, { width: ctx.frame.inner * share, size: Math.round(ctx.frame.u * (ctx.frame.shape === 'landscape' ? 8.5 : ctx.frame.shape === 'tall' ? 8 : 9)), min: Math.round(ctx.frame.u * 4.6), maxLines: ctx.frame.shape === 'landscape' ? 3 : 4 });
 
-function kicker(ctx, value) {
+/**
+ * The kicker: the small accent line that says who the asset is for ("FOR HOSPICE MARKETING TEAMS"). Every layout draws it (owner direction,
+ * December 5, 2026: the creative must say who it is talking to); until then only the headline and split layouts did, so a checklist, quote,
+ * stat, screenshot or offer image named nobody. `width` is the column it sits in.
+ */
+export function kicker(ctx, value, { width = null, background = null } = {}) {
   if (!value) return null;
   const { frame, colors } = ctx;
-  return text(ctx, { role: 'kicker', value: String(value).toUpperCase(), size: Math.round(frame.u * 2.8), bold: true, color: 'accent', background: colors.background, width: frame.inner, maxLines: 2, style: { letterSpacing: 1 } });
+  return text(ctx, { role: 'kicker', value: String(value).toUpperCase(), size: Math.round(frame.u * 2.8), bold: true, color: 'accent', background: background ?? colors.background, width: width ?? frame.inner, maxLines: 2, style: { letterSpacing: 1 } });
 }
+/** How much height the kicker and the gap under it take in a column `width` wide; nothing without a kicker. */
+const kickerRoom = (ctx, value, width, gap) => (value ? textHeight(String(value).toUpperCase(), { size: Math.round(ctx.frame.u * 2.8), width, maxLines: 2 }) + gap : 0);
 
 const bodies = {
   headline(ctx, content) {
@@ -337,9 +344,10 @@ const bodies = {
     const words = h('div', { flexDirection: 'column', gap: Math.round(frame.u * 2), width: wordsWidth },
       text(ctx, { role: 'headline', value: content.headline, size: fit(content.headline, { width: wordsWidth, size: Math.round(frame.u * 6), min: Math.round(frame.u * 3.8), maxLines: 3 }), bold: true, color: 'text', background: colors.background, width: wordsWidth, maxLines: 3 }),
       o.statSource ? text(ctx, { role: 'source', value: `Source: ${o.statSource}`, size: smallPrint(frame, 2.6), color: 'muted', background: colors.background, width: wordsWidth, maxLines: 2 }) : null);
+    const main = landscape ? h('div', { justifyContent: 'space-between', alignItems: 'center', width: frame.inner }, block, words) : h('div', { flexDirection: 'column', gap: Math.round(frame.u * 4) }, block, words);
     return page(ctx, [
       header(ctx),
-      landscape ? h('div', { justifyContent: 'space-between', alignItems: 'center', width: frame.inner }, block, words) : h('div', { flexDirection: 'column', gap: Math.round(frame.u * 4) }, block, words),
+      o.kicker ? h('div', { flexDirection: 'column', gap: Math.round(frame.u * 2.5) }, kicker(ctx, o.kicker), main) : main,
       footer(ctx, content),
     ]);
   },
@@ -351,15 +359,20 @@ const bodies = {
     const dims = imageSize(shot.bytes) ?? { width: 16, height: 10, type: shot.type };
     const landscape = frame.shape === 'landscape';
     const boxW = landscape ? frame.inner * 0.52 : frame.inner;
-    const boxH = landscape ? frame.height - frame.top - frame.bottom - bandLift(ctx) : (frame.height - frame.top - frame.bottom) * (frame.shape === 'tall' ? 0.5 : 0.48);
+    const textWidth = landscape ? frame.inner * 0.42 : frame.inner;
+    const kickerGap = Math.round(frame.u * 2.5);
+    // Stacked, the window gives up the kicker's height, so the kicker never pushes the call to action off the canvas.
+    const boxH = landscape ? frame.height - frame.top - frame.bottom - bandLift(ctx)
+      : (frame.height - frame.top - frame.bottom) * (frame.shape === 'tall' ? 0.5 : 0.48) - kickerRoom(ctx, content.overlay.kicker, textWidth, kickerGap);
     const bar = Math.round(frame.u * 3.2);
     const scale = Math.min(boxW / dims.width, (boxH - bar) / dims.height);
     const window = h('div', { flexDirection: 'column', borderRadius: radius(ctx, 0.6), overflow: 'hidden', border: `${Math.max(2, Math.round(frame.u * 0.3))}px solid ${colors.hairline}`, backgroundColor: colors.panel, boxShadow: '0 12px 32px rgba(0,0,0,0.18)' },
       h('div', { height: bar, alignItems: 'center', gap: Math.round(bar * 0.3), paddingLeft: Math.round(bar * 0.4), backgroundColor: colors.panel },
         ...[colors.accent, colors.muted, colors.muted].map(dot => h('div', { width: Math.round(bar * 0.32), height: Math.round(bar * 0.32), borderRadius: bar, backgroundColor: dot }))),
       img(dataUri(shot.bytes, dims.type), { width: Math.round(dims.width * scale), height: Math.round(dims.height * scale) }));
-    const textWidth = landscape ? frame.inner * 0.42 : frame.inner;
-    const words = text(ctx, { role: 'headline', value: content.headline, size: fit(content.headline, { width: textWidth, size: Math.round(frame.u * 7), min: Math.round(frame.u * 4), maxLines: 3 }), bold: true, color: 'text', background: colors.background, width: textWidth, maxLines: 3, lineHeight: 1.08 });
+    const headline = text(ctx, { role: 'headline', value: content.headline, size: fit(content.headline, { width: textWidth, size: Math.round(frame.u * 7), min: Math.round(frame.u * 4), maxLines: 3 }), bold: true, color: 'text', background: colors.background, width: textWidth, maxLines: 3, lineHeight: 1.08 });
+    const said = kicker(ctx, content.overlay.kicker, { width: textWidth });
+    const words = said ? h('div', { flexDirection: 'column', gap: kickerGap, width: textWidth }, said, headline) : headline;
     return page(ctx, landscape
       ? [h('div', { justifyContent: 'space-between', alignItems: 'center', width: frame.inner, height: frame.height - frame.top - frame.bottom - bandLift(ctx) },
         h('div', { flexDirection: 'column', justifyContent: 'space-between', height: '100%', width: textWidth }, header(ctx, { width: textWidth }), words, cta(ctx, content.cta)), window)]
@@ -371,13 +384,14 @@ const bodies = {
     const o = content.overlay;
     const width = frame.shape === 'landscape' ? frame.inner * 0.8 : frame.inner;
     const indent = Math.round(frame.u * 6);
+    const quoted = h('div', { gap: Math.round(frame.u * 3) },
+      h('div', { width: Math.round(frame.u * 1.4), backgroundColor: colors.accent, borderRadius: 4 }),
+      h('div', { flexDirection: 'column', gap: Math.round(frame.u * 2.5) },
+        text(ctx, { role: 'quote', value: `“${o.quote}”`, size: fit(o.quote, { width: width - indent, size: Math.round(frame.u * 7), min: Math.round(frame.u * 4), maxLines: 5 }), bold: true, color: 'text', background: colors.background, width: width - indent, maxLines: 5, lineHeight: 1.15 }),
+        text(ctx, { role: 'attribution', value: `— ${o.quoteSource || 'CareMetric'}`, size: Math.round(frame.u * 3.4), bold: true, color: 'accent', background: colors.background, width, maxLines: 1 })));
     return page(ctx, [
       header(ctx),
-      h('div', { gap: Math.round(frame.u * 3) },
-        h('div', { width: Math.round(frame.u * 1.4), backgroundColor: colors.accent, borderRadius: 4 }),
-        h('div', { flexDirection: 'column', gap: Math.round(frame.u * 2.5) },
-          text(ctx, { role: 'quote', value: `“${o.quote}”`, size: fit(o.quote, { width: width - indent, size: Math.round(frame.u * 7), min: Math.round(frame.u * 4), maxLines: 5 }), bold: true, color: 'text', background: colors.background, width: width - indent, maxLines: 5, lineHeight: 1.15 }),
-          text(ctx, { role: 'attribution', value: `— ${o.quoteSource || 'CareMetric'}`, size: Math.round(frame.u * 3.4), bold: true, color: 'accent', background: colors.background, width, maxLines: 1 }))),
+      o.kicker ? h('div', { flexDirection: 'column', gap: Math.round(frame.u * 2.5) }, kicker(ctx, o.kicker, { width }), quoted) : quoted,
       footer(ctx, content),
     ]);
   },
@@ -391,7 +405,9 @@ const bodies = {
     const inner = cardW - pad * 2;
     const fine = 'Applied automatically when paid service starts. Standard pricing after the introductory year.';
     const gap = Math.round(frame.u * 2);
-    let headlineSize = fit(content.headline, { width: landscape ? frame.inner * 0.33 : frame.inner, size: Math.round(frame.u * (landscape ? 6 : 6.5)), min: Math.round(frame.u * 3.5), maxLines: landscape ? 4 : 3 });
+    const sideWidth = landscape ? frame.inner * 0.33 : frame.inner;
+    const said = kickerRoom(ctx, o.kicker, sideWidth, gap);
+    let headlineSize = fit(content.headline, { width: sideWidth, size: Math.round(frame.u * (landscape ? 6 : 6.5)), min: Math.round(frame.u * 3.5), maxLines: landscape ? 4 : 3 });
     let offerSize = fit(o.offerLine, { width: inner, size: Math.round(frame.u * 9), min: Math.round(frame.u * 5), maxLines: 3 });
     // Stacked (square, portrait, tall), the headline and the card share the room between the header and the call to action: both
     // step down together until they fit, so nothing is pushed off the canvas.
@@ -399,7 +415,7 @@ const bodies = {
       const cardHeight = () => pad * 2 + gap * 3 + Math.round(frame.u * 3) * 1.15 + textHeight(o.offerLine, { size: offerSize, width: inner, lineHeight: 1.05, maxLines: 3 })
         + Math.round(frame.u * 3.6) * 1.15 + textHeight(fine, { size: Math.round(frame.u * 2.5), width: inner, bold: false, lineHeight: 1.3, maxLines: 3 });
       const room = bodyRoom(ctx, gap) * 0.96;
-      for (let step = 0; step < 12 && textHeight(content.headline, { size: headlineSize, width: frame.inner, maxLines: 3 }) + Math.round(frame.u * 3) + cardHeight() > room; step += 1) {
+      for (let step = 0; step < 12 && said + textHeight(content.headline, { size: headlineSize, width: frame.inner, maxLines: 3 }) + Math.round(frame.u * 3) + cardHeight() > room; step += 1) {
         headlineSize = Math.max(Math.round(frame.u * 3.5), Math.floor(headlineSize * 0.93));
         offerSize = Math.max(Math.round(frame.u * 5), Math.floor(offerSize * 0.93));
       }
@@ -407,11 +423,15 @@ const bodies = {
     // The theme's own callout: Emberline's ember on dark, CareBase's blue on white.
     const fill = brand.callout.fill;
     const card = h('div', { flexDirection: 'column', gap: Math.round(frame.u * 2), backgroundColor: fill, border: `${Math.max(2, Math.round(frame.u * 0.3))}px solid ${brand.callout.border}`, borderRadius: radius(ctx), padding: pad, width: cardW, boxSizing: 'border-box' },
-      text(ctx, { role: 'offer name', value: (o.kicker || 'Founders Sale').toUpperCase(), size: Math.round(frame.u * 3), bold: true, color: brand.callout.text, background: fill, width: inner, maxLines: 1, style: { letterSpacing: 1 } }),
+      // The card is the Founders Sale's (its fine print is the sale's terms); the kicker above the headline says who the image is for.
+      text(ctx, { role: 'offer name', value: 'FOUNDERS SALE', size: Math.round(frame.u * 3), bold: true, color: brand.callout.text, background: fill, width: inner, maxLines: 1, style: { letterSpacing: 1 } }),
       text(ctx, { role: 'offer', value: o.offerLine, size: offerSize, bold: true, color: brand.callout.accent, background: fill, width: inner, maxLines: 3, lineHeight: 1.05 }),
       text(ctx, { role: 'offer product', value: productNames[product] ?? 'CareMetric', size: Math.round(frame.u * 3.6), bold: true, color: brand.callout.text, background: fill, width: inner, maxLines: 1 }),
       text(ctx, { role: 'fine print', value: fine, size: smallPrint(frame, 2.5), color: brand.callout.text, background: fill, width: inner, maxLines: 3, lineHeight: 1.3 }));
-    const headline = width => text(ctx, { role: 'headline', value: content.headline, size: headlineSize, bold: true, color: 'text', background: colors.background, width, maxLines: landscape ? 4 : 3 });
+    const headline = width => {
+      const words = text(ctx, { role: 'headline', value: content.headline, size: headlineSize, bold: true, color: 'text', background: colors.background, width, maxLines: landscape ? 4 : 3 });
+      return o.kicker ? h('div', { flexDirection: 'column', gap, width }, kicker(ctx, o.kicker, { width }), words) : words;
+    };
     return page(ctx, [
       header(ctx),
       landscape ? h('div', { justifyContent: 'space-between', alignItems: 'center', width: frame.inner }, card, headline(frame.inner * 0.33))
@@ -433,7 +453,8 @@ const bodies = {
     // image used to draw three of five, and the image review read the missing two as a fault).
     const rowsHeight = (list, at) => list.reduce((sum, item) => sum + Math.max(Math.round(at * 1.3),
       textHeight(item, { size: at, width: width - Math.round(at * 1.3) - at, maxLines: 2 })), 0) + Math.round(at * 0.8) * Math.max(0, list.length - 1);
-    const headHeight = () => textHeight(content.headline, { size: headSize, width: headWidth, lineHeight: 1.08, maxLines: 3 });
+    const said = kickerRoom(ctx, content.overlay.kicker, headWidth, Math.round(frame.u * 2.5));
+    const headHeight = () => said + textHeight(content.headline, { size: headSize, width: headWidth, lineHeight: 1.08, maxLines: 3 });
     const used = list => (landscape ? Math.max(headHeight(), rowsHeight(list, size)) : headHeight() + between + rowsHeight(list, size));
     const room = bodyRoom(ctx, Math.round(frame.u * 2)) * 0.96;
     let items = content.overlay.checklist.slice(0, 5);
@@ -448,7 +469,9 @@ const bodies = {
       h('div', { width: tick, height: tick, borderRadius: tick, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
         h('div', { width: Math.round(tick * 0.28), height: Math.round(tick * 0.52), borderRight: `${stroke}px solid ${colors.onPrimary}`, borderBottom: `${stroke}px solid ${colors.onPrimary}`, transform: 'rotate(45deg)', marginTop: -Math.round(tick * 0.08) })),
       text(ctx, { role: 'checklist item', value: item, size, bold: true, color: 'text', background: colors.background, width: width - tick - size, maxLines: 2 })));
-    const head = text(ctx, { role: 'headline', value: content.headline, size: headSize, bold: true, color: 'text', background: colors.background, width: headWidth, maxLines: 3, lineHeight: 1.08 });
+    const headline = text(ctx, { role: 'headline', value: content.headline, size: headSize, bold: true, color: 'text', background: colors.background, width: headWidth, maxLines: 3, lineHeight: 1.08 });
+    const head = content.overlay.kicker
+      ? h('div', { flexDirection: 'column', gap: Math.round(frame.u * 2.5), width: headWidth }, kicker(ctx, content.overlay.kicker, { width: headWidth }), headline) : headline;
     return page(ctx, [
       header(ctx),
       landscape ? h('div', { justifyContent: 'space-between', alignItems: 'center', width: frame.inner }, head, h('div', { flexDirection: 'column', gap: Math.round(size * 0.8), width }, rows))

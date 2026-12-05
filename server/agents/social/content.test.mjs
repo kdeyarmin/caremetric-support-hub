@@ -170,7 +170,7 @@ describe('where an Instagram post sends its reader', () => {
   const instagram = text => checkSocialText(`${opener}${text}${tags}`, { surface: 'instagram', product: 'caremetric-intel' });
 
   it('tells the planner to name the site in words and never the bio', () => {
-    expect(planPromptVersion).toBe('social-plan.15');
+    expect(planPromptVersion).toBe('social-plan.16');
     expect(planSystem).toContain('A link in an Instagram caption cannot be tapped, so it carries none: name where to go in words instead');
     expect(planSystem).toContain('caremetricintel.com/county-report');
     expect(planSystem).toContain('Never say that a link is in the bio.');

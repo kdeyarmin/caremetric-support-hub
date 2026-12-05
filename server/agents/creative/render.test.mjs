@@ -189,6 +189,33 @@ describe('static rendering', () => {
     }
   }, 120_000);
 
+  // Owner direction, December 5, 2026: every image says who it is for. Before it only the headline and split layouts drew the line.
+  it('draws the line that says who it is for on every layout and canvas, keeping the logo and the bottom margin', async () => {
+    const { satori, Resvg, fonts } = await renderEngine();
+    const said = { ...content, overlay: { ...content.overlay, kicker: 'For personal care home and assisted living administrators' } };
+    // Intel only: CareBase is set aside (owner, 2026-12-05).
+    for (const product of ['caremetric-intel']) {
+      const themed = { ...(await withThemeFiles(product, {})), band: null, screenshots: files.screenshots };
+      for (const layout of layouts) {
+        for (const [width, height] of [[1080, 1080], [1080, 1350], [1200, 627], [1080, 1920]]) {
+          const label = `${product} ${layout} ${width}x${height}`;
+          const { element, report } = drawStatic({ layout, width, height, product, content: said, kit: {}, files: themed });
+          expect(report.texts.some(run => run.role === 'kicker' && run.value === said.overlay.kicker.toUpperCase()), `${label} kicker`).toBe(true);
+          expect(report.images.some(image => image.kind === 'logo'), `${label} logo`).toBe(true);
+          const picture = new Resvg(await satori(element, { width, height, fonts }), { fitTo: { mode: 'original' } }).render();
+          const px = picture.pixels;
+          const margin = Math.floor(frameOf(width, height).bottom * 0.7);
+          let drawn = 0;
+          for (let y = height - margin; y < height; y += 1) for (let x = 0; x < width; x += 3) {
+            const i = (y * width + x) * 4;
+            if (Math.max(Math.abs(px[i] - px[0]), Math.abs(px[i + 1] - px[1]), Math.abs(px[i + 2] - px[2])) > 30) drawn += 1;
+          }
+          expect(drawn, `${label} bottom margin`).toBe(0);
+        }
+      }
+    }
+  }, 240_000);
+
   it('never cuts the supporting line off with an ellipsis, and keeps small print readable on a landscape canvas', () => {
     expect(support({ description: 'Short line.' })).toBe('Short line.');
     expect(support({ description: `${'A sentence that is long enough to matter. '.repeat(2)}${'x'.repeat(120)}` })).toBe('A sentence that is long enough to matter.');

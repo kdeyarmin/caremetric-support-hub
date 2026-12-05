@@ -23,11 +23,12 @@ import { delivered } from '../notify.mjs';
 import { redact } from '../concierge/redact.mjs';
 import { catalogBlocks } from '../content/features.mjs';
 import { articleHomeUrl } from '../content/facts.mjs';
+import { audienceFit } from '../content/audience.mjs';
 import { screenIdentifiers } from '../concierge/screen.mjs';
 import { dueMoment, heldForScorecard, heldResult, permanent, plural, recordRun, when } from '../tasks/shared.mjs';
 import {
   adCopyFromCreative, adImagePlacements, adPromptVersion, adSchema, adSystem, checkSocialText, planPromptVersion, planSchema, planSystem, replyPromptVersion, replySchema, replySystem,
-  replyUserMessage, organicPostDraft, socialLinks, socialProducts, tagSocialLink, tagSocialText, withHashtags,
+  replyUserMessage, organicPostDraft, postAudience, socialLinks, socialProducts, tagSocialLink, tagSocialText, withHashtags,
 } from './content.mjs';
 import { trustedWith } from '../handover.mjs';
 import { evaluateAds, rankPosts, rulesVersion } from './rules.mjs';
@@ -376,6 +377,9 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       signal?.throwIfAborted();
       const draft = organicPostDraft(proposedDraft);
       if (socialProducts.includes(draft.product) && !offered.includes(draft.product)) { rejected.not_marketed = (rejected.not_marketed ?? 0) + 1; continue; }
+      // Every Intel post says who it is talking to in its opening (content.mjs postAudience); one that does not is not used.
+      const { named, target } = postAudience(draft);
+      if (!named) { rejected.audience = (rejected.audience ?? 0) + 1; continue; }
       if (draft.platform === 'founder') {
         if (!counts.founder || founderPosts >= counts.founder || !offered.includes(draft.product)) continue;
         const founderPage = draft.linkId ? linkable(draft.product).find(link => link.id === draft.linkId) : null;
@@ -412,8 +416,11 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       const pictured = ['instagram', 'linkedin', ...(reach ? ['facebook'] : [])].includes(draft.platform);
       const assetKey = `${draft.product}:${draft.platform === 'linkedin' ? 'linkedin' : 'meta'}`;
       const availableAssets = pasted ? [] : creativeImages[assetKey] ?? [];
-      const approvedAsset = availableAssets.find(asset => asset.kind === 'video' && videoPlacements[draft.platform].includes(asset.placement))
-        ?? (pictured ? availableAssets.find(asset => asset.kind === 'static') ?? null : null);
+      // Creative made for the post's audience first, then creative that names no audience; never one made for another kind of organization.
+      const fitting = availableAssets.map(asset => ({ asset, fit: audienceFit(asset.overlay?.kicker, target) })).filter(item => item.fit > 0)
+        .sort((a, b) => b.fit - a.fit).map(item => item.asset);
+      const approvedAsset = fitting.find(asset => asset.kind === 'video' && videoPlacements[draft.platform].includes(asset.placement))
+        ?? (pictured ? fitting.find(asset => asset.kind === 'static') ?? null : null);
       // The page's address with campaign tags for this platform (links.mjs): social-<product>, and with reach the post's own utm_content.
       const content = reach ? postContent({ week, platform: draft.platform, index: used[draft.platform] + 1, assetId: approvedAsset?.id ?? null }) : 'post';
       const link = draft.platform === 'instagram' ? null : tagSocialLink(page?.url ?? null, { platform: draft.platform, product: draft.product, content, extraLinks: articleUrls(draft.product) });
@@ -437,7 +444,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       if (!checkSocialText(message, { surface: draft.platform, product: draft.product, extraLinks: articleUrls(draft.product) }).ok) { rejected.video_caption = (rejected.video_caption ?? 0) + 1; continue; }
       const proposal = await propose(task, {
         kind: 'social.post', targetKind: 'social_post', targetId,
-        preview: `${labels[draft.platform]} post about ${productNames[draft.product]} (${draft.pillar}), to publish ${when(scheduledFor)}:\n\n${message}${link ? `\n\nLink: ${link}` : ''}${imageUrl ? `\n\nImage: ${approvedAsset ? `approved creative ${approvedAsset.id} (${imageUrl})` : imageUrl}` : ''}${videoUrl ? `\n\nVideo: approved creative ${approvedAsset.id} (${videoUrl})` : ''}`,
+        preview: `${labels[draft.platform]} post about ${productNames[draft.product]} (${draft.pillar})${target ? ` for ${draft.audience}` : ''}, to publish ${when(scheduledFor)}:\n\n${message}${link ? `\n\nLink: ${link}` : ''}${imageUrl ? `\n\nImage: ${approvedAsset ? `approved creative ${approvedAsset.id} (${imageUrl})` : imageUrl}` : ''}${videoUrl ? `\n\nVideo: approved creative ${approvedAsset.id} (${videoUrl})` : ''}`,
         input: { platform: draft.platform, product: draft.product, pillar: draft.pillar, message, link, imageUrl, scheduledFor, ...(videoUrl ? { videoUrl } : {}),
           ...(draft.platform === 'linkedin' && link ? { linkLabel: page.label } : {}), ...(approvedAsset ? { creativeAssetId: approvedAsset.id } : {}),
           ...articleProof({ product: draft.product, link, message }), ...(reach ? { utmContent: content } : {}) },

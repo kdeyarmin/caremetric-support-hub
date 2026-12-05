@@ -19,7 +19,7 @@ import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { band, colorsIn, cta, dataUri, drawingContext, h, header, imageSize, img, padded, reportOf, text } from './layouts.mjs';
+import { band, colorsIn, cta, dataUri, drawingContext, h, header, imageSize, img, kicker, padded, reportOf, text } from './layouts.mjs';
 import { renderElement } from './render.mjs';
 import { videoLengths } from './specs.mjs';
 import { withThemeFiles } from './themes.mjs';
@@ -132,11 +132,14 @@ export function drawFrame({ ctx, timeline, t, content, captions }) {
     const words = String(scene.text).split(/\s+/).filter(Boolean);
     text(ctx, { role: scene.kind === 'hook' ? 'headline' : 'beat', value: scene.text, size, bold: true, color: 'text', background: colors.background, width: frame.inner, maxLines: 5 });
     const color = ctx.texts[ctx.texts.length - 1].color;
-    body = h('div', { flexWrap: 'wrap', width: frame.inner, columnGap: Math.round(size * 0.28), rowGap: Math.round(size * 0.1) },
+    const kinetic = h('div', { flexWrap: 'wrap', width: frame.inner, columnGap: Math.round(size * 0.28), rowGap: Math.round(size * 0.1) },
       ...words.map((word, index) => {
         const shown = ease((local - index * 0.12) / 0.35);
         return h('div', { fontFamily: ctx.heading, fontSize: size, fontWeight: 800, color, lineHeight: 1.1, opacity: Number(shown.toFixed(3)), transform: `translateY(${Math.round((1 - shown) * size * 0.4)}px)` }, word);
       }));
+    // The opening says who the video is for above the hook (owner direction, December 5, 2026), as every image does.
+    const said = scene.kind === 'hook' ? kicker(ctx, content.overlay?.kicker) : null;
+    body = said ? h('div', { flexDirection: 'column', gap: Math.round(frame.u * 3) }, said, kinetic) : kinetic;
   }
   const mark = Math.round(frame.u * 5.5);
   return wrap(ctx, [header(ctx, { size: mark }),
