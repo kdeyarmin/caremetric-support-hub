@@ -16,7 +16,7 @@ import { validateReplacementImport } from './replacement-import.mjs';
 import { paidVideoBinding, paidVideoTemplate } from '../ads/paid-video-release.mjs';
 import { linkedinCheckDetails, linkedinFailureDetails } from '../social/linkedin.mjs';
 
-export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts', 'paidVideoState', 'paidVideoRequest', 'paidVideoReview', 'paidVideoLaterStartReview', 'paidVideoCampaignRetryReview', 'paidVideoScheduleDecision']);
+export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts', 'paidVideoState', 'paidVideoRequest', 'paidVideoReview', 'paidVideoLaterStartReview', 'paidVideoCampaignRetryReview', 'paidVideoCloseOutside', 'paidVideoScheduleDecision']);
 /** An uploaded video is stored in the database (private.creative_files), which keeps files of at most 60 MB. */
 export const videoUploadLimit = 62_914_560;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -60,8 +60,8 @@ export function imageKind(bytes) {
   return null;
 }
 
-export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, paidStartAmendmentEnabled = false, paidCampaignRetryEnabled = false, paidLinkedin = null, paidActions = null,
-  session = (token, work) => withSession(pool, token, work), log = line => console.log(line) }) {
+export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, paidStartAmendmentEnabled = false, paidCampaignRetryEnabled = false, paidReleaseCloseEnabled = false, paidLinkedin = null,
+  paidActions = null, session = (token, work) => withSession(pool, token, work), log = line => console.log(line) }) {
   const query = (token, operation, args = []) => session(token, async db =>
     (await db.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result).catch(error => { throw reviewed(error); });
   const soon = () => { if (kick) setImmediate(() => { Promise.resolve(kick()).catch(() => {}); }); };
@@ -70,8 +70,12 @@ export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, pai
     async paidVideoState(token, input = {}) {
       exactly(input, []);
       if (!paidVideoEnabled) throw new HttpError(503, 'The reviewed paid video release is not installed yet.');
-      return { ...(await query(token, 'hub.get_intel_paid_video_release')), laterStartReviewAvailable: paidStartAmendmentEnabled,
-        campaignRetryReviewAvailable: paidStartAmendmentEnabled && paidCampaignRetryEnabled };
+      const closeAvailable = paidReleaseCloseEnabled && paidCampaignRetryEnabled;
+      const state = await query(token, 'hub.get_intel_paid_video_release');
+      const closure = closeAvailable && state?.release ? await query(token, 'hub.get_intel_paid_release_closure') : null;
+      return { ...state, laterStartReviewAvailable: paidStartAmendmentEnabled,
+        campaignRetryReviewAvailable: paidStartAmendmentEnabled && paidCampaignRetryEnabled && !closure, closeAvailable,
+        ...(state?.release ? { release: { ...state.release, closure: closure ?? null } } : {}) };
     },
 
     async paidVideoRequest(token, input) {
@@ -162,6 +166,17 @@ export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, pai
         throw new HttpError(409, `The draft group was removed, but the current account, finalized video and complete provider inventory could not be verified. No retry was proposed; try again.${refusalWords(detail)}`);
       }
       return query(token, 'hub.propose_intel_paid_campaign_retry', [input.releaseId, input.actionId, context.sourceSha256, context.reviewerId, JSON.stringify(proof)]);
+    },
+    /**
+     * The owner's closure of the December release after its flight ran as a LinkedIn campaign made outside the Hub (December 5, 2026).
+     * The database accepts only the exact refused campaign request, records the closure once and stops every later step; nothing is
+     * sent to LinkedIn and the December allocation stays reserved. No fact comes from the browser.
+     */
+    async paidVideoCloseOutside(token, input) {
+      exactly(input, ['releaseId', 'actionId']);
+      if (!paidVideoEnabled || !paidCampaignRetryEnabled || !paidReleaseCloseEnabled) throw new HttpError(503, 'Closing the December release is not installed yet.');
+      if (!uuid.test(input.releaseId ?? '') || !uuid.test(input.actionId ?? '')) throw new HttpError(400, 'Invalid release step.');
+      return query(token, 'hub.close_intel_paid_video_release', [input.releaseId, input.actionId]);
     },
     async paidVideoScheduleDecision(token, input) {
       exactly(input, ['actionId', 'decision', 'expectedBindingHash', 'expectedScheduleHash'], ['note']);

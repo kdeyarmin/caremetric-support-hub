@@ -45,6 +45,16 @@ The retry schedule becomes the schedule in force through `private.intel_paid_eff
 
 When a LinkedIn step of the retry stops, the 409 ends with its reason, `Reason: <code>, <check>` (for example `linkedin_video_inventory_conflict, other_groups` or `linkedin_account_not_ready, account_not_ready`), and the server writes one `hub_paid_campaign_retry_refused` log line with the step (`retire` or `inventory`), the code, the check and its facts: LinkedIn's documented statuses and serving holds, counts, booleans and, for an HTTP refusal, the bounded status, method, resource and documented error code. Never a name, an id, a token or provider text (`linkedinCheckDetails` and `linkedinFailureDetails` in `server/agents/social/linkedin.mjs`). This was added on December 5, 2026, after the retry was refused twice with nothing saying which check stopped it.
 
+### Closed as handled outside the Hub (December 5, 2026)
+
+The owner's retry on December 5 stopped with `Reason: linkedin_video_inventory_conflict, campaigns`. LinkedIn showed group `1262996744` as ACTIVE, holding one ACTIVE campaign that the Hub never created: the Hub recorded no `campaign_created` checkpoint, and no Hub ad action ran after the December 2 refusal. In Campaign Manager that campaign was "CareMetric Intel 2026-12 video" (campaign `915255634`): Website visits, a $100.00 budget and a continuous schedule. It was made and launched there by hand. The owner paused it after $42.13 and one website visit and chose not to run the flight again.
+
+**Close as handled outside the Hub** (`creative/paidVideoCloseOutside`, migration `20261205150000_intel_paid_release_closed_outside.sql`, contract feature `platform.agents.intel-paid-release-close.v1`) records that outcome once. It is the owner's command (`hub.close_intel_paid_video_release`) and applies only to that exact refused step: the December preparation, failed with LinkedIn's HTTP 422 on the campaign request, with no draft or launch receipt and no activation.
+
+- **What it records.** A closure row that cannot be changed (`private.intel_paid_release_closures`), with what the owner read in Campaign Manager, and the audit event `ads.intel_video_release_closed_outside_hub`.
+- **What it stops.** Afterwards no step of the release moves again: a trigger refuses any change to its status or input. The campaign retry is refused before LinkedIn is asked anything, and the page offers nothing more.
+- **What stays as it was.** Nothing is sent to LinkedIn. The refused step's result, checkpoints and history are unchanged. The single December allocation stays reserved, so no second December flight can be created.
+
 ### Native Videos API authorization
 
 The account preflight requires exactly one matching row from `adAccountUsers?q=authenticatedUser`, a valid authenticated member URN and a campaign-capable role on sponsored account `561614589`. Account metadata must positively associate that account with organization `147049306`. Current token scopes, status and account readiness remain required. This preflight reports account access only; it does not claim a Page authorization result.

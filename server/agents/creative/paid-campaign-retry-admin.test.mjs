@@ -16,6 +16,8 @@ const providerSchedule = { id: '66666666-6666-4666-8666-666666666666', hash: ret
 const proof = { verified: true, identity: binding.identity, accountType: 'BUSINESS', videoId: context.videoId, videoAvailable: true,
   baselineGroupId: '1262446994', inventoryScope: 'all-documented-statuses-v1', complete: true, groupCount: 1, campaignCount: 0,
   groupPages: 1, campaignPages: 1, checkedAt: '2026-12-05T03:40:00.000Z', inventorySha256: 'd'.repeat(64) };
+const closure = { releaseId, actionId, reason: 'linkedin_campaign_outside_hub', linkedinCampaignId: '915255634', closedBy: reviewerId,
+  closedAt: '2026-12-05T04:30:00.000Z', ownerReport: { campaignName: 'CareMetric Intel 2026-12 video', campaignId: '915255634', status: 'PAUSED', spentCents: 4213, websiteVisits: 1 } };
 const dbError = (code, message) => Object.assign(new Error(message), { code });
 
 function harness(options = {}) {
@@ -31,6 +33,8 @@ function harness(options = {}) {
         if (options.sourceChanged) throw dbError('55000', 'The source changed. Refresh the release.');
         return { rows: [{ result: { id: actionId, status: 'proposed', providerSchedule } }] };
       }
+      if (sql.includes('close_intel_paid_video_release')) { events.push('close'); return { rows: [{ result: { ...closure, already: false } }] }; }
+      if (sql.includes('get_intel_paid_release_closure')) { events.push('closure'); return { rows: [{ result: options.closure ?? null }] }; }
       return { rows: [{ result: { release: { providerSchedule: previousSchedule } } }] };
     } });
   });
@@ -162,5 +166,48 @@ describe('owner campaign retry review boundary', () => {
     expect(await harness().admin.paidVideoState(token)).toMatchObject({ laterStartReviewAvailable: true, campaignRetryReviewAvailable: true });
     expect(await harness({ adminOptions: { paidCampaignRetryEnabled: false } }).admin.paidVideoState(token)).toMatchObject({ campaignRetryReviewAvailable: false });
     expect(await harness({ adminOptions: { paidStartAmendmentEnabled: false } }).admin.paidVideoState(token)).toMatchObject({ campaignRetryReviewAvailable: false });
+  });
+});
+
+describe('owner closure of the December release as handled outside the Hub', () => {
+  const enabled = { adminOptions: { paidReleaseCloseEnabled: true } };
+  it('closes the exact release step through the owner command and never calls LinkedIn', async () => {
+    const h = harness(enabled);
+    expect(await h.admin.paidVideoCloseOutside(token, { releaseId, actionId })).toEqual({ ...closure, already: false });
+    expect(h.events).toEqual(['close']);
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0].sql).toContain('hub.close_intel_paid_video_release($1, $2)');
+    expect(h.calls[0].args).toEqual([releaseId, actionId]);
+    expect(h.calls[0].sessionToken).toBe(token);
+    expect(h.paidLinkedin.retireRefusedPaidGroup).not.toHaveBeenCalled();
+    expect(h.paidLinkedin.inspectPaidStartAmendment).not.toHaveBeenCalled();
+    expect(h.paidActions.executeOne).not.toHaveBeenCalled();
+    expect(h.kick).not.toHaveBeenCalled();
+    expect(creativeAdminActions.has('paidVideoCloseOutside')).toBe(true);
+  });
+  it.each(['campaignId', 'spentCents', 'reason', 'note'])('rejects a browser-supplied %s before any session', async key => {
+    const h = harness(enabled);
+    await expect(h.admin.paidVideoCloseOutside(token, { releaseId, actionId, [key]: 'caller-controlled' })).rejects.toMatchObject({ status: 400 });
+    await expect(h.admin.paidVideoCloseOutside(token, { releaseId: 'not-a-uuid', actionId })).rejects.toMatchObject({ status: 400 });
+    expect(h.session).not.toHaveBeenCalled();
+  });
+  it.each([{}, { paidReleaseCloseEnabled: true, paidCampaignRetryEnabled: false }, { paidReleaseCloseEnabled: true, paidVideoEnabled: false }])(
+    'fails closed until the closure is installed (%j)', async adminOptions => {
+      const h = harness({ adminOptions });
+      await expect(h.admin.paidVideoCloseOutside(token, { releaseId, actionId })).rejects.toMatchObject({ status: 503 });
+      expect(h.session).not.toHaveBeenCalled();
+    });
+  it('keeps the owner refusal from the database', async () => {
+    const h = harness({ ...enabled, denyOwner: true });
+    await expect(h.admin.paidVideoCloseOutside(token, { releaseId, actionId })).rejects.toMatchObject({ status: 403 });
+  });
+  it('shows the closure with the release and stops offering the retry once closed', async () => {
+    expect(await harness(enabled).admin.paidVideoState(token)).toMatchObject({ closeAvailable: true, campaignRetryReviewAvailable: true,
+      release: { providerSchedule: previousSchedule, closure: null } });
+    const closed = harness({ ...enabled, closure });
+    expect(await closed.admin.paidVideoState(token)).toMatchObject({ closeAvailable: true, campaignRetryReviewAvailable: false, release: { closure } });
+    const without = harness();
+    expect(await without.admin.paidVideoState(token)).toMatchObject({ closeAvailable: false, campaignRetryReviewAvailable: true });
+    expect(without.events).not.toContain('closure');
   });
 });
