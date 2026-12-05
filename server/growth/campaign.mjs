@@ -27,11 +27,16 @@
  *
  * An email whose sections were edited after drafting no longer matches (`readCampaign` answers null) and is sent as a letter with its
  * words as written, so nothing an owner changed is replaced.
+ *
+ * Since 2026-12-05 (the owner: "Revise cold emails") a new email is version 5, the founder's letter (letter.mjs): the sections above
+ * are no longer written for a new email, and are kept only so that an email drafted before then is laid out as it was approved.
+ * `readCampaign` never reads a letter back, so it is sent in the letter layout with the founder's signature.
  */
 import { agencyCampaignBlocks, agencyCampaignText, currentReportSettings, emailAngles, firstWithoutTrial, isAgencyTrialUrl } from './agency-campaign.mjs';
 import { founder, products as facts, intelIntroOfferSummary } from '../agents/content/facts.mjs';
 import { untaggedUrl } from '../agents/links.mjs';
 import { linkablePages, playbookFor } from './playbook.mjs';
+import { letterText, letterVersion } from './letter.mjs';
 
 export const campaignProduct = 'caremetric-intel';
 
@@ -172,6 +177,12 @@ export const campaignEyebrow = (touch, setting = 'agency') => campaignCopy(setti
  */
 export function campaignBlock(touch, { trialUrl, reportUrl = null, ownReport = false, setting = 'agency', version = 1, angle = null } = {}) {
   const n = touchOf(touch);
+  // Version 5 (2026-12-05) is the founder's letter (letter.mjs): plain paragraphs, laid out as a letter, never read back as a campaign.
+  // A report that is not the agency's own is Intel's free county report page.
+  if (version === letterVersion) {
+    if (!n || (reportUrl && !ownReport && (untaggedUrl(reportUrl) ?? reportUrl) !== reviewPage())) return null;
+    return letterText(n, { setting, trialUrl, reportUrl, ownReport });
+  }
   // Version 4 introduces distinct residential and neutral report-led copy. Only a confirmed
   // single Medicare agency setting may carry an organization-specific agency report.
   if(version===4){

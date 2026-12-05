@@ -3,6 +3,7 @@ import { draftMessage, growthPromptVersion } from './draft.mjs';
 import { discoveryQuery, operatorHost, playbookFor, reportTouchAngle, reviewTouchAngle, unviewedTouchAngle } from './playbook.mjs';
 import { assessProspect } from './assessment.mjs';
 import { readCampaign } from './campaign.mjs';
+import { letterStory } from './letter.mjs';
 import { reasonNow } from './reason-now.mjs';
 
 /**
@@ -94,15 +95,17 @@ export async function evaluateGrowth(now = new Date()) {
       const trial = `You can try it free for 30 days on one county:\n${playbookFor(product).nextStep.url}`;
       const followup = await second(`One part of the report shows hospitals your county's residents use. Does your team plan its week around them?`);
       check('second email offers the trial once', followup?.modelGenerated === true
-        && seen.at(-1)?.touchPlan === unviewedTouchAngle && followup.body.includes('Start your 30-day free trial')
+        && seen.at(-1)?.touchPlan === unviewedTouchAngle && /login\?signup=true/.test(followup.body)
         && await second(`Does your team plan its week around these hospitals?\n\n${trial}`) === null);
-      // Each of the agency's three emails carries its marketing sections after the writer's opening (campaign.mjs), and reads back whole.
+      // Each of the agency's three emails goes on below the writer's opening as the founder's letter (letter.mjs, 2026-12-05): the story
+      // and what the software does in the first, the trial from the second on, and never the old brochure sections.
       const whole = touches => draftMessage({ opportunity: { ...base, touches }, work, task: {}, report });
-      const laid = async touches => readCampaign((await whole(touches))?.body, { reports: { accepts: url => url === report.url } });
-      const laidFirst = await laid(0);
-      check('agency email says what the software does, and offers the trial from the second email on', laidFirst?.version === 3 && laidFirst?.trialUrl === null
-        && (await laid(1))?.touch === 2 && (await laid(2))?.touch === 3
-        && written.body.includes('Know your market') && !written.body.includes('Start your 30-day free trial') && followup.body.includes('Start your 30-day free trial'));
+      const bodies = [(await whole(0))?.body, (await whole(1))?.body, (await whole(2))?.body];
+      const trialLink = /login\?signup=true/;
+      check('agency email says what the software does, and offers the trial from the second email on', bodies.every(body => typeof body === 'string' && body.includes(report.url))
+        && bodies[0].includes(letterStory) && written.body.includes(letterStory) && !trialLink.test(bodies[0]) && !trialLink.test(written.body)
+        && trialLink.test(bodies[1]) && trialLink.test(bodies[2]) && trialLink.test(followup.body)
+        && bodies.every(body => readCampaign(body, { reports: { accepts: url => url === report.url } }) === null));
       check('prospect email calling the data public rejected', await second(`One page of the report, built from public Medicare data, lists the hospitals your county's residents use. Does your team plan its week around them?`) === null);
       check('prospect email naming the card rejected', await second(`Does your team plan its week around the hospitals your county's residents use?\n\nA credit card is required to start the subscription.`) === null);
     } else {

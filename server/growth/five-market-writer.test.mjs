@@ -15,7 +15,7 @@ describe('five-market legacy Intel writer',()=>{
   for(const [name,setting,label,needle] of [
    ['Georgia Personal Care Home','personal_care','personal care home','personal care homes'],
    ['Texas Assisted Living Facility','assisted_living','assisted living facility','assisted living communities'],
-   ['Valley Healthcare Group','general','healthcare organization','your setting'],
+   ['Valley Healthcare Group','general','healthcare organization','healthcare providers around you'],
   ]){
    const o=opportunity(name,name+' operates in its local community.');
    const model={configured:true,run:vi.fn(async()=>({outcome:'completed',output:{subject:'Your county report',body:'A free county report is available for your area.\n'+url,citations:['s'],needsHuman:false}}))};
@@ -31,10 +31,11 @@ describe('five-market legacy Intel writer',()=>{
    expect(draft.body).toContain(needle);
    expect(draft.body).not.toContain(wrongReport.url);
    expect(draft.body).not.toMatch(/Medicare-certified|Medicare share|CMS quality|physicians who certify|4\.5 stars/);
-   const rendered=readCampaign(draft.body);
-   expect(rendered).toMatchObject({setting,version:4,ownReport:false});
-   expect(untaggedUrl(rendered.reportUrl)).toBe(url);
-   expect(new URL(rendered.reportUrl).searchParams.get('utm_campaign')).toBe('growth-intel-touch1');
+   // The founder's letter (2026-12-05) is sent as a letter, never read back as a designed campaign; its link is the county report page.
+   expect(readCampaign(draft.body),setting).toBeNull();
+   const reportUrl=draft.body.split('\n').map(line=>line.trim()).find(line=>untaggedUrl(line)===url);
+   expect(reportUrl,setting).toBeTruthy();
+   expect(new URL(reportUrl).searchParams.get('utm_campaign')).toBe('growth-intel-touch1');
    const fallback=await draftMessage({opportunity:o,work,task:{},report:wrongReport,brief:oldBrief});
    expect(fallback.body).toContain(needle);
    expect(fallback.body).not.toContain(wrongReport.url);
