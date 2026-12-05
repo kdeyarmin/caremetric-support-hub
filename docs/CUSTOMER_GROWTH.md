@@ -354,13 +354,25 @@ the fact sheet, and added to the email when it is drafted (`withCampaign`). So *
 whole email**, sections included, and the sent text part is those words. `campaign.test.mjs` runs every section through the checks
 a written email passes (the fact sheet's numbers, no card, no "public", no rank or rating of an agency, no demo, nothing about opens).
 
+**Since 2026-12-05 the emails are the founder's letter** (the owner: "Revise cold emails"; `growth.29`, `critic.9`,
+`sales-playbook.12`, campaign version 5 in `server/growth/letter.mjs`). The designed emails below had brought no reply from 133
+delivered emails. Like the owner's own Pennsylvania cold email (`server/outreach/copy.mjs`), each email is now one short letter in the
+founder's voice: the writer's opening, then the founder's story in two sentences, what Intel does for that kind of organization,
+that its data stays private, and one ask. It is sent in the letter layout with the founder's signature, never as cards and panels
+(`readCampaign` never reads a letter back). The first email is about 140 words with a sixty-word opening. `letter.test.mjs` runs
+every paragraph, for every kind of organization and touch, through the checks a written email passes. An email drafted before
+December 5 keeps its designed layout, as approved.
+
 What the three emails hold, in order:
 
-| Email | Line above the headline | The writer's opening | Then, the sections for that kind of agency |
-| --- | --- | --- | --- |
-| First | Your free market report is ready | The report made for this agency, and its link | A card that previews the report (where you stand, who leads the county, top hospitals, top physicians for outreach; the values stay in the report) with the button "Open your market report". What CareMetric Intel does for that kind of team, in three points. The founder's story as a signed quote. No trial (since `growth.21`, campaign version 3; an email drafted before keeps its trial line and is sent as approved). |
-| Second, four days later | From your market report to a plan | What a team does with a report, and one question | A week in CareMetric Intel in four cards (Monday, every day, after each visit, Friday). The Founders Sale, in its approved words. The free trial's button, and the report's link again. |
-| Third | A last note | A short close: the report stays, forward it to whoever handles marketing | The report's button, three lines on what Intel does, and the trial as a link. |
+| Email | The writer's opening | Then, the founder's letter for that kind of organization |
+| --- | --- | --- |
+| First | The report made for this agency and its link (or Intel's free county report page); a nursing home's opening has no link | The founder's story. What Intel does for that kind of organization (for a home health agency: the physicians who certify home health and the hospitals the county's residents use, ranked; visits logged by saying what happened). That its data stays private. No trial, except for a nursing home, whose one ask is the trial. |
+| Second, four days later | What a team does with a report, and one question | One or two more things Intel does (slipping referral sources and the hospital outcomes packet; for a personal care home, an assisted living community or another kind, the referral partners' history in one place). The free trial's link, verified introductory pricing when the catalog publishes it, and the report's link. |
+| Third | A short close: forward it to whoever handles marketing | One line on what Intel does (the competitor watch), the report's link and the trial's link. |
+
+Before December 5 the sections after the opening were designed blocks (version 4): a card previewing the report with its button,
+three points on what Intel does, the founder's story as a signed quote, a week in four cards, the Founders Sale and a closing panel.
 
 **Written for the reader's kind of business** (owner direction 2026-11-17, on a block that told every reader about home health
 agencies and hospices alike: "they don't care what the ranking is. Make the email customized to the recipient's business
@@ -378,9 +390,9 @@ industry").
   or research (`intelSetting`), then the name ("hospice", "home health"), then a brief written for a hospice, then what its
   research says.
 - **The writer is told the kind too** (`organization.setting`), and to name only that kind's competitors and referral sources.
-- **A nursing home gets the same three designed emails** (`nursingHomeAngles`): what Intel does for a nursing home, a week of the
-  work, and a short close, each with the trial. No market report is offered or mentioned. Until 2026-11-17 a nursing home got the
-  plain letter.
+- **A nursing home gets the same three letters** (`nursingHomeAngles`): what Intel does for a nursing home, slipping referral
+  sources and the outcomes packet, and a short close, each with the trial. No market report is offered or mentioned. From
+  2026-11-17 to 2026-12-05 a nursing home got the designed email.
 - **Intel's own email** that delivers a requested county report offers the free trial and never sends the reader to another page
   to enter more information (Intel, 2026-11-19).
 
@@ -388,10 +400,10 @@ industry").
   answers.
 - **The second email never says whether the report was opened.** Its sections are the same words to every agency; only the
   writer's angle differs (`viewedTouchAngle`, `unviewedTouchAngle`).
-- **If you edit an email's sections on the Growth page**, it is sent with your words as a plain letter, not in the designed layout:
-  the layout is applied only when the sections read back exactly as written (`readCampaign`). Editing the opening keeps the layout.
-- **Changing what the sections say** is a code change in `campaign.mjs`, checked against the fact sheet by its test. They hold no
-  setting: the trial's length and the Founders Sale's words come from the fact sheet.
+- **If you edit an email on the Growth page**, it is sent with your words, as a letter. (An email drafted before December 5 is laid
+  out in the designed layout only while its sections read back exactly as written, `readCampaign`.)
+- **Changing what the letter says** is a code change in `letter.mjs`, checked against the fact sheet by its test. It holds no
+  setting: the trial's length and the introductory pricing's words come from the fact sheet.
 - **Without a model** the email keeps its shape: a fixed opening, then the same sections.
 - **No prospect email brings up how an Intel trial bills** (owner direction 2026-11-17). One that does is refused when written and
   withdrawn when it would be sent (`card_terms`). Since 2026-11-23 an Intel trial needs no card to start (owner decision), and an

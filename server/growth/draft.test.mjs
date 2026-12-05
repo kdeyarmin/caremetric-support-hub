@@ -4,6 +4,7 @@ afterEach(resetAppCatalogFacts);
 import {callsDataPublic,citesDataFile,criticFloor,criticMaxTokens,criticPromptVersion,criticRules,criticSchema,criticSystem,criticWeaknesses,draftMessage,draftProblem,foundersAgency,growthPromptVersion,growthSystem,messageArms,namesCard,outdatedWords,problemHints,shortFormProblem,weaknessMeanings} from './draft.mjs';
 import {nursingHomeAngles,offersMeeting,playbookFor,prospectKind,quietPlays,reasonNowRule,reportCloseAngle,reportTouchAngle,reviewFollowupAngle,reviewTouchAngle,shortFormLimits,touchAngle,unviewedTouchAngle,viewedTouchAngle} from './playbook.mjs';
 import {readCampaign,founderQuote} from './campaign.mjs';
+import {letterStory,letterPrivacy} from './letter.mjs';
 import {trialCardTerms} from '../agents/content/facts.mjs';
 import {assessProspect} from './assessment.mjs';
 const now=new Date().toISOString();
@@ -37,7 +38,7 @@ it('tells the writer which touch it is writing, the playbook angle for it and th
  expect(input.links.map(link=>link.url)).not.toContain('https://www.caremetricintel.com/');
  expect(request.system[0].text).toContain('CareMetric fact sheet');
  expect(request.system[0].text).toContain('sales playbook');
- expect(request.promptVersion).toBe('growth.28');
+ expect(request.promptVersion).toBe('growth.29');
  // No booking page is ever offered to the writer (no personal demos with anyone, owner decision 2026-11-09).
  expect(input.bookingUrl).toBeUndefined();
  expect(input.links.map(link=>link.url)).not.toContain(opportunity.policy.booking_url);
@@ -211,7 +212,7 @@ it('repairs a draft once, telling the writer what to fix, and reports why one wa
  const draft=await draftMessage({opportunity,work,task:{},model,onReject:code=>reasons.push(code)});
  expect(draft).toMatchObject({modelGenerated:true,body:'How do you track training hours today?'});
  const repair=model.run.mock.calls[1][1];
- expect(repair.promptVersion).toBe('growth.28-r');
+ expect(repair.promptVersion).toBe('growth.29-r');
  expect(repair.system[0].text).toBe(growthSystem);
  expect(JSON.parse(repair.user)).toMatchObject({previousDraft:{body:'A seamless way to train staff.'},fix:expect.stringMatching(/plain words/)});
  expect(reasons).toEqual([]);
@@ -264,7 +265,7 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  expect(request.system[1].text).toMatch(/^CareMetric CareBase capabilities/);
  expect(request.system[2].text).toContain('memo 3');
  expect(request.system[2].text).toContain('Too long');
- expect(request.promptVersion).toBe('growth.28-m3');
+ expect(request.promptVersion).toBe('growth.29-m3');
  expect(draft.memoVersion).toBe(3);
  // A customer's message and an unusable memo are written without it.
  model.run.mockClear();
@@ -274,7 +275,7 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  expect(customer?.memoVersion).toBeUndefined();
  model.run.mockClear();
  await draftMessage({opportunity,work,task:{},model,memo:{version:'3',memo:'x'}});
- expect(model.run.mock.calls[0][1].promptVersion).toBe('growth.28');
+ expect(model.run.mock.calls[0][1].promptVersion).toBe('growth.29');
 });
 
 it('records the applied report length without changing angle, subject or ordinary length treatments', async () => {
@@ -315,10 +316,10 @@ const firstEmail=async(o,{offered=report,output=firstDraft,critic=false,views=fa
 };
 const wordsIn=text=>text.replace(/https?:\/\/\S+/g,' ').split(/\s+/).filter(word=>/[A-Za-z0-9]/.test(word)).length;
 
-it('bumps the writer to growth.28 and the reader to critic.8, with a weakness code from a fixed list and a scale a good email can reach',()=>{
+it('bumps the writer to growth.29 and the reader to critic.9, with a weakness code from a fixed list and a scale a good email can reach',()=>{
  expect(criticMaxTokens).toBe(4000);
- expect(growthPromptVersion).toBe('growth.28');
- expect(criticPromptVersion).toBe('critic.8');
+ expect(growthPromptVersion).toBe('growth.29');
+ expect(criticPromptVersion).toBe('critic.9');
  expect(criticWeaknesses).toEqual(['none','generic_opening','about_sender','too_long','too_many_asks','unclear_ask','wrong_problem','no_reason_now','reads_as_template']);
  expect(criticSchema.required).toEqual(['specific','relevant','clearAsk','wouldReply','weakness','weakestSentence']);
  expect(criticSchema.properties.weakness.enum).toEqual([...criticWeaknesses]);
@@ -383,7 +384,9 @@ it('adds the trial, the sale and one allowed fact only when those settings are o
   positiveFact:'Medicare\'s quality of patient care rating for this agency is 4.5 stars.',paymentCut:true,
   hook:{sentence:'Valley Home Health serves Allegheny County.',sourceUrl:'https://valleyhh.org/about'}};
  const quiet=await draftMessage({opportunity:intel,work,task:{},report,brief});
- expect(quiet.body).toContain('Research relevant outreach accounts');
+ // Since 2026-12-05 the email goes on as the founder's letter (letter.mjs), whatever the angle; the angle still steers the writer.
+ expect(quiet.body).toContain(letterStory);
+ expect(quiet.arms.angle).toBe('referral_sources');
  expect(quiet.body).not.toContain('4.5 stars');
  expect(quiet.body).not.toContain('Founders Sale');
  expect(quiet.body).not.toContain('walkthrough');
@@ -393,9 +396,9 @@ it('adds the trial, the sale and one allowed fact only when those settings are o
  expect(loud.body).toContain('Medicare\'s quality of patient care rating for this agency is 4.5 stars.');
  expect(loud.body).toContain('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
  expect(loud.body).not.toContain('https://cal.example/kevin');
- expect(loud.body.indexOf('4.5 stars')).toBeLessThan(loud.body.indexOf('Research relevant outreach accounts'));
- const read=readCampaign(loud.body,{reports:{accepts:url=>url===report.url}});
- expect(read).toMatchObject({angle:'referral_sources',version:4,touch:1});
+ expect(loud.body.indexOf('4.5 stars')).toBeLessThan(loud.body.indexOf(letterStory));
+ // A letter is never read back as a designed campaign: it is sent as the founder's letter.
+ expect(readCampaign(loud.body,{reports:{accepts:url=>url===report.url}})).toBeNull();
  expect(offersMeeting(loud.body)).toBe(false);
 });
 
@@ -453,9 +456,10 @@ it('tells the first email\'s writer to write its opening, and holds that to a fe
  expect(reviewTouchAngle).toMatch(/put the county report page's link on its own line/);
  expect(reviewTouchAngle).not.toMatch(/by name|certification number|\bCCN\b|market review/i);
  for(const plan of [reportTouchAngle,reviewTouchAngle]) {
-  expect(plan).toMatch(/The email adds: the report button, three ways CareMetric Intel helps the team and a short founder quote\. The free trial comes in the second email\./);
+  // Since 2026-12-05 the email goes on as the founder's letter (letter.mjs), so the plan names what that letter says.
+  expect(plan).toMatch(/Below your words the email adds, as your own letter: your story as the founder in two sentences, what CareMetric Intel does for this kind of organization in two sentences, and that its data stays private\. The free trial comes in the second email\./);
   expect(plan).not.toMatch(/ranks? highest|ranked highest|\bpublic\b|credit card|You may end with one short question/);
-  expect(plan).toMatch(/Two or three sentences, never more than 120 words, no question and exactly one link\./);
+  expect(plan).toMatch(/Two or three short sentences, about sixty words and never more than 120, no question and exactly one link\./);
   expect(plan).toMatch(/Ask for one thing only: that the reader open the report\. Ask no question for them to answer by reply/);
   expect(plan).toContain(reasonNowRule);
   expect(plan).toMatch(/No other link, no free trial, no price and no story about yourself in your words\./);
@@ -534,18 +538,18 @@ it('keeps the report-first shape without a model, in an email that passes the ch
    :'A free report on the county Valley Home Health serves is one step away, built from Medicare and Census data and emailed to you as a PDF. It shows the hospitals the county\'s residents use and the providers of every kind located there.');
   expect(draft.body).not.toMatch(/certification number|\bCCN\b|agency name|market-review/i);
   expect(draft.body.split('\n')[1].startsWith(link)).toBe(true);
-  // The email's own sections follow the opening: what the software does and the founder's words (campaign.mjs). It asks for one thing,
-  // the report: the trial comes in the second email (the Nov 24 measurement).
+  // The founder's letter follows the opening (letter.mjs, 2026-12-05): the story, what the software does and that the data stays
+  // private. It asks for one thing, the report: the trial comes in the second email (the Nov 24 measurement).
   // Written for this reader's kind of business: Valley Home Health is a home health agency.
-  const { opening } = readCampaign(draft.body,{reports:{accepts:url=>url===report.url}});
+  const opening = draft.body.slice(0, draft.body.indexOf(letterStory)).trim();
   const sections = draft.body.slice(opening.length);
-  expect(sections).toContain('For home health teams');
-  expect(sections).toContain('Plan your outreach');
+  expect(sections.trim().startsWith(letterStory)).toBe(true);
+  expect(sections).toContain('For a home health agency, it ranks the physicians in your counties who certify home health');
+  expect(sections).toContain(letterPrivacy);
   expect(sections).not.toMatch(/free trial|signup=true/);
   expect(draft.body).not.toMatch(/credit card|ranks? highest|ranked highest|Any question, just reply|\bpublic\b/i);
-  expect(sections).toContain('Compare home health agencies based in your market and research clinicians who certify home health.');
   expect(sections).not.toMatch(/\bhospices?\b in your territory/);
-  expect(readCampaign(draft.body,{reports:{accepts:url=>url===report.url}})).toMatchObject({touch:1,setting:'home_health',ownReport:Boolean(offered),opening,version:3,trialUrl:null});
+  expect(readCampaign(draft.body,{reports:{accepts:url=>url===report.url}})).toBeNull();
   // The opening is held to the checks a written one gets.
   expect(draftProblem({subject:draft.subject,body:opening,citations:draft.citations,needsHuman:false},
    {product:'caremetric-intel',sources:intel.evidence,outreach:true,organization:intel.name,extraLinks:offered?[offered.url]:[],form:'short',formLinks:[link]})).toBeNull();
@@ -555,12 +559,14 @@ it('keeps the report-first shape without a model, in an email that passes the ch
  // The second and third emails keep their shape too: a short opening, then that email's own sections.
  const second=await draftMessage({opportunity:{...intel,touches:1},work,task:{},report});
  expect(second.body).toMatch(/^When you plan outreach for Valley Home Health, which accounts are worth a first visit/);
- expect(readCampaign(second.body,{reports:{accepts:url=>url===report.url}})).toMatchObject({touch:2,ownReport:true});
- expect(second.body).toContain('Start your 30-day free trial');
+ expect(readCampaign(second.body,{reports:{accepts:url=>url===report.url}})).toBeNull();
+ expect(second.body).toContain('You can try it free for 30 days on one county, with no credit card needed to start:');
+ expect(second.body).toContain(`Your free market report:\n${report.url}`);
  const third=await draftMessage({opportunity:{...intel,touches:2},work,task:{},report});
  expect(third.body).toMatch(/^The market report for Valley Home Health is available/);
  expect(third.body).not.toMatch(/my last note|still here|previous email/i);
- expect(readCampaign(third.body,{reports:{accepts:url=>url===report.url}})).toMatchObject({touch:3,ownReport:true});
+ expect(readCampaign(third.body,{reports:{accepts:url=>url===report.url}})).toBeNull();
+ expect(third.body).toMatch(/Whenever the time is right, you can try Intel free for 30 days on one county:\n/);
  expect((await draftMessage({opportunity,work,task:{}})).body).toMatch(/^CareBase supports facility training\./);
 });
 
@@ -571,10 +577,10 @@ it('gives the reader the whole email, and tells it which part the writer wrote',
  const {result}=await firstEmail(intel,{critic:true,run});
  expect(result.arms).toMatchObject({form:'short',critic:'4',weakness:'none'});
  const read=JSON.parse(run.mock.calls.find(([,request])=>request.promptVersion===criticPromptVersion)[1].user);
- expect(read.rules.at(-1)).toMatch(/^The writer wrote only this email's opening, on purpose: a few sentences for this one organization, with its report link when it has one\. The sections below the opening are fixed for each kind of organization/);
+ expect(read.rules.at(-1)).toMatch(/^The writer wrote only this email's opening, on purpose: a few sentences for this one organization, with its report link when it has one\. The founder's letter below the opening \(the founder's story, what the software does and the links\) is fixed for each kind of organization/);
  // The reader reads the email as the agency would: the opening and the sections the email adds.
  expect(read.email.body.startsWith(firstDraft.body)).toBe(true);
- expect(read.email.body).toContain('For home health teams');
+ expect(read.email.body).toContain(letterStory);
  expect(result.body).toBe(read.email.body);
  // A nursing home's first email is written the same way, in a nursing home's own words: the reader is told so and reads its sections.
  const plain=vi.fn(async(_task,request)=>request.promptVersion===criticPromptVersion
@@ -584,14 +590,14 @@ it('gives the reader the whole email, and tells it which part the writer wrote',
  const nursingRead=JSON.parse(plain.mock.calls.find(([,request])=>request.promptVersion===criticPromptVersion)[1].user);
  expect(nursingRead.rules.slice(0,-1)).toEqual([...criticRules]);
  expect(nursingRead.rules.at(-1)).toMatch(/^The writer wrote only this email's opening, on purpose/);
- expect(nursingRead.email.body).toContain('What CareMetric Intel does for your nursing home, every day');
- // critic.8: the reader runs the kind of organization the email went to, so a nursing home's email is not read as a home health owner would.
+ expect(nursingRead.email.body).toContain('For a nursing home, it shows the hospitals your county\'s residents use most.');
+ // critic.8 and later: the reader runs the kind of organization the email went to, so a nursing home's email is not read as a home health owner would.
  expect(nursingRead.agency.setting).toBe('nursing home');
  expect(criticSystem).toMatch(/Read as the person who runs your kind of organization: "agency\.setting" distinguishes home health, hospice, skilled nursing, personal care homes, assisted living and general healthcare/);
  expect(criticSystem).toContain("For unknown or mixed settings assume no specialized metrics or entitlement.");
  expect(criticSystem).not.toMatch(/^You are the owner or director of business development of a home health agency or hospice/);
  expect(nursingRead.email.body).not.toMatch(/market report|home health agenc|hospices? in your/);
- expect(nursingRead.email.body).toContain('Every nursing home in your territory, ranked by Medicare share');
+ expect(nursingRead.email.body).toContain('It ranks every nursing home in your territory by Medicare share');
 });
 
 it('offers the trial in an agency\'s second email and leaves the report with it in the third, on every path',async()=>{
@@ -608,9 +614,9 @@ it('offers the trial in an agency\'s second email and leaves the report with it 
  // It no longer depends on which form the first email took: every second email offers the trial.
  for(const first_form of ['short','standard',undefined]) expect((await later({...intel,touches:1,first_form})).touchPlan).toBe(unviewedTouchAngle);
  for(const plan of [viewedTouchAngle,unviewedTouchAngle,reviewFollowupAngle]) {
-  // The writer writes the opening; the email adds a week of the work, founding member pricing, the trial and the report's link.
+  // The writer writes the opening; the founder's letter adds more of what Intel does, the trial, introductory pricing and the report's link.
   expect(plan).toMatch(/You write only the opening of this email/);
-  expect(plan).toMatch(/The email adds: three steps for the week in CareMetric Intel, verified introductory pricing when available, the 30-day free trial button, and a link to the report\./);
+  expect(plan).toMatch(/Below your words the email adds, as your own letter: one or two more things CareMetric Intel does for this kind of organization, the 30-day free trial's link, verified introductory pricing when available, and the report's link\./);
   expect(plan).toMatch(/No link in your words, and nothing about the credit card or billing\./);
  }
  expect(viewedTouchAngle).toMatch(/^Second outreach step for an agency with a market report\. Do not say or hint that you know whether anyone received or opened it\./);
@@ -623,7 +629,7 @@ it('offers the trial in an agency\'s second email and leaves the report with it 
  }
  expect(reportCloseAngle).toMatch(/make a low-pressure close without referring to earlier contact/);
  expect(reportCloseAngle).toMatch(/if someone else handles marketing there they can forward this, or reply saying who, so the report reaches the right person/);
- expect(reportCloseAngle).toMatch(/The email adds: the report button and a link to the 30-day free trial\./);
+ expect(reportCloseAngle).toMatch(/The email adds: one line on what CareMetric Intel does, the report's link and a link to the 30-day free trial\./);
  expect(reviewFollowupAngle).toMatch(/^Second outreach step for an agency with Intel's free county report\. Do not imply it was offered to this recipient before\./);
  expect(reportCloseAngle).toMatch(/No link in your words, no new pitch and no question\./);
  // A nursing home, which an agency's own market report does not cover, has its own three plans (owner direction 2026-11-17: every email is written for
@@ -696,25 +702,26 @@ it('writes a hospice\'s email about hospices and a home health agency\'s about h
  const base={...intel,evidence:[{id:'e1',source_url:'https://valley.example/about',observed_at:now,claim:'Valley serves Allegheny County.',confidence:'high'}]};
  const outreach=work;
  const hospice=await draftMessage({opportunity:{...base,name:'Valley Hospice'},work:outreach,task:{}});
- expect(hospice.body).toContain('For hospice teams');
- expect(hospice.body).toContain('Compare local hospices and research hospitals, nursing homes, and clinicians for hospice outreach.');
+ expect(hospice.body).toContain('For a hospice, it ranks the physicians in your counties for hospice outreach');
+ expect(hospice.body).toContain('Your liaisons can log a visit by saying what happened');
  expect(hospice.body).not.toMatch(/home health agenc/i);
  const home=await draftMessage({opportunity:{...base,name:'Valley Home Health'},work:outreach,task:{}});
- expect(home.body).toContain('Compare home health agencies based in your market and research clinicians who certify home health.');
+ expect(home.body).toContain('For a home health agency, it ranks the physicians in your counties who certify home health');
  expect(home.body).not.toMatch(/\bhospices?\b in your territory|for your hospice/i);
- // A nursing home gets the same designed email in its own words, with no report and no ranking, on each of its three emails.
+ // A nursing home gets the founder's letter in its own words, with no report, on each of its three emails, each with the trial.
  for(const touches of [0,1,2]) {
   const nursing=await draftMessage({opportunity:{...base,name:'Sunrise Nursing and Rehabilitation Center',touches},work:outreach,task:{}});
-  expect(readCampaign(nursing.body),`touch ${touches+1}`).toMatchObject({touch:touches+1,setting:'nursing_home',reportUrl:null});
-  // The founder's own words name his agency; nothing else in a nursing home's email is about home health or hospice.
-  expect(nursing.body.replace(founderQuote,''),`touch ${touches+1}`).not.toMatch(/market report|home health|hospice/i);
+  expect(readCampaign(nursing.body),`touch ${touches+1}`).toBeNull();
+  expect(nursing.body,`touch ${touches+1}`).toMatch(/https:\/\/www\.caremetricintel\.com\/\?utm_source=caremetric/);
+  // The founder's own words name the company he manages; nothing else in a nursing home's email is about home health or hospice.
+  expect(nursing.body.replace(letterStory,''),`touch ${touches+1}`).not.toMatch(/market report|home health|hospice/i);
   expect(outdatedWords({product:'caremetric-intel',subject:nursing.subject,body:nursing.body,purpose:'marketing'}),`touch ${touches+1}`).toBeNull();
  }
  // The model is told the reader's kind of business.
  const run=vi.fn(async()=>({outcome:'completed',output:{subject:'Hospice referral sources in Erie County',body:'A free report on Erie County, built from Medicare and Census data, is one step away.\nhttps://www.caremetricintel.com/county-report',citations:['e1'],needsHuman:false}}));
  const written=await draftMessage({opportunity:{...base,name:'Valley Hospice'},work:outreach,task:{},model:{configured:true,run}});
  expect(JSON.parse(run.mock.calls[0][1].user).organization).toMatchObject({name:'Valley Hospice',setting:'hospice'});
- expect(written.body).toContain('For hospice teams');
+ expect(written.body).toContain('For a hospice, it ranks the physicians in your counties for hospice outreach');
 });
 
 // The owner on the emails, 2026-11-17: "I want this easy to read. I don't need full file names, years cited, or super formal sentences."

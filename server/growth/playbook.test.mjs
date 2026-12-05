@@ -119,7 +119,7 @@ describe('sales playbook', () => {
   });
 
   it('gives a CareMetric Intel agency three marketing emails around its market report, and asks the writer for the opening of each (owner direction 2026-11-17)', () => {
-    expect(playbookVersion).toBe('sales-playbook.11');
+    expect(playbookVersion).toBe('sales-playbook.12');
     expect(shortFormLimits).toEqual({ words: 120, questions: 1, firstQuestions: 0 });
     // Six plans, each its own job.
     const plans = [reportTouchAngle, reviewTouchAngle, viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle, reportCloseAngle];
@@ -127,21 +127,22 @@ describe('sales playbook', () => {
     // Every plan asks for the opening only and names what the email adds below it (campaign.mjs), so nothing is written twice.
     for (const plan of plans) {
       expect(plan).toMatch(/You write only the opening of this email, as its first words under the greeting\./);
-      expect(plan).toMatch(/The email adds: /);
+      expect(plan).toMatch(/[Tt]he email adds/);
     }
     // The first: the report for this agency, its one link, no question (the Nov 24 measurement: one ask, and the one dated reason code
     // gives it); the email itself tells the story, and the trial comes in the second.
     for (const first of [reportTouchAngle, reviewTouchAngle]) {
       expect(first).toMatch(/^First email, built around /);
       expect(first).toMatch(/Never state or hint at the agency's own figure, rank or rating: the reader opens the report to see them\./);
-      expect(first).toMatch(/three ways CareMetric Intel helps the team and a short founder quote\. The free trial comes in the second email\./);
+      // Since 2026-12-05 the email goes on as the founder's letter (letter.mjs).
+      expect(first).toMatch(/your story as the founder in two sentences, what CareMetric Intel does for this kind of organization in two sentences, and that its data stays private\. The free trial comes in the second email\./);
       expect(first).toMatch(/Ask for one thing only: that the reader open the report\./);
       expect(first).toContain(reasonNowRule);
       expect(first).toMatch(/No other link, no free trial, no price and no story about yourself in your words\./);
       expect(first).not.toMatch(/Founders Sale|risk-free|three questions|two links/);
     }
     // The second email's sections carry the Founders Sale and the trial; the third's, the report and the trial's link.
-    for (const second of [viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle]) expect(second).toMatch(/verified introductory pricing when available, the 30-day free trial button, and a link to the report/);
+    for (const second of [viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle]) expect(second).toMatch(/the 30-day free trial's link, verified introductory pricing when available, and the report's link/);
     expect(reportCloseAngle).toMatch(/^Third and last email: a short close\./);
     expect(reportCloseAngle).toMatch(/No link in your words, no new pitch and no question\./);
     // None tells the writer to call or meet, and the words each uses for the report's physicians pass the standing check (standing.mjs).
