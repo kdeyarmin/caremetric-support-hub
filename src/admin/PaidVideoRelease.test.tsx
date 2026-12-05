@@ -17,6 +17,9 @@ const receipt = { campaignGroupId: "701", campaignId: "702", creativeId: "703", 
 const providerSchedule = { id: "55555555-5555-4555-8555-555555555555", hash: "b".repeat(64), originalBindingHash: "c".repeat(64),
   startAt: "2026-12-02T15:20:00Z", endAt: "2026-12-12T15:00:00Z" };
 const retrySchedule = { ...providerSchedule, id: "66666666-6666-4666-8666-666666666666", hash: "d".repeat(64), startAt: "2026-12-05T15:20:00Z" };
+const closure = { releaseId: prepareId, actionId: prepareId, reason: "linkedin_campaign_outside_hub" as const, linkedinCampaignId: "915255634",
+  closedAt: "2026-12-05T04:30:00.000Z", closedBy: assetId,
+  ownerReport: { campaignName: "CareMetric Intel 2026-12 video", campaignId: "915255634", status: "PAUSED", spentCents: 4213, websiteVisits: 1 } };
 const campaignRefusal = { error: "linkedin_invalid_request", linkedin: { method: "POST", status: 422, resource: "adCampaigns",
   fieldErrors: [{ code: "MISSING_FIELD", fieldPath: "/politicalIntent" }] } };
 function harness() {
@@ -54,6 +57,10 @@ function harness() {
       return { id: prepareId, status: "proposed", providerSchedule: structuredClone(retrySchedule) };
     }),
     review: vi.fn(async () => ({ id: prepareId, status: "proposed" as const })),
+    closeOutside: vi.fn(async () => {
+      current.release!.closure = structuredClone(closure); current.campaignRetryReviewAvailable = false;
+      return { ...structuredClone(closure), already: false };
+    }),
   } satisfies PaidVideoClient;
   return { client, change: (over: Partial<PaidVideoState>) => { current = { ...current, ...over }; } };
 }
@@ -229,6 +236,50 @@ describe("paid release review", () => {
       expect(h.client.reviewCampaignRetry).not.toHaveBeenCalled();
       expect(h.client.review).not.toHaveBeenCalled();
     });
+  it("closes the refused release as handled outside the Hub only after confirmation, then offers nothing more", async () => {
+    const h = harness();
+    const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
+    h.change({ campaignRetryReviewAvailable: true, closeAvailable: true, release: { id: prepareId, binding, providerSchedule, createdAt: binding.startAt,
+      draftReceipt: null, launchReceipt: null, activation: null, closure: null,
+      prepare: { id: prepareId, status: "failed", decidedAt: providerSchedule.startAt, result: campaignRefusal } } });
+    const confirm = vi.fn(() => false); vi.stubGlobal("confirm", confirm);
+    render(<PaidVideoRelease client={h.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Close as handled outside the Hub" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("campaign 915255634"));
+    expect(h.client.closeOutside).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close as handled outside the Hub" }));
+    await waitFor(() => expect(h.client.closeOutside).toHaveBeenCalledWith({ releaseId: prepareId, actionId: prepareId }));
+    expect(await screen.findByText(/Closed as handled outside the Hub\./)).toBeTruthy();
+    expect(screen.getByText(/LinkedIn campaign 915255634/).textContent).toContain("paused after $42.13 and 1 website visit.");
+    expect(screen.getByText(/Nothing was sent to LinkedIn/)).toBeTruthy();
+    for (const name of ["Review campaign retry", "Close as handled outside the Hub", "Return failed step for review", "Approve draft preparation"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.queryByText(/allocation stays reserved while this result is reviewed/)).toBeNull();
+    expect(h.client.reviewCampaignRetry).not.toHaveBeenCalled();
+    expect(h.client.review).not.toHaveBeenCalled();
+    expect(h.client.decide).not.toHaveBeenCalled();
+    expect(h.client.decideSchedule).not.toHaveBeenCalled();
+  });
+  it("offers no closure until it is installed, nor for any other failure", async () => {
+    const h = harness();
+    const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };
+    const failed = (result: unknown) => ({ id: prepareId, binding, providerSchedule, createdAt: binding.startAt, draftReceipt: null, launchReceipt: null,
+      activation: null, closure: null, prepare: { id: prepareId, status: "failed", decidedAt: providerSchedule.startAt, result } });
+    h.change({ campaignRetryReviewAvailable: true, closeAvailable: false, release: failed(campaignRefusal) });
+    render(<PaidVideoRelease client={h.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
+    expect(await screen.findByRole("button", { name: "Review campaign retry" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close as handled outside the Hub" })).toBeNull();
+    cleanup();
+    h.change({ closeAvailable: true, release: failed({ error: "linkedin_invalid_request", linkedin: { method: "POST", status: 400, resource: "adCampaigns" } }) });
+    render(<PaidVideoRelease client={h.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review paid video release" }));
+    expect(await screen.findByRole("button", { name: "Return failed step for review" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close as handled outside the Hub" })).toBeNull();
+  });
   it("treats any other refusal of the campaign request as an ordinary failed step", async () => {
     const h = harness();
     const binding = { ...state.template, assetId, startAt: "2026-12-02T15:00:00Z", endAt: "2026-12-12T15:00:00Z" };

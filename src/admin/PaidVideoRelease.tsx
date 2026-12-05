@@ -5,6 +5,7 @@ import { TeamApiError } from "./teamClient";
 import { errorLabel } from "./teamProtocol";
 
 const eastern = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+const dollars = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 const message = (error: unknown) => error instanceof TeamApiError ? error.message : "The result is uncertain. Refresh this release before taking another action.";
 const actionError = (result: unknown) => result && typeof result === "object" && "error" in result && typeof result.error === "string" ? errorLabel(result.error) : null;
 
@@ -59,7 +60,8 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
   const frozenStartElapsed = current?.status === "failed" && !release?.activation && !!providerSchedule &&
     (campaignGroupStartRejected(current.result) ||
       (current.result !== null && typeof current.result === "object" && "error" in current.result && ["paid_video_start_elapsed", "linkedin_video_start_elapsed"].includes(String(current.result.error))));
-  const campaignRefused = current?.status === "failed" && !release?.activation && !!providerSchedule && campaignRequestRefused(current.result);
+  const closure = release?.closure ?? null;
+  const campaignRefused = !closure && current?.status === "failed" && !release?.activation && !!providerSchedule && campaignRequestRefused(current.result);
   const asset = state?.assets.find(item => item.id === (release?.binding.assetId ?? assetId));
   const decide = (input: { actionId: string; decision: "approve" | "reject"; note: string }) => providerSchedule
     ? client.decideSchedule({ ...input, expectedBindingHash: providerSchedule.originalBindingHash, expectedScheduleHash: providerSchedule.hash })
@@ -103,7 +105,12 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
           <p>Provider schedule: <strong>{eastern(providerSchedule.startAt)} – {eastern(providerSchedule.endAt)} Eastern</strong></p>
           <p>The later start shortens the original window. The original end, approved video, Pennsylvania audience, $100 total cap and $10 daily budget stay fixed.</p>
         </div>}
-        <p>Preparation: <strong>{release.prepare.status}</strong>{release.activation && <> · Activation: <strong>{release.activation.status}</strong></>}</p>
+        <p>Preparation: <strong>{release.prepare.status}</strong>{release.activation && <> · Activation: <strong>{release.activation.status}</strong></>}{closure && <> · <strong>Closed outside the Hub</strong></>}</p>
+        {closure && <div className="form-message" role="status">
+          <strong>Closed as handled outside the Hub.</strong>
+          <p>The December flight ran as LinkedIn campaign {closure.ownerReport.campaignId} (“{closure.ownerReport.campaignName}”), set up and launched in Campaign Manager rather than by the Hub. It was {closure.ownerReport.status === "PAUSED" ? "paused" : closure.ownerReport.status.toLowerCase()} after {dollars(closure.ownerReport.spentCents)} and {closure.ownerReport.websiteVisits} website {closure.ownerReport.websiteVisits === 1 ? "visit" : "visits"}. The Hub sends nothing more to LinkedIn for this release, and the December allocation stays used, so no second December flight can be created.</p>
+          <p className="muted">Closed {eastern(closure.closedAt)} Eastern.</p>
+        </div>}
         {groupDenied && <div className="form-message form-error" role="alert">
           <strong>LinkedIn refused draft campaign group creation (HTTP 403).</strong>
           <p>Check the advertising app’s access to ad account 561614589. For a Development-tier app, open Products → Advertising API → View ad accounts and verify this account is on the list for edits. After restoring access, return this flight to review. A new approval rechecks LinkedIn for an existing group or campaign before creating a draft.</p>
@@ -114,7 +121,8 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
         {frozenStartElapsed && <p className="form-message form-error" role="alert">The frozen, reviewed provider start has elapsed or is too close to dispatch. Preparation stopped. The schedule will not move automatically, and this screen cannot propose another later start.</p>}
         {campaignRefused && <p className="form-message form-error" role="alert">LinkedIn refused the campaign request after its draft campaign group was created; nothing was spent. Review campaign retry checks that the group is still an empty draft, deletes it, reads the whole ad account again, then proposes a new start about 10 minutes ahead inside the original window. The original end and allocation stay unchanged. Review that schedule before approving draft preparation separately.</p>}
         {campaignRefused && !state.campaignRetryReviewAvailable && <p>The reviewed campaign retry is not available yet. Refresh after the reviewed update is installed.</p>}
-        {!groupDenied && !startRejected && !frozenStartElapsed && !campaignRefused && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
+        {campaignRefused && state.closeAvailable && <p>If the December flight already ran as a campaign made in LinkedIn Campaign Manager, close this release instead of retrying it. Nothing is sent to LinkedIn.</p>}
+        {!closure && !groupDenied && !startRejected && !frozenStartElapsed && !campaignRefused && actionError(current?.result) && <p className="form-message form-error" role="alert">{actionError(current?.result)}</p>}
         {release.draftReceipt && <p>Verified draft campaign {release.draftReceipt.campaignId}; creative {release.draftReceipt.creativeId}. The unchanged flagship and exact copy are bound to this release.</p>}
         {current?.status === "proposed" && <div className="button-row">
           <button type="button" className="button button-primary button-small" disabled={busy || !state.settingsReady || (!!providerSchedule && !state.laterStartReviewAvailable)} onClick={() => void run(approve)}>
@@ -125,7 +133,7 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
         </div>}
         {current && ["approved", "executing"].includes(current.status) && <p role="status">The approved step is processing. Refresh to read its recorded outcome.</p>}
         {release.launchReceipt && <p role="status"><strong>Activation verified.</strong> LinkedIn review: {release.launchReceipt.review ?? "not returned"}. Provider serving flag: {release.launchReceipt.providerServing ? "eligible" : "not serving yet"}. Delivery and spend have not yet been observed. Checked {eastern(release.launchReceipt.checkedAt)} Eastern.</p>}
-        {current?.status === "failed" && <>
+        {current?.status === "failed" && !closure && <>
           <p>The December allocation stays reserved while this result is reviewed, preventing a duplicate flight. A partial provider creation must be reconciled before it can continue.</p>
           {!frozenStartElapsed && <button type="button" className="button button-secondary button-small" disabled={busy || !state.settingsReady || (startRejected && !state.laterStartReviewAvailable) || (campaignRefused && !state.campaignRetryReviewAvailable)} onClick={() => void run(async () => {
             if (startRejected) await client.reviewLaterStart({ releaseId: release.id, actionId: current.id });
@@ -136,6 +144,14 @@ export function PaidVideoRelease({ client = paidVideoClient }: { client?: PaidVi
               : campaignRefused ? "The empty draft group was deleted and a new provider start is proposed below. Review it, then approve draft preparation separately."
               : "The same step is proposed again. Review and approve it separately; prior provider writes remain recorded.");
           })}>{startRejected ? "Review later start" : campaignRefused ? "Review campaign retry" : groupDenied ? "Review same flight after restoring access" : "Return failed step for review"}</button>}
+          {campaignRefused && state.closeAvailable && <button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => {
+            if (!window.confirm("Close the December release as handled outside the Hub? Record that the flight ran as LinkedIn campaign 915255634, made in Campaign Manager and paused after $42.13. The Hub will not retry or run this release again.")) return;
+            void run(async () => {
+              await client.closeOutside({ releaseId: release.id, actionId: current.id });
+              await refresh();
+              setNotice("The December release is closed as handled outside the Hub. Nothing was sent to LinkedIn.");
+            });
+          }}>Close as handled outside the Hub</button>}
         </>}
       </>}
     </>}

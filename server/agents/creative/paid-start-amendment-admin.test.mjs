@@ -111,7 +111,8 @@ describe('owner later-start review boundary', () => {
   });
   it('returns the capability and separate provider schedule with state', async () => {
     const h = harness();
-    expect(await h.admin.paidVideoState(token)).toEqual({ laterStartReviewAvailable: true, campaignRetryReviewAvailable: false, release: { providerSchedule } });
+    expect(await h.admin.paidVideoState(token)).toEqual({ laterStartReviewAvailable: true, campaignRetryReviewAvailable: false, closeAvailable: false,
+      release: { providerSchedule, closure: null } });
   });
 });
 
