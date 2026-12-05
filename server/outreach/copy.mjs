@@ -5,8 +5,12 @@
  *
  * The owner's rules for this copy: his own voice and story; his signature, with "Dr." for everyone but his local nursing homes, who know
  * him; never a telephone number (his cell phone is never used on anything); the trial is 30 days free with no credit card; discounts are
- * never given as a number ("Founders discounts", discounts for more than one building). Instantly fills {{firstName}}, {{county}} and
- * {{companyName}} from each lead.
+ * never given as a number ("Founders discounts"). Instantly fills {{firstName}}, {{county}} and {{companyName}} from each lead.
+ *
+ * Only offers Intel's catalog publishes (owner, 2026-12-05): the multi-building discount the chain and regional emails named was taken out,
+ * because no such discount exists and billing could not honor it. "Founders discounts" names the introductory rate Intel's catalog
+ * publishes as `founding_offer`; `launchSequences(state, { founders: false })` leaves every mention of it out, for a launch built while
+ * the catalog does not publish it.
  */
 
 const SIG = '<div>Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG<br />Founder, CareMetric Intel<br />'
@@ -99,15 +103,15 @@ const chain = utm => seq(
     "So I built CareMetric Intel. For each building, it maps every potential referral source in the territory and shows how that building compares with the nursing homes it competes against on star ratings, staffing, inspections and Medicare share. Leadership gets one view of every liaison's sales calls, referrals and expenses, without the paperwork. It runs on millions of records that update regularly.",
     PRIVATE_CORP,
     'Want a free {{county}} County report, where {{companyName}} has a building? It shows which hospitals residents use, the county\'s Medicare population, and every nursing home, home health agency and hospice there. Just reply "yes" and I\'ll send it.',
-  ], { ps: 'P.S. Intel is free for 30 days, no credit card required. Companies with multiple buildings get discounts, and new accounts also get Founders discounts.' })],
+  ], { ps: 'P.S. Intel is free for 30 days, no credit card required. New accounts also get Founders discounts.' })],
   [3, '', body([
     'One thing I learned managing marketing teams: the referral source that quietly stops sending patients is usually the one nobody notices until the census drops. Across a portfolio, those slips are easy to miss.',
     'Intel flags the referral sources that are slipping at each building, so every liaison knows who to see next, and a new liaison starts on day one with a list of every potential referral source in their territory. You see every building\'s referrals in one place.',
     REPORT_AGAIN,
-    'You can also try Intel free for 30 days at caremetricintel.com, no credit card required. Companies with multiple buildings get discounts.'])],
+    TRIAL_SINGLE])],
   [5, '', body([LAST,
     `If it's easier, start with one market. You can try Intel on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-pilot')}`,
-    "If it earns its keep there, we'll set up the rest of your buildings, with discounts for multiple buildings and Founders discounts for new accounts.",
+    "If it earns its keep there, we'll set up the rest of your buildings, with Founders discounts for new accounts.",
     "Or, if someone else owns liaison and referral tracking at {{companyName}}, reply with their name and I'll reach out to them instead."])],
 );
 
@@ -119,31 +123,59 @@ const regional = utm => seq(
     "So I built the tool I wished I'd had. CareMetric Intel maps every potential referral source around each of your buildings, shows how each one compares with the nursing homes nearby on star ratings, staffing and inspections, and puts your own quality data in your team's hands. You see every liaison's sales calls, referrals and expenses in one place, without the paperwork. It runs on millions of records that update regularly.",
     'Your data stays private. No other organization, mine included, can see it.',
     'Want a free {{county}} County report? It shows which hospitals residents use, the county\'s Medicare population, and every nursing home, home health agency and hospice there. Just reply "yes" and I\'ll send it.',
-  ], { ps: 'P.S. Intel is free for 30 days, no credit card required. Organizations with more than one building get discounts, and new accounts also get Founders discounts.' })],
+  ], { ps: 'P.S. Intel is free for 30 days, no credit card required. New accounts also get Founders discounts.' })],
   [3, '', body([
     "One more thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until the census drops. With several buildings, it can happen at one while you're looking at another.",
     'Intel flags the referral sources that are slipping at each building, so your liaisons know who to see next. A new liaison starts on day one with a list of every potential referral source in their territory, instead of guessing.',
     REPORT_AGAIN,
-    'You can also try Intel free for 30 days at caremetricintel.com, no credit card required. Organizations with more than one building get discounts.'])],
+    TRIAL_SINGLE])],
   [5, '', body([LAST,
     "When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home around each of your buildings on star ratings, staffing, inspections and Medicare share, and alerts you when a competitor's share changes.",
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
-    'Organizations with more than one building get discounts, and new accounts also get Founders discounts.',
+    'New accounts also get Founders discounts.',
     "Or reply with the best person to talk to about liaison and referral tracking, and I'll reach out to them."])],
 );
 
 export const segments = Object.freeze(['agency', 'snf', 'local', 'chain', 'regional']);
 
-/** The five sequences for `state`, by segment: { agency, snf, local, chain, regional }. */
-export function launchSequences(state) {
+// The Founders sentences, as the copy above words them. Left out whole when Intel's catalog does not publish the introductory rate.
+const FOUNDERS = 'New accounts also get Founders discounts.';
+const withoutFounders = html => html
+  .replaceAll(`<div>${FOUNDERS}</div>${BR}`, '')
+  .replaceAll(` ${FOUNDERS}`, '')
+  .replaceAll(', with Founders discounts for new accounts.', '.');
+
+/**
+ * Words in `text` that promise a discount the copy may not make: any "discount" but "Founders discounts", and "Founders discounts"
+ * while `founders` is false. Empty when the copy is true. A launch refuses copy this finds anything in (launch.mjs).
+ */
+export function unpublishedOffers(text, { founders = true } = {}) {
+  const found = [];
+  for (const match of String(text ?? '').matchAll(/(\b\w+\s+)?discounts?\b/gi)) {
+    const named = /^founders\s+$/i.test(match[1] ?? '');
+    if (!named || !founders) found.push(match[0].trim());
+  }
+  if (/\b\d{1,3}\s?%|\$\s?\d/.test(String(text ?? ''))) found.push('a number');
+  return found;
+}
+
+/**
+ * The five sequences for `state`, by segment: { agency, snf, local, chain, regional }. With `founders: false` (Intel's catalog does not
+ * publish the introductory rate now) every Founders sentence is left out; every other word is the owner's.
+ */
+export function launchSequences(state, { founders = true } = {}) {
   const utm = utmCampaigns(state);
-  return {
+  const all = {
     agency: agency(utm.agency),
     snf: nursingHome(utm.snf),
     local: nursingHome(utm.local, { opener: LOCAL_OPENER, sig: SIG_LOCAL }),
     chain: chain(utm.chain),
     regional: regional(utm.regional),
   };
+  if (founders) return all;
+  return Object.fromEntries(Object.entries(all).map(([segment, sequence]) => [segment, sequence.map(({ steps }) => ({
+    steps: steps.map(step => ({ ...step, variants: step.variants.map(variant => ({ ...variant, body: withoutFounders(variant.body) })) })),
+  }))]));
 }
 
 /** Each segment's campaign name in Instantly, as the owner named Pennsylvania's. */

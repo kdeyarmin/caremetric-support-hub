@@ -91,13 +91,13 @@ const fetchFor = (calls = [], { reportOk = true, reportTimeout = false } = {}) =
 });
 const notifierFake = () => ({ sent: [], send: vi.fn(async function (message) { this.sent.push(message); return { delivery: 'sent' }; }) });
 
-function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false } = {}) {
+function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false, foundersOffered = () => true } = {}) {
   const store = memoryStore({ blocked });
   const instantly = instantlyFake();
   const calls = [];
   const features = new Set([stateLaunchesFeature, ...(guards ? ['platform.agents.outreach-guards.v1'] : [])]);
   const launches = stateLaunches({ store, feed, hunter: hunter(), instantly, features, senders, signingKey,
-    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk, reportTimeout }), sleep: async () => {}, paceMs: 0, hunterPerLaunch });
+    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk, reportTimeout }), sleep: async () => {}, paceMs: 0, hunterPerLaunch, foundersOffered });
   const notifier = notifierFake();
   const handlers = launchHandlers({ launches, notifier });
   const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
@@ -105,6 +105,20 @@ function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 4
 }
 
 describe('a state launch, from the owner\'s choice to Launch', () => {
+  it('names the Founders discounts only while Intel\'s catalog publishes them (owner, 2026-12-05)', async () => {
+    for (const offered of [true, false]) {
+      const { store, instantly, run } = setup({ foundersOffered: () => offered });
+      store.queue('OH');
+      await run(); await run(); await run();
+      expect(instantly.created.length).toBeGreaterThan(0);
+      for (const campaign of instantly.created) {
+        const text = JSON.stringify(campaign.sequences);
+        expect(text.includes('Founders discounts'), `${campaign.name}, offered ${offered}`).toBe(offered);
+        expect(text).not.toMatch(/buildings? get discounts/);
+      }
+    }
+  });
+
   it('builds the state in Instantly the way Pennsylvania was built, and sends nothing until Launch', async () => {
     const { store, instantly, notifier, run } = setup({ blocked: new Set(['ann.adams@maplegrovenursing.org']) });
     const id = store.queue('OH');

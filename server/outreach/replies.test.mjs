@@ -68,6 +68,13 @@ describe('the AI team answering Instantly replies', () => {
     expect(request.schema).toBe(replySchema);
   });
 
+  it('tells the model what the cold email offered and that no other discount exists, without a live value (it is cached)', () => {
+    expect(coldEmailNote).toContain('free for 30 days, no credit card required');
+    expect(coldEmailNote).toContain('Founders Sale line under Intel\'s Offers in your fact sheet');
+    expect(coldEmailNote).toContain('There is no discount for more than one building');
+    expect(coldEmailNote).not.toMatch(/\$\s?\d|\d\s?%|first \d+ (?:paid )?months/);
+  });
+
   it('sends the report once per address and state', async () => {
     const { answer, calls, store } = setup({ context: { reportSent: true }, reading: { wantsReport: false, reply: 'The county report was emailed from CareMetric Intel. It may be in your spam folder.' } });
     expect((await answer()).result).toMatchObject({ outcome: 'answer_approved', report: null });

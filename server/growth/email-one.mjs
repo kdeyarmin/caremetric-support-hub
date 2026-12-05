@@ -68,16 +68,15 @@ const saleLine = () => intelIntroOfferSummary();
 
 /**
  * The lines code adds under the writer's opening on a first Intel email, or ''. `oneFact` / `oneOffer` are the settings.
- * `bookingUrl` is used only when it is an https address with no login in it.
+ * A booking link is never added (2026-12-05): selling is self-serve, and a walkthrough to book is a meeting (playbook.mjs sellingPrinciple).
  */
-export function emailOneNote({ oneFact = false, fact = null, oneOffer = false, trialUrl = null, bookingUrl = null } = {}) {
+export function emailOneNote({ oneFact = false, fact = null, oneOffer = false, trialUrl = null } = {}) {
   const lines = [];
   if (oneFact && fact) lines.push(fact);
   const sale = saleLine();
   if (oneOffer && trialUrl) {
     lines.push(`P.S. You can try CareMetric Intel free for ${products.intel.trialDays} days on one county.${sale ? ' '+sale : ''}\n${trialUrl}`);
   }
-  if (isBookingUrl(bookingUrl)) lines.push(`If a short walkthrough would help, you can book one here:\n${bookingUrl.trim()}`);
   return lines.join('\n\n');
 }
 

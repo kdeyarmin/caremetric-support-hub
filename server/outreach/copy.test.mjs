@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { campaignName, launchSequences, segments, utmCampaigns } from './copy.mjs';
+import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
 
 const fixture = async name => JSON.parse(await readFile(new URL(`./fixtures/pa-${name}.json`, import.meta.url), 'utf8'));
 const all = sequences => JSON.stringify(sequences);
 
 describe('the owner\'s cold email copy', () => {
+  // The chain and regional campaigns lost their multi-building discount sentences on 2026-12-05 (no such discount exists); the
+  // Instantly campaigns were changed to match.
   it('is, for Pennsylvania, word for word the campaigns built by hand on 2026-11-28', async () => {
     const pa = launchSequences('PA');
     expect(pa.agency).toEqual(await fixture('hh'));
@@ -40,6 +42,34 @@ describe('the owner\'s cold email copy', () => {
     expect(all(oh.local)).not.toContain('Dr. Kevin');
     expect(all(oh.local)).toContain('We may already know each other.');
     for (const segment of ['agency', 'snf', 'chain', 'regional']) expect(all(oh[segment]), segment).toContain('Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG');
+  });
+
+  it('promises only offers Intel\'s catalog publishes', () => {
+    for (const segment of segments) {
+      const text = all(launchSequences('PA')[segment]);
+      expect(unpublishedOffers(text), segment).toEqual([]);
+      expect(text, segment).not.toMatch(/buildings? get discounts|discounts for (?:multiple|more than one) building/i);
+    }
+    expect(unpublishedOffers('Companies with multiple buildings get discounts.')).toEqual(['get discounts']);
+    expect(unpublishedOffers('New accounts also get Founders discounts.')).toEqual([]);
+    expect(unpublishedOffers('New accounts also get Founders discounts.', { founders: false })).toEqual(['Founders discounts']);
+    expect(unpublishedOffers('Save 20% this month.')).toEqual(['a number']);
+  });
+
+  it('leaves every Founders sentence out while the catalog does not publish the introductory rate, and changes nothing else', () => {
+    const offered = launchSequences('PA'); const not = launchSequences('PA', { founders: false });
+    for (const segment of segments) {
+      const text = all(not[segment]);
+      expect(text, segment).not.toContain('Founders');
+      expect(unpublishedOffers(text, { founders: false }), segment).toEqual([]);
+      expect(text, segment).toContain('no credit card required');
+      expect(text, segment).not.toContain('<div><br /></div><div><br /></div>');
+      expect(not[segment][0].steps.map(step => step.delay)).toEqual([0, 3, 5]);
+      const sentences = html => new Set(html.split(/(?<=[.?!])\s+|<[^>]+>/).map(part => part.trim()).filter(Boolean));
+      const lost = [...sentences(all(offered[segment]))].filter(part => !sentences(text).has(part));
+      expect(lost.every(part => /Founders/.test(part)), `${segment}: ${lost.join(' | ')}`).toBe(true);
+    }
+    expect(all(not.chain)).toContain("If it earns its keep there, we'll set up the rest of your buildings.");
   });
 
   it('names each campaign as Pennsylvania\'s', () => {
