@@ -6,8 +6,8 @@ const fixture = async name => JSON.parse(await readFile(new URL(`./fixtures/pa-$
 const all = sequences => JSON.stringify(sequences);
 
 describe('the owner\'s cold email copy', () => {
-  // The chain and regional campaigns lost their multi-building discount sentences on 2026-12-05 (no such discount exists); the
-  // Instantly campaigns were changed to match.
+  // The chain and regional campaigns lost their multi-building discount sentences on 2026-12-05 (no such discount exists), and the
+  // five sequences were rewritten for quality the same day at the owner's request; the Instantly campaigns were changed to match.
   it('is, for Pennsylvania, word for word the campaigns built by hand on 2026-11-28', async () => {
     const pa = launchSequences('PA');
     expect(pa.agency).toEqual(await fixture('hh'));
@@ -42,6 +42,21 @@ describe('the owner\'s cold email copy', () => {
     expect(all(oh.local)).not.toContain('Dr. Kevin');
     expect(all(oh.local)).toContain('We may already know each other.');
     for (const segment of ['agency', 'snf', 'chain', 'regional']) expect(all(oh[segment]), segment).toContain('Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG');
+  });
+
+  it('says only what Intel does, and keeps the first email short', () => {
+    const sequences = launchSequences('OH');
+    const words = html => html.replace(/<[^>]+>/g, ' ').split(/Dr\. Kevin|Kevin Deyarmin, ND/)[0].trim().split(/\s+/).length;
+    for (const segment of segments) {
+      const text = all(sequences[segment]);
+      // The free county report lists the largest providers of each kind, never every one; the competitor watch alerts on a star rating,
+      // an owner or a service area changing and a new provider opening, never on a share changing.
+      expect(text, segment).not.toMatch(/every (?:nursing home|home health agency), [^.]*there/);
+      expect(text, segment).not.toMatch(/share changes/);
+      expect(text, segment).not.toContain('millions of records');
+      expect(text, segment).toContain('Just reply \\"yes\\"');
+      expect(words(sequences[segment][0].steps[0].variants[0].body), segment).toBeLessThanOrEqual(segment === 'local' ? 220 : 185);
+    }
   });
 
   it('promises only offers Intel\'s catalog publishes', () => {

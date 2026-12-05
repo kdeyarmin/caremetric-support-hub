@@ -1,11 +1,16 @@
 /**
  * The owner's cold email copy for a state launch (docs/STATE_LAUNCHES.md): the five sequences written with the owner for Pennsylvania on
- * 2026-11-28, word for word, as Instantly `sequences` arrays. Only each link's utm_campaign names the state ("oh-snf"); for Pennsylvania the
+ * 2026-11-28 in his voice, as Instantly `sequences` arrays. Only each link's utm_campaign names the state ("oh-snf"); for Pennsylvania the
  * copy equals the campaigns built by hand (copy.test.mjs pins it).
  *
  * The owner's rules for this copy: his own voice and story; his signature, with "Dr." for everyone but his local nursing homes, who know
  * him; never a telephone number (his cell phone is never used on anything); the trial is 30 days free with no credit card; discounts are
  * never given as a number ("Founders discounts"). Instantly fills {{firstName}}, {{county}} and {{companyName}} from each lead.
+ *
+ * Rewritten for quality on 2026-12-05 at the owner's request ("high quality, professional, how the software helps their organization"):
+ * the first email is about half as long, each email names concrete results (the physicians who certify the most home health, the hospitals
+ * residents use, the outcomes packet for case managers, the competitor watch), and every claim is one Intel's feature facts state; the
+ * report is described as Intel draws it (the largest providers of each kind, never "every"), and the competitor watch as it alerts.
  *
  * Only offers Intel's catalog publishes (owner, 2026-12-05): the multi-building discount the chain and regional emails named was taken out,
  * because no such discount exists and billing could not honor it. "Founders discounts" names the introductory rate Intel's catalog
@@ -44,6 +49,18 @@ const LAST = 'Last note from me.';
 const QUESTION = "Or reply here with any question and I'll answer it.";
 const PRIVATE_SNF = 'Your data stays private. No other facility or agency, mine included, can see it.';
 const PRIVATE_CORP = 'Your data stays private. No other company, mine included, can see it.';
+// What the free county report holds, as Intel's report draws it (2026-12-05): the hospitals residents use most, how the county's Medicare
+// patients use each kind of care beside the state, and the largest providers of each kind (ten of each, never "every").
+const REPORT_SNF = 'It shows the hospitals residents use most, the county\'s Medicare use compared with the state, and its largest nursing homes, home health agencies and hospices.';
+const REPORT_AGENCY = 'It shows the hospitals residents use most, the county\'s use of home health and hospice compared with the state, and its largest agencies, hospices and nursing homes.';
+const OFFER = 'Just reply "yes" and I\'ll send it.';
+// Field work without reports: the spoken debrief proposes the visit note, and calls, referrals and expenses land in one place.
+const NO_REPORTS = (who) => `Your ${who} log a visit by simply saying what happened, and you see every call, referral and expense without asking anyone for a report.`;
+// The outcomes packet: a one-page PDF for a hospital or facility (Intel's Referral scorecard).
+const PACKET = 'And when a hospital asks why it should send you patients, Intel builds a one-page outcomes packet to leave with its case managers: the referrals it sent, how many you admitted, how fast you answered, and your star ratings.';
+const SLIPPING = who => `Intel flags the referral sources that are slipping, so your ${who}s know who to see next, and a new ${who} starts on day one with a ranked list of the referral sources in their territory instead of guessing.`;
+// Intel's competitor watch: a competitor's star rating, owner or service area changing, or a new provider opening nearby.
+const WATCH = 'tells you when a competitor\'s star rating or owner changes or a new provider opens nearby';
 
 /** The utm_campaign of each segment's links in `state` ("pa-starter", "oh-snf", ...). */
 export function utmCampaigns(state) {
@@ -54,17 +71,17 @@ export function utmCampaigns(state) {
 
 // Home health and hospice owners.
 const agency = utm => seq(
-  [0, "the tool I wished I'd had", body([
-    "I've worked in post-acute care for almost 20 years. I started as marketing director and then administrator of a skilled nursing facility, moved to hospice as an account manager and worked up to Executive Director, and today I'm COO of a home health and hospice agency.",
-    "In every one of those jobs I had the same problem. I couldn't see what my marketers were doing without making them fill out reports that took time away from marketing. And I had no good way to point a new marketer in the right direction.",
-    "So I built the tool I wished I'd had, and I'm opening it up to other agencies. CareMetric Intel maps every potential referral source in your territory, shows how your competitors compare, and puts your own quality data in your marketers' hands. You see their sales calls, referrals and expenses without the paperwork. It runs on millions of records that update regularly.",
+  [0, 'referral sources in {{county}} County', body([
+    "I'm COO of a home health and hospice agency, and I've spent almost 20 years in post-acute care, from nursing home administrator to hospice Executive Director.",
+    'In every one of those jobs I had the same problem: I couldn\'t see what my marketers were doing without making them fill out reports, or point a new marketer in the right direction.',
+    "So I built CareMetric Intel, and I'm opening it up to other agencies. It shows which physicians in your counties certify the most home health patients, which hospitals your residents use, and where you rank among every agency serving your counties. "
+      + NO_REPORTS('marketers'),
     'Your data stays private. No other agency, mine included, can see it.',
-    'Want a free {{county}} County report? It shows which hospitals residents use, the county\'s Medicare population, and every home health agency, hospice and nursing home there. Just reply "yes" and I\'ll send it.',
+    `Want a free {{county}} County report? ${REPORT_AGENCY} ${OFFER}`,
   ], { ps: PS_SINGLE })],
   [3, '', body([
     'One more thing I learned running marketing teams: the referral source that quietly stops sending patients is usually the one nobody notices until the census drops.',
-    "Intel keeps every referral source's visits and referrals in one place and flags the ones that are slipping, so your marketers know who to see next. A new marketer starts on day one with a list of every potential referral source in their territory, instead of guessing.",
-    REPORT_AGAIN, TRIAL_SINGLE])],
+    SLIPPING('marketer'), PACKET, REPORT_AGAIN, TRIAL_SINGLE])],
   [5, '', body([LAST,
     "When I was an Executive Director, I wanted to know right away when a competitor's star rating dropped, its owner changed, or it started serving my counties. Intel watches for all of that and tells you, and it shows each agency's share of every county, so your marketers know where to push.",
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
@@ -74,21 +91,21 @@ const agency = utm => seq(
 // Skilled nursing administrators, and the owner's local ones (an opener, and his signature without "Dr.").
 const nursingHome = (utm, { opener = null, sig = SIG } = {}) => {
   const first = [
-    "I started my career in a nursing home, first as sales and marketing director and then as administrator. From there I moved to hospice as an account manager and worked up to Executive Director, and today I'm COO of a home health and hospice agency.",
-    "The problem I had in that first job followed me everywhere. I couldn't see what my liaisons were doing at the hospitals without making them fill out reports that took time away from marketing. And I had no good way to point a new liaison in the right direction.",
-    "So I built the tool I wished I'd had, and I'm opening it up to other facilities. CareMetric Intel maps every potential referral source in your territory, shows how every nursing home around you compares on star ratings, staffing and inspections, and puts your own quality data in your team's hands. You see their sales calls, referrals and expenses without the paperwork. It runs on millions of records that update regularly.",
+    "I started my career in a nursing home, first in sales and marketing and then as administrator. Today I'm COO of a home health and hospice agency.",
+    "The problem I had in that first job followed me everywhere: I couldn't see what my liaisons were doing at the hospitals without making them fill out reports, or point a new liaison in the right direction.",
+    "So I built CareMetric Intel, and I'm opening it up to other facilities. It shows which hospitals your county's residents use most and ranks every nursing home around you on star ratings, staffing, inspections and Medicare share. "
+      + NO_REPORTS('liaisons'),
     PRIVATE_SNF,
-    'Want a free {{county}} County report? It shows which hospitals residents use, the county\'s Medicare population, and every nursing home, home health agency and hospice there. Just reply "yes" and I\'ll send it.',
+    `Want a free {{county}} County report? ${REPORT_SNF} ${OFFER}`,
   ];
   if (opener) first.unshift(opener);
   return seq(
     [0, 'one nursing home administrator to another', body(first, { ps: PS_SINGLE, sig })],
     [3, '', body([
       'One more thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until the census drops.',
-      "Intel keeps every referral source's visits and referrals in one place and flags the ones that are slipping, so your liaisons know who to see next. A new liaison starts on day one with a list of every potential referral source in their territory, instead of guessing.",
-      REPORT_AGAIN, TRIAL_SINGLE], { sig })],
+      SLIPPING('liaison'), PACKET, REPORT_AGAIN, TRIAL_SINGLE], { sig })],
     [5, '', body([LAST,
-      "When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home on star ratings, staffing, inspections and Medicare share, and alerts you when a competitor's share changes, so your team knows where to push.",
+      `When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home on star ratings, staffing, inspections and Medicare share, and ${WATCH}, so your team knows where to push.`,
       `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
       'New accounts also get Founders discounts.', QUESTION], { sig })],
   );
@@ -98,15 +115,15 @@ const LOCAL_OPENER = "We may already know each other. I've worked alongside the 
 // Corporate: large chains (many buildings, usually in several states).
 const chain = utm => seq(
   [0, 'one view of every liaison', body([
-    "I've spent almost 20 years in post-acute care. I started as a nursing home sales and marketing director and then administrator, moved to hospice as an account manager and worked up to Executive Director, and today I'm COO of a home health and hospice agency.",
-    "In every one of those roles I had the same problem. I couldn't see what my liaisons were doing without making them fill out reports that took time away from marketing, and I had no good way to point a new liaison in the right direction. Across a company with buildings in many markets, that problem multiplies.",
-    "So I built CareMetric Intel. For each building, it maps every potential referral source in the territory and shows how that building compares with the nursing homes it competes against on star ratings, staffing, inspections and Medicare share. Leadership gets one view of every liaison's sales calls, referrals and expenses, without the paperwork. It runs on millions of records that update regularly.",
+    "I've spent almost 20 years in post-acute care, from nursing home administrator to hospice Executive Director, and today I'm COO of a home health and hospice agency.",
+    "In every one of those roles I couldn't see what my liaisons were doing without making them fill out reports, or point a new liaison in the right direction. Across many markets, that problem multiplies.",
+    "So I built CareMetric Intel. For each building, it shows which hospitals the county's residents use most and how the building compares with the nursing homes it competes against on star ratings, staffing, inspections and Medicare share. Leadership gets one view of every liaison's calls, referrals and expenses, without asking anyone for a report.",
     PRIVATE_CORP,
-    'Want a free {{county}} County report, where {{companyName}} has a building? It shows which hospitals residents use, the county\'s Medicare population, and every nursing home, home health agency and hospice there. Just reply "yes" and I\'ll send it.',
+    `Want a free {{county}} County report, where {{companyName}} has a building? ${REPORT_SNF} ${OFFER}`,
   ], { ps: 'P.S. Intel is free for 30 days, no credit card required. New accounts also get Founders discounts.' })],
   [3, '', body([
     'One thing I learned managing marketing teams: the referral source that quietly stops sending patients is usually the one nobody notices until the census drops. Across a portfolio, those slips are easy to miss.',
-    'Intel flags the referral sources that are slipping at each building, so every liaison knows who to see next, and a new liaison starts on day one with a list of every potential referral source in their territory. You see every building\'s referrals in one place.',
+    "Intel flags the referral sources that are slipping at each building, so every liaison knows who to see next, and you see every building's referrals in one place. Each building can also hand its hospitals a one-page outcomes packet: the referrals they sent, how many were admitted, how fast they were answered, and the building's star ratings.",
     REPORT_AGAIN,
     TRIAL_SINGLE])],
   [5, '', body([LAST,
@@ -117,20 +134,22 @@ const chain = utm => seq(
 
 // Corporate: regional groups (2 to 19 buildings, nonprofits included).
 const regional = utm => seq(
-  [0, "the tool I wished I'd had", body([
-    "I started my career in a nursing home, first as sales and marketing director and then as administrator. From there I moved to hospice as an account manager and worked up to Executive Director, and today I'm COO of a home health and hospice agency.",
-    "Through all of it I had the same problem. I couldn't see what my liaisons were doing without making them fill out reports that took time away from marketing, and I had no good way to point a new liaison in the right direction. With more than one building, you're chasing that at every location.",
-    "So I built the tool I wished I'd had. CareMetric Intel maps every potential referral source around each of your buildings, shows how each one compares with the nursing homes nearby on star ratings, staffing and inspections, and puts your own quality data in your team's hands. You see every liaison's sales calls, referrals and expenses in one place, without the paperwork. It runs on millions of records that update regularly.",
+  [0, 'one view of every building', body([
+    "I started my career in a nursing home, first in sales and marketing and then as administrator. Today I'm COO of a home health and hospice agency.",
+    "Through all of it I couldn't see what my liaisons were doing without making them fill out reports, or point a new liaison in the right direction. With more than one building, you chase that at every location.",
+    "So I built CareMetric Intel. For each of your buildings, it shows which hospitals the county's residents use most and how the building compares with the nursing homes nearby on star ratings, staffing and inspections. "
+      + NO_REPORTS('liaisons'),
     'Your data stays private. No other organization, mine included, can see it.',
-    'Want a free {{county}} County report? It shows which hospitals residents use, the county\'s Medicare population, and every nursing home, home health agency and hospice there. Just reply "yes" and I\'ll send it.',
+    `Want a free {{county}} County report? ${REPORT_SNF} ${OFFER}`,
   ], { ps: 'P.S. Intel is free for 30 days, no credit card required. New accounts also get Founders discounts.' })],
   [3, '', body([
     "One more thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until the census drops. With several buildings, it can happen at one while you're looking at another.",
-    'Intel flags the referral sources that are slipping at each building, so your liaisons know who to see next. A new liaison starts on day one with a list of every potential referral source in their territory, instead of guessing.',
+    'Intel flags the referral sources that are slipping at each building, so your liaisons know who to see next, and a new liaison starts on day one with a ranked list of the referral sources in their territory instead of guessing.',
+    PACKET,
     REPORT_AGAIN,
     TRIAL_SINGLE])],
   [5, '', body([LAST,
-    "When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home around each of your buildings on star ratings, staffing, inspections and Medicare share, and alerts you when a competitor's share changes.",
+    `When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home around each of your buildings on star ratings, staffing, inspections and Medicare share, and ${WATCH}.`,
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
     'New accounts also get Founders discounts.',
     "Or reply with the best person to talk to about liaison and referral tracking, and I'll reach out to them."])],

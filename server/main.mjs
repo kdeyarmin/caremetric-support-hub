@@ -39,6 +39,7 @@ import { stateLaunchStore } from './outreach/store.mjs';
 import { hunterSearch, npiOfficials } from './outreach/people.mjs';
 import { instantlyClient } from './outreach/instantly.mjs';
 import { instantlyOptOuts, optOutEveryMs, optOutStore } from './outreach/optouts.mjs';
+import { bounceGuardEveryMs, instantlyBounceGuard } from './outreach/guard.mjs';
 import { communicationsWaiting, waitingEveryMs, waitingStore } from './communications-waiting.mjs';
 import { intelRenewalNotices, renewalNoticeEveryMs, renewalNoticeStore } from './intel-renewal-notice.mjs';
 import { intelWatch, intelWatchEveryMs } from './intel-watch.mjs';
@@ -351,6 +352,12 @@ const agentTimer=setInterval(()=>void runAgents(),60*1000);agentTimer.unref();vo
 tellOwner=message=>team.notifier.send({agentKey:'marketing_manager',...message});
 const blockOptOuts=()=>failures.guard('outreach.instantly_optouts','Telling Instantly about opt-outs',async()=>{const result=await optOuts.tick();if(result.blocked||result.failed)console.info(`Opt-outs told to Instantly: ${result.blocked} blocked, ${result.already} already there, ${result.failed} refused.`);});
 const optOutTimer=setInterval(()=>void blockOptOuts(),optOutEveryMs);optOutTimer.unref();void blockOptOuts();
+// Instantly's bounce guard (server/outreach/guard.mjs; owner decision 2026-12-05): every half hour, while Settings → Customer growth →
+// "Pause cold email at this bounce rate" holds a number, a sending campaign whose last seven days bounced past it is paused in Instantly
+// and the owner is told. It runs whether or not the AI team runs, like the opt-outs: protecting the sending domains is not a marketing choice.
+const bounceGuard=instantlyBounceGuard({instantly,percent:setting('growth.bounce_guard_percent'),notify:message=>tellOwner?tellOwner(message):Promise.resolve()});
+const guardBounces=()=>failures.guard('outreach.bounce_guard','Watching Instantly\'s bounces',async()=>{const result=await bounceGuard.tick();if(result.paused?.length||result.failed?.length)console.info(`Instantly bounce guard: ${result.paused.length} paused, ${result.failed.length} could not be paused.`);});
+const bounceGuardTimer=setInterval(()=>void guardBounces(),bounceGuardEveryMs);bounceGuardTimer.unref();void guardBounces();
 // Conversations still waiting for an answer remind the owner every half hour from 7:00 to 21:00 Eastern, once a day and when a newer one
 // joins (Settings → Support → "Remind me about unanswered messages after"; server/communications-waiting.mjs).
 const waiting=communicationsWaiting({store:waitingStore(pool),features,waitHours:()=>settings.get('support.unanswered_hours'),

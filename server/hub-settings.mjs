@@ -33,6 +33,8 @@ const wholeNumber = (min, max) => value => Number.isInteger(value) && value >= m
 const oneLine = max => value => typeof value === 'string' && value.length >= 1 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 const listOf = (test, max = 20) => value => Array.isArray(value) && value.length >= 1 && value.length <= max && value.every(test);
 /** The five markets of the LinkedIn company lists (server/growth/linkedin-cohorts.mjs cohortMarkets), as the audience settings name them. */
+/** The ad platforms Settings → Paid ads → Platforms to advertise on may name (server/agents/ads/index.mjs). */
+export const adPlatformNames = Object.freeze(['google', 'linkedin', 'meta']);
 export const audienceMarketNames = Object.freeze(['home_health', 'hospice', 'skilled_nursing', 'personal_care', 'assisted_living']);
 const audienceMarket = value => audienceMarketNames.includes(value);
 
@@ -164,7 +166,7 @@ export const settingsCatalog = Object.freeze([
     valid: value => ['off', 'check', 'strict'].includes(value),
     label: 'Check an address before the first email', help: 'Before the first cold email to an address, the Marketing Manager asks the business\'s mail server whether the mailbox exists, sending nothing. One that does not is never written to. A silent server is asked up to three times. Strict writes to a shared address (info@) only once its mail server confirmed it, and holds the rest for your review. Needs Railway\'s Pro plan (port 25).' },
   { key: 'growth.bounce_guard_percent', group: 'growth', kind: 'number', input: 'number', default: null, min: 1, max: 50, unit: 'percent', env: null, valid: wholeNumber(1, 50),
-    label: 'Pause cold email at this bounce rate', help: 'When two or more cold emails sent in the last seven days bounced for good and they are more than this percent of those sent (counted as at least 20), or anyone marks one as spam, cold email waits until you resume it on Growth. Replies to people who wrote in and customer emails still go. 5 suits a small volume; empty: off. Saving the number starts the seven days afresh.' },
+    label: 'Pause cold email at this bounce rate', help: 'When two or more cold emails sent in the last seven days bounced for good and they are more than this percent of those sent (at least 20), or anyone marks one as spam, cold email waits until you resume it on Growth; an Instantly campaign over it is paused in Instantly and you are told. 5 suits a small volume; empty: off. Saving the number starts the seven days afresh.' },
   { key: 'growth.enrichment_daily_credits', group: 'growth', kind: 'number', input: 'number', default: 10, min: 0, max: 500, unit: 'checks', env: null, valid: wholeNumber(0, 500),
     label: 'Most address checks a day', help: 'Businesses whose mail server is asked about a person\'s address, per Eastern day (0 to 500). Each check asks about at most six addresses and sends nothing. Addresses a business publishes are not counted. 0 stops checks.' },
   { key: 'growth.deep_research', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
@@ -345,6 +347,9 @@ export const settingsCatalog = Object.freeze([
   // Empty is the default ($8.00); 0 is the owner's explicit "no limit", since an emptied setting reads as its default (review 2026-12-02).
   { key: 'ads.google_max_cpc_cents', group: 'ads', kind: 'number', input: 'cents', default: 800, min: 0, max: 100000, env: null, valid: wholeNumber(0, 100000),
     label: 'Most to pay for one click', help: 'The most a new Google search campaign may pay for one click (Maximize clicks, with this as its limit). Empty: $8.00. 0: no limit, so Google may bid any amount.' },
+  // Owner decision 2026-12-05: Google search only within the monthly budget; LinkedIn waits for its conversion tracking and Meta runs no campaign.
+  { key: 'ads.platforms', group: 'ads', kind: 'list', input: 'lines', default: ['google'], env: null, valid: listOf(value => adPlatformNames.includes(value), 3),
+    label: 'Platforms to advertise on', help: 'One per line: google, linkedin, meta. The month\'s new campaigns are planned only on these, in the order LinkedIn, Meta, Google search. Default: google. Campaigns already running are not changed.' },
   { key: 'ads.google_call_button', group: 'ads', kind: 'flag', input: 'toggle', default: true, env: null,
     label: 'Call button on search ads', help: 'Adds the product\'s published phone number (Intel: (877) 521-2890) as a call button on new Google search campaigns, beside their sitelinks and callouts. Google reviews the number before it shows.' },
   { key: 'social.image_urls', group: 'social', kind: 'list', input: 'lines', default: [], env: 'HUB_SOCIAL_IMAGE_URLS', fromEnv: fromList, valid: listOf(isHttps),

@@ -101,15 +101,19 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     /**
      * Every campaign's figures in the workspace (GET /campaigns/analytics with no id): { [campaignId]: { status, leads, contacted, sent,
      * replies, autoReplies, bounced, unsubscribed, completed } }. Replies count people (Instantly's unique replies), not messages.
+     * `since` and `until` (YYYY-MM-DD) count only the emails of those days (the bounce guard's last seven days, guard.mjs).
      */
-    async analytics({ signal } = {}) {
-      const answer = await call('GET', '/campaigns/analytics', undefined, { signal });
+    async analytics({ signal, since = null, until = null } = {}) {
+      const day = value => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
+      const range = new URLSearchParams(Object.entries({ start_date: day(since), end_date: day(until) }).filter(([, value]) => value)).toString();
+      const answer = await call('GET', `/campaigns/analytics${range ? `?${range}` : ''}`, undefined, { signal });
       const rows = Array.isArray(answer) ? answer : Array.isArray(answer?.result) ? answer.result : Array.isArray(answer?.items) ? answer.items : [];
       const n = value => (Number.isFinite(Number(value)) ? Number(value) : 0);
       return Object.fromEntries(rows.filter(row => /^[0-9a-f-]{36}$/.test(String(row?.campaign_id ?? ''))).map(row => [row.campaign_id, {
         status: Number.isFinite(Number(row.campaign_status)) ? Number(row.campaign_status) : null, leads: n(row.leads_count), contacted: n(row.contacted_count),
         sent: n(row.emails_sent_count), replies: n(row.reply_count_unique ?? row.reply_count), autoReplies: n(row.reply_count_automatic_unique),
-        bounced: n(row.bounced_count), unsubscribed: n(row.unsubscribed_count), completed: n(row.completed_count) }]));
+        bounced: n(row.bounced_count), unsubscribed: n(row.unsubscribed_count), completed: n(row.completed_count),
+        name: typeof row.campaign_name === 'string' ? row.campaign_name.slice(0, 200) : '' }]));
     },
     /**
      * The sending mailboxes' warm-up: [{ email, status, warmupStartedAt, dailyLimit, health }]. `health` is Instantly's warm-up health

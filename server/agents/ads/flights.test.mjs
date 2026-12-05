@@ -89,6 +89,23 @@ describe('the monthly plan with flights on', () => {
     expect(meta.store.proposeAction.mock.calls.map(([item]) => [item.targetId, item.input.dailyBudgetCents, item.input.flightDays])).toEqual([['meta:caremetric-intel:2026-11', 500, 10]]);
   });
 
+  it('plans only on the platforms the owner chose (owner decision 2026-12-05: Google search only)', async () => {
+    expect(adsConfig({}, settingsOf({})).platforms).toEqual(['linkedin', 'meta', 'google']);
+    expect(adsConfig({}, settingsOf({ 'ads.platforms': ['google'] })).platforms).toEqual(['google']);
+    expect(adsConfig({}, settingsOf({ 'ads.platforms': ['meta', 'tiktok'] })).platforms).toEqual(['meta']);
+    // With LinkedIn and Meta connected and $100 a month, the flight went to LinkedIn; with Google alone, neither is planned.
+    const h = setup({ values: { 'ads.monthly_budget_cents': 10000, 'ads.platforms': ['google'] }, googleConfigured: true });
+    const done = await h.handlers['ads.plan'](task(), { now: monday });
+    expect(done.result.skipped).toMatchObject({ linkedin_not_chosen: 1, meta_not_chosen: 1 });
+    const targets = h.store.proposeAction.mock.calls.map(([item]) => item.targetId);
+    expect(targets.every(target => target.startsWith('google:'))).toBe(true);
+    // An empty list plans nothing at all.
+    const none = setup({ values: { 'ads.monthly_budget_cents': 10000, 'ads.platforms': [] }, googleConfigured: true });
+    const nothing = await none.handlers['ads.plan'](task(), { now: monday });
+    expect(none.store.proposeAction).not.toHaveBeenCalled();
+    expect(nothing.result.skipped).toMatchObject({ linkedin_not_chosen: 1, meta_not_chosen: 1, google_not_chosen: 1 });
+  });
+
   it('never a second campaign in a month that already has one, and never a Google flight without the API to end it', async () => {
     const taken = setup({ history: [{ kind: 'social.campaign_create', targetId: 'meta:caremetric-intel:2026-11', status: 'proposed', flight: true }] });
     const done = await taken.handlers['ads.plan'](task(), { now: monday });
