@@ -68,6 +68,15 @@ export function growthStore(pool) {
     linkedinCohortRows:token=>withSession(pool,token,db=>run(db,'hub.growth_linkedin_cohort_rows',[])),
     // The customers' websites and names, so a customer is on no list even when the company found is not linked to it (20261204120000).
     linkedinCustomerMarkers:token=>withSession(pool,token,db=>run(db,'hub.growth_linkedin_customer_markers',[])),
+    // Websites for the LinkedIn company lists alone (20261205150000_growth_audience.sql; audience.mjs reads them with the feature): each
+    // market's directory read and look-ups, today's and this month's use, a page of the directory, the next providers and what one found.
+    // None of them writes an organization, opportunity, contact or message. node-pg sends a JavaScript array as a Postgres array (states).
+    audienceState:()=>server('private.growth_audience_state'),
+    audienceSavePage:(market,rows,sync)=>server('private.growth_audience_save_page',[market,JSON.stringify(rows),sync]),
+    audienceNext:(market,states,limit,daily,monthly)=>server('private.growth_audience_next',[market,states,limit,daily,monthly]),
+    audienceResolved:(key,data)=>server('private.growth_audience_resolved',[key,data]),
+    // The owner's read of the confirmed websites, in the shape the list builder reads a directory record.
+    linkedinAudienceRows:token=>withSession(pool,token,db=>run(db,'hub.growth_linkedin_audience_rows',[])),
     // Decision-makers and imported lists (20261113180000_growth_people.sql).
     peopleCandidates:limit=>server('private.growth_people_candidates',[limit]),
     peopleRecord:(org,people)=>server('private.growth_people_record',[org,JSON.stringify(people)]),
