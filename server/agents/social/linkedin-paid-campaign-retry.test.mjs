@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { linkedinClient } from './linkedin.mjs';
+import { linkedinCheckDetails, linkedinClient } from './linkedin.mjs';
 import { paidVideoTemplate } from '../ads/paid-video-release.mjs';
 
 // The December 2, 2026 release: LinkedIn accepted draft group 1262996744, then refused the campaign request (HTTP 422).
@@ -67,21 +67,26 @@ describe('retiring the refused request\'s empty draft group', () => {
     expect(h.deletes()).toEqual([]);
   });
   it.each([
-    ['a campaign anywhere on the account', h => h.state.campaigns.push({ id: '702', account, name: 'Any', status: 'DRAFT', test: false, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}` })],
-    ['another group', h => h.state.extraGroups.push({ id: '999', account, name: 'Another object', status: 'DRAFT', test: false })],
-    ['an active group', h => { h.state.refused.status = 'ACTIVE'; }],
-    ['a paused group', h => { h.state.refused.status = 'PAUSED'; }],
-    ['another name', h => { h.state.refused.name = 'CareMetric Intel 2026-12 video (copy)'; }],
-    ['another start', h => { h.state.refused.runSchedule.start += 60_000; }],
-    ['another end', h => { h.state.refused.runSchedule.end += 60_000; }],
-    ['another budget', h => { h.state.refused.totalBudget.amount = '1000.00'; }],
-    ['another currency', h => { h.state.refused.totalBudget.currencyCode = 'EUR'; }],
-    ['budget optimization', h => { h.state.refused.budgetOptimization = { budgetOptimizationStrategy: 'MAXIMUM_DELIVERY' }; }],
-    ['a changed baseline group', h => { h.state.baseline.status = 'PAUSED'; }],
-    ['a test row', h => { h.state.refused.test = true; }],
-  ])('refuses to delete anything when the account shows %s', async (_, change) => {
+    ['a campaign anywhere on the account', h => h.state.campaigns.push({ id: '702', account, name: 'Any', status: 'DRAFT', test: false, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}` }),
+      { check: 'campaigns', facts: { groups: 2, campaigns: 1, baseline: 'ACTIVE', target: 'DRAFT', groupStatuses: [], campaignStatuses: ['DRAFT'] } }],
+    ['another group', h => h.state.extraGroups.push({ id: '999', account, name: 'Another object', status: 'DRAFT', test: false }),
+      { check: 'other_groups', facts: { groups: 3, campaigns: 0, target: 'DRAFT', groupStatuses: ['DRAFT'], campaignStatuses: [] } }],
+    ['an active group', h => { h.state.refused.status = 'ACTIVE'; }, { check: 'group_status', facts: { target: 'ACTIVE' } }],
+    ['a paused group', h => { h.state.refused.status = 'PAUSED'; }, { check: 'group_status', facts: { target: 'PAUSED' } }],
+    ['another name', h => { h.state.refused.name = 'CareMetric Intel 2026-12 video (copy)'; }, { check: 'group_fields', facts: { fields: ['name'] } }],
+    ['another start', h => { h.state.refused.runSchedule.start += 60_000; }, { check: 'group_fields', facts: { fields: ['start'] } }],
+    ['another end', h => { h.state.refused.runSchedule.end += 60_000; }, { check: 'group_fields', facts: { fields: ['end'] } }],
+    ['another budget', h => { h.state.refused.totalBudget.amount = '1000.00'; }, { check: 'group_fields', facts: { fields: ['amount'] } }],
+    ['another currency', h => { h.state.refused.totalBudget.currencyCode = 'EUR'; }, { check: 'group_fields', facts: { fields: ['currency'] } }],
+    ['budget optimization', h => { h.state.refused.budgetOptimization = { budgetOptimizationStrategy: 'MAXIMUM_DELIVERY' }; }, { check: 'group_fields', facts: { fields: ['optimization'] } }],
+    ['a changed baseline group', h => { h.state.baseline.status = 'PAUSED'; }, { check: 'baseline', facts: { baseline: 'PAUSED', baselineRenamed: false } }],
+    ['a test row', h => { h.state.refused.test = true; }, { check: 'row', facts: { resource: 'adCampaignGroups', fields: ['test'] } }],
+    ['a row without its test flag', h => { delete h.state.refused.test; }, { check: 'row', facts: { resource: 'adCampaignGroups', fields: ['test_missing'] } }],
+  ])('refuses to delete anything when the account shows %s, and names the check that stopped it', async (_, change, expected) => {
     const h = harness(); change(h);
-    await expect(h.retire()).rejects.toHaveProperty('code');
+    const error = await h.retire().catch(caught => caught);
+    expect(error.code).toMatch(/^linkedin_/);
+    expect(linkedinCheckDetails(error)).toMatchObject(expected);
     expect(h.deletes()).toEqual([]);
   });
   it('fails closed when the group still serves after the deletion', async () => {
@@ -100,10 +105,23 @@ describe('retiring the refused request\'s empty draft group', () => {
   });
   it('refuses without a write scope or on an account that is not ready', async () => {
     const h = harness(); h.state.scope = 'r_ads,r_ads_reporting';
-    await expect(h.retire()).rejects.toMatchObject({ code: 'linkedin_scopes_unverified' });
-    h.state.scope = 'rw_ads,r_ads_reporting'; h.state.account.servingStatuses = ['BILLING_HOLD'];
-    await expect(h.retire()).rejects.toMatchObject({ code: 'linkedin_account_not_ready' });
+    const scopes = await h.retire().catch(caught => caught);
+    expect(scopes).toMatchObject({ code: 'linkedin_scopes_unverified' });
+    expect(linkedinCheckDetails(scopes)).toEqual({ check: 'scopes', facts: { verified: true, active: true, canWrite: false, canReport: true } });
+    h.state.scope = 'rw_ads,r_ads_reporting'; h.state.account.servingStatuses = ['BILLING_HOLD', 'SOMETHING_NEW'];
+    const account = await h.retire().catch(caught => caught);
+    expect(account).toMatchObject({ code: 'linkedin_account_not_ready' });
+    expect(linkedinCheckDetails(account)).toEqual({ check: 'account_not_ready', facts: { accountStatus: 'ACTIVE', accountType: 'BUSINESS',
+      holds: ['BILLING_HOLD', 'UNKNOWN'], currency: 'USD', test: false, accountMatches: true, organizationMatches: true } });
     expect(h.deletes()).toEqual([]);
+  });
+  it('keeps only fixed check tags, documented enums, counts and booleans at the boundary', () => {
+    const base = Object.assign(new Error('raw provider text TOKEN=not-for-output'), { code: 'linkedin_video_inventory_conflict' });
+    expect(linkedinCheckDetails(base)).toEqual({});
+    expect(linkedinCheckDetails({ ...base, check: 'invented' })).toEqual({});
+    expect(linkedinCheckDetails({ ...base, code: 'other', check: 'baseline' })).toEqual({});
+    expect(linkedinCheckDetails({ ...base, check: 'other_groups', facts: { groups: 3, campaigns: -1, name: 'TOKEN', groupStatuses: ['DRAFT', 'TOKEN'],
+      currency: 'usd', holds: ['RUNNABLE'], target: 'DRAFT', baselineRenamed: 'yes' } })).toEqual({ check: 'other_groups', facts: { groups: 3, holds: ['RUNNABLE'], target: 'DRAFT' } });
   });
   it('is not offered by a client without the dedicated paid identity', async () => {
     const { client } = (() => { const h = harness(); return { client: linkedinClient({ ...h.options, paidIdentity: undefined }) }; })();
@@ -120,7 +138,10 @@ describe('the inventories after the retired group', () => {
   });
   it('still refuse the refused request\'s group while it is a draft that could serve', async () => {
     const h = harness();
-    await expect(h.inspect()).rejects.toMatchObject({ code: 'linkedin_video_inventory_conflict' });
+    const error = await h.inspect().catch(caught => caught);
+    expect(error).toMatchObject({ code: 'linkedin_video_inventory_conflict' });
+    expect(linkedinCheckDetails(error)).toEqual({ check: 'inventory', facts: { groups: 2, campaigns: 0, baseline: 'ACTIVE', baselineRenamed: false,
+      groupStatuses: ['DRAFT'], campaignStatuses: [] } });
     expect(await h.client.decemberFlightInventory()).toMatchObject({ clear: false });
   });
   it('never leave out any other removed group', async () => {

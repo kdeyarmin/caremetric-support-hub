@@ -14,6 +14,7 @@ import { placements as allPlacements, platforms, uploadPlacements, validateAsset
 import { themeSummaries } from './themes.mjs';
 import { validateReplacementImport } from './replacement-import.mjs';
 import { paidVideoBinding, paidVideoTemplate } from '../ads/paid-video-release.mjs';
+import { linkedinCheckDetails, linkedinFailureDetails } from '../social/linkedin.mjs';
 
 export const creativeAdminActions = new Set(['studio', 'brandKit', 'brandFile', 'removeBrandFile', 'brief', 'replacementDrafts', 'paidVideoState', 'paidVideoRequest', 'paidVideoReview', 'paidVideoLaterStartReview', 'paidVideoCampaignRetryReview', 'paidVideoScheduleDecision']);
 /** An uploaded video is stored in the database (private.creative_files), which keeps files of at most 60 MB. */
@@ -25,6 +26,18 @@ const hex = /^#[0-9A-Fa-f]{6}$/;
 const healthWords = /\b(diagnos[ei]s|conditions?|diseases?|medications?|patients?|symptoms?|disabilit(y|ies)|pregnanc(y|ies)|cancers?|diabetes|depression|hiv)\b/i;
 const control = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 const sha256 = /^[0-9a-f]{64}$/;
+/**
+ * Why a LinkedIn step of the reviewed campaign retry stopped, from fixed codes, check tags, enums and counts only (no provider text):
+ * the code and check go on the owner's screen, and everything here goes to the server log (December 5, 2026: the retry was refused
+ * twice with nothing saying which check stopped it).
+ */
+function retryRefusal(step, error) {
+  const code = /^linkedin_[a-z_]{1,40}$/.test(error?.code ?? '') ? error.code : error?.message === 'unverified' ? 'unverified' : 'unexpected';
+  const name = ['TypeError', 'RangeError', 'SyntaxError', 'AbortError'].includes(error?.name) ? { errorName: error.name } : {};
+  return { event: 'hub_paid_campaign_retry_refused', step, code, ...(code === 'unexpected' ? name : {}),
+    ...linkedinCheckDetails(error), ...linkedinFailureDetails(error) };
+}
+const refusalWords = detail => ` Reason: ${detail.code}${detail.check ? `, ${detail.check}` : ''}.`;
 
 function exactly(input, required, optional = []) {
   const keys = Object.keys(input ?? {});
@@ -48,7 +61,7 @@ export function imageKind(bytes) {
 }
 
 export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, paidStartAmendmentEnabled = false, paidCampaignRetryEnabled = false, paidLinkedin = null, paidActions = null,
-  session = (token, work) => withSession(pool, token, work) }) {
+  session = (token, work) => withSession(pool, token, work), log = line => console.log(line) }) {
   const query = (token, operation, args = []) => session(token, async db =>
     (await db.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result).catch(error => { throw reviewed(error); });
   const soon = () => { if (kick) setImmediate(() => { Promise.resolve(kick()).catch(() => {}); }); };
@@ -134,15 +147,19 @@ export function creativeAdmin({ pool, kick = null, paidVideoEnabled = false, pai
       try {
         const retired = await paidLinkedin.retireRefusedPaidGroup({ expectedPaidIdentity: binding.identity, groupId: context.groupId });
         if (retired?.retired !== true || retired.groupId !== context.groupId) throw new Error('unverified');
-      } catch {
-        throw new HttpError(409, 'LinkedIn did not confirm that the refused request’s draft group is still empty and now deleted. No retry was proposed.');
+      } catch (error) {
+        const detail = retryRefusal('retire', error);
+        log(JSON.stringify(detail));
+        throw new HttpError(409, `LinkedIn did not confirm that the refused request’s draft group is still empty and now deleted. No retry was proposed.${refusalWords(detail)}`);
       }
       let proof;
       try {
         proof = await paidLinkedin.inspectPaidStartAmendment({ ...parameters, originalStartAt: binding.startAt, endAt: binding.endAt, videoId: context.videoId });
         if (proof?.verified !== true) throw new Error('unverified');
-      } catch {
-        throw new HttpError(409, 'The draft group was removed, but the current account, finalized video and complete provider inventory could not be verified. No retry was proposed; try again.');
+      } catch (error) {
+        const detail = retryRefusal('inventory', error);
+        log(JSON.stringify(detail));
+        throw new HttpError(409, `The draft group was removed, but the current account, finalized video and complete provider inventory could not be verified. No retry was proposed; try again.${refusalWords(detail)}`);
       }
       return query(token, 'hub.propose_intel_paid_campaign_retry', [input.releaseId, input.actionId, context.sourceSha256, context.reviewerId, JSON.stringify(proof)]);
     },
