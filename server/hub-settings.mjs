@@ -32,6 +32,9 @@ const matches = pattern => value => typeof value === 'string' && pattern.test(va
 const wholeNumber = (min, max) => value => Number.isInteger(value) && value >= min && value <= max;
 const oneLine = max => value => typeof value === 'string' && value.length >= 1 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 const listOf = (test, max = 20) => value => Array.isArray(value) && value.length >= 1 && value.length <= max && value.every(test);
+/** The five markets of the LinkedIn company lists (server/growth/linkedin-cohorts.mjs cohortMarkets), as the audience settings name them. */
+export const audienceMarketNames = Object.freeze(['home_health', 'hospice', 'skilled_nursing', 'personal_care', 'assisted_living']);
+const audienceMarket = value => audienceMarketNames.includes(value);
 
 // How a Railway variable's text became the value the server used. `undefined` means there is nothing to copy.
 const fromFlag = raw => raw === 'true';
@@ -242,6 +245,21 @@ export const settingsCatalog = Object.freeze([
     label: 'Most agencies to search the web for a day', help: 'Per Eastern day (0 to 50), the agencies not found waiting longest first. Each search is held inside "Most to spend on one website search".' },
   { key: 'growth.roster_site_research_cents', group: 'growth', kind: 'number', input: 'cents', default: 10, min: 5, max: 50, env: null, valid: wholeNumber(5, 50),
     label: 'Most to spend on one website search', help: 'A ceiling for one agency\'s web search (5 to 50 cents), from the Marketing Manager\'s daily budget.' },
+  { key: 'growth.audience', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
+    label: 'Confirm websites for the LinkedIn company lists', help: 'The Marketing Manager reads Intel\'s company directory each week and looks up providers\' own websites for the LinkedIn company lists only: nobody it confirms becomes a prospect or gets an email. A look-up is a Brave search and a read of the site, then Hunter within its monthly number. Nothing is uploaded. Needs HUB_INTEL_FEED_SECRET.' },
+  { key: 'growth.audience_markets', group: 'growth', kind: 'list', input: 'lines', default: ['skilled_nursing', 'home_health', 'assisted_living', 'hospice'], env: null,
+    valid: listOf(audienceMarket, 5),
+    label: 'Markets to confirm websites for', help: 'One per line, in order: skilled_nursing, home_health, assisted_living, hospice, personal_care. Each market\'s first 100 look-ups come first, then the markets in this order. Nursing home chains come first within skilled nursing, one look-up a chain.' },
+  { key: 'growth.audience_states', group: 'growth', kind: 'list', input: 'lines', default: [], env: null, valid: listOf(matches(/^[A-Z]{2}$/), 60),
+    label: 'States to confirm websites in', help: 'Two-letter codes, one per line, looked up in this order. Empty: every state, spread evenly. The directory is still read for every state. Agencies the Medicare roster looks up (States to prospect in) are never looked up twice.' },
+  { key: 'growth.audience_daily', group: 'growth', kind: 'number', input: 'number', default: 100, min: 0, max: 400, unit: 'look-ups', env: null, valid: wholeNumber(0, 400),
+    label: 'Most audience look-ups a day', help: 'Per Eastern day (0 to 400). A look-up is one or two Brave searches and a read of the provider\'s own site, about $0.0075 at Brave\'s listed price. 0 stops looking up.' },
+  { key: 'growth.audience_monthly', group: 'growth', kind: 'number', input: 'number', default: 3000, min: 0, max: 20000, unit: 'look-ups', env: null, valid: wholeNumber(0, 20000),
+    label: 'Most audience look-ups a month', help: 'Per calendar month, Eastern (0 to 20,000): the ceiling on what the look-ups spend at Brave. 3,000 is about $23 at Brave\'s listed price.' },
+  { key: 'growth.audience_hunter_monthly', group: 'growth', kind: 'number', input: 'number', default: 0, min: 0, max: 1000, unit: 'searches', env: null, valid: wholeNumber(0, 1000),
+    label: 'Most Hunter searches a month for the lists', help: 'Hunter company searches a month when Brave finds no site that confirms (0 to 1,000). They use the same Hunter credits as your batches\' owner look-ups. 0: Brave only.' },
+  { key: 'growth.audience_keep_low_yield', group: 'growth', kind: 'list', input: 'lines', default: [], env: null, valid: listOf(audienceMarket, 5),
+    label: 'Keep looking up a market with a low yield', help: 'Markets (named as above) to keep looking up after their first 100 look-ups confirmed less than half the expected share: home health 19%, hospice 13%, skilled nursing 30%, assisted living and personal care 20%. Empty: such a market stops.' },
   { key: 'growth.live_evaluation', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
     label: 'Run a live writing evaluation each Monday', help: 'Each Monday 12 made-up Intel agencies are written to on the real writer and scored by the reader. It passes when every draft passes the checks and the average "would reply" is at least 3.5 with none below 2. Never holds up sending; the result is in the Monday scorecard. About $2 to $3 a week.' },
   { key: 'billing.customer_purchasing', group: 'billing', kind: 'flag', input: 'toggle', default: false, env: 'HUB_CUSTOMER_PURCHASING_ENABLED', fromEnv: fromFlag,

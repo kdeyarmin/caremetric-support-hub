@@ -15,9 +15,12 @@ const api = 'https://api.heygen.com';
 const maxBytes = 60 * 1024 * 1024;
 const failure = (code, transient = false) => Object.assign(new Error('HeyGen could not make the video.'), { code, transient });
 
-/** Spoken words for a video: about 2.4 words a second, so a 15-second video is about 36 words. */
+/**
+ * Spoken words for a video: about 2.4 words a second, so a 15-second video is about 36 words. It opens by saying who it is for (the kicker,
+ * "For hospice marketing teams."), as every image and internal video does.
+ */
 export function heygenScript(content, seconds) {
-  const lines = [content.headline, ...(Array.isArray(content.overlay?.beats) ? content.overlay.beats : []), content.cta ? `${content.cta}.` : ''].map(line => String(line ?? '').trim()).filter(Boolean);
+  const lines = [content.overlay?.kicker ? `${String(content.overlay.kicker).trim().replace(/[.!?:;,]+$/, '')}.` : '', content.headline, ...(Array.isArray(content.overlay?.beats) ? content.overlay.beats : []), content.cta ? `${content.cta}.` : ''].map(line => String(line ?? '').trim()).filter(Boolean);
   const budget = Math.max(10, Math.round(seconds * 2.4));
   const words = [];
   for (const line of lines) {

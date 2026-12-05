@@ -24,6 +24,7 @@ export const testPhoneRegistry = Object.freeze({
   'agents-content-integration': { owner: '+12025550605' },
   'agents-external-email-integration': { owner: '+12025550606', secondOwner: '+12025550607', customer: '+12025550608' },
   'agents-growth-address-check-integration': { owner: '+12025550977' },
+  'agents-growth-audience-integration': { owner: '+12025550980' },
   'agents-growth-autonomy-integration': { owner: '+12025550622' },
   'agents-growth-brief-integration': { owner: '+12025550978' },
   'agents-growth-colleagues-integration': { owner: '+12025550976' },

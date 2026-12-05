@@ -88,7 +88,7 @@ sheet's "How to present it"). Copy must catch the eye at once and still be clear
 weak as marketing). The headline is drawn large on the image and opens every video, so it is written to stop the scroll: three to seven
 words, the punch in the first few, using a moment the reader knows, the question they already ask, the frustration said out loud, a sharp
 contrast or a "stop doing this". Neither the headline nor the primary text opens with CareMetric, the product, a feature or a line any
-software ad could use; the kicker can call out who the ad is for by their work, and the primary text's first sentence and a video's first
+software ad could use; the kicker says who the ad is for, and the primary text's first sentence and a video's first
 beat are second hooks. The model writes like a direct-response copywriter: it starts from the reader's week, puts the benefit up front and
 uses the feature as the reason to believe, names real things (the surveyor, the binder, the referral source), and sounds like a confident
 peer, not a brochure. It is shown flat lines beside better ones on the same facts (`craftExamples`; `copy.test.mjs` holds every better
@@ -106,7 +106,19 @@ for healthcare organizations across specialties. Default Intel creative rotation
 and Assisted Living Facilities. The prompts say so, and tell the model to write for the audience the brief names (an "agency" is home
 health or hospice; a hospital, nursing home or personal care home is not) or, for several, for what they share. Briefs from the marketing
 plans aim each Intel brief at one kind of organization, taking turns across all five from week to week; a plan item that already names
-one (a post about hospital liaisons) keeps it. A refresh of a winner, and the owner's own briefs, name their audience.
+one (a post about hospital liaisons) keeps it. A refresh of a winner, and the owner's own briefs, name their audience. A week's Intel
+social posts of one pillar become one brief per kind of organization they name (before December 5, 2026, one brief took every tip post
+and the first kind its text named, usually home health).
+
+**Every Intel ad says who it is for** (`creative-concept.16`, `creative-variants.16`; owner direction 2026-12-05: "It needs to define who
+you are talking to"). The kicker, the small line above the headline, is required and names the brief's kind of organization in plain
+words ("For hospice marketing teams"; "For healthcare marketing teams" for a brief to several kinds). Every layout draws it (before, only
+the headline and split layouts did), the internal video's opening scene shows it and a HeyGen script opens by saying it. When the model's
+kicker doesn't name the brief's audience, code puts in the plain line for it (`normalizeVariant`, `audienceKicker` in
+`server/agents/content/audience.mjs`). The primary text must name the audience too, in its first or second sentence, because the feed shows
+it beside the image; for a brief to several kinds, healthcare or senior care as a whole, or at least two of the kinds. A draft whose kicker
+or primary text doesn't is blocked (`audience` rule, `checkAudience` in `compliance.mjs`) and never used. A brief whose audience names no
+kind of organization is not checked. CareBase is set aside (owner, 2026-12-05: "Only Intel"), so its briefs are checked as before.
 
 Hooks: **problem** (a likely problem of the organization, as a question), **proof** (one concrete capability or fact from the fact sheet;
 never the words "prove", "proof" or "evidence" about CareBase), **offer** (the free trial or the Founders Sale exactly as written),
@@ -206,6 +218,7 @@ be approved automatically (the database refuses one).
 | `banned_phrase`, `required_disclaimer` | The brand kit's lists | block |
 | `plain_language` | Easy to read and makes sense on the first pass (owner direction 2026-11-12): no empty buzzword (unlock, empower, leverage, seamless, solution and the like), no string of one- or two-word fragments ("Territory. Clarity. Growth."), no sentence over 30 words (`unclearCopy` in `server/agents/content/validate.mjs`; `creative-compliance.2`) | block |
 | `public_data` | Copy about CareMetric Intel never calls its data public, publicly available or free ("public Medicare data"); it names the source: "Medicare data", "CMS and Census data", "CMS ratings" (owner direction 2026-11-17; `creative-compliance.4`) | block |
+| `audience` | Intel copy says who it is for: the kicker and the primary text each name the brief's kind of organization (for a brief to several kinds, healthcare or senior care as a whole, or two of them), checked when a brief is drafted (owner direction 2026-12-05; `content/audience.mjs`) | block |
 | `fact_sheet` | Every other fact-sheet rule the Content Marketer and Sales Executive follow: unlisted numbers, competitors, testimonials, voice AI, a call or demo as a step, "prove" about CareBase, the fixed vocabulary, contact details, mentions of AI, and any offer of a call, meeting, demo or time to talk (`offersMeeting`, the check the Social Media Manager runs on every post and ad: CareMetric does no personal demos) | block |
 | `brand_colors` | Every color the asset paints (text, fills, borders, in every video frame) is one of the product's brand colors: its theme's or one the owner set in the brand kit. A render that does not report its colors is blocked | block |
 | `contrast` | WCAG AA for every text run (4.5:1, or 3:1 for large text, judged at the size a feed shows it). The layouts keep a color only where it passes and otherwise use the theme's own darkest or lightest color | block |

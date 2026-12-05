@@ -20,6 +20,7 @@ import { productAmounts } from '../../growth/draft.mjs';
 import { linkablePages, offersMeeting, playbookFor, playbookText } from '../../growth/playbook.mjs';
 import { linkTags, tagLinks, untagLinks } from '../links.mjs';
 import { intelEditorialGuidance } from '../content/intel-editorial.mjs';
+import { namesAudience, postAudiences, postTarget, sharedAudience } from '../content/audience.mjs';
 
 // social-plan.8 and social-reply.5 (team review 2026-11-17, stage 6): CareMetric Intel's call to action is its free market report.
 // social-plan.9, social-ads.6 and social-reply.6 (2026-11-17, later): Intel's data is named by its source, never as public (`public_data`).
@@ -31,7 +32,10 @@ import { intelEditorialGuidance } from '../content/intel-editorial.mjs';
 // the bio", and nothing sets that link: Instagram gives no way to set a profile's link from outside the app.
 // social-plan.15 (owner decision, 2026-12-05: one schedule): "alreadyScheduled" lists posts already set for the week (the December
 // Intel feature videos); the plan writes only what "postsToWrite" asks, on other days, and does not repeat their subjects.
-export const planPromptVersion = 'social-plan.15';
+// social-plan.16 (owner direction, 2026-12-05: "It needs to define who you are talking to"): each Intel post names its audience, the kind
+// of organization it speaks to, in its opening and in its "audience" field; code refuses one that does not, and gives it an image made
+// for the same audience.
+export const planPromptVersion = 'social-plan.16';
 export const adPromptVersion = 'social-ads.9';
 export const replyPromptVersion = 'social-reply.7';
 
@@ -62,11 +66,13 @@ Who reads them:
 
 What makes a post work:
 - The first line is the hook: a specific question, a practical tip, or a plain fact from the fact sheet. People decide in one line whether to read on.
+- Every CareMetric Intel post says who it is talking to, in its first or second sentence, by the reader's kind of organization in plain words: "Hospice marketers, ...", "A tip for nursing home admissions teams:", "Personal care home administrators: ...". "You" and "your team" alone never say who. Set audience to that kind: home health agencies, hospice agencies, nursing homes, personal care homes, assisted living facilities or hospitals. Use "${sharedAudience}" only for a post written to several kinds at once, and then name them in the opening (home health, hospice and senior care teams, or healthcare marketing teams). Code refuses an Intel post whose opening does not name its audience.
+- Spread CareMetric Intel's posts across its five primary markets: give home health, hospice, nursing homes, personal care homes and assisted living each a post before any of them gets a second, and use "${sharedAudience}" for at most one Intel post a week.
 - Easy to read and makes sense on the first pass: plain words, complete sentences, nothing a reader would have to puzzle over (the fact sheet's "How everything must read").
 - One idea per post, short paragraphs, useful before promotional, and one clear call to action at the end: answer in a comment, read the linked page, or take the next step. For CareMetric Intel the next step is its free county report (link id intel-county-report), never the trial first: the reader chooses a state and county and the report is emailed to them, and the trial comes after. For CareBase it is the free trial.
 - Mix the week: about two in five practical tips (from the playbook's likely problems, written as tips or questions, never as claims about readers), one in five product capability (the playbook's "what we may say"), one in five engagement (a question the audience can answer in a comment), one in five at most an offer (for CareMetric Intel the free county report; for CareBase the free trial or the Founders Sale, exactly as written), or a resource (one of the product's own guide pages).
 - Platform style: Facebook is conversational, 40 to 120 words, and may carry one link. Instagram is visual and warm, 50 to 150 words, and ends with three to six hashtags. A link in an Instagram caption cannot be tapped, so it carries none: name where to go in words instead, the product's site or one of its pages written without "https://" or "www." (for CareMetric Intel's free county report, caremetricintel.com/county-report; for CareBase, cmcarebase.com). Never say that a link is in the bio. LinkedIn is professional and practical, 80 to 200 words, may carry one link and two to four hashtags.
-- Founder posts (platform "founder", only when "postsToWrite" asks for them) are for the founder's own LinkedIn profile, written in the first person as CareMetric's founder: an observation about the home health, hospice or senior-care market drawn from the request's "events" or the fact sheet, a lesson from building CareMetric, or a new public data release. 80 to 200 words, professional and plain; useful first, the product mentioned at most once, near the end. Set product to the product it relates to. One link at most, two or three hashtags. Never invite a call, a meeting, a message or a connection.
+- Founder posts (platform "founder", only when "postsToWrite" asks for them) are for the founder's own LinkedIn profile, written in the first person as CareMetric's founder: an observation about the home health, hospice or senior-care market drawn from the request's "events" or the fact sheet, a lesson from building CareMetric, or a new public data release. 80 to 200 words, professional and plain; useful first, the product mentioned at most once, near the end. Set product to the product it relates to. Like every post, it names in its opening the kind of organization it speaks to, and sets audience to it. One link at most, two or three hashtags. Never invite a call, a meeting, a message or a connection.
 - Write only about the products listed in the request's "products"; the others are not marketed yet.
 - Learn from the performance data in the request: write more like the posts that earned engagement and less like those that did not, but never copy a post, and never repeat a recent post's opening. "postsThatBroughtLeads", when present, lists recent posts that brought people to the website to ask for a report or a trial: weigh them above engagement.
 - Links: only by id, from the list in the request for that post's product. The list may include articles the team published recently (ids starting "article-"): link one when a post is about its topic. Hashtags: plain words without the # sign, no spaces.
@@ -80,7 +86,7 @@ ${rules}
 Apply this editorial guidance only to CareMetric Intel, without overriding the rules or changing configured post counts:
 ${intelEditorialGuidance}
 
-Answer with one JSON object and nothing else: posts, each with platform, product, pillar, day (1 is Monday, 7 is Sunday), text (without hashtags), linkId (an id from the list, or an empty string) and hashtags.
+Answer with one JSON object and nothing else: posts, each with platform, product, pillar, audience (the kind of organization the post speaks to, named in its opening), day (1 is Monday, 7 is Sunday), text (without hashtags), linkId (an id from the list, or an empty string) and hashtags.
 
 ${catalogGuidance}
 
@@ -149,8 +155,9 @@ onFactsChange(() => { replySystem = buildReplySystem(); });
 
 export const planSchema = {
   type: 'object', additionalProperties: false, required: ['posts'],
-  properties: { posts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['platform', 'product', 'pillar', 'day', 'text', 'linkId', 'hashtags'], properties: {
-    platform: { type: 'string', enum: [...platforms, 'founder'] }, product: { type: 'string', enum: socialProducts }, pillar: { type: 'string', enum: pillars }, day: { type: 'integer' },
+  properties: { posts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['platform', 'product', 'pillar', 'audience', 'day', 'text', 'linkId', 'hashtags'], properties: {
+    platform: { type: 'string', enum: [...platforms, 'founder'] }, product: { type: 'string', enum: socialProducts }, pillar: { type: 'string', enum: pillars },
+    audience: { type: 'string', enum: [...postAudiences] }, day: { type: 'integer' },
     text: { type: 'string' }, linkId: { type: 'string' }, hashtags: { type: 'array', items: { type: 'string' } } } } } },
 };
 export const adSchema = {
@@ -198,6 +205,20 @@ export function ownArticleUrl(product, url) {
 
 /** The product's own pages a post or reply may link to; with no product, both software products' pages. */
 export const socialLinks = product => (product ? linkablePages(product) : socialProducts.flatMap(key => linkablePages(key))).map(page => ({ id: page.id, label: page.label, url: page.url }));
+
+/** How much of a post counts as its opening, where it must say who it is for: about its first two sentences. */
+export const audienceOpening = 300;
+/**
+ * Whether a planned post says who it is for (content/audience.mjs; owner direction, December 5, 2026: "It needs to define who you are
+ * talking to"). An Intel post is `named` when its "audience" is one of Intel's kinds and its opening names it, with that `target`; one that
+ * is not is not used. Other products are not checked (CareBase is set aside: "Only Intel").
+ * @returns {{ named: boolean, target: { product: string, kinds: string[] } | null }}
+ */
+export function postAudience(draft) {
+  if (draft?.product !== 'caremetric-intel') return { named: true, target: null };
+  const target = postTarget(draft.product, draft.audience);
+  return target && namesAudience(String(draft.text ?? '').slice(0, audienceOpening), target) ? { named: true, target } : { named: false, target: null };
+}
 
 /** Give routine Intel posts a county-report destination before normal link and copy validation. */
 export function organicPostDraft(draft) {

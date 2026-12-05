@@ -16,7 +16,7 @@ const now = () => new Date('2026-11-09T14:30:00Z'); // Monday 09:30 Eastern
 const task = (kind, over = {}) => ({ id: 't1', agentKey: 'creative_director', kind, attempts: 1, sourceKind: 'schedule', requestKey: 'x', agent: { autonomy: 'propose', config: {} }, payload: {}, ...over });
 const brief = { id: briefId, product: 'caremetric-intel', goal: 'Drive trials', audience: 'Marketing leaders at hospitals', offerCode: null, platforms: ['meta'], formats: ['static'], videoLengths: [], angle: '', source: 'owner', status: 'open', revisionNote: '' };
 const fullKit = { product: 'caremetric-intel', ...kit, logoFileId: null, screenshots: [], requiredDisclaimers: [], bannedPhrases: [], captionsDefault: true };
-const copyOf = (hook, layout = 'checklist') => ({ hook, layout, headline: 'Territory plans from Medicare data', primaryText: 'CareMetric Intel brings targeted marketing and territory analysis into one place.',
+const copyOf = (hook, layout = 'checklist') => ({ hook, layout, headline: 'Territory plans from Medicare data', primaryText: 'Hospital marketing teams: CareMetric Intel brings targeted marketing and territory analysis into one place.',
   description: 'Free trial', cta: 'Start free trial', altText: 'A checklist on a light background',
   overlay: { kicker: '', stat: '', statLabel: '', statSource: '', quote: '', quoteSource: '', offerLine: '', checklist: ['Territory analysis', 'A marketing CRM', 'Referrals in one place'], screenshotId: '', beats: [] } });
 
@@ -231,6 +231,23 @@ describe('the work', () => {
     expect(rows[0].landingBase).toBe('https://www.caremetricintel.com/#pricing');
     expect(store.creativeBriefFinish).toHaveBeenLastCalledWith(briefId, 'done', { variants: 4, drafts: 3, blocked: 1 });
     expect(store.proposeAction).not.toHaveBeenCalled();
+  });
+
+  // Owner direction, December 5, 2026: every draft says who it is for, on the image and in the words beside it.
+  it('puts the brief\'s audience on every draft, and blocks one whose words never name it', async () => {
+    const model = { configured: true, run: vi.fn(async (_, request) => request.schema.required.includes('concept')
+      ? { outcome: 'completed', output: { concept: { bigIdea: 'See the territory', angle: 'territory', visualDirection: 'checklist', landingPageId: 'intel-pricing' }, hero: copyOf('proof') } }
+      : { outcome: 'completed', output: { variants: [copyOf('problem', 'headline'), { ...copyOf('curiosity', 'headline'), primaryText: 'CareMetric Intel brings targeted marketing and territory analysis into one place.' }] } }) };
+    const { store, handlers, task: make } = harness({ model });
+    await handlers['creative.request'](make('creative.request', { payload: { briefId } }), { now });
+    expect(JSON.parse(model.run.mock.calls[0][1].user).audienceLine).toBe('For hospital marketing teams');
+    const rows = store.creativeDraftsSave.mock.calls[0][2];
+    // The model left the line above the headline empty; the brief's audience fills it.
+    expect(rows.every(row => row.overlay.kicker === 'For hospital marketing teams')).toBe(true);
+    const unnamed = rows.find(row => row.hookType === 'curiosity');
+    expect(unnamed.compliance.verdict).toBe('block');
+    expect(unnamed.compliance.reasons.map(reason => reason.rule)).toContain('audience');
+    expect(rows.filter(row => row.hookType !== 'curiosity').every(row => row.compliance.reasons.every(reason => reason.rule !== 'audience'))).toBe(true);
   });
 
   it('leaves a brief for a product the owner does not market', async () => {

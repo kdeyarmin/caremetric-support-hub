@@ -144,7 +144,13 @@ const instantly=instantlyClient({apiKey:process.env.INSTANTLY_API_KEY});
 let tellOwner=null;
 const optOuts=instantlyOptOuts({store:optOutStore(pool),instantly,features,enabled:setting('outreach.instantly_optouts'),
   notify:message=>tellOwner?tellOwner(message):Promise.resolve()});
-const growth=growthService({store:growthStore(pool),research:growthResearch({apiKey:process.env.HUB_GROWTH_SEARCH_API_KEY}),sites:hunterCompanyFinder({apiKey:process.env.HUNTER_API_KEY}),contacts:growthContactFinder(),roster,people,
+// Websites for the LinkedIn company lists alone (Settings → Customer growth → Confirm websites for the LinkedIn company lists; growth/audience.mjs):
+// Intel's company directory read with the feed's secret, and the owner's markets, states and daily, monthly and Hunter numbers. Nobody it
+// confirms becomes a prospect.
+const audience={feed:intelFeedReader({features,enabled:setting('growth.audience'),key:intelFeedSecret}),enabled:setting('growth.audience'),
+  markets:setting('growth.audience_markets'),states:setting('growth.audience_states'),daily:setting('growth.audience_daily'),
+  monthly:setting('growth.audience_monthly'),hunterMonthly:setting('growth.audience_hunter_monthly'),keepLowYield:setting('growth.audience_keep_low_yield')};
+const growth=growthService({store:growthStore(pool),research:growthResearch({apiKey:process.env.HUB_GROWTH_SEARCH_API_KEY}),sites:hunterCompanyFinder({apiKey:process.env.HUNTER_API_KEY}),contacts:growthContactFinder(),roster,audience,people,
   // Deeper research with web tools (Settings → Customer growth → Research prospects with web search).
   deepResearch:{enabled:setting('growth.deep_research'),perDay:setting('growth.deep_research_per_day'),cents:setting('growth.deep_research_cents')},
   // The weekly "what is working" memo, used in drafts once the owner approves it (Settings → Customer growth → Write from what is working).

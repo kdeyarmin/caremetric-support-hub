@@ -27,7 +27,12 @@ export const rosterPagesPerRun = 8;
 export const rosterRefreshMs = 7 * 86_400_000;
 
 const settingLabel = { home_health: 'home health agency', hospice: 'hospice' };
-const settingWords = { home_health: ['home health', 'home care', 'homecare'], hospice: ['hospice'] };
+// The words that say a page is about a provider of each kind; the first is added to a search whose name does not say it. The last three
+// are the LinkedIn lists' own markets (server/growth/audience.mjs), whose providers the roster does not prospect.
+const settingWords = { home_health: ['home health', 'home care', 'homecare'], hospice: ['hospice'],
+  skilled_nursing: ['nursing home', 'nursing', 'rehabilitation', 'rehab', 'skilled nursing', 'care center', 'healthcare center', 'health care center', 'senior living'],
+  assisted_living: ['assisted living', 'senior living', 'memory care', 'retirement', 'personal care'],
+  personal_care: ['personal care', 'care home', 'residential care', 'assisted living', 'senior living'] };
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const stateNames = Object.freeze({ AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado',
   CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois',
@@ -49,6 +54,15 @@ const legalWords = new Set(['inc', 'incorporated', 'llc', 'l', 'c', 'lc', 'llp',
 const commonWords = new Set(['home', 'health', 'healthcare', 'care', 'hospice', 'services', 'service', 'agency', 'nursing', 'homecare',
   'visiting', 'nurse', 'nurses', 'association', 'center', 'centers', 'group', 'palliative', 'medical', 'community', 'family', 'senior',
   'of', 'quality', 'professional', 'private', 'duty', 'skilled', 'in', 'hha', 'plus', 'america', 'american']);
+// Words every provider of one of the LinkedIn lists' own markets shares, beside commonWords: they say nothing about which provider a site is.
+const marketCommonWords = Object.freeze({
+  skilled_nursing: new Set(['rehabilitation', 'rehab', 'convalescent', 'living', 'assisted', 'residence', 'residences', 'retirement', 'memory',
+    'facility', 'campus', 'seniors', 'life', 'lifecare', 'post', 'acute', 'transitional', 'extended', 'long', 'term', 'ltc', 'snf', 'homes', 'healthcare']),
+  assisted_living: new Set(['assisted', 'living', 'residence', 'residences', 'retirement', 'memory', 'facility', 'campus', 'seniors', 'life',
+    'personal', 'residential', 'alf', 'homes', 'suites']),
+  personal_care: new Set(['personal', 'residential', 'assisted', 'living', 'residence', 'residences', 'retirement', 'memory', 'facility', 'seniors',
+    'life', 'pch', 'boarding', 'homes']),
+});
 const words = text => String(text ?? '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
 
 /** An uppercase CMS name as people write it ("VALLEY HOSPICE, INC." → "Valley Hospice, Inc."); mixed case is kept. */
@@ -64,10 +78,14 @@ export function searchName(name) {
     .join(' ').replace(/^(the|of|and) /, '').replace(/ (the|of|and)$/, '');
 }
 
-/** The words that tell this agency apart: its name without legal forms and words every agency shares. Falls back to all name words. */
-export function distinctiveWords(name) {
+/**
+ * The words that tell this agency apart: its name without legal forms and words every agency shares (and, for one of the LinkedIn lists'
+ * own markets, words every provider of that market shares). Falls back to all name words.
+ */
+export function distinctiveWords(name, setting = null) {
   const all = words(name).filter(word => !legalWords.has(word));
-  const distinct = all.filter(word => !commonWords.has(word) && word.length >= 3);
+  const extra = marketCommonWords[setting] ?? null;
+  const distinct = all.filter(word => !commonWords.has(word) && !extra?.has(word) && word.length >= 3);
   return distinct.length ? [...new Set(distinct)] : [...new Set(all.filter(word => word.length >= 3))];
 }
 
@@ -254,7 +272,7 @@ const domainLabel = domain => String(domain ?? '').toLowerCase().replace(/^www\.
 
 /** How strongly one search result looks like the agency's own site (0 to 100), and how much of its name the domain carries. */
 export function scoreCandidate(target, row) {
-  const distinct = distinctiveWords(target.name);
+  const distinct = distinctiveWords(target.name, target.setting);
   const label = domainLabel(row.domain);
   const title = ` ${words(row.name).join(' ')} `;
   const snippet = ` ${words(`${row.name} ${row.claim}`).join(' ')} `;
@@ -317,7 +335,7 @@ export function chooseSite(target, rows) {
 export function domainChoice(target, domain) {
   const host = String(domain ?? '').trim().toLowerCase().replace(/^www\./, '');
   if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || !operatorHost(host)) return null;
-  const distinct = distinctiveWords(target?.name);
+  const distinct = distinctiveWords(target?.name, target?.setting);
   const label = domainLabel(host);
   const inDomain = distinct.filter(word => label.includes(word)).length / Math.max(distinct.length, 1);
   return { domain: host, url: `https://${host}/`, inDomain };
@@ -361,7 +379,7 @@ export function confirmsSite(target, found, choice = null) {
   if (found?.phoneSeen === true) return 'phone';
   const page = ` ${words(found?.site?.claim).join(' ')} `;
   if (page.trim() === '') return null;
-  const distinct = distinctiveWords(target.name);
+  const distinct = distinctiveWords(target.name, target.setting);
   const named = distinct.filter(word => page.includes(` ${word} `)).length / Math.max(distinct.length, 1);
   const states = statesNamed(page);
   const own = String(target.state ?? '').toUpperCase();
@@ -394,7 +412,7 @@ export function pageWords(html) {
  * serving three agencies still needs the telephone number (private.growth_roster_resolved).
  */
 export function pageNamesAgency(target, html) {
-  const distinct = distinctiveWords(target?.name);
+  const distinct = distinctiveWords(target?.name, target?.setting);
   const city = words(target?.city).join(' ');
   const own = String(target?.state ?? '').toUpperCase();
   const setting = settingWords[target?.setting];
@@ -402,5 +420,61 @@ export function pageNamesAgency(target, html) {
   const page = pageWords(html);
   if (distinct.filter(word => page.includes(` ${word} `)).length / distinct.length < 0.67) return null;
   if (!page.includes(` ${city} `) || !statesNamed(page).has(own)) return null;
+  return setting.some(word => page.includes(` ${word} `)) ? 'name' : null;
+}
+
+/**
+ * A nursing home chain's own website among search results (server/growth/audience.mjs): the chain is searched by its operator's name, so
+ * the best domain must carry that name (in its domain or page title) and score at least 50, beat a different domain by 10 points, and no
+ * result may place it only in states where the chain has no facility. `chain` is { name (the operator), setting, state, chainStates }.
+ */
+export function chooseChainSite(chain, rows) {
+  const states = new Set(Array.isArray(chain?.chainStates) ? chain.chainStates : []);
+  const best = new Map();
+  for (const row of rows ?? []) {
+    if (!row?.domain || !operatorHost(row.domain) || !/^https:\/\//.test(row.url ?? '')) continue;
+    const named = statesNamed(` ${words(`${row.name ?? ''} ${row.claim ?? ''}`).join(' ')} `);
+    if (named.size > 0 && ![...named].some(code => states.has(code))) continue;
+    const scored = { ...scoreCandidate({ ...chain, city: null }, row), domain: row.domain, url: row.url };
+    if (!best.has(row.domain) || best.get(row.domain).score < scored.score) best.set(row.domain, scored);
+  }
+  const ranked = [...best.values()].sort((a, b) => b.score - a.score || a.domain.localeCompare(b.domain));
+  const [first, second] = ranked;
+  if (!first || first.score < 50 || (first.inDomain === 0 && first.inTitle < 0.5)) return null;
+  if (second && first.score - second.score < 10) return null;
+  return { domain: first.domain, url: first.url, score: first.score, inDomain: first.inDomain };
+}
+
+/**
+ * Whether the site the contact finder read is a nursing home chain's own: 'phone' when the standing facility's CMS telephone number is on
+ * it; 'name' when its home page names most of the operator's distinctive words and a state where the chain has a facility (never only other
+ * states), or when the domain carries the operator's whole distinctive name and the page says it runs nursing or senior care. Null otherwise.
+ */
+export function confirmsChainSite(chain, found, choice = null) {
+  if (found?.phoneSeen === true) return 'phone';
+  const page = ` ${words(found?.site?.claim).join(' ')} `;
+  if (page.trim() === '') return null;
+  const distinct = distinctiveWords(chain?.name, chain?.setting);
+  if (!distinct.length) return null;
+  const named = distinct.filter(word => page.includes(` ${word} `)).length / distinct.length;
+  const states = new Set(Array.isArray(chain?.chainStates) ? chain.chainStates : []);
+  const pageStates = statesNamed(page);
+  const inChainState = [...pageStates].some(code => states.has(code));
+  if (pageStates.size > 0 && !inChainState) return null;
+  const setting = (settingWords[chain?.setting] ?? []).some(word => page.includes(` ${word} `));
+  if (named >= 0.67 && inChainState) return 'name';
+  if ((choice?.inDomain ?? 0) >= 1 && named >= 0.67 && setting) return 'name';
+  return null;
+}
+
+/** Whether one page of a candidate site names the chain (two in three of its distinctive words), a state where it runs a facility, and its kind of care. */
+export function pageNamesChain(chain, html) {
+  const distinct = distinctiveWords(chain?.name, chain?.setting);
+  const states = new Set(Array.isArray(chain?.chainStates) ? chain.chainStates : []);
+  const setting = settingWords[chain?.setting];
+  if (!distinct.length || !states.size || !setting) return null;
+  const page = pageWords(html);
+  if (distinct.filter(word => page.includes(` ${word} `)).length / distinct.length < 0.67) return null;
+  if (![...statesNamed(page)].some(code => states.has(code))) return null;
   return setting.some(word => page.includes(` ${word} `)) ? 'name' : null;
 }
