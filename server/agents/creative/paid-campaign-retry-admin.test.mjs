@@ -125,6 +125,33 @@ describe('owner campaign retry review boundary', () => {
     await expect(h.admin.paidVideoCampaignRetryReview(token, { releaseId, actionId })).rejects.toMatchObject({ status: 409 });
     expect(h.calls.every(call => !call.sql.includes('propose_'))).toBe(true);
   });
+  it('names the LinkedIn check that stopped each step, on screen and in one bounded log line, never provider text', async () => {
+    const lines = [];
+    const h = harness({ adminOptions: { log: line => lines.push(JSON.parse(line)) } });
+    const conflict = Object.assign(new Error('raw provider text TOKEN=not-for-output'), { code: 'linkedin_video_inventory_conflict', check: 'other_groups',
+      facts: { groups: 3, campaigns: 0, baseline: 'ACTIVE', target: 'DRAFT', groupStatuses: ['DRAFT'], campaignStatuses: [], name: 'TOKEN' } });
+    h.paidLinkedin.retireRefusedPaidGroup.mockRejectedValueOnce(conflict);
+    const retire = await h.admin.paidVideoCampaignRetryReview(token, { releaseId, actionId }).catch(caught => caught);
+    expect(retire).toMatchObject({ status: 409 });
+    expect(retire.message).toMatch(/No retry was proposed\. Reason: linkedin_video_inventory_conflict, other_groups\.$/);
+    const http = Object.assign(new Error('LinkedIn refused the request.'), { code: 'linkedin_permission',
+      linkedin: { status: 403, method: 'GET', resource: 'adCampaigns', serviceErrorCode: 100, errorCode: 'ACCESS_DENIED' } });
+    h.paidLinkedin.inspectPaidStartAmendment.mockRejectedValueOnce(http);
+    const inventory = await h.admin.paidVideoCampaignRetryReview(token, { releaseId, actionId }).catch(caught => caught);
+    expect(inventory.message).toMatch(/try again\. Reason: linkedin_permission\.$/);
+    h.paidLinkedin.retireRefusedPaidGroup.mockRejectedValueOnce(new TypeError('Cannot read properties of undefined (reading TOKEN)'));
+    const bug = await h.admin.paidVideoCampaignRetryReview(token, { releaseId, actionId }).catch(caught => caught);
+    expect(bug.message).toMatch(/Reason: unexpected\.$/);
+    expect(lines).toEqual([
+      { event: 'hub_paid_campaign_retry_refused', step: 'retire', code: 'linkedin_video_inventory_conflict', check: 'other_groups',
+        facts: { groups: 3, campaigns: 0, baseline: 'ACTIVE', target: 'DRAFT', groupStatuses: ['DRAFT'], campaignStatuses: [] } },
+      { event: 'hub_paid_campaign_retry_refused', step: 'inventory', code: 'linkedin_permission',
+        linkedin: { status: 403, method: 'GET', resource: 'adCampaigns', serviceErrorCode: 100, errorCode: 'ACCESS_DENIED' } },
+      { event: 'hub_paid_campaign_retry_refused', step: 'retire', code: 'unexpected', errorName: 'TypeError' },
+    ]);
+    expect(JSON.stringify(lines) + retire.message + inventory.message + bug.message).not.toContain('TOKEN');
+    expect(h.calls.every(call => !call.sql.includes('propose_'))).toBe(true);
+  });
   it('retains a concurrent source refusal after the reads instead of retrying or approving', async () => {
     const h = harness({ sourceChanged: true });
     await expect(h.admin.paidVideoCampaignRetryReview(token, { releaseId, actionId })).rejects.toMatchObject({ status: 409 });

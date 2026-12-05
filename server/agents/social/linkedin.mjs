@@ -73,6 +73,12 @@ const commentParts = value => {
 
 const failure = (code, transient = false) => Object.assign(new Error('LinkedIn refused the request.'), { code, transient });
 /**
+ * A refusal of the paid release's own checks, with the check that failed (a fixed tag) and facts already reduced to LinkedIn's documented
+ * enums, counts and booleans, never provider text, names, ids or tokens. Added December 5, 2026: the reviewed campaign retry was refused
+ * twice and the generic 409 could not say whether the account, the token or the inventory had stopped it.
+ */
+const refused = (code, check, facts = {}) => Object.assign(failure(code), { check, facts });
+/**
  * LinkedIn's ad account roles (Ad Account Users API), with the words Campaign Manager uses. Only the last three may create and edit
  * campaigns; a Creative manager makes ads only and a Viewer only reads, whatever permissions the token carries.
  */
@@ -170,6 +176,37 @@ export function linkedinFailureDetails(error) {
     ...((validation && validationCodes.has(detail.errorCode)) || authCodes.has(detail.errorCode) ? { errorCode: detail.errorCode } : {}),
     ...(fieldErrors.length ? { fieldErrors } : {}),
   } };
+}
+
+// The paid release's own check tags and the only facts that may travel with them (see `refused`). Each fact is checked again here, at
+// the boundary, so a fact that is not one of LinkedIn's documented enums, a small count or a boolean never reaches a log or a screen.
+const paidChecks = new Set(['identity', 'input', 'account_not_ready', 'role', 'scopes', 'video', 'inventory', 'baseline', 'campaigns',
+  'other_groups', 'group_status', 'group_fields', 'still_listed', 'baseline_changed', 'slow', 'row', 'shape', 'paging', 'duplicate',
+  'total', 'token', 'pages']);
+const entityStatuses = ['ACTIVE', 'ARCHIVED', 'CANCELED', 'COMPLETED', 'DRAFT', 'PAUSED', 'PENDING_DELETION', 'REMOVED', 'missing'];
+const servingHolds = ['RUNNABLE', 'STOPPED', 'BILLING_HOLD', 'ACCOUNT_TOTAL_BUDGET_HOLD', 'ACCOUNT_END_DATE_HOLD', 'RESTRICTED_HOLD', 'INTERNAL_HOLD', 'UNKNOWN'];
+const oneOf = values => value => values.includes(value);
+const listOf = values => value => Array.isArray(value) && value.length <= 20 && value.every(item => values.includes(item));
+const flag = value => typeof value === 'boolean';
+const count = value => Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
+const paidFactRules = Object.freeze({
+  resource: oneOf(['adCampaignGroups', 'adCampaigns']),
+  fields: listOf(['id', 'account', 'test', 'test_missing', 'status', 'name', 'start', 'end', 'currency', 'amount', 'optimization']),
+  groups: count, campaigns: count, baseline: oneOf(entityStatuses), baselineRenamed: flag, target: oneOf(entityStatuses),
+  groupStatuses: listOf(entityStatuses), campaignStatuses: listOf(entityStatuses),
+  accountStatus: oneOf(['ACTIVE', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED']), accountType: oneOf(['BUSINESS', 'ENTERPRISE']),
+  holds: listOf(servingHolds), currency: value => typeof value === 'string' && /^[A-Z]{3}$/.test(value),
+  test: flag, accountMatches: flag, organizationMatches: flag,
+  verified: flag, active: flag, canWrite: flag, canReport: flag, tokenReason: oneOf(['app_credentials_missing', 'introspection_unavailable']),
+  videoReady: flag, videoFailed: flag,
+});
+/** The failed check of a paid release refusal and its bounded facts, or {} for any other error. */
+export function linkedinCheckDetails(error) {
+  if (!/^linkedin_[a-z_]{1,40}$/.test(error?.code ?? '') || !paidChecks.has(error?.check)) return {};
+  const facts = Object.fromEntries(Object.entries(paidFactRules)
+    .filter(([key, rule]) => Object.hasOwn(error.facts ?? {}, key) && rule(error.facts[key]))
+    .map(([key]) => [key, Array.isArray(error.facts[key]) ? [...error.facts[key]] : error.facts[key]]));
+  return { check: error.check, ...(Object.keys(facts).length ? { facts } : {}) };
 }
 
 /**
@@ -619,9 +656,11 @@ export function linkedinClient({
   const amendmentHash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   function amendmentInventoryRow(item, resource) {
     const id = typeof item?.id === 'string' ? item.id : Number.isSafeInteger(item?.id) ? String(item.id) : null;
-    if (!id || !/^[1-9]\d{0,29}$/.test(id) || item.account !== accountUrn || item.test !== false ||
-      !amendmentStatuses[resource].includes(item.status) || typeof item.name !== 'string' || Buffer.byteLength(item.name) > 200)
-      throw failure('linkedin_inventory_unread');
+    const bad = [!id || !/^[1-9]\d{0,29}$/.test(id) ? 'id' : null, item?.account !== accountUrn ? 'account' : null,
+      item?.test === undefined ? 'test_missing' : item?.test !== false ? 'test' : null,
+      !amendmentStatuses[resource].includes(item?.status) ? 'status' : null,
+      typeof item?.name !== 'string' || Buffer.byteLength(item.name) > 200 ? 'name' : null].filter(Boolean);
+    if (bad.length) throw refused('linkedin_inventory_unread', 'row', { resource, fields: bad });
     return { id, account: item.account, test: false, status: item.status, name: item.name,
       runSchedule: { start: item.runSchedule?.start ?? null, end: item.runSchedule?.end ?? null },
       totalBudget: { amount: item.totalBudget?.amount ?? null, currencyCode: item.totalBudget?.currencyCode ?? null },
@@ -635,27 +674,27 @@ export function linkedinClient({
         const query = `q=search&search=(status:(values:List(${amendmentStatuses[resource].join(',')})))&pageSize=100${token ? `&pageToken=${enc(token)}` : ''}`;
         const data = await get(`adAccounts/${account}/${resource}`, query, { signal, auth: adsAuth });
         if (!Array.isArray(data?.elements) || data.elements.length > 100 ||
-          (data.metadata !== undefined && (data.metadata === null || typeof data.metadata !== 'object' || Array.isArray(data.metadata)))) throw failure('linkedin_inventory_unread');
+          (data.metadata !== undefined && (data.metadata === null || typeof data.metadata !== 'object' || Array.isArray(data.metadata)))) throw refused('linkedin_inventory_unread', 'shape', { resource });
         const paging = data.paging;
         if (paging !== undefined && (!paging || typeof paging !== 'object' || Array.isArray(paging) ||
           (paging.links !== undefined && (!Array.isArray(paging.links) || paging.links.some(link => !link || typeof link.rel !== 'string' || link.rel === 'next'))) ||
           ['start', 'count', 'total'].some(key => paging[key] !== undefined && (!Number.isSafeInteger(paging[key]) || paging[key] < 0))))
-          throw failure('linkedin_inventory_unread');
+          throw refused('linkedin_inventory_unread', 'paging', { resource });
         for (const item of data.elements) {
           const row = amendmentInventoryRow(item, resource);
-          if (seenIds.has(row.id)) throw failure('linkedin_inventory_unread');
+          if (seenIds.has(row.id)) throw refused('linkedin_inventory_unread', 'duplicate', { resource });
           seenIds.add(row.id); rows.push(row);
         }
         const next = data.metadata?.nextPageToken;
         if (next === undefined || next === null) {
-          if (paging?.total !== undefined && paging.total > rows.length) throw failure('linkedin_inventory_unread');
+          if (paging?.total !== undefined && paging.total > rows.length) throw refused('linkedin_inventory_unread', 'total', { resource });
           const kept = keepRetired || resource !== 'adCampaignGroups' ? rows : rows.filter(row => !retiredGroup(row.id, row.status));
           return { rows: kept.sort((a, b) => a.id.localeCompare(b.id)), pages: page };
         }
-        if (typeof next !== 'string' || !next.length || next.length > 4096 || seenTokens.has(next)) throw failure('linkedin_inventory_unread');
+        if (typeof next !== 'string' || !next.length || next.length > 4096 || seenTokens.has(next)) throw refused('linkedin_inventory_unread', 'token', { resource });
         seenTokens.add(next); token = next;
       }
-      throw failure('linkedin_inventory_unread');
+      throw refused('linkedin_inventory_unread', 'pages', { resource });
     };
     const [groups, campaigns] = await Promise.all([inspect('adCampaignGroups'), inspect('adCampaigns')]);
     return { groups, campaigns };
@@ -668,6 +707,18 @@ export function linkedinClient({
       inventory.campaigns.rows.length === (campaignId === null ? 0 : 1) &&
       inventory.campaigns.rows.every(row => row.id === campaignId && row.campaignGroup === `urn:li:sponsoredCampaignGroup:${groupId}` && ['DRAFT', 'ACTIVE'].includes(row.status));
   }
+  const accountFacts = status => ({ accountStatus: status?.status, accountType: status?.type, holds: status?.holds, currency: status?.currency,
+    test: status?.test, accountMatches: status?.accountMatches, organizationMatches: status?.organizationMatches });
+  const tokenFacts = scopes => ({ verified: scopes?.verified, active: scopes?.active, canWrite: scopes?.canWrite, canReport: scopes?.canReport, tokenReason: scopes?.reason });
+  const inventoryFacts = (inventory, groupId = null) => {
+    const baseline = inventory.groups.rows.find(row => row.id === amendmentBaselineGroup);
+    const target = groupId === null ? undefined : inventory.groups.rows.find(row => row.id === String(groupId));
+    return { groups: inventory.groups.rows.length, campaigns: inventory.campaigns.rows.length,
+      baseline: baseline?.status ?? 'missing', baselineRenamed: baseline?.name === 'CareMetric Intel 2026-12 video',
+      ...(groupId === null ? {} : { target: target?.status ?? 'missing' }),
+      groupStatuses: inventory.groups.rows.filter(row => row.id !== amendmentBaselineGroup && row.id !== String(groupId)).map(row => row.status),
+      campaignStatuses: inventory.campaigns.rows.map(row => row.status) };
+  };
   async function inspectPaidStartAmendment({ expectedPaidIdentity, states, originalStartAt, endAt, videoId }, { signal } = {}) {
     needAds();
     paidVideoSchedule({ startAt: originalStartAt, endAt });
@@ -678,14 +729,17 @@ export function linkedinClient({
     const [status, access, scopes, media] = await Promise.all([
       client.adAccountStatus({ signal }), paidVideoAccountAccess({ expectedPaidIdentity, signal }), client.adTokenStatus({ signal }), readPaidVideo(videoId, { expectedPaidIdentity, signal }),
     ]);
-    if (status.ready !== true || status.type !== 'BUSINESS' || status.accountMatches !== true || status.organizationMatches !== true) throw failure('linkedin_account_not_ready');
-    if (access.verified !== true) throw failure('linkedin_account_role');
-    if (scopes.verified !== true || scopes.active !== true || scopes.canWrite !== true || scopes.canReport !== true) throw failure('linkedin_scopes_unverified');
-    if (media.ready !== true || media.failed === true) throw failure('linkedin_invalid_video');
+    if (status.ready !== true || status.type !== 'BUSINESS' || status.accountMatches !== true || status.organizationMatches !== true)
+      throw refused('linkedin_account_not_ready', 'account_not_ready', accountFacts(status));
+    if (access.verified !== true) throw refused('linkedin_account_role', 'role');
+    if (scopes.verified !== true || scopes.active !== true || scopes.canWrite !== true || scopes.canReport !== true)
+      throw refused('linkedin_scopes_unverified', 'scopes', tokenFacts(scopes));
+    if (media.ready !== true || media.failed === true) throw refused('linkedin_invalid_video', 'video', { videoReady: media.ready === true, videoFailed: media.failed === true });
     const inventory = await amendmentInventory(signal);
-    if (!amendmentInventoryClear(inventory)) throw failure('linkedin_video_inventory_conflict');
+    if (!amendmentInventoryClear(inventory)) throw refused('linkedin_video_inventory_conflict', 'inventory', inventoryFacts(inventory));
     const baseline = amendmentInventoryRow(await get(`adAccounts/${account}/adCampaignGroups/${amendmentBaselineGroup}`, '', { signal, auth: adsAuth }), 'adCampaignGroups');
-    if (amendmentHash(baseline) !== amendmentHash(inventory.groups.rows[0]) || Date.now() - startedAt > 30_000) throw failure('linkedin_inventory_unread');
+    if (amendmentHash(baseline) !== amendmentHash(inventory.groups.rows[0])) throw refused('linkedin_inventory_unread', 'baseline_changed');
+    if (Date.now() - startedAt > 30_000) throw refused('linkedin_inventory_unread', 'slow');
     return Object.freeze({ verified: true, identity: expectedPaidIdentity, accountType: 'BUSINESS', videoId, videoAvailable: true,
       baselineGroupId: amendmentBaselineGroup, inventoryScope: 'all-documented-statuses-v1', complete: true,
       groupCount: 1, campaignCount: 0, groupPages: inventory.groups.pages, campaignPages: inventory.campaigns.pages,
@@ -699,30 +753,35 @@ export function linkedinClient({
    */
   async function retireRefusedPaidGroup({ expectedPaidIdentity, groupId }, { signal } = {}) {
     needAds();
-    if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306' || apiVersion !== '202609') throw failure('linkedin_identity_changed');
+    if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306' || apiVersion !== '202609') throw refused('linkedin_identity_changed', 'identity');
     const retired = retiredDraftGroups.get(String(groupId ?? ''));
-    if (!retired) throw failure('linkedin_invalid_request');
+    if (!retired) throw refused('linkedin_invalid_request', 'input');
     const [status, access, scopes] = await Promise.all([
       client.adAccountStatus({ signal }), paidVideoAccountAccess({ expectedPaidIdentity, signal }), client.adTokenStatus({ signal }),
     ]);
-    if (status.ready !== true || status.type !== 'BUSINESS' || status.accountMatches !== true || status.organizationMatches !== true) throw failure('linkedin_account_not_ready');
-    if (access.verified !== true) throw failure('linkedin_account_role');
-    if (scopes.verified !== true || scopes.active !== true || scopes.canWrite !== true) throw failure('linkedin_scopes_unverified');
+    if (status.ready !== true || status.type !== 'BUSINESS' || status.accountMatches !== true || status.organizationMatches !== true)
+      throw refused('linkedin_account_not_ready', 'account_not_ready', accountFacts(status));
+    if (access.verified !== true) throw refused('linkedin_account_role', 'role');
+    if (scopes.verified !== true || scopes.active !== true || scopes.canWrite !== true) throw refused('linkedin_scopes_unverified', 'scopes', tokenFacts(scopes));
     const read = async () => {
       const inventory = await amendmentInventory(signal, { keepRetired: true });
       const baseline = inventory.groups.rows.find(row => row.id === amendmentBaselineGroup);
-      if (baseline?.status !== 'ACTIVE' || baseline.name === 'CareMetric Intel 2026-12 video' || inventory.campaigns.rows.length !== 0 ||
-        inventory.groups.rows.some(row => row.id !== amendmentBaselineGroup && row.id !== String(groupId))) throw failure('linkedin_video_inventory_conflict');
+      const check = baseline?.status !== 'ACTIVE' || baseline.name === 'CareMetric Intel 2026-12 video' ? 'baseline'
+        : inventory.campaigns.rows.length !== 0 ? 'campaigns'
+          : inventory.groups.rows.some(row => row.id !== amendmentBaselineGroup && row.id !== String(groupId)) ? 'other_groups' : null;
+      if (check) throw refused('linkedin_video_inventory_conflict', check, inventoryFacts(inventory, groupId));
       return inventory.groups.rows.find(row => row.id === String(groupId)) ?? null;
     };
     const group = await read();
     if (!group || retiredStatuses.includes(group.status)) return { retired: true, deleted: false, groupId: String(groupId) };
-    if (group.status !== 'DRAFT' || group.name !== 'CareMetric Intel 2026-12 video' || group.runSchedule.start !== retired.start ||
-      group.runSchedule.end !== retired.end || group.totalBudget.currencyCode !== 'USD' || Number(group.totalBudget.amount) !== 100 ||
-      group.budgetOptimization != null) throw failure('linkedin_video_inventory_conflict');
+    if (group.status !== 'DRAFT') throw refused('linkedin_video_inventory_conflict', 'group_status', { target: group.status });
+    const fields = [group.name !== 'CareMetric Intel 2026-12 video' ? 'name' : null, group.runSchedule.start !== retired.start ? 'start' : null,
+      group.runSchedule.end !== retired.end ? 'end' : null, group.totalBudget.currencyCode !== 'USD' ? 'currency' : null,
+      Number(group.totalBudget.amount) !== 100 ? 'amount' : null, group.budgetOptimization != null ? 'optimization' : null].filter(Boolean);
+    if (fields.length) throw refused('linkedin_video_inventory_conflict', 'group_fields', { fields });
     await call('DELETE', `adAccounts/${account}/adCampaignGroups/${String(groupId)}`, { signal, auth: adsAuth, allowAuthRefresh: false });
     const after = await read();
-    if (after && !retiredStatuses.includes(after.status)) throw failure('linkedin_unconfirmed');
+    if (after && !retiredStatuses.includes(after.status)) throw refused('linkedin_unconfirmed', 'still_listed', { target: after.status });
     return { retired: true, deleted: true, groupId: String(groupId) };
   }
   const client = {
