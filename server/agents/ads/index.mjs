@@ -146,6 +146,9 @@ export function failingPlatforms(answer) {
   return failing;
 }
 
+/** The platforms the team can run campaigns on, in the order a month's plan tries them. */
+export const adPlatforms = Object.freeze(['linkedin', 'meta', 'google']);
+
 /** Settings → Paid ads, with the Google Ads secrets from Railway. */
 export function adsConfig(env = {}, setting = null) {
   const value = key => (setting ? setting(key) : undefined);
@@ -155,6 +158,8 @@ export function adsConfig(env = {}, setting = null) {
   const intelIdentity = text('ads.linkedin_intel_identity');
   return {
     monthlyBudgetCents: Number.isInteger(monthly) && monthly > 0 ? monthly : 0,
+    // Settings → Paid ads → "Platforms to advertise on" (owner decision 2026-12-05: Google search only). Unread (no settings), all three.
+    platforms: Array.isArray(value('ads.platforms')) ? adPlatforms.filter(platform => value('ads.platforms').includes(platform)) : [...adPlatforms],
     // Settings → Paid ads → "Run each month's campaign as a short flight": 0 (off) spreads each campaign over the month.
     flightDays: Number.isInteger(flight) && flight >= leastFlightDays && flight <= 30 ? flight : 0,
     serverConversions: value('ads.server_conversions') === true,
@@ -469,6 +474,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           if (!page) { skip('no_landing_page'); continue; }
           for (const platform of (isolated ? ['linkedin'] : ['linkedin', 'meta'])) {
             const client = platform === 'linkedin' ? linkedin : meta;
+            if (!isolated && !config().platforms.includes(platform)) { skip(`${platform}_not_chosen`); continue; }
             if (platform === 'linkedin' && config().linkedinIntelIdentity && (product !== 'caremetric-intel' || !identityVerified(config().linkedinIntelIdentity, linkedinReady))) { skip('linkedin_identity_not_verified'); continue; }
             if (!client?.configured?.ads || typeof client.createCampaign !== 'function') { skip(`${platform}_not_connected`); continue; }
             if (platform === 'linkedin' && linkedinReady && !linkedinReady.ready) { skip('linkedin_readiness_blocked'); continue; }
@@ -480,6 +486,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
               name: `${campaignLabel(product)} ${platform === 'meta' ? 'retargeting' : 'prospecting'} ${month}` });
           }
           if (isolated) continue;
+          if (!config().platforms.includes('google')) { skip('google_not_chosen'); continue; }
           if (!model?.configured) { skip('model_not_configured'); continue; }
           if (failing.has('google')) { skip('google_connection_failing'); continue; }
           const targetId = `google:${product}:${month}`;

@@ -133,8 +133,19 @@ describe('Instantly\'s figures for State launches', () => {
     const fetchImpl = reply([{ campaign_id: '01a22025-ddd5-70e2-97ec-decc9bca9484', campaign_status: 1, leads_count: 272, contacted_count: 40, emails_sent_count: 41,
       reply_count: 5, reply_count_unique: 3, reply_count_automatic_unique: 1, bounced_count: 1, unsubscribed_count: 0, completed_count: 0 }, { campaign_id: 'not-a-campaign' }]);
     expect(await instantlyClient({ apiKey: 'k', fetchImpl }).analytics()).toEqual({ '01a22025-ddd5-70e2-97ec-decc9bca9484':
-      { status: 1, leads: 272, contacted: 40, sent: 41, replies: 3, autoReplies: 1, bounced: 1, unsubscribed: 0, completed: 0 } });
+      { status: 1, leads: 272, contacted: 40, sent: 41, replies: 3, autoReplies: 1, bounced: 1, unsubscribed: 0, completed: 0, name: '' } });
     expect(new URL(fetchImpl.mock.calls[0][0]).pathname).toBe('/api/v2/campaigns/analytics');
+    expect(new URL(fetchImpl.mock.calls[0][0]).search).toBe('');
+  });
+
+  it('counts only the days asked for, and ignores anything that is not a day', async () => {
+    const fetchImpl = reply([{ campaign_id: '01a22025-ddd5-70e2-97ec-decc9bca9484', campaign_name: 'PA chain', campaign_status: 1, emails_sent_count: 30, bounced_count: 2 }]);
+    const client = instantlyClient({ apiKey: 'k', fetchImpl });
+    expect((await client.analytics({ since: '2026-11-29', until: '2026-12-05' }))['01a22025-ddd5-70e2-97ec-decc9bca9484']).toMatchObject({ name: 'PA chain', sent: 30, bounced: 2 });
+    const asked = new URL(fetchImpl.mock.calls[0][0]);
+    expect([asked.searchParams.get('start_date'), asked.searchParams.get('end_date')]).toEqual(['2026-11-29', '2026-12-05']);
+    await client.analytics({ since: '2026-11-29&x=1', until: null });
+    expect(new URL(fetchImpl.mock.calls[1][0]).search).toBe('');
   });
 
   it('reads the sending mailboxes\' warm-up and health, and says which Instantly does not have', async () => {

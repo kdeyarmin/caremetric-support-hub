@@ -196,6 +196,14 @@ Instantly has it; a block is audited (`growth.instantly_blocked`) without the ad
 
 An address that is later taken off a Hub list stays on Instantly's blocklist; remove it there by hand if that is ever wanted.
 
+### Bounces pause an Instantly campaign
+
+Every half hour, while **Settings → Customer growth → Pause cold email at this bounce rate** holds a number (5), the Hub reads the last
+seven days of every sending campaign in the Instantly workspace, the hand-built ones included, and pauses one whose emails bounced past
+it: two or more bounces, at least 20 sent, more than the percent (`server/outreach/guard.mjs`). You get an alert once a day per campaign
+with its figures. Clean its list in Instantly, then resume it on State launches or in Instantly; while its last seven days stay over the
+line it is paused again, unless you raise or clear the setting. It runs whether or not the AI team runs, and never sends anything.
+
 ## The AI team answers the replies
 
 Your decision on November 28, 2026: "I don't want to do that. My ai workforce should handle all of that". While **Settings →
