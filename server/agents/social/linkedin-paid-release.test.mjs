@@ -81,12 +81,16 @@ describe('the separately approved LinkedIn video activation', () => {
     expect(h.state.campaign).toMatchObject({ status: 'ACTIVE', audienceExpansionEnabled: false, offsiteDeliveryEnabled: false, dailyBudget: { amount: '10.00' } });
     expect(h.state.group.totalBudget.amount).toBe('100.00');
   });
-  it.each(['budget', 'dynamic_budget', 'bid_strategy', 'targeting', 'destination', 'copy', 'inventory', 'unrecorded_active'])('refuses a changed %s before spending writes', async what => {
+  it.each(['budget', 'dynamic_budget', 'bid_strategy', 'targeting', 'expansion', 'audience', 'destination', 'copy', 'inventory', 'unrecorded_active'])('refuses a changed %s before spending writes', async what => {
     const h = await harness();
     if (what === 'budget') h.state.group.totalBudget.amount = '101.00';
     if (what === 'dynamic_budget') h.state.group.budgetOptimization = { budgetOptimizationStrategy: 'DYNAMIC' };
     if (what === 'bid_strategy') h.state.campaign.costType = 'CPC';
     if (what === 'targeting') h.state.campaign.offsiteDeliveryEnabled = true;
+    // Issue #368: LinkedIn audience expansion, or an audience changed after approval (another place), stops the flight.
+    if (what === 'expansion') h.state.campaign.audienceExpansionEnabled = true;
+    if (what === 'audience') h.state.campaign.targetingCriteria = JSON.parse(JSON.stringify(h.state.campaign.targetingCriteria).replaceAll('urn:li:geo:101689', 'urn:li:geo:103644278'));
+    if (what === 'audience') expect(JSON.stringify(h.state.campaign.targetingCriteria)).toContain('urn:li:geo:103644278');
     if (what === 'destination') h.post.contentLandingPage = 'https://other.example/';
     if (what === 'copy') h.post.commentary = 'Changed copy';
     if (what === 'inventory') h.state.extra = true;
