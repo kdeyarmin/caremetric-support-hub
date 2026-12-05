@@ -17,7 +17,7 @@ describe('the three first-email settings', () => {
     expect(allowedPositiveFact(positiveAgencyFact({ quality: { care_star_rating: 5 } }))).toBe('Medicare\'s quality of patient care rating for this agency is 5 stars.');
   });
 
-  it('writes the P.S. and the walkthrough only when asked, and only for an https link', () => {
+  it('writes the P.S. only when asked, and never a walkthrough to book', () => {
     const trial = 'https://www.caremetricintel.com/login?signup=true';
     expect(emailOneNote({})).toBe('');
     expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain(trial);
@@ -29,7 +29,8 @@ describe('the three first-email settings', () => {
     expect(emailOneNote({ bookingUrl: 'http://cal.example/kevin' })).toBe('');
     expect(emailOneNote({ bookingUrl: 'https://user:pass@cal.example/kevin' })).toBe('');
     expect(isBookingUrl('https://cal.example/kevin')).toBe(true);
-    expect(emailOneNote({ bookingUrl: 'https://cal.example/kevin' })).toContain('https://cal.example/kevin');
+    // Selling is self-serve: no walkthrough to book, whatever the retired setting holds.
+    expect(emailOneNote({ bookingUrl: 'https://cal.example/kevin' })).toBe('');
     expect(paymentChanged({ hhvbp: { paymentAdjustmentPct: -1.4 } })).toBe(true);
     expect(paymentChanged({ hhvbp: { paymentAdjustmentPct: 0 } })).toBe(false);
     expect(paymentChanged({ hhvbpAdjustmentPct: 2 })).toBe(true);

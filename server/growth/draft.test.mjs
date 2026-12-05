@@ -392,7 +392,7 @@ it('adds the trial, the sale and one allowed fact only when those settings are o
  const loud=await draftMessage({opportunity:intel,work,task:{},report,brief,offers:{oneFact:true,oneOffer:true,bookingUrl:'https://cal.example/kevin'}});
  expect(loud.body).toContain('Medicare\'s quality of patient care rating for this agency is 4.5 stars.');
  expect(loud.body).toContain('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
- expect(loud.body).toContain('https://cal.example/kevin');
+ expect(loud.body).not.toContain('https://cal.example/kevin');
  expect(loud.body.indexOf('4.5 stars')).toBeLessThan(loud.body.indexOf('Research relevant outreach accounts'));
  const read=readCampaign(loud.body,{reports:{accepts:url=>url===report.url}});
  expect(read).toMatchObject({angle:'referral_sources',version:4,touch:1});

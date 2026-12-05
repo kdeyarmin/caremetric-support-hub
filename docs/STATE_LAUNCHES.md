@@ -115,6 +115,11 @@ The copy is `server/outreach/copy.mjs`. It is Pennsylvania's five sequences, and
 state (`oh-snf`, `oh-starter`). A test checks that Pennsylvania's copy equals the campaigns built by hand. It also checks that
 no email has a telephone number or a discount as a number.
 
+The emails promise only what Intel's catalog publishes (December 5, 2026). The chain and regional emails no longer mention a discount
+for more than one building: no such discount exists. "Founders discounts" is the Founders Sale's introductory rate. While Intel's
+catalog does not offer it, a new launch's emails leave that sentence out. A launch whose copy names any other discount is refused
+before anything goes to Instantly. The AI team's answers to replies are held to the same offer.
+
 ## Finding the people
 
 This is `server/outreach/people.mjs`.
@@ -168,7 +173,15 @@ Instantly's blocklist:
 - each address the Hub holds (a state launch's people, growth contacts, your own sequences' people) that is suppressed or on the
   do-not-contact list, or whose facility is on it;
 - each business domain on the do-not-contact list;
-- each address Instantly itself reported as opted out, so a "no thanks" in one campaign stops it in every other campaign too.
+- each address Instantly itself reported as opted out, so a "no thanks" in one campaign stops it in every other campaign too;
+- each customer and trial user: the billing contact of every live subscription, and everyone who started an Intel trial. Their
+  business domain goes on too, unless it is a mail service such as Gmail or an internet provider;
+- the Hub's own organizations and test sign-ups, and their domains.
+
+The same list (`private.outreach_exclusions()`) keeps a customer, a trial user or one of our own organizations out of a new state
+launch and out of the Marketing Manager's cold email. A prospect who starts a trial halfway through a sequence stops getting it
+within five minutes. Our own sending domains are never blocked: blocking them would disturb warmup. An address on one of our
+sending domains, or on the owner's own address, counts as a test, never as demand.
 
 Instantly checks its blocklist across ongoing campaigns, so a blocked address stops getting email even when it is already in a
 sequence ([Instantly's help](https://help.instantly.ai/en/articles/7913412-how-to-stop-sending-to-specific-leads)). That covers

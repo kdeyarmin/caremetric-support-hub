@@ -25,7 +25,8 @@
  */
 import { live } from '../live.mjs';
 import { nursingHomes } from './cms.mjs';
-import { campaignName, launchSequences, segments, utmCampaigns } from './copy.mjs';
+import { intelFoundingOffered } from '../agents/content/facts.mjs';
+import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
@@ -56,7 +57,7 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
   localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
-  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null }) {
+  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -217,8 +218,13 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       bySegment.get(person.segment).push(person);
     }
     for (const [reason, ids] of skips) for (let at = 0; at < ids.length; at += 1000) await store.mark(ids.slice(at, at + 1000), 'skipped', reason, null);
+    // The emails name the Founders discounts only while Intel's catalog publishes them, and a launch never goes out promising an offer
+    // the catalog does not publish (owner, 2026-12-05).
+    const founders = Boolean(foundersOffered?.());
+    const sequences = launchSequences(state, { founders });
+    const unpublished = [...new Set(segments.flatMap(segment => unpublishedOffers(JSON.stringify(sequences[segment]), { founders })))];
+    if (unpublished.length) throw fail(`The ${stateNames[state]} emails promise an offer Intel does not publish: ${unpublished.join(', ')}.`, 'unpublished_offer');
     const made = { ...launch.campaigns };
-    const sequences = launchSequences(state);
     const limit = number(dailyLimit, defaultDailyLimit, 1, 100);
     let remaining = null; let planFull = false;
     for (const segment of segments) {

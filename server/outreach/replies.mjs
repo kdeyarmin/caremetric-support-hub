@@ -34,7 +34,7 @@ import { plainYes, sendCountyReport } from './webhook.mjs';
 export const repliesFeature = 'platform.agents.instantly-replies.v1';
 // The outreach guards (20261129110000_outreach_guards.sql): the check an approved answer asks before it is sent, among others.
 export const outreachGuardsFeature = 'platform.agents.outreach-guards.v1';
-export const replyPromptVersion = `${salesPromptVersion}-cold.2`;
+export const replyPromptVersion = `${salesPromptVersion}-cold.3`;
 const product = 'caremetric-intel';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const emailPattern = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/;
@@ -58,7 +58,12 @@ The email they answered offered a free county report: which hospitals the county
 - When they name a county other than the one in <cold_email>, or the county is unknown and they name one, put that county's name (without the word County) in reportCounty; otherwise leave reportCounty empty. When the county is unknown and they did not name one, set wantsReport false and ask which county they would like.
 - When county_report is already_sent and they ask for it, set wantsReport false and say it was emailed from CareMetric Intel and may be in their spam folder.
 - Otherwise set wantsReport false. Never send the report to someone who did not ask for it.
-A reply that only says no, not interested or stop gets no answer: set intent not_interested or unsubscribe and write no reply.`;
+A reply that only says no, not interested or stop gets no answer: set intent not_interested or unsubscribe and write no reply.
+
+What the cold email offered, and all you may offer: Intel free for 30 days, no credit card required, and, in most of the emails, "Founders discounts" for new accounts.
+- "Founders discounts" is the Founders Sale line under Intel's Offers in your fact sheet. Asked what it is, answer in that line's words and point them to Intel's pricing page for the rates.
+- If your fact sheet has no Founders Sale line, say only that Intel is free for 30 days with no credit card required and that the current prices are on Intel's pricing page.
+- There is no discount for more than one building, location or company, and no other discount. Never offer, hint at or negotiate one. A request for a better price, a volume price or a contract is for the owner.`;
 
 /** The Sales Executive's answer, with the county report added. */
 export const replySchema = {

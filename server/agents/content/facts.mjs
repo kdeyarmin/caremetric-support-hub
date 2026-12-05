@@ -665,7 +665,7 @@ export function factSheetText() {
       ...product.industryUseCases.map(item => `- ${item.industry}: ${item.priorityFeatures} Main purpose: ${item.purpose}`));
     if (product.present) lines.push(`How to present it: ${product.present}`);
     if (product.leadWith?.length) lines.push('What to lead with, one at a time (rotate them across your work; email and expenses never lead):', ...product.leadWith.map(line => `- ${line}`));
-    if (product.whyNow?.length) lines.push('Why now (market context; check any rule, model or date on cms.gov before you state it):', ...product.whyNow.map(line => `- ${line}`));
+    if (product.whyNow?.length) lines.push('Why now (market context; state a rule, model or date only as written here, never a newer one from memory):', ...product.whyNow.map(line => `- ${line}`));
     if (product.boundaries?.length) lines.push('What it is not, and how to say so:', ...product.boundaries.map(line => `- ${line}`));
     if (product.trialDays) lines.push(`Free trial: ${product.trialDays} days.`);
     lines.push('Pricing:', ...product.pricing.map(line => `- ${line}`), 'Offers:', ...product.offers.map(line => `- ${line}`));
