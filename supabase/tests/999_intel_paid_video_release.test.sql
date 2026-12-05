@@ -33,7 +33,7 @@ create function pg_temp.paid_event(p_stage text,p_binding jsonb) returns jsonb l
 $f$;
 create function pg_temp.paid_contract() returns setof text language plpgsql as $test$
 declare b jsonb; proposed jsonb; aid uuid; rid uuid; activate uuid; asset uuid; request_id uuid:=gen_random_uuid();
-  receipt jsonb; stage text; initial_input jsonb; owner_id uuid:='09990002-0000-4000-8000-000000000001';
+  receipt jsonb; stage text; asset_status text; asset_token text; initial_input jsonb; owner_id uuid:='09990002-0000-4000-8000-000000000001';
 begin
   if now()<'2026-12-01 05:00+00' or now()+interval '10 days 1 hour'>'2027-01-01 05:00+00' then
     return query select * from skip('The real December ten-day release calendar is closed',1); return;
@@ -95,9 +95,21 @@ begin
   update private.agent_actions set input=jsonb_set(input,'{bindingHash}','"changed"') where id=aid;
   return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Mutating the approved action binding is refused');
   update private.agent_actions set input=initial_input where id=aid;
-  update private.creative_assets set intel_video_scope='hospice' where id=asset;
-  return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Changing the video to a sector scope stops broad activation');
+  -- Issue #368: a video made for one market never runs in the broad flight, whichever of the five it is.
+  foreach stage in array array['home_health','hospice','skilled_nursing','personal_care','assisted_living'] loop
+    update private.creative_assets set intel_video_scope=stage where id=asset;
+    return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'A '||stage||' video stops broad activation');
+    return query select is(private.intel_paid_release_asset_ok(b),false,'A '||stage||' video does not qualify for the broad flight');
+  end loop;
   update private.creative_assets set intel_video_scope='all_markets' where id=asset;
+  -- A video whose approval was withdrawn after the owner's decision can no longer advance a provider write.
+  -- The table keeps a public token only while a video is approved or live, so a withdrawn approval drops it.
+  select status,public_token into asset_status,asset_token from private.creative_assets where id=asset;
+  foreach stage in array array['rejected','retired','expired'] loop
+    update private.creative_assets set status=stage,public_token=null where id=asset;
+    return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'A '||stage||' video cannot advance a provider write');
+  end loop;
+  update private.creative_assets set status=asset_status,public_token=asset_token where id=asset;
   update private.hub_settings set value='5000' where key='ads.monthly_budget_cents';
   return query select is(private.intel_paid_release_context(aid,1),null::jsonb,'Changing the budget invalidates the exact release');
   update private.hub_settings set value='10000' where key='ads.monthly_budget_cents';
