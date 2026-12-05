@@ -9,6 +9,17 @@ Issue [#368](https://github.com/kdeyarmin/caremetric-support-hub/issues/368) ass
 3. Review the eight videos, platform-specific copy and Eastern dates. Prepare the posts for the selected destinations. Preparation creates only `proposed` `social.post` actions, with a one-use provider-verification proof tied to the owner session. It sends nothing and changes no autonomy setting.
 4. **Approve and schedule** uses the existing `/api/admin/team/decide` route for each exact action. Territory Research is due immediately; the seven other episodes retain their specified dates. Future actions use the existing `not_before` boundary and expire two days after their scheduled date. There is no global scheduler-window expansion.
 
+**Since December 5, 2026 (owner decision: one schedule)** the release no longer waits for the owner to approve each post. The county
+report revision of December 3 set the eighteen remaining posts back to `proposed`; migration `20261205090000_intel_release_on_its_own`
+approved the waiting ones in software (`auto_approved`, each audited as `social.release.auto_approved`, no owner decision recorded)
+while the Social Media Manager is active, acting and trusted with `social.post`, and the release check now accepts the software's
+approval through `private.agent_action_trusted`, the rule every automatically approved post meets at publish time. Everything else
+the check reads is unchanged: the exact copy (ledger hash), the stored bytes, the Intel destination, the publishing window and the
+agent's state. Pausing the Social Media Manager, setting it to **Propose**, or **Keep approving** social posts on the AI team page holds
+every release post not yet published, and any one can still be rejected. The weekly social plan counts each episode as that week's
+post on its platforms and keeps its own posts off those days ([Social media](SOCIAL_MEDIA.md)). The screen words each post's state:
+waiting for your approval, scheduled to publish on its own, published.
+
 The scheduled feature order is 04 now, 01 December 3, 02 December 7, 07 December 9, 03 December 11, 06 December 15, 05 December 17 and 08 December 21, 2026. The seven scheduled posts are at 10 a.m. America/New_York. No past episode is silently rescheduled into an immediate batch.
 
 ## Identity and duplicate protection

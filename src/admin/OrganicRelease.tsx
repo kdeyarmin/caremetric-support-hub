@@ -5,6 +5,11 @@ import { TeamApiError } from "./teamClient";
 
 const names: Record<ReleasePlatform, string> = { facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn · CareMetric Intel" };
 const time = (value: string | null) => value ? new Date(value).toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }) + " Eastern" : "Now, after approval";
+// What each post's action status means here (agent_actions.status).
+const statusWords: Record<string, string> = {
+  proposed: "Waiting for your approval", approved: "Approved · publishes at its date", auto_approved: "Scheduled · publishes on its own at its date",
+  executing: "Publishing", executed: "Published", failed: "Not published", rejected: "Rejected", expired: "Expired",
+};
 const errorText = (error: unknown) => error instanceof TeamApiError ? error.message : "The result could not be confirmed. Refresh the queue before trying again.";
 
 function ReleaseWorkspace({ client }: { client: OrganicReleaseClient }) {
@@ -68,7 +73,7 @@ function ReleaseWorkspace({ client }: { client: OrganicReleaseClient }) {
   const waiting = data?.actions.filter(action => action.status === "proposed" && selected.includes(action.platform)).length ?? 0;
   return <div className="panel" aria-label="Intel organic release queue">
     <p>Eight finished videos for home health, hospice, skilled nursing, personal care homes, and assisted living. Territory Research opens the series; the remaining features follow on their dates.</p>
-    <p>Review the destination, exact video and post copy here. Approval uses the AI team’s normal publishing flow. Existing automation preferences and paid budgets are unchanged.</p>
+    <p>Review the destination, exact video and post copy here. While the Social Media Manager is trusted with social posts, each scheduled post publishes on its own at its date, after the release’s checks of the exact video, copy and destination; otherwise it waits for your approval. Paid budgets are unchanged.</p>
     {error && <p role="alert" className="form-error">{error}</p>}
     {notice && <p role="status" className="form-success">{notice}</p>}
     <button className="button button-secondary" disabled={busy} onClick={() => void refresh()}>Refresh destinations and queue</button>
@@ -96,7 +101,7 @@ function ReleaseWorkspace({ client }: { client: OrganicReleaseClient }) {
           <select aria-label={`${post.title} ${names[platform]} video`} value={chosen(post.episode, platform)} disabled={busy || data.actions.some(action => action.episode === post.episode && action.platform === platform)} onChange={event => setChoices({ ...choices, [`${post.episode}:${platform}`]: event.target.value })}>
             <option value="">Choose matching uploaded video</option>{assetsFor(post.episode, platform).map(asset => <option key={asset.id} value={asset.id}>{asset.title} · {asset.id.slice(0, 8)}</option>)}
           </select>
-          {data.actions.filter(action => action.episode === post.episode && action.platform === platform).map(action => <p key={action.id}>{action.status}{action.result?.id ? ` · Provider receipt: ${String(action.result.id)}` : ""}</p>)}
+          {data.actions.filter(action => action.episode === post.episode && action.platform === platform).map(action => <p key={action.id}>{statusWords[action.status] ?? action.status}{action.result?.id ? ` · Provider receipt: ${String(action.result.id)}` : ""}</p>)}
         </td>)}</tr>)}
       </tbody></table></div>
       {!eligible && <p>Each selected destination needs a working connection and all eight matching uploaded videos marked for all five markets.</p>}

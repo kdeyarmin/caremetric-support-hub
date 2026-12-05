@@ -38,6 +38,7 @@ import { failingPlatforms } from '../ads/index.mjs';
 import { termsHold } from '../creative/compliance.mjs';
 import { intelArticleDestinations, readyRecentArticles } from './article-ready.mjs';
 import { intelProduct, nativeArticleProof, readIntelInventory, recentIntelInventory } from './intel-inventory.mjs';
+import releaseCatalog from './organic-release-catalog.json' with { type: 'json' };
 
 /**
  * A post's own utm_content (team review 2026-11-17, stage 6), so a lead can be traced to the post that brought it: the approved creative's
@@ -73,12 +74,27 @@ const slots = { facebook: [10, 30], instagram: [12, 15], linkedin: [8, 45], foun
 const modelAttempts = 3;
 const money = cents => `$${(cents / 100).toFixed(2)}`;
 const firstLine = text => String(text ?? '').split('\n')[0].slice(0, 90);
+// "A", "A and B", "A, B and C".
+const listWords = items => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 // Each product's sites, subdomains included (home.cmcarebase.com is CareBase's marketing site, caremetrictrain.com its older domain).
 const productHosts = { carebase: ['cmcarebase.com', 'caremetrictrain.com'], 'caremetric-intel': ['caremetricintel.com'] };
 const hostOf = url => { try { return new URL(url).hostname.toLowerCase(); } catch { return null; } };
 const productOf = url => { const host = hostOf(url); return host === null ? null : Object.keys(productHosts).find(product => productHosts[product].some(site => host === site || host.endsWith(`.${site}`))) ?? null; };
 // An ad whose link is readable and does not lead to a product the team is marketing (another product's site, or a site that is no product's).
 const leadsElsewhere = (url, marketedList) => hostOf(url) !== null && !(productOf(url) && markets(marketedList, productOf(url)));
+// CareMetric's sites that are no product the team posts about: their images belong to that business alone.
+const otherBrandHosts = ['caremetricadvisors.com'];
+const otherBrand = url => { const host = hostOf(url); return host !== null && otherBrandHosts.some(site => host === site || host.endsWith(`.${site}`)); };
+/**
+ * The approved brand images (Settings → Social media) a post or ad about one product may use (owner decision, December 5, 2026: one
+ * library, each picture used only for its own product). An image on that product's own site comes first; one on a neutral host (a CDN,
+ * not any CareMetric site) may serve any product; one on another product's site, or another CareMetric business's (the Advisors social
+ * card), is never used. The order within each group is the owner's.
+ */
+export function brandImagesFor(urls, product) {
+  const list = Array.isArray(urls) ? urls : [];
+  return [...list.filter(url => productOf(url) === product), ...list.filter(url => productOf(url) === null && !otherBrand(url))];
+}
 
 // Story images (the Creative Director's 1080×1920 meta.story placement) proposed a week, at most, across Instagram and Facebook.
 export const storiesPerWeek = 2;
@@ -142,6 +158,7 @@ const noteElsewhere = (counts, url) => {
 export function socialHandlers({ store, notifier, model = null, meta, linkedin = null, settings = {}, imageUrls: imageUrlsOption = [], customerTextToAi = false, publicOrigin = null, marketed = null, log = line => console.warn(line), creative = null, feed = null, fetchImpl = fetch }) {
   // The approved brand images (Settings → Social media) may be a function, read each time they are used.
   const images = () => live(imageUrlsOption) ?? [];
+  const imagesFor = product => brandImagesFor(images(), product);
   // Only the products the team markets (marketing.mjs, read when each task starts) get posts, reply links, new ads and budget increases.
   const offeredNow = async () => { const list = await marketedNow(marketed); return socialProducts.filter(product => markets(list, product)); };
   // LinkedIn is optional: without its token and Page id, LinkedIn posts are emailed to the owner to paste, as before.
@@ -281,10 +298,14 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     const creativeImages = {};
     for (const product of offered) for (const platform of ['meta', 'linkedin']) creativeImages[`${product}:${platform}`] = await approvedImages(product, platform, true);
     const anyMetaCreative = offered.some(product => creativeImages[`${product}:meta`].some(asset => asset.kind === 'static' || videoPlacements.instagram.includes(asset.placement)));
-    const counts = { facebook: meta.configured.pages ? weekly.facebook : 0, instagram: meta.configured.instagram && (images().length || anyMetaCreative) ? weekly.instagram : 0, linkedin: weekly.linkedin,
+    const counts = { facebook: meta.configured.pages ? weekly.facebook : 0, instagram: meta.configured.instagram && (offered.some(product => imagesFor(product).length) || anyMetaCreative) ? weekly.instagram : 0, linkedin: weekly.linkedin,
       // Settings → Social media → Write posts for my LinkedIn profile: the founder's own posts, each approved by the owner until the owner hands
       // founder posts over on the AI team page (then the database approves them on its own and they publish at their slot).
       ...(settings.founderPosts === true && settings.founderPostsPerWeek > 0 ? { founder: Math.min(settings.founderPostsPerWeek, 5) } : {}) };
+    // The week's December Intel feature videos count toward each platform's posts (one schedule, owner decision of December 5, 2026).
+    const release = offered.includes(releaseCatalog.product) ? releaseSlots(week) : [];
+    const releaseDates = platform => release.filter(slot => slot.platform === platform).map(slot => slot.date);
+    for (const platform of Object.keys(weekly)) counts[platform] = Math.max(counts[platform] - releaseDates(platform).length, 0);
     let posts = [];
     let performance = metaPosts() || li.configured.page ? 'read' : 'not_connected';
     for (const [on, client] of [[metaPosts(), meta], [li.configured.page, li]]) {
@@ -320,6 +341,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     const events = await upcomingEvents(signal);
     const user = JSON.stringify({
       weekStarting: week, products: offered, postsToWrite: counts, links, ...(events ? { events } : {}),
+      ...(release.length ? { alreadyScheduled: release.map(slot => ({ platform: slot.platform, product: slot.product, date: slot.date, topic: slot.title })) } : {}),
       bestRecent: ranked.slice(0, 3).map(post => ({ platform: post.platform, engagement: post.engagement, text: post.text.slice(0, 240) })),
       weakestRecent: ranked.length > 3 ? ranked.slice(-2).map(post => ({ platform: post.platform, engagement: post.engagement, text: post.text.slice(0, 160) })) : [],
       recentOpenings: posts.slice(0, 12).map(post => firstLine(post.text)),
@@ -402,10 +424,10 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       used[draft.platform] += 1;
       if (draft.pillar === 'data') dataPosts += 1;
       if (pasted) { linkedin.push({ product: draft.product, pillar: draft.pillar, text: checked.text }); continue; }
-      const scheduledFor = slotFor({ week, day: draft.day, platform: draft.platform, index: used[draft.platform], now: moment });
+      const scheduledFor = slotFor({ week, day: draft.day, platform: draft.platform, index: used[draft.platform], now: moment, taken: releaseDates(draft.platform) });
       const targetId = `${draft.platform}:${week}:${used[draft.platform]}`;
       if (targets.has(`social.post:${targetId}`)) continue;
-      const brandImages = images();
+      const brandImages = imagesFor(draft.product);
       if (draft.platform === 'instagram' && !approvedAsset && !brandImages.length) continue;
       const videoUrl = approvedAsset?.kind === 'video' ? approvedAsset.url : null;
       const imageUrl = videoUrl ? null : approvedAsset?.url ?? (pictured && brandImages.length ? brandImages[(Number(week.replaceAll('-', '')) + used[draft.platform]) % brandImages.length] : null);
@@ -451,6 +473,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     const blocks = [
       { type: 'callout', tone: 'info', title: `Social plan for the week of ${week}.`, text: body },
       { type: 'paragraph', text: proposed ? 'Approve each post in the AI team. An approved post waits for its time slot.' : 'No post is waiting: the accounts are not connected, or no draft passed the checks.' },
+      ...(release.length ? [{ type: 'paragraph', text: `The CareMetric Intel feature videos are part of this week too, each on ${listWords([...new Set(release.map(slot => labels[slot.platform]))])}: ${listWords([...new Map(release.map(slot => [slot.scheduledFor, `${slot.title} (${when(slot.scheduledFor)})`])).values()])}. They publish on their own at those times after the release's own checks, so this plan writes ${plural(release.length, 'post')} fewer.` }] : []),
       ...(performance === 'read' ? [] : [{ type: 'paragraph', text: performance === 'not_connected' ? 'No social account is connected, so this plan could not learn from past posts.' : `Some past posts could not be read (${performance.replaceAll('_', ' ')}).` }]),
       ...(linkedinRefused && linkedin.length ? [{ type: 'paragraph', text: 'LinkedIn is refusing the team\'s connection, so this week\'s LinkedIn posts are here to paste instead of waiting to fail. Reconnect LinkedIn (Settings → Social media) and next week\'s go out on their own again.' }] : []),
       ...linkedin.flatMap((post, index) => [{ type: 'paragraph', text: `LinkedIn post ${index + 1} (${productNames[post.product]}, ${post.pillar})` }, { type: 'message', text: post.text }]),
@@ -467,7 +490,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       try { await creative.planned(week); } catch { log(JSON.stringify({ event: 'hub_social_creative_plan_unqueued', week })); }
     }
     return { status: proposed ? 'awaiting_approval' : 'done', result: { week, proposed, ...(stories ? { stories } : {}), ...(events ? { events: events.releases.length + events.observances.length } : {}),
-      linkedin: linkedin.length, ...(linkedinRefused ? { linkedinRefused: true } : {}), ...(leadsByPost.length ? { postsWithLeads: leadsByPost.length } : {}),
+      linkedin: linkedin.length, ...(release.length ? { release: release.length } : {}), ...(linkedinRefused ? { linkedinRefused: true } : {}), ...(leadsByPost.length ? { postsWithLeads: leadsByPost.length } : {}),
       ...(founderPosts ? { founder: founderPosts } : {}), ...(founderRefusal ? { founderRefusal } : {}), rejected, performance, delivery: results.map(item => `${item.channel}:${item.delivery}`) } };
   }
 
@@ -730,7 +753,8 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       const [message, headline, description] = parts.map(part => part.text);
       const callToAction = variant.callToAction === 'SIGN_UP' ? 'SIGN_UP' : 'LEARN_MORE';
       const name = `${adset?.name ?? 'Ad set'} · ${String(variant.angle ?? 'variant').slice(0, 30)} · ${today}`;
-      const brandImage = linkedinAd && !base.imageHash && images().length ? images()[index % images().length] : null;
+      const brandImages = imagesFor(product);
+      const brandImage = linkedinAd && !base.imageHash && brandImages.length ? brandImages[index % brandImages.length] : null;
       const imageLine = base.imageHash ? `Image: the same as "${base.name}"` : brandImage ? `Image: ${brandImage}` : 'Image: none';
       const proposal = await propose(task, { kind: 'social.ad_create', targetKind: 'social_adset', targetId: `${source.key(rec.adsetId)}:${today}:${index + 1}`,
         preview: `New ${source.name} ad for "${adset?.name ?? rec.adsetId}" (${rec.reason}). It runs inside the ${linkedinAd ? 'campaign' : 'ad set'}'s existing budget.\n\n${linkedinAd ? 'Post text' : 'Primary text'}: ${message}\nHeadline: ${headline}\nDescription: ${description}\n${linkedinAd ? '' : `Button: ${callToAction === 'SIGN_UP' ? 'Sign up' : 'Learn more'}\n`}Link: ${link}\n${imageLine}`,
@@ -834,16 +858,37 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
 }
 
 /**
+ * The December Intel feature release's posts in one plan week (Monday to Sunday, Eastern): one on each of its platforms an episode, on
+ * the episode's date (organic-release-catalog.json). They are part of the week's schedule (owner decision, December 5, 2026: one
+ * schedule): the plan writes that many fewer posts on each platform, keeps its own posts off those days and tells the model what they
+ * cover. An episode with no date or no exact file is not scheduled.
+ */
+export function releaseSlots(week, catalog = releaseCatalog) {
+  const from = easternMidnight(week).getTime();
+  const to = from + 7 * day;
+  const platforms = Object.keys(catalog?.destinations ?? {}).filter(platform => platform in weekly);
+  return (catalog?.posts ?? []).flatMap(post => {
+    const at = Date.parse(post?.scheduledFor ?? '');
+    if (!Number.isFinite(at) || at < from || at >= to || !/^[0-9a-f]{64}$/.test(post.sha256 ?? '')) return [];
+    const scheduledFor = new Date(at).toISOString();
+    return platforms.map(platform => ({ platform, product: catalog.product, title: String(post.title ?? ''), scheduledFor, date: easternDate(new Date(at)) }));
+  });
+}
+
+/**
  * When a post in the plan should publish: its day of the week at the platform's slot (10:30 Eastern on Facebook, 12:15 on Instagram,
  * 8:45 on LinkedIn),
  * moved forward a day at a time until it is at least an hour away, and never more than seven days ahead.
  */
-export function slotFor({ week, day: dayOfWeek, platform, index = 1, now = new Date() }) {
+export function slotFor({ week, day: dayOfWeek, platform, index = 1, now = new Date(), taken = [] }) {
   const [hour, minute] = slots[platform] ?? [11, 0];
   const offset = Math.min(Math.max(Number.isInteger(dayOfWeek) ? dayOfWeek : index * 2, 1), 7) - 1;
   const date = new Date(`${week}T12:00:00Z`);
+  // Eastern dates on which this platform already has a post set (the release's), so the plan's own post moves to the next free day.
+  const busy = new Set(taken);
   for (let step = 0; step < 14; step += 1) {
     const candidate = new Date(date.getTime() + (offset + step) * day);
+    if (busy.has(candidate.toISOString().slice(0, 10))) continue;
     const at = new Date(easternMidnight(candidate.toISOString().slice(0, 10)).getTime() + (hour * 60 + minute) * 60_000);
     if (at.getTime() - now.getTime() >= 3_600_000) return at.getTime() - now.getTime() <= 7 * day ? at.toISOString() : new Date(now.getTime() + 7 * day - 3_600_000).toISOString();
   }
