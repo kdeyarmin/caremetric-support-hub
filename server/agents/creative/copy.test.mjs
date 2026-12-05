@@ -3,7 +3,8 @@ import { schemaDefects } from '../runtime/schema.mjs';
 import { products as facts } from '../content/facts.mjs';
 import { checkCopy, checkText, verdictOf } from './compliance.mjs';
 import { audienceFor, briefUserMessage, chooseVariants, conceptSchema, conceptSystem, craftExamples, landingFor, normalizeVariant, planPlacements, segmentFor, segments, variantsSchema, variantsSystem } from './copy.mjs';
-import { heygenClient, heygenScript } from './heygen.mjs';
+import { heygenClient, heygenFrame, heygenScript } from './heygen.mjs';
+import { placements } from './specs.mjs';
 
 const variant = (hook, layout = 'headline', over = {}) => ({ hook, layout, headline: `A ${hook} headline`, primaryText: 'Primary text.', description: 'Desc', cta: 'Start free trial', altText: 'Alt',
   overlay: { kicker: '', stat: '', statLabel: '', statSource: '', quote: '', quoteSource: '', offerLine: '', checklist: [], screenshotId: '', beats: [] }, ...over });
@@ -148,21 +149,55 @@ describe('the HeyGen adapter', () => {
   it('submits a captioned render, reads its status, records usage, and downloads only from HeyGen\'s hosts', async () => {
     const record = vi.fn(async () => undefined);
     const fetchImpl = vi.fn(async (url, init) => {
-      if (String(url).endsWith('/v2/video/generate')) {
+      if (String(url) === 'https://api.heygen.com/v3/videos' && init.method === 'POST') {
         const body = JSON.parse(init.body);
-        expect(body.caption).toBe(true);
+        // HeyGen's v3 avatar request (POST /v3/videos): a flat avatar, the script and voice, the frame as a ratio and resolution, captions burned in.
+        expect(body).toEqual({ type: 'avatar', avatar_id: 'a', script: 'Hello.', voice_id: 'v', title: 'CareMetric creative', aspect_ratio: '9:16', resolution: '1080p',
+          background: { type: 'color', value: '#FFFFFF' }, caption: { file_format: 'srt', style: 'default' } });
         expect(init.headers['X-Api-Key']).toBe('k'.repeat(20));
-        return new Response(JSON.stringify({ error: null, data: { video_id: 'vid_1' } }), { status: 200 });
+        return new Response(JSON.stringify({ data: { video_id: 'vid_1', status: 'waiting', output_format: 'mp4', resolution: '1080p' } }), { status: 200 });
       }
-      if (String(url).includes('video_status.get')) return new Response(JSON.stringify({ data: { status: 'completed', video_url: 'https://files.heygen.ai/v.mp4', video_url_caption: 'https://files.heygen.ai/vc.mp4', duration: 15.2 } }), { status: 200 });
+      if (String(url) === 'https://api.heygen.com/v3/videos/vid_1') {
+        return new Response(JSON.stringify({ data: { id: 'vid_1', status: 'completed', video_url: 'https://files2.heygen.ai/v.mp4', captioned_video_url: 'https://files2.heygen.ai/vc.mp4',
+          subtitle_url: 'https://files2.heygen.ai/v.srt', duration: 15.2 } }), { status: 200 });
+      }
       return new Response(Buffer.from('0000ftypisom0000'), { status: 200 });
     });
     const client = heygenClient({ apiKey: 'k'.repeat(20), fetchImpl, record });
     expect(await client.submit({ script: 'Hello.', avatarId: 'a', voiceId: 'v', width: 1080, height: 1920, background: '#FFFFFF' })).toEqual({ videoId: 'vid_1' });
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ feature: 'agent_creative_director', model: 'heygen', outcome: 'completed' }));
-    expect(await client.status('vid_1')).toEqual({ state: 'done', url: 'https://files.heygen.ai/vc.mp4', captioned: true, durationSeconds: 15.2 });
-    expect((await client.download('https://files.heygen.ai/vc.mp4')).length).toBeGreaterThan(8);
+    expect(await client.status('vid_1')).toEqual({ state: 'done', url: 'https://files2.heygen.ai/vc.mp4', captioned: true, durationSeconds: 15.2 });
+    expect((await client.download('https://files2.heygen.ai/vc.mp4')).length).toBeGreaterThan(8);
     await expect(client.download('https://evil.example.com/v.mp4')).rejects.toMatchObject({ code: 'heygen_download_refused' });
+    expect(fetchImpl.mock.calls.map(([url]) => String(url)).some(url => /\/v1\/|\/v2\//.test(url))).toBe(false);
+  });
+
+  it('reads v3 statuses: working until completed, failed as failed, and a render without burned-in captions as uncaptioned', async () => {
+    const answers = { pending: { status: 'pending' }, processing: { status: 'processing' }, failed: { status: 'failed', failure_code: 'rendering_failed' },
+      plain: { status: 'completed', video_url: 'https://files2.heygen.ai/v.mp4', captioned_video_url: null, duration: null } };
+    const fetchImpl = vi.fn(async url => new Response(JSON.stringify({ data: answers[String(url).split('/').at(-1)] }), { status: 200 }));
+    const client = heygenClient({ apiKey: 'k'.repeat(20), fetchImpl });
+    expect(await client.status('pending')).toEqual({ state: 'working' });
+    expect(await client.status('processing')).toEqual({ state: 'working' });
+    expect(await client.status('failed')).toEqual({ state: 'failed' });
+    expect(await client.status('plain')).toEqual({ state: 'done', url: 'https://files2.heygen.ai/v.mp4', captioned: false, durationSeconds: null });
+    await expect(client.status('../v1')).rejects.toMatchObject({ code: 'heygen_refused' });
+  });
+
+  it('asks v3 for each video placement\'s frame and refuses a size it cannot render', async () => {
+    expect(heygenFrame(1080, 1080)).toEqual({ aspect_ratio: '1:1', resolution: '1080p' });
+    expect(heygenFrame(1080, 1350)).toEqual({ aspect_ratio: '4:5', resolution: '1080p' });
+    expect(heygenFrame(1080, 1920)).toEqual({ aspect_ratio: '9:16', resolution: '1080p' });
+    expect(heygenFrame(1920, 1080)).toEqual({ aspect_ratio: '16:9', resolution: '1080p' });
+    expect(heygenFrame(720, 1280)).toEqual({ aspect_ratio: '9:16', resolution: '720p' });
+    for (const spec of Object.values(placements).filter(item => item.kind === 'video')) expect(() => heygenFrame(spec.width, spec.height)).not.toThrow();
+    expect(() => heygenFrame(1200, 627)).toThrow(expect.objectContaining({ code: 'heygen_unsupported_size' }));
+    const fetchImpl = vi.fn();
+    const record = vi.fn(async () => undefined);
+    await expect(heygenClient({ apiKey: 'k'.repeat(20), fetchImpl, record }).submit({ script: 'x', avatarId: 'a', voiceId: 'v', width: 1200, height: 627, background: '#FFFFFF' }))
+      .rejects.toMatchObject({ code: 'heygen_unsupported_size' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
   });
 
   it('opens the script by saying who the video is for', () => {
