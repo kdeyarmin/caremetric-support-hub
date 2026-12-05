@@ -16,6 +16,19 @@ comment asking about another product is left for the owner, and a losing ad for 
 
 ## What it does
 
+> **Since December 5, 2026** (owner decision: one library, one schedule):
+>
+> - **A brand image is used only for its own product.** An "Approved brand image" on a product's own site (cmcarebase.com,
+>   caremetricintel.com) serves only that product's posts and LinkedIn ads; one on another product's site, or on CareMetric Advisors'
+>   site (its social card), is never used for a post or ad; one on a neutral host may serve either (`brandImagesFor` in
+>   `server/agents/social/tasks.mjs`). With no image for the product, Instagram is left out of the plan as before.
+> - **The Intel feature videos are part of the weekly plan** (`social-plan.15`). Each episode of the December series
+>   ([Intel feature series release](INTEL_ORGANIC_RELEASE.md)) counts as that week's post on Facebook, Instagram and LinkedIn, so the
+>   plan writes that many fewer (the week of December 7, with three episodes: 1 Facebook, no Instagram and 1 LinkedIn post), keeps its
+>   own posts off the episodes' days, is told what they cover, and the plan email lists them. The release posts publish on their own at
+>   their dates while the Social Media Manager is trusted with social posts, like the plan's own. The LinkedIn episodes go to the Intel
+>   Page (147049306); the plan's LinkedIn posts go to the Page set in Settings → Social media, and the two count as one schedule.
+>
 > **Since December 2, 2026** ([AI workforce review](AI_WORKFORCE_REVIEW_2026-12-02.md)): every call the AI team makes runs on Claude
 > Opus 5.5 at high effort, so where this page says "the draft tier" or "the quality tier" the model is the same one. Budgets are
 > unchanged. Two more changes that day:
@@ -34,7 +47,8 @@ comment asking about another product is left for the owner, and a losing ad for 
 | Weekly social report (`social.report`) | Each morning at 08:05 Eastern; sends once a week | Shows posts and engagement per platform, the top posts, and ad spend, impressions, click rate, results and cost per result per ad set. It also counts what is waiting for the owner. While the [Monday scorecard](MONDAY_SCORECARD.md) carries it ("Send the individual weekly reports" off), its scheduled run sends nothing; Run now still emails it. |
 
 Instagram posts need an approved image or an approved vertical video. Images come first from the Creative Director, then from
-Settings → Social media → "Approved brand images"; with neither compatible images nor videos, the plan leaves Instagram out.
+Settings → Social media → "Approved brand images" (each only for its own product, above); with neither compatible images nor videos,
+the plan leaves Instagram out.
 LinkedIn image posts use the same fallback images as the thumbnail of their link card: LinkedIn builds no preview for a post made
 through its API, so the image is uploaded with the post. New ad copy reuses approved creative images or the image of the ad set's
 (or LinkedIn campaign's) best ad.

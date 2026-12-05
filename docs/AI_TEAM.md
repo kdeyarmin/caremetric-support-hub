@@ -24,7 +24,10 @@ is built so far.
 > [November 8 workforce skills review](AI_WORKFORCE_SKILLS_REVIEW.md) explains why.
 > The **Social Media Manager** runs the Facebook Page, Instagram, the LinkedIn Page and the Meta and LinkedIn ad accounts for engagement: a weekly post plan,
 > replies to comments and messages, a daily ad review that pauses, refreshes and (only with your approval) re-budgets ads, and a
-> weekly report. See [Social media](SOCIAL_MEDIA.md).
+> weekly report. See [Social media](SOCIAL_MEDIA.md). Since December 5, 2026 its posts come from one library and one schedule: an
+> approved brand image is used only for its own product (never the Advisors card on an Intel post or ad), and the December Intel
+> feature videos count as that week's posts in the plan and publish on their own at their dates while social posts are handed over
+> ([Intel feature series release](INTEL_ORGANIC_RELEASE.md)).
 > The **Creative Director** turns the marketing plans into finished, compliant ad images and short videos drawn in each product's own
 > brand theme (Intel's Emberline, CareBase's blue and white: the colors, type and logo of its app and emails), proposes each for
 > your approval (anything that fails a compliance check is blocked and never shown), hands what you approve to the Social Media Manager
@@ -1458,7 +1461,7 @@ plan, ad copy and replies (a request about both products carries both). Each pro
 reader and why it matters, stay inside what the catalog says (plan and module labels), never present Medicare data as confirmed referrals or call Intel's data public (the fact sheet's `dataMention`, refused in code as `public_data` on every surface),
 a tool as making anyone compliant or survey-ready, or a readiness score as a prediction, never promise savings, and quote none of its
 percentages. Each agent's checks allow the numbers a catalog states for text about its own product only; a catalog vouches for no claim.
-Prompt versions (as of December 3, 2026): `content.5`, `outreach.6`, `sales.10`, `social-plan.14`, `social-ads.9`, `social-reply.7`,
+Prompt versions (as of December 5, 2026): `content.5`, `outreach.6`, `sales.10`, `social-plan.15`, `social-ads.9`, `social-reply.7`,
 `creative-concept.15`, `creative-variants.15`, `creative-vision.2`, `google-search.2`, `research.1`, `brief.4`, the growth writer's `growth.28`
 (`growth.28-r` for its one repair pass, `growth.28-c` for the rewrite its reader asks for and `growth.28-mN` when it writes with the
 owner-approved memo N; a first cold email asks for one thing and connects the supported reason to one useful planning decision,

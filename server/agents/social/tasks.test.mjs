@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { linkedinDue, slotFor, socialHandlers } from './tasks.mjs';
+import { brandImagesFor, linkedinDue, releaseSlots, slotFor, socialHandlers } from './tasks.mjs';
 import { socialConfig, socialTeam } from './index.mjs';
 import { catalogBlocks } from '../content/features.mjs';
 
@@ -62,7 +62,7 @@ describe('the weekly social plan', () => {
     const h = harness({ model });
     const outcome = await h.handlers['social.plan'](task('social.plan'), { now });
     const request = model.run.mock.calls[0][1];
-    expect(request.promptVersion).toBe('social-plan.14');
+    expect(request.promptVersion).toBe('social-plan.15');
     // Each marketed product's published catalog follows the prompt (content/features.mjs).
     expect(request.system.slice(1)).toEqual(catalogBlocks(JSON.parse(request.user).products));
     expect(request.system.length).toBeGreaterThan(1);
@@ -111,7 +111,55 @@ describe('the weekly social plan', () => {
     expect(JSON.stringify(h.sent[0].blocks)).not.toContain('LinkedIn post 1');
   });
 
+  it('uses a brand image only for its own product: never another product\'s, nor the Advisors card', async () => {
+    const library = ['https://caremetricadvisors.com/assets/social-card.jpg', 'https://cmcarebase.com/social/training.jpg',
+      'https://www.caremetricintel.com/marketing/social/referral-relationship.jpg', 'https://cdn.example.com/neutral.jpg'];
+    expect(brandImagesFor(library, 'caremetric-intel')).toEqual(['https://www.caremetricintel.com/marketing/social/referral-relationship.jpg', 'https://cdn.example.com/neutral.jpg']);
+    expect(brandImagesFor(library, 'carebase')).toEqual(['https://cmcarebase.com/social/training.jpg', 'https://cdn.example.com/neutral.jpg']);
+    expect(brandImagesFor(['https://caremetricadvisors.com/assets/social-card.jpg'], 'caremetric-intel')).toEqual([]);
+    expect(brandImagesFor(undefined, 'carebase')).toEqual([]);
+    const h = harness({ model: modelReturning({ posts }), linkedin: linkedinOf(), imageUrls: library.slice(0, 3) });
+    await h.handlers['social.plan'](task('social.plan'), { now });
+    const pictured = h.store.proposeAction.mock.calls.map(call => call[0].input).filter(input => input.product === 'caremetric-intel');
+    expect(pictured.map(input => input.imageUrl)).toEqual(['https://www.caremetricintel.com/marketing/social/referral-relationship.jpg', 'https://www.caremetricintel.com/marketing/social/referral-relationship.jpg']);
+    // Only the Advisors card is approved: Instagram, which needs an image, is not planned at all.
+    const advisorsModel = modelReturning({ posts });
+    const advisorsOnly = harness({ model: advisorsModel, imageUrls: [library[0]] });
+    await advisorsOnly.handlers['social.plan'](task('social.plan'), { now });
+    expect(JSON.parse(advisorsModel.run.mock.calls[0][1].user).postsToWrite.instagram).toBe(0);
+    expect(advisorsOnly.store.proposeAction.mock.calls.map(call => call[0].input.platform)).toEqual(['facebook']);
+  });
+
+  it('counts the week\'s Intel feature videos in the plan: fewer posts to write, on other days', async () => {
+    expect(releaseSlots('2026-11-30').map(slot => `${slot.platform}:${slot.date}`)).toEqual(['linkedin:2026-12-03', 'facebook:2026-12-03', 'instagram:2026-12-03']);
+    expect(releaseSlots('2026-12-14').map(slot => slot.title)).toEqual(['Give your marketing team a clear plan', 'Give your marketing team a clear plan', 'Give your marketing team a clear plan',
+      'Bring context to performance reports', 'Bring context to performance reports', 'Bring context to performance reports']);
+    expect(releaseSlots('2026-12-28')).toEqual([]);
+    expect(releaseSlots('2026-12-07', { product: 'caremetric-intel', destinations: { facebook: '1' }, posts: [{ title: 'No file', sha256: null, scheduledFor: '2026-12-08T15:00:00Z' }] })).toEqual([]);
+    const monday = () => new Date('2026-12-07T13:15:00Z'); // 08:15 Eastern, the plan's own hour
+    const model = modelReturning({ posts: [
+      { platform: 'facebook', product: 'caremetric-intel', pillar: 'tip', day: 1, text: 'Which county is your team focusing on this month? Tell us below.', linkId: 'intel-county-report', hashtags: [] },
+      { platform: 'facebook', product: 'caremetric-intel', pillar: 'engagement', day: 2, text: 'What makes a referral partner meeting worth the drive? Tell us below.', linkId: '', hashtags: [] },
+      { platform: 'instagram', product: 'caremetric-intel', pillar: 'engagement', day: 4, text: 'Which county is your team focusing on this month? Find your free county report at caremetricintel.com.', linkId: '', hashtags: ['HomeHealth'] },
+    ] });
+    const h = harness({ model, marketed: ['caremetric-intel'], imageUrls: ['https://www.caremetricintel.com/marketing/social/healthcare-strategy.jpg'] });
+    const outcome = await h.handlers['social.plan'](task('social.plan'), { now: monday });
+    const request = JSON.parse(model.run.mock.calls[0][1].user);
+    expect(request.postsToWrite).toEqual({ facebook: 1, instagram: 0, linkedin: 1 });
+    expect(request.alreadyScheduled).toHaveLength(9);
+    expect(request.alreadyScheduled[0]).toEqual({ platform: 'linkedin', product: 'caremetric-intel', date: '2026-12-07', topic: 'Put competitive research in context' });
+    // Monday has the first video: the plan's own Facebook post moves to Tuesday, and only one is written.
+    expect(h.store.proposeAction.mock.calls.map(call => [call[0].targetId, call[0].input.scheduledFor])).toEqual([['facebook:2026-12-07:1', '2026-12-08T15:30:00.000Z']]);
+    expect(outcome.result).toMatchObject({ proposed: 1, release: 9 });
+    expect(JSON.stringify(h.sent[0].blocks)).toContain('The CareMetric Intel feature videos are part of this week too, each on LinkedIn, Facebook and Instagram: Put competitive research in context');
+    // A plan that does not market Intel leaves the release out.
+    const carebase = modelReturning({ posts: [] });
+    await harness({ model: carebase, marketed: ['carebase'] }).handlers['social.plan'](task('social.plan'), { now: monday });
+    expect(JSON.parse(carebase.run.mock.calls[0][1].user)).not.toHaveProperty('alreadyScheduled');
+  });
+
   it('schedules each post at least an hour ahead and within the week', () => {
+    expect(slotFor({ week: '2026-12-07', day: 3, platform: 'facebook', now: new Date('2026-12-07T13:15:00Z'), taken: ['2026-12-09', '2026-12-10'] })).toBe('2026-12-11T15:30:00.000Z');
     expect(slotFor({ week: '2026-11-09', day: 1, platform: 'facebook', now: new Date('2026-11-09T15:00:00Z') })).toBe('2026-11-10T15:30:00.000Z');
     expect(slotFor({ week: '2026-11-09', day: 7, platform: 'instagram', now: now() })).toBe('2026-11-15T17:15:00.000Z');
   });

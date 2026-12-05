@@ -73,6 +73,24 @@ select is(jsonb_array_length(private.creative_approved('caremetric-intel','meta'
 select throws_ok($$select hub.prepare_intel_organic_release(pg_temp.organic_selection(),
  (select proof_id from private.intel_organic_release_items limit 1),'https://help.caremetric.ai')$$,'55000',null,'A consumed destination proof cannot be replayed');
 
+-- One schedule (20261205090000): waiting release posts are approved by the software only while the manager is trusted with posts.
+update private.agents set autonomy='act', config=jsonb_set(config,'{auto_approve_kinds}','[]') where key='social_manager';
+select is(private.intel_organic_release_on_its_own(),0,'Release posts keep waiting for the owner while posts are not handed over');
+update private.agents set config=jsonb_set(config,'{auto_approve_kinds}','["social.post"]') where key='social_manager';
+create temporary table tampered_action as select a.id,a.input from private.intel_organic_release_items r join private.agent_actions a on a.id=r.action_id where r.episode=8;
+update private.agent_actions set input=jsonb_set(input,'{message}','"Copy nobody reviewed"') where id=(select id from tampered_action);
+select is(private.intel_organic_release_on_its_own(),6,'Every waiting future release post with its exact copy publishes on its own');
+select is((select string_agg(r.episode::text||':'||a.status,',' order by r.episode) from private.intel_organic_release_items r join private.agent_actions a on a.id=r.action_id),
+ '1:auto_approved,2:auto_approved,3:auto_approved,4:proposed,5:auto_approved,6:auto_approved,7:auto_approved,8:proposed',
+ 'A post already due or whose copy changed is left for the owner');
+select ok((select bool_and(a.decided_by is null) from private.intel_organic_release_items r join private.agent_actions a on a.id=r.action_id),'No owner decision is invented');
+select is((select count(*)::integer from private.audit_events where action='social.release.auto_approved'),6,'Each change is audited');
+select is(private.intel_organic_release_on_its_own(),0,'Running it again changes nothing');
+select ok(not has_function_privilege('hub_app_server','private.intel_organic_release_on_its_own()','execute')
+  and not has_function_privilege('authenticated','private.intel_organic_release_on_its_own()','execute'),'Only the database owner can run the hand-over');
+update private.agent_actions a set input=t.input from tampered_action t where a.id=t.id;
+update private.agents a set autonomy=p.autonomy, config=p.config from original_policy p where a.key='social_manager';
+
 create temporary table launch_action as select a.id,a.input,a.expires_at from private.intel_organic_release_items r join private.agent_actions a on a.id=r.action_id where r.episode=4;
 select is((select hub.decide_agent_action(id,'approve')->>'status' from launch_action),'approved','Normal owner decision approves the launch action');
 select is((select private.agent_action_execution(id)->>'kind' from launch_action),'social.post','Normal execution path claims the action');
@@ -90,6 +108,15 @@ update private.agent_actions a set expires_at=f.expires_at from launch_action f 
 update private.agents set status='paused' where key='social_manager';
 select is((select private.intel_organic_release_check(id,1)->>'ready' from launch_action),'false','Pausing the manager holds this release');
 update private.agents set status='active' where key='social_manager';
+-- The software's approval publishes it only while the Social Media Manager is acting and trusted with social posts.
+update private.agent_actions set decided_by=null, decided_at=null where id=(select id from launch_action);
+update private.agents set autonomy='act', config=jsonb_set(config,'{auto_approve_kinds}','["social.post"]') where key='social_manager';
+select is((select private.intel_organic_release_check(id,1)->>'ready' from launch_action),'true','A software-approved release post is ready while posts are handed over');
+update private.agents set config=jsonb_set(config,'{auto_approve_kinds}','["social.reply"]') where key='social_manager';
+select throws_ok($$select private.intel_organic_release_check(id,1) from launch_action$$,'55000',null,'Keep approving holds every software-approved release post');
+update private.agents set autonomy='propose', config=jsonb_set(config,'{auto_approve_kinds}','["social.post"]') where key='social_manager';
+select throws_ok($$select private.intel_organic_release_check(id,1) from launch_action$$,'55000',null,'A manager set to propose only cannot publish one');
+update private.agents a set autonomy=p.autonomy, config=p.config from original_policy p where a.key='social_manager';
 update private.agent_actions set status='failed',result='{"error":"social_unconfirmed"}' where id=(select id from launch_action);
 select is((pg_temp.organic_prepare()->>'created')::integer,0,'An uncertain failed publication is never automatically reposted');
 

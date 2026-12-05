@@ -29,7 +29,9 @@ import { intelEditorialGuidance } from '../content/intel-editorial.mjs';
 // marketing markets (home health, hospice, skilled nursing, personal care, assisted living) without a home-health default.
 // social-plan.14 (owner direction, 2026-12-02: "fix it"): an Instagram post names where to go in words. It used to say "the link is in
 // the bio", and nothing sets that link: Instagram gives no way to set a profile's link from outside the app.
-export const planPromptVersion = 'social-plan.14';
+// social-plan.15 (owner decision, 2026-12-05: one schedule): "alreadyScheduled" lists posts already set for the week (the December
+// Intel feature videos); the plan writes only what "postsToWrite" asks, on other days, and does not repeat their subjects.
+export const planPromptVersion = 'social-plan.15';
 export const adPromptVersion = 'social-ads.9';
 export const replyPromptVersion = 'social-reply.7';
 
@@ -68,6 +70,9 @@ What makes a post work:
 - Write only about the products listed in the request's "products"; the others are not marketed yet.
 - Learn from the performance data in the request: write more like the posts that earned engagement and less like those that did not, but never copy a post, and never repeat a recent post's opening. "postsThatBroughtLeads", when present, lists recent posts that brought people to the website to ask for a report or a trial: weigh them above engagement.
 - Links: only by id, from the list in the request for that post's product. The list may include articles the team published recently (ids starting "article-"): link one when a post is about its topic. Hashtags: plain words without the # sign, no spaces.
+- When the request has "alreadyScheduled", those posts are already set for this week on those platforms and dates (the week's
+  CareMetric Intel feature videos) and "postsToWrite" already leaves room for them. Do not write them again: put your posts on other days
+  where you can, and do not repeat their subjects in the same week.
 - When the request has "events", you may write at most one post in the week about one of them, with pillar "data": a CMS or Census data release CareMetric Intel has just loaded (name it as given, say what it covers and its year, and that Intel's market views use it) or a healthcare observance starting soon (recognize the people or the cause it honors, with its dates as given). State no statistic. Without "events", never use the "data" pillar.
 
 ${rules}
