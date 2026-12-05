@@ -111,12 +111,38 @@ const validationCodes = new Set([
   'MISSING_FIELD', 'MISSING_POSITIVE_OPTION', 'MULTIPLE_VALIDATIONS_FAILED', 'MULTIPLE_VALUES_NOT_ALLOWED',
 ]);
 const validationFieldPaths = new Set(['', '/CampaignGroup', '/Campaign', '/AdAccount'].flatMap(root => [
-  'account', 'name', 'status', 'type', 'reference', 'currency', 'test', 'objectiveType', 'format', 'costType',
+  'account', 'name', 'status', 'type', 'reference', 'currency', 'test', 'objectiveType', 'format', 'costType', 'politicalIntent',
+  'locale', 'locale/country', 'locale/language', 'unitCost', 'unitCost/amount', 'unitCost/currencyCode', 'targetingCriteria',
+  'pacingStrategy', 'creativeSelection', 'runSchedule', 'dailyBudget', 'totalBudget',
   'optimizationTargetType', 'associatedEntity', 'campaignGroup', 'audienceExpansionEnabled', 'offsiteDeliveryEnabled',
   'runSchedule/start', 'runSchedule/end', 'totalBudget/amount', 'totalBudget/currencyCode',
   'dailyBudget/amount', 'dailyBudget/currencyCode', 'beneficiaryReference', 'billingReference', 'billingParentReference',
   'buyingType', 'budgetOptimization/bidStrategy', 'budgetOptimization/budgetOptimizationStrategy',
 ].map(field => `${root}/${field}`)));
+/**
+ * Every campaign the Hub creates says it is not political advertising. LinkedIn's 202609 campaign schema marks politicalIntent required
+ * (create-and-manage-campaigns, li-lms-2026-09); without it LinkedIn refused the December video campaign with HTTP 422 on December 2, 2026,
+ * after the campaign group it belongs to had been accepted, and very likely the November 16 and 17 monthly campaigns too.
+ */
+const politicalIntent = 'NOT_POLITICAL';
+/**
+ * A request LinkedIn's schema layer refuses (HTTP 422, before its own validation) says which field in its message: "ERROR :: /politicalIntent
+ * :: field is required but not found and has no default value", or "Unpermitted fields present in REQUEST_BODY: … [/a, /b]". Only the
+ * field path and a fixed category are kept, mapped to LinkedIn's documented validation codes, and only paths on the list above survive.
+ */
+export function schemaRefusalFields(message) {
+  if (typeof message !== 'string') return [];
+  const text = message.slice(0, 4000), fields = [];
+  for (const match of text.matchAll(/ERROR :: (\/[A-Za-z0-9/]{1,80}) :: ([^\n]{0,200})/g)) {
+    fields.push({ code: /field is required but not found/.test(match[2]) ? 'MISSING_FIELD' : 'INVALID_VALUE_FOR_FIELD', fieldPath: match[1] });
+  }
+  const unpermitted = /Unpermitted fields present in REQUEST_BODY[^[]{0,200}\[([^\]]{0,600})\]/.exec(text);
+  if (unpermitted) for (const path of unpermitted[1].split(',')) {
+    const field = path.trim();
+    if (/^\/[A-Za-z0-9/]{1,80}$/.test(field)) fields.push({ code: 'FIELD_NOT_ALLOWED', fieldPath: field });
+  }
+  return fields.slice(0, 8);
+}
 // Only structured, bounded diagnostics cross the worker/log boundary; response text may contain tokens or member data.
 /** LinkedIn's reason for refusing the founder's own token, in plain words for the owner, or null when it gave none we know. */
 export function memberRefusal(error) {
@@ -278,9 +304,10 @@ export function linkedinClient({
       const inputs = data?.errorDetailType === 'com.linkedin.common.error.BadRequest'
         ? [data?.errorDetails?.inputErrors, data?.errorDetails?.conditionalInputErrors]
           .flatMap(items => Array.isArray(items) ? items.slice(0, 8) : []).slice(0, 8) : [];
+      const fieldErrors = inputs.length ? inputs.map(item => ({ code: item?.code, fieldPath: item?.input?.inputPath?.fieldPath }))
+        : response.status === 422 ? schemaRefusalFields(data?.message) : [];
       Object.assign(error, linkedinFailureDetails({ code: error.code, linkedin: {
-        status: response.status, method, resource, serviceErrorCode: data?.serviceErrorCode, errorCode: data?.code,
-        fieldErrors: inputs.map(item => ({ code: item?.code, fieldPath: item?.input?.inputPath?.fieldPath })),
+        status: response.status, method, resource, serviceErrorCode: data?.serviceErrorCode, errorCode: data?.code, fieldErrors,
       } }));
       throw error;
     }
@@ -573,6 +600,15 @@ export function linkedinClient({
     if (schedule.start < Date.now() + 60_000 || schedule.end <= Date.now()) throw failure('linkedin_video_start_elapsed');
   }
   const amendmentBaselineGroup = '1262446994';
+  /**
+   * Empty draft groups of a refused December request, by id, with the schedule they were created with. The December 2, 2026 campaign
+   * request was refused (HTTP 422, no politicalIntent) one second after its group 1262996744 was accepted. The owner's reviewed campaign
+   * retry deletes that group, read back as still an empty draft first, and the flight is created again from its finalized video. Once
+   * deleted, and only in a status that can never serve, it is left out of the inventories that otherwise require an empty account.
+   */
+  const retiredDraftGroups = new Map([['1262996744', Object.freeze({ start: Date.parse('2026-12-02T04:26:00.000Z'), end: Date.parse('2026-12-12T01:38:00.000Z') })]]);
+  const retiredStatuses = Object.freeze(['REMOVED', 'PENDING_DELETION', 'CANCELED', 'ARCHIVED']);
+  const retiredGroup = (id, status) => retiredDraftGroups.has(String(id ?? '')) && retiredStatuses.includes(status);
   // Both account-scoped search APIs require criteria. These are ALL documented search statuses.
   // https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaign-groups?view=li-lms-2026-09
   // https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaigns?view=li-lms-2026-09
@@ -591,7 +627,7 @@ export function linkedinClient({
       totalBudget: { amount: item.totalBudget?.amount ?? null, currencyCode: item.totalBudget?.currencyCode ?? null },
       dailyBudget: item.dailyBudget ?? null, budgetOptimization: item.budgetOptimization ?? null, campaignGroup: item.campaignGroup ?? null };
   }
-  async function amendmentInventory(signal) {
+  async function amendmentInventory(signal, { keepRetired = false } = {}) {
     const inspect = async resource => {
       const rows = [], seenIds = new Set(), seenTokens = new Set();
       let token = null;
@@ -613,7 +649,8 @@ export function linkedinClient({
         const next = data.metadata?.nextPageToken;
         if (next === undefined || next === null) {
           if (paging?.total !== undefined && paging.total > rows.length) throw failure('linkedin_inventory_unread');
-          return { rows: rows.sort((a, b) => a.id.localeCompare(b.id)), pages: page };
+          const kept = keepRetired || resource !== 'adCampaignGroups' ? rows : rows.filter(row => !retiredGroup(row.id, row.status));
+          return { rows: kept.sort((a, b) => a.id.localeCompare(b.id)), pages: page };
         }
         if (typeof next !== 'string' || !next.length || next.length > 4096 || seenTokens.has(next)) throw failure('linkedin_inventory_unread');
         seenTokens.add(next); token = next;
@@ -654,11 +691,45 @@ export function linkedinClient({
       groupCount: 1, campaignCount: 0, groupPages: inventory.groups.pages, campaignPages: inventory.campaigns.pages,
       checkedAt: new Date().toISOString(), inventorySha256: amendmentHash({ groups: inventory.groups.rows, campaigns: inventory.campaigns.rows }) });
   }
+  /**
+   * The owner's reviewed campaign retry, before a new schedule is proposed: delete the empty draft group the refused December campaign
+   * request left behind. It is deleted only while every read shows it is that same empty draft (no campaign anywhere on the account, the
+   * baseline group unchanged, nothing else); one already gone or retired is left as it is. DELETE is LinkedIn's documented way to remove a
+   * DRAFT campaign group (create-and-manage-campaign-groups, li-lms-2026-09). Nothing is created here.
+   */
+  async function retireRefusedPaidGroup({ expectedPaidIdentity, groupId }, { signal } = {}) {
+    needAds();
+    if (!dedicated || expectedPaidIdentity !== paidIdentity || expectedPaidIdentity !== '561614589:147049306' || apiVersion !== '202609') throw failure('linkedin_identity_changed');
+    const retired = retiredDraftGroups.get(String(groupId ?? ''));
+    if (!retired) throw failure('linkedin_invalid_request');
+    const [status, access, scopes] = await Promise.all([
+      client.adAccountStatus({ signal }), paidVideoAccountAccess({ expectedPaidIdentity, signal }), client.adTokenStatus({ signal }),
+    ]);
+    if (status.ready !== true || status.type !== 'BUSINESS' || status.accountMatches !== true || status.organizationMatches !== true) throw failure('linkedin_account_not_ready');
+    if (access.verified !== true) throw failure('linkedin_account_role');
+    if (scopes.verified !== true || scopes.active !== true || scopes.canWrite !== true) throw failure('linkedin_scopes_unverified');
+    const read = async () => {
+      const inventory = await amendmentInventory(signal, { keepRetired: true });
+      const baseline = inventory.groups.rows.find(row => row.id === amendmentBaselineGroup);
+      if (baseline?.status !== 'ACTIVE' || baseline.name === 'CareMetric Intel 2026-12 video' || inventory.campaigns.rows.length !== 0 ||
+        inventory.groups.rows.some(row => row.id !== amendmentBaselineGroup && row.id !== String(groupId))) throw failure('linkedin_video_inventory_conflict');
+      return inventory.groups.rows.find(row => row.id === String(groupId)) ?? null;
+    };
+    const group = await read();
+    if (!group || retiredStatuses.includes(group.status)) return { retired: true, deleted: false, groupId: String(groupId) };
+    if (group.status !== 'DRAFT' || group.name !== 'CareMetric Intel 2026-12 video' || group.runSchedule.start !== retired.start ||
+      group.runSchedule.end !== retired.end || group.totalBudget.currencyCode !== 'USD' || Number(group.totalBudget.amount) !== 100 ||
+      group.budgetOptimization != null) throw failure('linkedin_video_inventory_conflict');
+    await call('DELETE', `adAccounts/${account}/adCampaignGroups/${String(groupId)}`, { signal, auth: adsAuth, allowAuthRefresh: false });
+    const after = await read();
+    if (after && !retiredStatuses.includes(after.status)) throw failure('linkedin_unconfirmed');
+    return { retired: true, deleted: true, groupId: String(groupId) };
+  }
   const client = {
     configured,
     tier: development ? 'development' : 'standard',
     ids: { organization, account, ...(dedicated ? { paidOrganization } : {}) },
-    prepareVideo, readVideo, publishVideo, preparePaidVideo, readPaidVideo, paidVideoAccountAccess, inspectPaidStartAmendment,
+    prepareVideo, readVideo, publishVideo, preparePaidVideo, readPaidVideo, paidVideoAccountAccess, inspectPaidStartAmendment, retireRefusedPaidGroup,
 
     /** Read-only setup check; publishing and ad changes retain their normal approval path. */
     async checkConnection({ signal, includeAds = true } = {}) {
@@ -723,6 +794,8 @@ export function linkedinClient({
             // identity, budget, dates and audience are independently read back before any write.
             const allowed = groups ? allowedCampaignGroupId : allowedCampaignId;
             if (allowed !== null && String(item?.id ?? '') === String(allowed)) continue;
+            // A deleted, reviewed empty draft group of the refused December request can never serve.
+            if (groups && retiredGroup(item?.id, item?.status)) continue;
             const start = item?.runSchedule?.start;
             const end = item?.runSchedule?.end;
             const name = typeof item?.name === 'string' ? item.name : '';
@@ -1026,7 +1099,7 @@ export function linkedinClient({
       const campaign = await call('POST', `adAccounts/${account}/adCampaigns`, { signal, auth: adsAuth, body: {
         account: accountUrn, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`, associatedEntity: paidOrg,
         name: name.slice(0, 100), status: 'DRAFT', type: 'SPONSORED_UPDATES',
-        objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', dailyBudget: { amount, currencyCode: currency },
+        objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', politicalIntent, dailyBudget: { amount, currencyCode: currency },
         locale: { country: 'US', language: 'en' }, offsiteDeliveryEnabled: false, runSchedule,
         ...(narrow ? { audienceExpansionEnabled: false } : {}), targetingCriteria,
       } });
@@ -1052,7 +1125,7 @@ export function linkedinClient({
       return { audience: intelExecutiveMarketingAudience, total,
         group: { account: accountUrn, name, status: 'DRAFT', runSchedule, totalBudget: { amount: '100.00', currencyCode: 'USD' } },
         campaign: { account: accountUrn, name, associatedEntity: paidOrg, status: 'DRAFT', type: 'SPONSORED_UPDATES',
-          objectiveType: 'WEBSITE_VISIT', format: 'SINGLE_VIDEO', costType: 'CPM', optimizationTargetType: 'MAX_CLICK',
+          objectiveType: 'WEBSITE_VISIT', format: 'SINGLE_VIDEO', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', politicalIntent,
           dailyBudget: { amount: '10.00', currencyCode: 'USD' }, locale: { country: 'US', language: 'en' },
           audienceExpansionEnabled: false, offsiteDeliveryEnabled: false, runSchedule, targetingCriteria },
       };
@@ -1131,6 +1204,7 @@ export function linkedinClient({
         saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg ||
         !campaignStatuses.includes(saved.status) || saved.type !== 'SPONSORED_UPDATES' || saved.format !== 'SINGLE_VIDEO' ||
         saved.objectiveType !== 'WEBSITE_VISIT' || saved.costType !== 'CPM' || saved.optimizationTargetType !== 'MAX_CLICK' ||
+        (saved.politicalIntent !== undefined && saved.politicalIntent !== politicalIntent) ||
         group.budgetOptimization?.budgetOptimizationStrategy != null || !scheduleMatches(saved) || !budgetMatches(saved.dailyBudget, 10) ||
         saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false ||
         canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_video_draft_mismatch');

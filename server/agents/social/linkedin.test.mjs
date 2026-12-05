@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { linkedinClient, linkedinComment, linkedinPost, linkedinVideo, littleText, memberRefusal } from './linkedin.mjs';
+import { linkedinClient, linkedinComment, linkedinPost, linkedinVideo, littleText, memberRefusal, schemaRefusalFields } from './linkedin.mjs';
 
 const token = 'AQX-linkedin-member-token-0123456789';
 const fresh = 'AQX-renewed-linkedin-token-abcdefghij';
@@ -380,6 +380,19 @@ describe('the LinkedIn client', () => {
     const lost = client(vi.fn(async () => { throw new TypeError('socket hang up'); }));
     await expect(lost.publishPost({ message: 'Hi' })).rejects.toMatchObject({ code: 'linkedin_unconfirmed', transient: false });
     await expect(lost.recentPosts()).rejects.toMatchObject({ code: 'linkedin_unavailable', transient: true });
+  });
+
+  it('keeps the field a schema refusal (HTTP 422) names, and nothing else from its message', async () => {
+    const fetchImpl = vi.fn(async url => String(url).endsWith('/adCampaignGroups')
+      ? new Response('{}', { status: 201, headers: { 'x-restli-id': 'urn:li:sponsoredCampaignGroup:701' } })
+      : json({ message: `ERROR :: /politicalIntent :: field is required but not found and has no default value\nERROR :: /secret${token} :: bad\n`, status: 422 }, 422));
+    const error = await client(fetchImpl).createCampaign({ name: 'Test', dailyBudgetCents: 1000 }).catch(caught => caught);
+    expect(error).toMatchObject({ code: 'linkedin_invalid_request',
+      linkedin: { status: 422, method: 'POST', resource: 'adCampaigns', fieldErrors: [{ code: 'MISSING_FIELD', fieldPath: '/politicalIntent' }] } });
+    expect(JSON.stringify(error)).not.toMatch(/secret|AQX|field is required/);
+    expect(schemaRefusalFields('Unpermitted fields present in REQUEST_BODY: Data Processing Exception while processing fields [/politicalIntent, /x y]'))
+      .toEqual([{ code: 'FIELD_NOT_ALLOWED', fieldPath: '/politicalIntent' }]);
+    expect(schemaRefusalFields(null)).toEqual([]);
   });
 
   it('retains safe request diagnostics without response text, credentials or identifiers', async () => {
@@ -871,6 +884,8 @@ describe('new campaigns and lead reports on LinkedIn', () => {
     expect(calls[0][0]).toBe('https://api.linkedin.com/rest/adAccounts/5080001/adCampaignGroups');
     const campaign = JSON.parse(calls[1][1].body);
     expect(campaign).toMatchObject({ associatedEntity: 'urn:li:organization:5550001', campaignGroup: 'urn:li:sponsoredCampaignGroup:701', status: 'DRAFT', objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', dailyBudget: { amount: '30.00', currencyCode: 'USD' } });
+    // LinkedIn's 202609 campaign schema requires it; without it the campaign was refused with HTTP 422 (December 2, 2026).
+    expect(campaign.politicalIntent).toBe('NOT_POLITICAL');
     expect(JSON.stringify(campaign.targetingCriteria)).toContain('urn:li:geo:103644278');
     expect(campaign.targetingCriteria.include.and).toContainEqual({ or: { 'urn:li:adTargetingFacet:interfaceLocales': ['urn:li:locale:en_US'] } });
     await expect(li.createCampaign({ name: 'x', dailyBudgetCents: 500 })).rejects.toMatchObject({ code: 'linkedin_invalid_request' });
@@ -1115,7 +1130,7 @@ describe('December paid video draft plan', () => {
     expect(plan).toMatchObject({ audience: 'pa-healthcare-executive-marketing-v1', total: 600,
       group: { account, name: 'CareMetric Intel 2026-12 video', status: 'DRAFT', totalBudget: { amount: '100.00', currencyCode: 'USD' } },
       campaign: { account, associatedEntity: page, status: 'DRAFT', format: 'SINGLE_VIDEO', dailyBudget: { amount: '10.00', currencyCode: 'USD' },
-        audienceExpansionEnabled: false, offsiteDeliveryEnabled: false } });
+        audienceExpansionEnabled: false, offsiteDeliveryEnabled: false, politicalIntent: 'NOT_POLITICAL' } });
     expect(plan.campaign.targetingCriteria.include.and[3].or).toEqual({ 'urn:li:adTargetingFacet:seniorities': [20,21,22,23,24].map(id => 'urn:li:seniority:' + id),
       'urn:li:adTargetingFacet:jobFunctions': ['urn:li:function:20','urn:li:function:21'] });
     draft = true;
