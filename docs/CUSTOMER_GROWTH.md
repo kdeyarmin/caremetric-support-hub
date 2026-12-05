@@ -502,7 +502,8 @@ agencies and hospices on one list, with or without a confirmed website, under he
   only permitted homes; the Hub refuses any record not marked permitted. Family-home programs (adult family homes, foster family homes,
   family care homes) and homes whose state withheld the name are never on a list.
 - **No source yet.** Skilled nursing, personal care homes and assisted living have no list until Intel's directory rows reach the Hub
-  and their websites are confirmed. Loading them and confirming their websites is the next stage; nothing is inferred for them.
+  and their websites are confirmed ([Websites for the LinkedIn company lists](#websites-for-the-linkedin-company-lists), below). Nothing
+  is inferred for them.
 - **LinkedIn's rules.** Each file uses the ten headers of LinkedIn's own template, unchanged (LinkedIn refuses a list whose headers were
   changed or removed). LinkedIn accepts a list of 300 to 300,000 companies, so a list with fewer than 300 offers no file. Once uploaded,
   LinkedIn needs up to 48 hours to match it and shows the audience only once 300 of its members match; an unused audience expires after
@@ -513,6 +514,42 @@ agencies and hospices on one list, with or without a confirmed website, under he
 On December 4, 2026 the roster gave 195 home health companies in 16 states, 27 hospice companies and 16 in both markets, with 27
 agencies left out as possibly one business; none reached LinkedIn's 300. The roster is read only for the states in Settings → Customer
 growth → States to prospect in, and a company joins a list only once its website is confirmed.
+
+### Websites for the LinkedIn company lists
+
+The roster confirms websites only where the owner prospects by email, so the lists could not grow past Pennsylvania. **Settings →
+Customer growth → Confirm websites for the LinkedIn company lists** (off until the owner turns it on; owner decision, December 5, 2026)
+has the Marketing Manager confirm websites for the lists alone (`server/growth/audience.mjs`, the `growth.audience` task every 30
+minutes; migration `20261205150000_growth_audience.sql`):
+
+- **Nobody becomes a prospect.** What it confirms is kept in its own table, `private.growth_audience_targets`. It never creates a growth
+  organization, opportunity, contact or message, so nobody it finds is emailed; the release gate refuses an audience function that names
+  one, and the address the contact finder reads on a site is dropped. Nothing is uploaded to LinkedIn and no campaign changes.
+- **The directory.** Each week it reads Intel's company directory for every state of all five markets (at most eight pages a run), so
+  every provider's name is evidence for the "possibly one business" rule, wherever look-ups are spent. A record the latest complete read
+  no longer lists is on no list. The source-terms and family-home rules above are Intel's, and the Hub refuses any record not permitted.
+- **The look-ups.** The roster's own: a Brave search by name and place, the contact finder on the chosen site (which checks for the
+  provider's CMS telephone number), a search by that number, then Hunter's company search within its monthly number. A site is confirmed
+  by the telephone number, by the name and place on its home page, or by a page that names the provider, its town and its state, as the
+  web search for roster agencies does. A host that already serves three providers outside one chain takes another only on a telephone
+  match. A provider not found is asked again in 90 days; one whose search could not run, in an hour, and the run stops.
+- **Nursing home chains first.** One facility stands for its chain (CMS's affiliated entity): the chain is searched by its name, and its
+  site is confirmed by that name and a state where the chain runs a facility (never a page that names only other states). Every facility
+  of the chain then shares the site, so the chain is one company on the skilled nursing list. At most three tries a chain; after them,
+  its facilities are looked up one by one.
+- **Never twice.** A CCN the roster looks up (States to prospect in) is never looked up here, nor a facility of a chain already
+  confirmed, nor a record the lists leave out anyway (closed, or one its source doubts).
+- **The owner's numbers.** Markets to confirm websites for (in order; default skilled nursing, home health, assisted living, hospice),
+  States to confirm websites in (empty: every state, spread evenly), Most audience look-ups a day (default 100) and a month (default
+  3,000: about $23 at Brave's listed price of $5 per 1,000 searches), and Most Hunter searches a month for the lists (default 0: Brave
+  only; Hunter's searches come from the same credits as the owner's batches). A look-up counts once a paid search was made.
+- **Pilots and the yield gate.** Each market's first 100 look-ups come first. After them, a market that confirmed less than half the
+  share it was expected to (home health 19%, hospice 13%, skilled nursing 30%, assisted living and personal care 20% of look-ups) stops,
+  and the owner is told once; its money goes to the other markets. **Keep looking up a market with a low yield** keeps it going.
+- **What the owner sees.** Each run's result on the AI team page says what was read, looked up, confirmed (and how: name search,
+  telephone search, Hunter or a chain), held back or capped. The lists themselves are built as before, now with the directory's
+  confirmed websites (`hub.growth_linkedin_audience_rows()`): a confirmed website the Hub already knows as a customer, an internal or a
+  disqualified business keeps it off every list.
 
 ## Interest and our own trials (2026-11-17)
 

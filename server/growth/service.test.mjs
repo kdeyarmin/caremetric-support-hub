@@ -123,6 +123,27 @@ it('builds the LinkedIn company lists by market from the owner\'s read, once the
  await expect(service.admin('token',{operation:'rosterCompanies',data:{}})).rejects.toMatchObject({status:400});
 });
 
+it('adds the websites confirmed for the lists alone once the audience migration is applied, and reads none before it',async()=>{
+ const linkedinCohortRows=vi.fn(async()=>[]);
+ const linkedinCustomerMarkers=vi.fn(async()=>({domains:[],names:[]}));
+ // A nursing home chain's facilities share the chain's website: one company on the skilled nursing list.
+ const facility=(n,state)=>({key:`ccn:45500${n}`,ccn:`45500${n}`,market:'skilled_nursing',name:`Maple Manor ${n}`,operator:'Evergreen Healthcare Group',chainId:'412',
+  category:'Nursing home',city:'Dallas',state,zip:'75201',use:'permitted',sourceIssues:[],status:'graduated',organizationId:'domain:evergreenhealthcare.example',
+  organization:null,domain:'evergreenhealthcare.example',confirmation:'name',internal:false,customer:false,disqualified:false});
+ const linkedinAudienceRows=vi.fn(async()=>[facility(1,'TX'),facility(2,'OK'),{...facility(3,'TX'),status:'unresolved',organizationId:null,domain:null,confirmation:null}]);
+ const store={linkedinCohortRows,linkedinCustomerMarkers,linkedinAudienceRows};
+ const before=growthService({store,features:new Set(['platform.agents.customer-growth.v1','platform.agents.ads.v1'])});
+ await before.admin('token',{operation:'linkedinCohorts',data:{}});
+ expect(linkedinAudienceRows).not.toHaveBeenCalled();
+ const service=growthService({store,features:new Set(['platform.agents.customer-growth.v1','platform.agents.ads.v1','platform.agents.growth-audience.v1'])});
+ const answer=await service.admin('token',{operation:'linkedinCohorts',data:{}});
+ expect(linkedinAudienceRows).toHaveBeenCalledWith('token');
+ const snf=answer.cohorts.find(c=>c.market==='skilled_nursing');
+ expect(snf.companies.map(c=>[c.domain,c.keys])).toEqual([['evergreenhealthcare.example',['ccn:455001','ccn:455002']]]);
+ expect(snf.source).toBe('medicare_directory');
+ expect(answer.omitted).toEqual([{reason:'unverified',count:1}]);
+});
+
 const launchId='00000000-0000-4000-8000-000000000009',launchCampaign='01a22025-ddd5-70e2-97ec-decc9bca9484';
 it('state launches pause or resume one campaign once the controls are declared, and words Instantly\'s refusal',async()=>{
  const launches={declared:()=>true,controls:()=>true,campaign:vi.fn(async(token,launch,c,action)=>({id:launch,campaign:c,action}))};

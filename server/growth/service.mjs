@@ -11,6 +11,7 @@ import { receiveIntelFeatureEvidence } from './intel-feature-evidence.mjs';
 import { products, stages } from './policy.mjs';
 import { hasFirstRepliesTwo } from './first-replies.mjs';
 import { buildLinkedinCohorts } from './linkedin-cohorts.mjs';
+import { hasGrowthAudience } from './audience.mjs';
 const uuid=z.uuid(), text=(n)=>z.string().max(n), instant=z.iso.datetime({offset:true});
 const https=z.union([z.literal(''),z.url().refine(v=>new URL(v).protocol==='https:' && !new URL(v).username && !new URL(v).password)]);
 export const growthSchemas={
@@ -31,7 +32,7 @@ const equal=(a,b)=>{const x=Buffer.from(String(a)),y=Buffer.from(String(b));retu
 // A failure that must not opt the contact out (a transient or undetermined bounce, a reject) needs the five-argument delivery event
 // (20261113280000_growth_soft_bounce_reporting.sql). Until its contract declares this feature such an event is not recorded, as before.
 export const growthSoftBounceFeature='platform.agents.growth-soft-bounce.v1';
-export function growthService({store,research,sites=null,contacts=null,roster=null,people=null,deepResearch=null,learning=null,briefs=null,views=null,reports=null,priority=null,liveEvaluation=null,sequences:sequenceFactory=null,launches=null,importKey='',features,enabled=false,signingKey='',eventKeys={},webhookPublicKey='',sesEvents=null,sesEventsReady=()=>false,publicOrigin,postalAddress=''}) {
+export function growthService({store,research,sites=null,contacts=null,roster=null,audience=null,people=null,deepResearch=null,learning=null,briefs=null,views=null,reports=null,priority=null,liveEvaluation=null,sequences:sequenceFactory=null,launches=null,importKey='',features,enabled=false,signingKey='',eventKeys={},webhookPublicKey='',sesEvents=null,sesEventsReady=()=>false,publicOrigin,postalAddress=''}) {
   // The sending switch and the footer's postal address are Hub settings; either may be a function, read on each use.
   const sending=()=>live(enabled)===true; const postal=()=>String(live(postalAddress)??'');
   // How far the people step goes for an address (Settings → Customer growth → Finding people's addresses), and whether the businesses'
@@ -63,7 +64,7 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
     if(e?.code==='40001')throw new HttpError(409,typeof e.message==='string'&&e.message.length<=300?e.message:'This launch changed. Refresh it.');
     return safe(()=>{throw e;});}};
   return {
-    ready, store, research, sites, contacts, roster, people, deepResearch, learning, briefs, views, reports, priority, liveEvaluation, sequences, launches, get enabled(){return sending();}, unsubscribeToken, hash, signingReady:signingKey.length>=32,
+    ready, store, research, sites, contacts, roster, audience, people, deepResearch, learning, briefs, views, reports, priority, liveEvaluation, sequences, launches, get enabled(){return sending();}, unsubscribeToken, hash, signingReady:signingKey.length>=32,
     // Configuration only: no provider request and no credential value leaves this service.
     readiness() {
       let deliveryFeedback = false;
@@ -96,13 +97,15 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
       if(operation==='linkedinCohorts') {
         // LinkedIn company lists by market (issue #368; Growth → Medicare roster → LinkedIn company lists): one list a market, the
         // multi-market companies on their own list, and why every other agency is on none. A customer is known by a linked organization,
-        // its website or its name. The owner uploads them; nothing is sent.
+        // its website or its name. The owner uploads them; nothing is sent. Once the audience migration is applied, the websites confirmed
+        // for the lists alone (Intel's company directory, growth/audience.mjs) are read too, so all five markets can fill.
         if(!features?.has('platform.agents.ads.v1'))throw new HttpError(503,'Apply the paid ads database migration first.');
         parse(z.object({}).strict(),data);
         return safe(async()=>{
           try{
             const rows=await store.linkedinCohortRows(token);
-            return buildLinkedinCohorts(rows,{customers:await store.linkedinCustomerMarkers(token)});
+            const directory=hasGrowthAudience(features)?await store.linkedinAudienceRows(token):[];
+            return buildLinkedinCohorts(rows,{directory,customers:await store.linkedinCustomerMarkers(token)});
           }
           catch(e){if(e?.code==='42883')throw new HttpError(503,'Apply the LinkedIn company lists database migration first.');throw e;}
         });
