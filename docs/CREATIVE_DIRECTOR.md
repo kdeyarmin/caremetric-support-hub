@@ -195,6 +195,9 @@ words to the height they have, and nothing on a page is squeezed to make room, s
 - `heygen`: a presenter video read from the asset's own copy, only when `HUB_HEYGEN_API_KEY` is set and the product's brand kit names a
   HeyGen avatar and voice; otherwise the internal renderer is used. HeyGen renders in the background; each render task checks on it, and
   the captioned file is downloaded from HeyGen's own asset hosts only. Each render HeyGen is asked for is written to the AI usage ledger.
+  It uses HeyGen's v3 API (`POST /v3/videos` with the placement's aspect ratio at 1080p and burned-in captions, then `GET /v3/videos/{id}`);
+  the v2 and v1 endpoints it used before were retired by HeyGen and answer 410. A size that is none of v3's ratios (16:9, 9:16, 4:5, 5:4,
+  1:1) is refused, never rendered at another shape; every video placement is one of them.
 
 satori, resvg and ffmpeg are loaded the first time something is rendered, never at server start, so a Hub where one cannot load still
 starts; the asset is tried again later (and fails after three tries). The production image copies the ffmpeg-static binary from the build
