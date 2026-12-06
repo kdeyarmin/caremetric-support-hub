@@ -7,7 +7,8 @@ select ok((select bool_and(not has_function_privilege(r, f, 'execute'))
        unnest(array['anon', 'authenticated', 'service_role', 'hub_app_server']) r), 'The exclusion list is internal to the database');
 select ok(position('private.outreach_exclusions()' in pg_get_functiondef('private.outreach_block_next(integer)'::regprocedure)) > 0
   and position('private.outreach_exclusions()' in pg_get_functiondef('private.state_launch_leads(uuid)'::regprocedure)) > 0
-  and position('private.outreach_exclusions()' in pg_get_functiondef('private.growth_outreach_stopped(uuid)'::regprocedure)) > 0,
+  -- The Marketing Manager's cold email asks one domain at a time (20261206020000_outreach_excluded_domain.sql).
+  and position('private.outreach_excluded_domain(' in pg_get_functiondef('private.growth_outreach_stopped(uuid)'::regprocedure)) > 0,
   'Instantly''s blocklist, a state launch''s build and the Marketing Manager''s cold email all read it');
 select ok(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'private.instantly_blocks'::regclass and conname = 'instantly_blocks_reason_check'))
   like '%customer%internal%', 'Instantly''s blocklist records customers and our own organizations');
