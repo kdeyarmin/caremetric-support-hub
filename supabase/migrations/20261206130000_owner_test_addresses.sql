@@ -9,11 +9,11 @@
 -- What. The check also recognises:
 --   - the owner's alerts address with any +tag, and the same for each address in the new setting
 --     Settings → AI team → "Your other email addresses" (agents.owner_other_emails, a list, empty until the owner fills it in);
---   - an address under .invalid, a top-level domain reserved never to exist (RFC 2606), and Amazon SES's mailbox simulator.
--- Leads already recorded from such an address are marked as tests. So are the eight the review found by hand: three +tag and one
--- example.invalid sign-up that the rules above now cover, and four from addresses the owner used for testing that no rule can know
--- (his other work address, until he adds it to the setting, and three from two outside services he tested with). Nothing else changes: a lead from anyone else
--- stays a lead, and .example and .test addresses are not treated as tests here.
+--   - Amazon SES's mailbox simulator, which is never a person.
+-- Leads already recorded from such an address are marked as tests. So are the eight the review found by hand: the three +tag sign-ups
+-- the rule above now covers, and five from addresses no rule can know (the reserved example.invalid, his other work address until he
+-- adds it to the setting, and three from two outside services he tested with). A reserved domain (.invalid, .example, .test) is not a
+-- test by itself: the Hub's own fixtures use them for prospects. Nothing else changes: a lead from anyone else stays a lead.
 set local lock_timeout = '10s';
 
 insert into private.hub_settings (key, kind) values ('agents.owner_other_emails', 'list') on conflict (key) do nothing;
@@ -35,8 +35,8 @@ language sql stable security definer set search_path = '' as $$
               -- The address itself, or the same mailbox with a +tag (owner+trial3@… is owner@…).
               and (a.email = o.email or regexp_replace(a.email, '\+[^@]*@', '@') = regexp_replace(o.email, '\+[^@]*@', '@'))), false)
       or a.domain ~ '(^|\.)(caremetric\.ai|caremetricai\.com|caremetricintel\.com|cmcarebase\.com|caremetricadvisors\.com|caremetrictrain\.com)$'
-      -- Reserved never to exist (RFC 2606), and Amazon SES's mailbox simulator: never a person.
-      or a.domain ~ '(^|\.)invalid$' or a.domain = 'simulator.amazonses.com'
+      -- Amazon SES's mailbox simulator: never a person.
+      or a.domain = 'simulator.amazonses.com'
       or private.outreach_sender_domain(a.domain)
   from a;
 $$;
