@@ -104,9 +104,11 @@ figure to watch next Monday.
    the move raises whichever limits sit below the new number, at most 100), first emails not read or answered (30 sent over two weeks, no reply, under 10%
    of the two weeks' first emails opened; while report opens are not recorded, on replies alone, saying opens are unknown), interest without trials, trials without
    first value, the Marketing Manager's budget (3 or more days), and proposals waiting for you (10 or more). The Instantly campaigns
-   add three: bouncing (2% or more of at least 10 sent; only the worse of the two senders is offered), unanswered (30 or more sent
-   over two weeks with no reply; Instantly records no opens for them, so replies alone decide, and only when the Hub's own emails did
-   not already make the message the constraint), and their replies count toward interest without trials. Their figures to watch are
+   add three: bouncing (2% or more of at least 10 sent; only the worse of the two senders is offered, the higher bounce rate on equal
+   scores), unanswered (30 or more sent over two weeks with no reply, both weeks read; Instantly records no opens for them, so replies
+   alone decide, and only when the Hub's own emails did not already make the message the constraint), and their replies count toward
+   interest without trials (with no report opened, the move is to answer each reply with a direct trial offer). The model is told which
+   of the two weeks were read. Their figures to watch are
    `instantlySent`, `instantlyReplies` and `instantlyBounceRate`. A week counts as having nothing to measure only when neither the Hub
    nor Instantly sent a cold email. A constraint the figures do not show is never offered.
 3. **The choice.** One call on the top model (high effort, about 10 to 20 cents) reads the figures, the week before's counts, the

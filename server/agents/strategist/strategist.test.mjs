@@ -153,15 +153,28 @@ describe('the strategist\'s rules', () => {
     const both = candidates({ ...week({ email: { bounced: 3 } }), instantly: { sent: 200, bounced: 5 } }).filter(c => c.key === 'deliverability');
     expect(both).toHaveLength(1);
     expect(both[0].watch).toBe('bounceRate');
+    // Equal scores go to the worse bounce rate: 5 of 100 from the Hub and 40 of 100 from Instantly both score 90.
+    const tied = candidates({ ...week({ email: { firstSent: 0, followups: 0, delivered: 95, bounced: 5 } }), instantly: { sent: 100, bounced: 40 } }).filter(c => c.key === 'deliverability');
+    expect(tied).toMatchObject([{ score: 90, watch: 'instantlyBounceRate', evidence: { instantlyBounceRate: 40 } }]);
+    const hubWorse = candidates({ ...week({ email: { firstSent: 0, followups: 0, delivered: 60, bounced: 40 } }), instantly: { sent: 100, bounced: 5 } }).filter(c => c.key === 'deliverability');
+    expect(hubWorse).toMatchObject([{ score: 90, watch: 'bounceRate' }]);
     // Two weeks of Instantly email with no reply is the message, judged on replies alone.
     const unanswered = candidates({ ...week(quietHub), instantly: { sent: 120, replies: 0 } }, { ...week(quietHub), instantly: { sent: 90, replies: 0 } });
     expect(unanswered.find(c => c.key === 'engagement')).toMatchObject({ watch: 'instantlyReplies', evidence: { instantlySentTwoWeeks: 210, instantlyReplies: 0 },
       headline: '210 emails from the Instantly campaigns in two weeks drew no reply.' });
     expect(candidates({ ...week(quietHub), instantly: { sent: 120, replies: 0 } }, { ...week(quietHub), instantly: { sent: 90, replies: 1 } }).map(c => c.key)).not.toContain('engagement');
+    // A week that could not be read is not a week without replies: two weeks need both reads.
+    expect(candidates({ ...week(quietHub), instantly: { sent: 120, replies: 0 } }, week(quietHub)).map(c => c.key)).not.toContain('engagement');
+    expect(candidates(week(quietHub), { ...week(quietHub), instantly: { sent: 120, replies: 0 } }).map(c => c.key)).not.toContain('engagement');
     // Replies to Instantly count as interest: without trials they are the conversion constraint.
     const interest = candidates({ ...week({ ...quietHub, conversion: { trialStarts: 0 } }), instantly: { sent: 120, replies: 4 } });
     expect(interest[0]).toMatchObject({ key: 'conversion', evidence: { replies: 0, instantlyReplies: 4, allReplies: 4 } });
     expect(interest[0].headline).toBe('4 replies and 0 report opens last week, and no trial started.');
+    // With no report opened, the move reaches the people who replied, not report openers.
+    expect(interest[0].move).toBe('Answer each reply to the Instantly campaigns with a direct trial offer in one step.');
+    expect(proposesPersonalSelling(interest[0].move)).toBe(false);
+    expect(candidates({ ...week({ ...quietHub, email: { ...quietHub.email, reportViews: 3 }, conversion: { trialStarts: 0 } }), instantly: { sent: 120, replies: 4 } })
+      .find(c => c.key === 'conversion').move).toMatch(/^Make the second email to agencies that opened their report/);
     // Every number the Instantly candidates write is one the model may write too, and no move sells in person.
     for (const [facts, previous, list] of [[{ ...week(quietHub), instantly: { sent: 200, replies: 1, bounced: 12 } }, null, bouncing],
       [{ ...week(quietHub), instantly: { sent: 120, replies: 0 } }, { ...week(quietHub), instantly: { sent: 90, replies: 0 } }, unanswered]]) {
@@ -293,6 +306,7 @@ describe('the weekly strategist', () => {
     const request = model.run.mock.calls[0][1];
     expect(JSON.parse(request.user).figures).toMatchObject({ instantlySent: 200, instantlyReplies: 0, instantlyBounced: 1 });
     expect(request.schema.properties.watch.enum).toContain('instantlyReplies');
+    expect(JSON.parse(request.user).instantlyRead).toEqual({ week: true, weekBefore: true });
     expect(store.strategySave.mock.calls[0][1].figures).toMatchObject({ instantlySent: 200 });
     // Two weeks of 200 unanswered Instantly emails are offered beside the Hub's own candidates.
     expect(store.strategySave.mock.calls[0][1].candidates.map(c => c.key)).toContain('engagement');
@@ -312,6 +326,7 @@ describe('the weekly strategist', () => {
     const outcome = await strategistHandlers({ store, model, features: both, enabled: () => true, instantly: failing, log })['strategy.weekly'](task({ sourceKind: 'owner' }), { now });
     expect(outcome.result).toMatchObject({ week: '2026-11-09' });
     expect(log).toHaveBeenCalledWith(JSON.stringify({ event: 'hub_strategist_instantly_unread', code: 'instantly_http_503' }));
+    expect(JSON.parse(model.run.mock.calls.at(-1)[1].user).instantlyRead).toEqual({ week: false, weekBefore: false });
     expect(store.strategySave.mock.calls[0][1].figures).toMatchObject({ instantlySent: 0 });
   });
 

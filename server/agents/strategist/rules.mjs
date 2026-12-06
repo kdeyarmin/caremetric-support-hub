@@ -129,7 +129,8 @@ export function candidates(facts, previous = null) {
   if (f.instantlySent >= 10 && f.instantlyBounceRate >= 2) {
     const score = f.instantlyBounceRate >= 5 ? 90 : 60;
     const hub = list.findIndex(item => item.key === 'deliverability');
-    if (hub < 0 || list[hub].score < score) {
+    // On equal scores the worse bounce rate is the one offered.
+    if (hub < 0 || list[hub].score < score || (list[hub].score === score && f.instantlyBounceRate > f.bounceRate)) {
       if (hub >= 0) list.splice(hub, 1);
       add('deliverability', score, { instantlyBounced: f.instantlyBounced, instantlySent: f.instantlySent, instantlyBounceRate: f.instantlyBounceRate, rule: 2 },
         `${f.instantlyBounced} of ${f.instantlySent} emails the Instantly campaigns sent bounced for good (${f.instantlyBounceRate}%), above the 2% rule for sending more.`,
@@ -193,9 +194,11 @@ export function candidates(facts, previous = null) {
         : 'Turn on recording report opens (Settings → Customer growth), and read the reader\'s weakest sentences on Growth.', opensKnown ? 'openRate' : 'replies');
   }
   // The Instantly campaigns delivered but drew no reply, over two weeks. Instantly records no opens for these campaigns (open tracking is
-  // off), so replies alone decide. Offered only when the Hub's own emails did not already make the message the constraint.
+  // off), so replies alone decide. Offered only when both weeks were read (a week that could not be read is not a week without replies)
+  // and the Hub's own emails did not already make the message the constraint.
   const instantlyTwoWeeks = f.instantlySent + (before?.instantlySent ?? 0);
-  if (!list.some(item => item.key === 'engagement') && instantlyTwoWeeks >= 30 && f.instantlyReplies + (before?.instantlyReplies ?? 0) === 0) {
+  const instantlyBothRead = facts?.instantly != null && previous?.instantly != null;
+  if (instantlyBothRead && !list.some(item => item.key === 'engagement') && instantlyTwoWeeks >= 30 && f.instantlyReplies + (before?.instantlyReplies ?? 0) === 0) {
     add('engagement', 55 + Math.min(instantlyTwoWeeks, 100) / 5, { instantlySentTwoWeeks: instantlyTwoWeeks, instantlyReplies: 0 },
       `${instantlyTwoWeeks} emails from the Instantly campaigns in two weeks drew no reply.`,
       'Change what the first Instantly email offers, not its wording: lead with the free trial, or with the free county report if the trial led.', 'instantlyReplies');
@@ -206,7 +209,9 @@ export function candidates(facts, previous = null) {
     add('conversion', 55 + Math.min(allReplies * 5 + f.reportViews, 30),
       { replies: f.replies, ...(f.instantlyReplies ? { instantlyReplies: f.instantlyReplies, allReplies } : {}), reportViews: f.reportViews, trialStarts: 0 },
       `${allReplies} ${allReplies === 1 ? 'reply' : 'replies'} and ${f.reportViews} report ${f.reportViews === 1 ? 'open' : 'opens'} last week, and no trial started.`,
-      'Make the second email to agencies that opened their report a direct trial offer with one step.', 'trialStarts');
+      // The report-opener move reaches nobody when the replies came from Instantly and no report was opened.
+      f.instantlyReplies > 0 && f.reportViews === 0 ? 'Answer each reply to the Instantly campaigns with a direct trial offer in one step.'
+        : 'Make the second email to agencies that opened their report a direct trial offer with one step.', 'trialStarts');
   }
   // Trials that never reach first value.
   if (f.trialStarts + (before?.trialStarts ?? 0) >= 2 && f.activated + (before?.activated ?? 0) === 0) {

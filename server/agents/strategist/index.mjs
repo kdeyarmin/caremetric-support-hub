@@ -130,12 +130,12 @@ export function strategistHandlers({ store, model = null, features = null, enabl
     const since = easternMidnight(week), until = easternMidnight(thisWeek), before = easternMidnight(shift(thisWeek, -14));
     let current = await store.strategyFacts({ since, until });
     let previous = await store.strategyFacts({ since: before, until: since });
-    let instantlyRead = false;
+    let instantlyRead = false, instantlyBeforeRead = false;
     if (readsInstantly) {
       // Instantly counts by calendar day: the reported week is its Monday to its Sunday.
       const [thatWeek, weekBefore] = [await instantlyWeek(week, shift(week, 6), signal), await instantlyWeek(shift(week, -7), shift(week, -1), signal)];
       if (thatWeek) { current = { ...current, instantly: thatWeek }; instantlyRead = true; }
-      if (weekBefore) previous = { ...previous, instantly: weekBefore };
+      if (weekBefore) { previous = { ...previous, instantly: weekBefore }; instantlyBeforeRead = true; }
     }
     const last = await store.strategyNote(shift(week, -7));
     if (signal?.aborted) throw stopped();
@@ -157,6 +157,8 @@ export function strategistHandlers({ store, model = null, features = null, enabl
         lastWeek: last ? { constraint: last.constraint, move: last.move, watch: last.watch, watchedThen,
           watchedNow: last.watch ? figures[last.watch] ?? null : null } : null,
         settings: current?.settings ?? {}, watchable,
+        // Which weeks of the Instantly campaigns were read: a week that was not is no week without email.
+        ...(readsInstantly ? { instantlyRead: { week: instantlyRead, weekBefore: instantlyBeforeRead } } : {}),
       });
       try {
         const answer = await model.run(task, { promptVersion: strategistVersion, system: [{ text: strategistSystem, cache: true }], user, schema,
