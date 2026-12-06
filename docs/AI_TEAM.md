@@ -1466,7 +1466,7 @@ Prompt versions (as of December 5, 2026): `content.5`, `outreach.6`, `sales.10`,
 (`growth.28-r` for its one repair pass, `growth.28-c` for the rewrite its reader asks for and `growth.28-mN` when it writes with the
 owner-approved memo N; a first cold email asks for one thing and connects the supported reason to one useful planning decision,
 `server/growth/reason-now.mjs`), the first email's reader `critic.8`, `growth-fit.3`, `sales-playbook.11` and the strategist's
-`strategist.5`. Every writer's prompt also carries the fact sheet's own version (`factsVersion`, `2026-12-02.1`), which since that date
+`strategist.6`. Every writer's prompt also carries the fact sheet's own version (`factsVersion`, `2026-12-02.1`), which since that date
 ends with the reader's world ([GTM_FACTS.md](GTM_FACTS.md#the-readers-world)).
 
 **The bigger picture, the founder and plain words (owner direction 2026-11-12).** Every writer on the team reads the fact sheet, so the
@@ -1562,6 +1562,9 @@ never hold a name, an address or anything about a person.
   `private.agent_strategy_note` are security definers with a pinned empty search path executable by `hub_app_server` alone, the funnel
   excludes internal organizations, counts only suppressed bounces and reads Intel only, and `strategy.weekly` is scheduled before the
   scorecard. Every test fails closed.
+- `20261206120100_strategist_instantly_contract.sql` declares `platform.agents.strategist-instantly.v1` only after the strategist and
+  support truth features are declared and the strategist's notes accept `instantlySent`, `instantlyReplies` and `instantlyBounceRate`
+  as the figure to watch. Until then the server reads no Instantly figures for the strategist and never names one to watch.
 
 ## Hardening
 

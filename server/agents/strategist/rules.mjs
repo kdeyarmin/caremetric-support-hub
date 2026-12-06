@@ -15,7 +15,9 @@
 // strategist.5 (workforce review, 2026-12-02): the strategist is told how CareMetric sells (self-serve, in writing), and a move that
 // proposes a call, a meeting, a demo or a personal walkthrough is refused: the note for the week of November 23 advised offering "to walk
 // the agency through its own report".
-export const strategistVersion = 'strategist.5';
+// strategist.6 (marketing review, 2026-12-06): it reads the Instantly campaigns' week too. The state launches send Intel's cold email
+// from Instantly, and the strategist read the Hub's own sends only, so a week of Instantly campaigns read as a week with nothing sent.
+export const strategistVersion = 'strategist.6';
 
 /** The constraints the strategist can name, in funnel order, with the label the scorecard shows. */
 export const constraintLabels = Object.freeze({
@@ -47,7 +49,14 @@ export const watchLabels = Object.freeze({
   paid: 'new paying customers',
   budgetDays: 'days the Marketing Manager ran out of budget',
   approvals: 'proposals waiting for you',
+  // The Instantly campaigns' week (platform.agents.strategist-instantly.v1, 20261206120000_strategist_instantly.sql).
+  instantlySent: 'emails the Instantly campaigns sent',
+  instantlyReplies: 'replies to the Instantly campaigns',
+  instantlyBounceRate: 'hard bounces as a share of the emails the Instantly campaigns sent',
 });
+
+/** The figures to watch that only a database declaring platform.agents.strategist-instantly.v1 accepts in a note. */
+export const instantlyWatch = Object.freeze(['instantlySent', 'instantlyReplies', 'instantlyBounceRate']);
 
 const n = value => (Number.isFinite(Number(value)) && Number(value) > 0 ? Math.floor(Number(value)) : 0);
 const pct = (part, whole) => (whole > 0 ? Math.round((100 * part) / whole) : 0);
@@ -55,7 +64,7 @@ const clamp = value => Math.max(0, Math.min(100, Math.round(value)));
 
 /** The week's figures as the rules and the model read them: whole numbers and whole percents only. */
 export function weekFigures(facts) {
-  const e = facts?.email ?? {}, p = facts?.prospects ?? {}, c = facts?.conversion ?? {}, s = facts?.spend ?? {};
+  const e = facts?.email ?? {}, p = facts?.prospects ?? {}, c = facts?.conversion ?? {}, s = facts?.spend ?? {}, i = facts?.instantly ?? {};
   const steps = p.noContactSteps ?? {}, finder = facts?.addresses?.finder ?? {};
   // Cold emails attempted in the week, counted by message as the bounce guard counts them; delivery events can lag or be missing.
   const sent = Math.max(n(e.sent), n(e.delivered) + n(e.bounced));
@@ -80,6 +89,9 @@ export function weekFigures(facts) {
     approvals: n(facts?.approvals),
     // The bounce guard's own window (since the owner last saved it or resumed): cold emails sent and hard bounces.
     guardSent: facts?.guard?.on ? n(facts.guard.sent) : 0, guardBounced: facts?.guard?.on ? n(facts.guard.bounced) : 0,
+    // The Instantly campaigns' week, every campaign in the workspace (as the Instantly bounce guard reads them); 0 when it was not read.
+    instantlySent: n(i.sent), instantlyReplies: n(i.replies), instantlyBounced: n(i.bounced), instantlyBounceRate: pct(n(i.bounced), n(i.sent)),
+    instantlyUnsubscribed: n(i.unsubscribed),
   };
 }
 
@@ -112,6 +124,18 @@ export function candidates(facts, previous = null) {
       { bounced: f.bounced, sent: f.sent, bounceRate: f.bounceRate, rule: 2, ...(f.guardSent ? { guardSent: f.guardSent, guardBounced: f.guardBounced } : {}) },
       `${f.bounced} of ${f.sent} cold emails bounced for good (${f.bounceRate}%), above the 2% rule for raising the cap${since ? `; ${f.guardBounced} of the ${f.guardSent} sent since the bounce guard's window began did` : ''}.`,
       'Keep "Most cold emails a day" where it is and confirm the sending domain\'s SPF, DKIM and DMARC records before sending more.', 'bounceRate');
+  }
+  // The Instantly campaigns bounce: their own mailboxes and lists, so their own move. One deliverability candidate only, the worse one.
+  if (f.instantlySent >= 10 && f.instantlyBounceRate >= 2) {
+    const score = f.instantlyBounceRate >= 5 ? 90 : 60;
+    const hub = list.findIndex(item => item.key === 'deliverability');
+    // On equal scores the worse bounce rate is the one offered.
+    if (hub < 0 || list[hub].score < score || (list[hub].score === score && f.instantlyBounceRate > f.bounceRate)) {
+      if (hub >= 0) list.splice(hub, 1);
+      add('deliverability', score, { instantlyBounced: f.instantlyBounced, instantlySent: f.instantlySent, instantlyBounceRate: f.instantlyBounceRate, rule: 2 },
+        `${f.instantlyBounced} of ${f.instantlySent} emails the Instantly campaigns sent bounced for good (${f.instantlyBounceRate}%), above the 2% rule for sending more.`,
+        'Keep the Instantly campaigns\' daily limits where they are, and add no new state until the bouncing campaign\'s list is cleaned in Instantly.', 'instantlyBounceRate');
+    }
   }
   // Nothing to send: the agencies ready for a first email ran out.
   if (f.waiting === 0 && f.ready < 10) {
@@ -169,11 +193,25 @@ export function candidates(facts, previous = null) {
       opensKnown ? 'Read the reader\'s weakest sentences on Growth and change the first email\'s offer, not its wording.'
         : 'Turn on recording report opens (Settings → Customer growth), and read the reader\'s weakest sentences on Growth.', opensKnown ? 'openRate' : 'replies');
   }
-  // Interest without trials.
-  if (!list.some(item => item.key === 'conversion') && (f.replies >= 2 || (opensKnown && f.reportViews >= 5)) && f.trialStarts === 0) {
-    add('conversion', 55 + Math.min(f.replies * 5 + f.reportViews, 30), { replies: f.replies, reportViews: f.reportViews, trialStarts: 0 },
-      `${f.replies} ${f.replies === 1 ? 'reply' : 'replies'} and ${f.reportViews} report ${f.reportViews === 1 ? 'open' : 'opens'} last week, and no trial started.`,
-      'Make the second email to agencies that opened their report a direct trial offer with one step.', 'trialStarts');
+  // The Instantly campaigns delivered but drew no reply, over two weeks. Instantly records no opens for these campaigns (open tracking is
+  // off), so replies alone decide. Offered only when both weeks were read (a week that could not be read is not a week without replies)
+  // and the Hub's own emails did not already make the message the constraint.
+  const instantlyTwoWeeks = f.instantlySent + (before?.instantlySent ?? 0);
+  const instantlyBothRead = facts?.instantly != null && previous?.instantly != null;
+  if (instantlyBothRead && !list.some(item => item.key === 'engagement') && instantlyTwoWeeks >= 30 && f.instantlyReplies + (before?.instantlyReplies ?? 0) === 0) {
+    add('engagement', 55 + Math.min(instantlyTwoWeeks, 100) / 5, { instantlySentTwoWeeks: instantlyTwoWeeks, instantlyReplies: 0 },
+      `${instantlyTwoWeeks} emails from the Instantly campaigns in two weeks drew no reply.`,
+      'Change what the first Instantly email offers, not its wording: lead with the free trial, or with the free county report if the trial led.', 'instantlyReplies');
+  }
+  // Interest without trials: replies to either sender.
+  const allReplies = f.replies + f.instantlyReplies;
+  if (!list.some(item => item.key === 'conversion') && (allReplies >= 2 || (opensKnown && f.reportViews >= 5)) && f.trialStarts === 0) {
+    add('conversion', 55 + Math.min(allReplies * 5 + f.reportViews, 30),
+      { replies: f.replies, ...(f.instantlyReplies ? { instantlyReplies: f.instantlyReplies, allReplies } : {}), reportViews: f.reportViews, trialStarts: 0 },
+      `${allReplies} ${allReplies === 1 ? 'reply' : 'replies'} and ${f.reportViews} report ${f.reportViews === 1 ? 'open' : 'opens'} last week, and no trial started.`,
+      // The report-opener move reaches nobody when the replies came from Instantly and no report was opened.
+      f.instantlyReplies > 0 && f.reportViews === 0 ? 'Answer each reply to the Instantly campaigns with a direct trial offer in one step.'
+        : 'Make the second email to agencies that opened their report a direct trial offer with one step.', 'trialStarts');
   }
   // Trials that never reach first value.
   if (f.trialStarts + (before?.trialStarts ?? 0) >= 2 && f.activated + (before?.activated ?? 0) === 0) {
