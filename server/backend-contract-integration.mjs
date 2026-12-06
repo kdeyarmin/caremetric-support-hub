@@ -164,6 +164,9 @@ const ownerSequenceGuardMigration=await readFile(new URL('../supabase/migrations
 // Applying the work recovery and address service migrations again redefines the address function without Hunter's address (20261127230000),
 // so that migration (idempotent too) is applied again before its own gate is replayed.
 const growthHunterMigration=await readFile(new URL('../supabase/migrations/20261127230000_growth_hunter.sql',import.meta.url),'utf8');
+// Replaying the support truth migration above resets the strategist's watch list to the figures it knew, so the Instantly figures
+// (20261206120000_strategist_instantly.sql, idempotent) are applied again before their own gate is replayed.
+const strategistInstantlyMigration=await readFile(new URL('../supabase/migrations/20261206120000_strategist_instantly.sql',import.meta.url),'utf8');
 // The batch and Hunter gates check the proprietary, one-office screen those migrations wrote; the open screening (20261127240000) removes
 // it, so the batch migration is applied again before its gate, and the open screening again before its own.
 const ownerSequenceBatchesMigration=await readFile(new URL('../supabase/migrations/20261127220000_owner_sequence_batches.sql',import.meta.url),'utf8');
@@ -464,6 +467,7 @@ try {
       if(entry.feature==='platform.agents.owner-sequence-guard.v1') await client.query(ownerSequenceGuardMigration);
       if(entry.feature==='platform.agents.owner-sequence-batches.v1') await client.query(ownerSequenceBatchesMigration);
       if(entry.feature==='platform.agents.growth-hunter.v1') await client.query(growthHunterMigration);
+      if(entry.feature==='platform.agents.strategist-instantly.v1') await client.query(strategistInstantlyMigration);
       if(entry.feature==='platform.agents.owner-sequence-open.v1') await client.query(ownerSequenceOpenMigration);
       expected.features.push(entry.feature);
       await client.query(entry.sql);
