@@ -329,6 +329,61 @@ it('assesses a bounded number of prospects per sweep and does not pay again for 
  expect((await growthHandlers({growth:{store:late,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token'},model:idle,clock:()=>now})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'})).result).toMatchObject({inspected:2,planned:2,drafted:0});
  expect(idle.run).not.toHaveBeenCalled();
 });
+describe('Settings → Customer growth → Hub cold email to prospects (owner decision 2026-12-06: Instantly sends all cold email)',()=>{
+ const ready={...base,version:4,contact_id:'contact',contact_version:7,eligibility:'permitted',policy:{version:9,approved_claim:'Discuss staff training.'},evidence:[{id:'source',source_url:'https://example.org',claim:'Care operator.',observed_at:new Date().toISOString()}]};
+ const sweepWith=async(growthOver,items)=>{
+  const store={snapshot:vi.fn(async()=>({total:items.length,items})),plan:vi.fn(async()=>'work'),draft:vi.fn(async()=>({id:'message',status:'draft'})),propose:vi.fn(async()=>({id:'action',status:'proposed'})),
+   assess:vi.fn(),reengage:vi.fn(async()=>({reengaged:0})),autoQualify:vi.fn(async()=>0)};
+  const model={configured:true,run:vi.fn(async()=>({outcome:'refused'}))};
+  const outcome=await growthHandlers({growth:{store,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token',...growthOver},model,notifier:{send:vi.fn(async()=>[])}})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'});
+  return {outcome,store,model};
+ };
+ it('off: writes no cold email and assesses no prospect, but a website lead still gets its follow-up',async()=>{
+  const cold=await sweepWith({coldEmail:false},[ready]);
+  expect(cold.outcome.result).toMatchObject({planned:1,drafted:0,held:{cold_email_off:1}});
+  expect(cold.model.run).not.toHaveBeenCalled();
+  expect(cold.store.draft).not.toHaveBeenCalled();
+  const unassessed=await sweepWith({coldEmail:false},[{...ready,stage:'identified',assessed_at:null}]);
+  expect(unassessed.store.assess).not.toHaveBeenCalled();
+  expect(unassessed.model.run).not.toHaveBeenCalled();
+  // A website lead's opportunity is not cold email: it is not held by this switch.
+  const lead=await sweepWith({coldEmail:false},[{...ready,memory:{lead:{kind:'county_report'}}}]);
+  expect(lead.outcome.result.held?.cold_email_off).toBeUndefined();
+ });
+ it('on, or a service built without it, keeps the earlier behaviour',async()=>{
+  for(const over of [{coldEmail:true},{}]) {
+   const swept=await sweepWith(over,[ready]);
+   expect(swept.outcome.result.held?.cold_email_off,JSON.stringify(over)).toBeUndefined();
+  }
+ });
+ it('off: discovery looks for no new prospects',async()=>{
+  const search=vi.fn(async()=>[]);
+  const outcome=await growthHandlers({growth:{store:{},coldEmail:false,research:{configured:true,search}}})['growth.discovery']({id:'task',agent:{autonomy:'propose'},kind:'growth.discovery'});
+  expect(outcome).toEqual({result:{skipped:'cold_email_off'}});
+  expect(search).not.toHaveBeenCalled();
+ });
+ it('off: withdraws an approved cold email before it goes, and still sends a lead\'s follow-up and a quiet follow-up',async()=>{
+  const claimOf=over=>({send:true,to:'synthetic@example.org',id:'m',workId:'w',subject:'Hello',body:'Approved message',purpose:'marketing',sourceKind:'enriched',...over});
+  const store={claim:vi.fn(async()=>claimOf({})),finish:vi.fn(),withdraw:vi.fn(async()=>true)};
+  const mail={configured:true,send:vi.fn(async()=>({delivery:'sent',id:'provider'}))};
+  const exec=growthExecutors({growth:{store,configured:()=>true,coldEmail:false,unsubscribeToken:()=>'token'},mail,publicOrigin:'https://hub.example.org',postalAddress:'Synthetic address'})['growth.message'];
+  expect(await exec({id:'a',input:{messageId:'m'}})).toEqual({delivery:'withdrawn',reason:'cold_email_off'});
+  expect(store.withdraw).toHaveBeenCalledWith('m','cold_email_off');
+  expect(mail.send).not.toHaveBeenCalled();
+  // A website lead (inbound contact), a quiet follow-up and a claim that does not name its source are sent.
+  for(const over of [{sourceKind:'inbound'},{quiet:true},{sourceKind:undefined},{purpose:'success'}]) {
+   store.claim.mockResolvedValueOnce(claimOf(over));
+   expect(await exec({id:'a',input:{messageId:'m'}}),JSON.stringify(over)).toEqual({delivery:'accepted'});
+  }
+  expect(mail.send).toHaveBeenCalledTimes(4);
+  expect(store.withdraw).toHaveBeenCalledTimes(1);
+  // A database that cannot withdraw it marks it failed, and nothing is sent.
+  store.claim.mockResolvedValueOnce(claimOf({}));store.withdraw.mockResolvedValueOnce(false);
+  await expect(exec({id:'a',input:{messageId:'m'}})).rejects.toMatchObject({code:'cold_email_off'});
+  expect(store.finish).toHaveBeenLastCalledWith('m','failed',null);
+  expect(mail.send).toHaveBeenCalledTimes(4);
+ });
+});
 it('dedupes growth notices on the Eastern day, including after UTC midnight, and tells the owner only when an email waits for them',async()=>{
  expect(growthDay(new Date('2026-11-08T03:30:00Z'))).toBe('2026-11-07');
  expect(growthDay(new Date('2026-07-15T03:30:00Z'))).toBe('2026-07-14');

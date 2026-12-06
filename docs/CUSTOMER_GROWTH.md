@@ -143,6 +143,17 @@ from the sender's own words only (`private.growth_reply_reading`, 2026-11-13):
 
 When capture fails, the inbox keeps the email and its fallback still honours a request to stop by the same reading.
 
+### Cold email is Instantly's (December 6, 2026)
+
+Settings → Customer growth → **Hub cold email to prospects** is off by default: the owner's decision is that Instantly sends all
+cold email, state by state ([State launches](STATE_LAUNCHES.md)). While it is off the Marketing Manager writes no outreach email
+to a business that never wrote to us (`held.cold_email_off` in the sweep's result), withdraws one already approved when its send
+is claimed (`growth.message_withdrawn`, reason `cold_email_off`), and pays for nothing only cold email would use: no prospect
+assessment, re-ask, colleague copy, contact search or discovery, and no prospect research, account brief or Monday live writing
+evaluation, whatever their own switches say. A website lead's follow-up (its opportunity carries the lead), a quiet follow-up to
+a prospect who replied and every customer email go on as before, under "Send growth email". Turning the switch on restores the
+earlier behaviour.
+
 ## The owner's own sequences
 
 Emails the owner wrote word for word, to a send list the owner chose, on dates the owner chose (owner handoff 2026-11-27, Pennsylvania
