@@ -87,6 +87,11 @@ figure to watch next Monday.
    answered) and "Most address checks a day" and "Finding people's addresses" as the finder reads them
    (20261117200000_strategist_reach.sql). Internal organizations never count. Strong fits, where they stopped, waiting drafts and
    approvals are as of the read.
+   **The Instantly campaigns' week** (since 2026-12-06: `20261206120000_strategist_instantly.sql`, gate
+   `20261206120100_strategist_instantly_contract.sql`, feature `platform.agents.strategist-instantly.v1`): the state launches send
+   Intel's cold email from Instantly, so the Hub server also reads the week's and the week before's emails sent, replies, hard bounces
+   and unsubscribes of every campaign in the Instantly workspace (as the Instantly bounce guard does), counts only. When Instantly is
+   not configured or cannot be read, the week is judged without it and the server logs `hub_strategist_instantly_unread`.
 2. **The candidates** (`server/agents/strategist/rules.mjs`), scored 0 to 100 from the figures alone: email bouncing (a complaint, or
    2% or more hard bounces of at least 10 sent; half weight when the bounce guard's window since shows 10 clean sends), too few agencies
    ready, strong fits with no address found (half or more; the move raises "Most address checks a day", doubled, at most 500, only when
@@ -98,8 +103,12 @@ figure to watch next Monday.
    Growth, which the send claim checks first, reached on 4 or more days with 5 or more approved drafts waiting and bounces under 2%;
    the move raises whichever limits sit below the new number, at most 100), first emails not read or answered (30 sent over two weeks, no reply, under 10%
    of the two weeks' first emails opened; while report opens are not recorded, on replies alone, saying opens are unknown), interest without trials, trials without
-   first value, the Marketing Manager's budget (3 or more days), and proposals waiting for you (10 or more). A constraint the figures do
-   not show is never offered.
+   first value, the Marketing Manager's budget (3 or more days), and proposals waiting for you (10 or more). The Instantly campaigns
+   add three: bouncing (2% or more of at least 10 sent; only the worse of the two senders is offered), unanswered (30 or more sent
+   over two weeks with no reply; Instantly records no opens for them, so replies alone decide, and only when the Hub's own emails did
+   not already make the message the constraint), and their replies count toward interest without trials. Their figures to watch are
+   `instantlySent`, `instantlyReplies` and `instantlyBounceRate`. A week counts as having nothing to measure only when neither the Hub
+   nor Instantly sent a cold email. A constraint the figures do not show is never offered.
 3. **The choice.** One call on the top model (high effort, about 10 to 20 cents) reads the figures, the week before's counts, the
    candidates and last week's note with what its watched figure did since, and picks one candidate. Every number it writes must be one
    of the figures (last week's watched figure included), and a link, an address or a person's title is refused. Lengths are checked

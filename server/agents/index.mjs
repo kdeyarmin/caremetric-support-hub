@@ -76,7 +76,7 @@ export function agentTeam({
   anthropicApiKey = null, record = null, model = null, guides = null, customerTextToAi = false, autoAcknowledge = false, contentCountyTopics = false, leadSecrets = {}, lifecycle = null, offerBilling = null,
   social = null, meta = null, marketed = null, searchConsoleSites = undefined, searchConsoleCredentials = '', creative = null, visitorMetrics = null,
   inboundFollowup = false, concurrentTasks = 3, ads = null, watchdogIdleDays = 3, salesContext = false, strategist = false, summary = null,
-  failures = null,
+  failures = null, instantly = null,
 }) {
   // Fenced operations (the attempt a task was claimed under, the execution an action started) exist once the database declares the hardening feature.
   const marketing = features?.has?.(marketingFeature) === true;
@@ -143,7 +143,7 @@ export function agentTeam({
     ...adsWork.handlers({ store, notifier, model: runtime, meta: socialWork.meta, linkedin: socialWork.linkedin, social: socialWork.ads?.settings ?? {}, marketed: marketedSource, creative: creativeLink, publicOrigin, log }),
     ...scorecardHandlers({ store, notifier, publicOrigin, features, growth, ads: socialWork.ads, googleAds: adsWork.declared ? adsWork.google : null, fetchImpl, searchConsoleSites, visitors: visitorMetrics ? input => visitorMetrics.read(input) : null, log,
       strategist: strategistDeclared(features) ? strategist : false, toolkit: toolkitNow, watchdogIdleDays }),
-    ...strategistHandlers({ store, model: runtime, features, enabled: strategist, log }), ...builtInHandlers(shared, { publicOrigin, fetchImpl, log, communications, features, guides, customerTextToAi, autoAcknowledge, leadSecrets, lifecycle: customerEmail, marketed: marketedSource, searchConsoleSites, inboundFollowup, toolkit: toolkitNow, watchdogIdleDays, services: senderServices(sms, email),
+    ...strategistHandlers({ store, model: runtime, features, enabled: strategist, instantly, log }), ...builtInHandlers(shared, { publicOrigin, fetchImpl, log, communications, features, guides, customerTextToAi, autoAcknowledge, leadSecrets, lifecycle: customerEmail, marketed: marketedSource, searchConsoleSites, inboundFollowup, toolkit: toolkitNow, watchdogIdleDays, services: senderServices(sms, email),
       feed: growth?.roster?.feed ?? null, rosterStates: growth?.roster?.states ?? null, contentCountyTopics, summary: summarySettings,
       visitors: visitorMetrics ? input => visitorMetrics.read(input) : null }), ...(typeof handlers === 'function' ? handlers({ ...shared, actions }) : handlers) };
   // Settings → AI team → Tasks at once: how many tasks may run side by side.
