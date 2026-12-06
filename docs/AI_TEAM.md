@@ -1355,8 +1355,10 @@ competitor; a testimonial; "prove" or "proof" about CareBase; personal or health
 hello@ or support@caremetric.ai, or a phone number; and a claim to be an AI. Assisted Living Residence and ALR become Assisted
 Living Facility and ALF, and an auditor or a state audit becomes a surveyor or an inspection; an auditor of another kind (a
 financial auditor) cannot be rewritten and rejects the draft. Regulation articles end with a fixed line: general information,
-not legal advice. A draft that fails proposes nothing; the task's result and the run's summary name the checks it failed
-(`compliance_assurance, unlisted_number`), never the draft.
+not legal advice. A draft that fails is written once more in the same task, told only which checks it failed (never its own
+text); when the second draft fails too, nothing is proposed, and the task's result (`reasons`, `firstReasons`) and the two runs'
+summaries name the checks (`compliance_assurance, unlisted_number`), never the draft. A second draft that passes is proposed
+as usual, with `revised: true` in the result.
 
 **What the owner approves.** A `content.publish` action ("Publish a help article") whose preview is the whole article: the
 address it will live at (for an Intel article, its address on Intel's website, then its help-center copy), the product, the

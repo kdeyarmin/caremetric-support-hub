@@ -6,8 +6,8 @@
  * and Fridays (`writingDays`; a run the owner starts with Run now works on any day), so a Tuesday that was missed, or whose draft
  * failed its checks, costs three days instead of the week. It picks one topic from the curated backlog (topics.mjs), asks the
  * model for one structured article, checks it in code (validate.mjs) and, when it passes, proposes a `content.publish` action
- * whose preview is the whole article. A draft that fails the checks proposes nothing; the task's result and the run's summary
- * name the checks it failed. An agent in Observe never calls the model.
+ * whose preview is the whole article. A draft that fails the checks is written once more, told only which checks it failed
+ * (prompt.mjs `revisionNote`); when that one fails too, nothing is proposed and the task's result and the runs' summaries name the checks. An agent in Observe never calls the model.
  *
  * `content.outreach` ("Monthly outreach drafts"): the schedule fires every morning at 08:05 Eastern and the work happens once
  * a month, from the first Wednesday on (a server that was down that day writes them on its next run that month). It asks the
@@ -21,7 +21,7 @@
 import { contentDeclared } from '../content/executor.mjs';
 import { articleHomeUrl, products } from '../content/facts.mjs';
 import { marketedNow, markets } from '../marketing.mjs';
-import { buildUserMessage, promptVersion, responseSchema, systemPrompt } from '../content/prompt.mjs';
+import { buildUserMessage, promptVersion, responseSchema, revisionNote, systemPrompt } from '../content/prompt.mjs';
 import { catalogBlocks, featuresText } from '../content/features.mjs';
 import { checkOutreach, composeOutreachEmail, outreachProducts, outreachPromptVersion, outreachSchema, outreachSystemPrompt, outreachUserMessage } from '../content/outreach.mjs';
 import { chooseTopic, countyTopic, topics as backlog } from '../content/topics.mjs';
@@ -127,24 +127,45 @@ export function contentHandlers({ store, notifier, model = null, features = null
     const topic = chooseTopic({ backlog: topics, articles: state?.articles ?? [], takenSlugs: state?.takenSlugs ?? [], questions: state?.questions ?? [], queries, now: moment, rewrite: reach });
     if (!topic) return { result: { skipped: 'no_topic' } };
 
-    let verdict = null;
-    const ran = await model.run(task, {
-      promptVersion, system: [{ text: systemPrompt, cache: true }, ...catalogBlocks([topic.product])], user: buildUserMessage(topic, { productName: products[topic.product].name }),
-      // A whole article is a long answer: it may take five minutes, on the top tier.
-      schema: responseSchema, maxTokens: 8000, effort: effortOf(task), tier: 'quality', timeoutMs: 300_000,
-      // The run's summary names the topic and the checks, never the draft.
-      describe: output => {
-        verdict = checkDraft(output, { topic, promptVersion, features: featuresText(topic.product) });
-        return verdict.ok
-          ? `Drafted the ${topic.key} article: it passed the checks${verdict.rewrites ? ` (${plural(verdict.rewrites, 'term')} rewritten)` : ''}.`
-          : `Drafted the ${topic.key} article: not proposed (${verdict.reasons.join(', ')}).`;
-      },
-    }, { signal });
-    if (ran.outcome === 'budget_exhausted') return { status: 'queued', retryAt: nextBudgetDay(task, moment), result: { deferred: 'budget', topic: topic.key } };
-    if (ran.outcome === 'refused') return { result: { outcome: 'refused', topic: topic.key } };
+    const draft = async (note = '') => {
+      let verdict = null;
+      const ran = await model.run(task, {
+        promptVersion, system: [{ text: systemPrompt, cache: true }, ...catalogBlocks([topic.product])], user: `${buildUserMessage(topic, { productName: products[topic.product].name })}${note}`,
+        // A whole article is a long answer: it may take five minutes, on the top tier.
+        schema: responseSchema, maxTokens: 8000, effort: effortOf(task), tier: 'quality', timeoutMs: 300_000,
+        // The run's summary names the topic and the checks, never the draft.
+        describe: output => {
+          verdict = checkDraft(output, { topic, promptVersion, features: featuresText(topic.product) });
+          const which = `Drafted the ${topic.key} article${note ? ' again' : ''}`;
+          return verdict.ok
+            ? `${which}: it passed the checks${verdict.rewrites ? ` (${plural(verdict.rewrites, 'term')} rewritten)` : ''}.`
+            : `${which}: not proposed (${verdict.reasons.join(', ')}).`;
+        },
+      }, { signal });
+      const checked = ran.outcome === 'budget_exhausted' || ran.outcome === 'refused' ? null
+        : verdict ?? checkDraft(ran.output, { topic, promptVersion, features: featuresText(topic.product) });
+      return { ran, checked };
+    };
 
-    const checked = verdict ?? checkDraft(ran.output, { topic, promptVersion, features: featuresText(topic.product) });
-    if (!checked.ok) return { result: { outcome: 'rejected', topic: topic.key, reasons: checked.reasons } };
+    const first = await draft();
+    if (first.ran.outcome === 'budget_exhausted') return { status: 'queued', retryAt: nextBudgetDay(task, moment), result: { deferred: 'budget', topic: topic.key } };
+    if (first.ran.outcome === 'refused') return { result: { outcome: 'refused', topic: topic.key } };
+    let { ran, checked } = first;
+    // A draft that failed its checks is written once more, told which checks it failed (review of December 6, 2026: one topic failed
+    // three writing days running, each time for a different check, and no article was offered from November 24 on). Only the check
+    // names go back to the model. When the second draft also fails, or the day's budget or the model refuses it, nothing is proposed
+    // and the result names both drafts' checks.
+    if (!checked.ok) {
+      if (signal?.aborted) throw aborted();
+      const firstReasons = checked.reasons;
+      const second = await draft(revisionNote(firstReasons));
+      if (!second.checked?.ok) {
+        return { result: { outcome: 'rejected', topic: topic.key, reasons: second.checked?.reasons ?? firstReasons, firstReasons,
+          ...(second.checked ? {} : { revision: second.ran.outcome === 'budget_exhausted' ? 'budget' : 'refused' }) } };
+      }
+      ({ ran, checked } = second);
+    }
+    const revised = ran !== first.ran;
     if (signal?.aborted) throw aborted();
     // The model may have chosen a different address than the topic suggested: it must still be free.
     const slug = checked.article.slug;
@@ -157,7 +178,7 @@ export function contentHandlers({ store, notifier, model = null, features = null
     });
     log(JSON.stringify({ event: 'hub_content_article_proposed', task_id: task.id, topic: topic.key, action_id: proposal?.id ?? null }));
     // The address the article will live at: Intel's website for an Intel article, the help center for the rest.
-    return { status: 'awaiting_approval', result: { outcome: 'proposed', topic: topic.key, slug, url: articleHomeUrl(checked.article.product, slug), actionId: proposal?.id ?? null, rewrites: checked.rewrites } };
+    return { status: 'awaiting_approval', result: { outcome: 'proposed', topic: topic.key, slug, url: articleHomeUrl(checked.article.product, slug), actionId: proposal?.id ?? null, rewrites: checked.rewrites, ...(revised ? { revised: true } : {}) } };
   }
 
   async function outreach(task, { signal, now = () => new Date() } = {}) {

@@ -3,7 +3,7 @@ import { aiError, modelRuntime } from '../runtime/index.mjs';
 import { contentFeature } from '../content/executor.mjs';
 import { products } from '../content/facts.mjs';
 import { completion, fireDrillDraft, outreachDraft, referralDraft } from '../content/fixtures.mjs';
-import { promptVersion, systemPrompt } from '../content/prompt.mjs';
+import { promptVersion, revisionNote, systemPrompt } from '../content/prompt.mjs';
 import { featuresText } from '../content/features.mjs';
 import { topics } from '../content/topics.mjs';
 import { contentHandlers, easternDate, onOrAfterFirstWednesday } from './content.mjs';
@@ -95,14 +95,58 @@ describe('the weekly help article', () => {
     expect(JSON.stringify([outcome, store.finishRun.mock.calls, logs])).not.toContain('unannounced');
   });
 
-  it('proposes nothing for a draft that fails the checks, and records only why', async () => {
+  it('writes a failing draft once more, told only which checks it failed, and proposes nothing when both fail', async () => {
     const bad = { ...fireDrillDraft, body: `${fireDrillDraft.body}\n\nCareBase ensures compliance and costs $4 per resident.` };
-    const { handlers, store } = fixture({ state, answer: () => completion(bad) });
+    const { handlers, store, requests } = fixture({ state, answer: () => completion(bad) });
     const outcome = await handlers['content.weekly'](task(), { now: () => tuesday });
-    expect(outcome).toEqual({ result: { outcome: 'rejected', topic: 'pa-fire-drill-requirements', reasons: ['compliance_assurance', 'unlisted_price'] } });
+    expect(outcome).toEqual({ result: { outcome: 'rejected', topic: 'pa-fire-drill-requirements', reasons: ['compliance_assurance', 'unlisted_price'], firstReasons: ['compliance_assurance', 'unlisted_price'] } });
+    expect(requests).toHaveLength(2);
+    expect(requests[0].messages[0].content).not.toContain('failed these checks');
+    const note = requests[1].messages[0].content;
+    expect(note.startsWith(requests[0].messages[0].content)).toBe(true);
+    expect(note).toContain('An earlier draft of this article was not offered, because it failed these checks:');
+    expect(note).toContain('ensures, keeps or makes anyone compliant');
+    expect(note).toContain('State no price or cost.');
+    // Only the checks go back to the model, never the refused text.
+    expect(note).not.toMatch(/ensures compliance|\$4/);
     expect(store.proposeAction).not.toHaveBeenCalled();
     expect(store.finishRun).toHaveBeenCalledWith('run-1', 'completed', expect.anything(), 'Drafted the pa-fire-drill-requirements article: not proposed (compliance_assurance, unlisted_price).', null);
+    expect(store.finishRun).toHaveBeenCalledWith('run-1', 'completed', expect.anything(), 'Drafted the pa-fire-drill-requirements article again: not proposed (compliance_assurance, unlisted_price).', null);
     expect(JSON.stringify([outcome, store.finishRun.mock.calls])).not.toMatch(/ensures compliance|\$4/);
+  });
+
+  it('proposes the second draft when it passes, and says it was revised', async () => {
+    const bad = { ...fireDrillDraft, body: `${fireDrillDraft.body}\n\nWe guarantee your next survey goes well.` };
+    let calls = 0;
+    const { handlers, store, requests } = fixture({ state, answer: () => completion(calls++ === 0 ? bad : fireDrillDraft) });
+    const outcome = await handlers['content.weekly'](task(), { now: () => tuesday });
+    expect(requests).toHaveLength(2);
+    expect(requests[1].messages[0].content).toContain('Do not use the words guarantee, warranty, promise');
+    expect(store.proposeAction).toHaveBeenCalledTimes(1);
+    expect(store.proposeAction.mock.calls[0][0].input).toMatchObject({ slug: fireDrillDraft.slug, topic: 'pa-fire-drill-requirements' });
+    expect(outcome).toEqual({ status: 'awaiting_approval', result: { outcome: 'proposed', topic: 'pa-fire-drill-requirements', slug: fireDrillDraft.slug,
+      url: `https://help.caremetric.ai/help/articles/${fireDrillDraft.slug}`, actionId: 'a1', rewrites: 0, revised: true } });
+  });
+
+  it('keeps the first draft\'s checks when the day\'s budget does not cover the second', async () => {
+    const bad = { ...fireDrillDraft, body: `${fireDrillDraft.body}\n\nWe guarantee your next survey goes well.` };
+    const { handlers, store, requests } = fixture({ state, answer: () => completion(bad) });
+    let reads = 0;
+    store.budget.mockImplementation(async () => { const remaining = reads++ === 0 ? 150 : 1; return { budgetCents: 150, spentCents: 150 - remaining, remainingCents: remaining, dayStart }; });
+    const outcome = await handlers['content.weekly'](task(), { now: () => tuesday });
+    expect(requests).toHaveLength(1);
+    expect(outcome).toEqual({ result: { outcome: 'rejected', topic: 'pa-fire-drill-requirements', reasons: ['guarantee'], firstReasons: ['guarantee'], revision: 'budget' } });
+    expect(store.proposeAction).not.toHaveBeenCalled();
+  });
+
+  it('names each failed check once, in plain words, and a check it does not know by its name', () => {
+    expect(revisionNote([])).toBe('');
+    expect(revisionNote(['bad code!'])).toBe('');
+    const note = revisionNote(['citation_host', 'citation_unlisted', 'too_long', 'new_check']);
+    expect(note.match(/Cite only the source addresses listed/g)).toHaveLength(1);
+    expect(note).toContain('under 6,000 characters');
+    expect(note).toContain('Avoid what the "new check" check refuses');
+    expect(note.trim().split('\n').at(-1)).toBe('Write the article again from the start, keeping to everything above and to each of these.');
   });
 
   it('puts the work off to the next Eastern day when the budget is used up, without calling the model', async () => {

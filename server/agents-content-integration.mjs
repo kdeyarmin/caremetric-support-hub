@@ -225,14 +225,16 @@ try {
   assert.equal(Number((await row('select count(*) from hub.content_items where content_key = $1', [slugs.fire])).count), 1);
   assert.equal(Number((await row('select count(*) from hub.content_revisions where item_id = $1', [item.id])).count), 1);
 
-  // ---- 5. A draft that fails the checks proposes nothing and says only why -------------------------------------------------------------
+  // ---- 5. A draft that fails the checks is written once more; when both fail nothing is proposed, and only why is said -----------------
   referralScript = 'bad';
   const rejected = await runTask('content.weekly');
   assert.equal(rejected.status, 'done');
-  assert.deepEqual(rejected.result, { outcome: 'rejected', topic: 'home-health-referral-marketing', reasons: ['compliance_assurance', 'unlisted_number'] });
+  assert.deepEqual(rejected.result, { outcome: 'rejected', topic: 'home-health-referral-marketing', reasons: ['compliance_assurance', 'unlisted_number'], firstReasons: ['compliance_assurance', 'unlisted_number'] });
   assert.equal(Number((await row('select count(*) from private.agent_actions where task_id = $1', [rejected.id])).count), 0);
-  assert.equal((await row('select summary from private.agent_runs where task_id = $1', [rejected.id])).summary,
-    'Drafted the home-health-referral-marketing article: not proposed (compliance_assurance, unlisted_number).');
+  assert.deepEqual((await admin.query('select summary from private.agent_runs where task_id = $1 order by started_at, id', [rejected.id])).rows.map(run => run.summary), [
+    'Drafted the home-health-referral-marketing article: not proposed (compliance_assurance, unlisted_number).',
+    'Drafted the home-health-referral-marketing article again: not proposed (compliance_assurance, unlisted_number).']);
+  assert.match(requests.at(-1).user, /An earlier draft of this article was not offered, because it failed these checks:/);
 
   // ---- 6. An address another article took after the proposal is refused at publishing, with its code ----------------------------------
   referralScript = 'good';
