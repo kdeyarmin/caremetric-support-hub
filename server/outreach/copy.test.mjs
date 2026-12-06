@@ -104,6 +104,26 @@ describe('the owner\'s cold email copy', () => {
     }
   });
 
+  // Until 2026-12-06 the first and second emails named caremetricintel.com as plain text, which mail clients link without tags, so a trial
+  // started from either arrived as unknown. Every mention is now a link tagged with its campaign and its email.
+  it('makes every caremetricintel.com a link tagged with its campaign and email', () => {
+    for (const founders of [true, false]) {
+      const sequences = launchSequences('OH', { founders });
+      for (const segment of segments) {
+        sequences[segment][0].steps.forEach((step, i) => {
+          const html = step.variants[0].body;
+          const tagged = [...html.matchAll(/<a href="https:\/\/www\.caremetricintel\.com\/login\?signup=true&amp;utm_source=cold-email&amp;utm_medium=email&amp;utm_campaign=([a-z-]+)&amp;utm_content=(e\d)-[a-z]+">caremetricintel\.com<\/a>/g)];
+          expect(html.replace(/<a [^>]*>caremetricintel\.com<\/a>/g, ''), `${segment} email ${i + 1}`).not.toContain('caremetricintel.com');
+          for (const [, campaign, email] of tagged) {
+            expect(campaign, segment).toBe(utmCampaigns('OH')[segment]);
+            expect(email, segment).toBe(`e${i + 1}`);
+          }
+          expect(tagged.length, `${segment} email ${i + 1}`).toBe((html.match(/<a /g) ?? []).length);
+        });
+      }
+    }
+  });
+
   it('names each campaign as Pennsylvania\'s', () => {
     expect(campaignName('OH', 'snf', 'Ohio')).toBe('Ohio – Skilled nursing administrators');
     expect(campaignName('OH', 'chain', 'Ohio')).toBe('Ohio – Chains – corporate');
