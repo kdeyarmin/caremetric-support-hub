@@ -85,7 +85,8 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
    people as leads. You get an email saying the state is ready, with the count in each campaign.
 4. **Launch.** Click **Launch** on the state, and the next run starts each campaign in Instantly. Emails go out on weekdays from
    8:00 to 16:00 in the state's time zone, ten minutes apart, at most **Most emails a day from each Instantly mailbox** per
-   mailbox. A lead stops at its first reply.
+   mailbox. Each lead gets three emails, on days 1, 4 and 9 of its sequence; one that falls on a weekend goes out the next weekday.
+   A lead stops at its first reply.
 
 A large state takes a few hours to build. **Cancel** stops a launch before it sends. Campaigns it already made stay in Instantly
 as drafts.
@@ -114,6 +115,12 @@ These are left out:
 The copy is `server/outreach/copy.mjs`. It is Pennsylvania's five sequences, and only each link's `utm_campaign` names the
 state (`oh-snf`, `oh-starter`). A test checks that Pennsylvania's copy equals the campaigns built by hand. It also checks that
 no email has a telephone number or a discount as a number.
+
+Each email in the copy names the day it goes out (1, 4, 9), and `copy.mjs` turns those days into Instantly's waits. Instantly reads a
+step's wait as the time after that email, before the next one ([its help](https://help.instantly.ai/en/articles/7916860-time-to-wait-between-steps)).
+Until December 6, 2026 the waits were 0, 3 and 5, written as if each were the wait before its own email. That would have sent every
+lead's second email right after its first. It was found before any email went out, and the five Pennsylvania campaigns were corrected
+in Instantly the same day (3, 5, 5). A test now checks that every sequence sends on days 1, 4 and 9 and that no step waits 0 days.
 
 The emails promise only what Intel's catalog publishes (December 5, 2026). The chain and regional emails no longer mention a discount
 for more than one building: no such discount exists. "Founders discounts" is the Founders Sale's introductory rate. While Intel's

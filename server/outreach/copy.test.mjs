@@ -37,7 +37,7 @@ describe('the owner\'s cold email copy', () => {
       expect(text, segment).toContain('Founders discounts');
       expect(text, segment).toContain('{{county}}');
       expect(text, segment).toContain('Reply \\"no thanks\\"');
-      expect(oh[segment][0].steps.map(step => step.delay)).toEqual([0, 3, 5]);
+      expect(oh[segment][0].steps.map(step => step.delay)).toEqual([3, 5, 5]);
     }
     expect(all(oh.local)).not.toContain('Dr. Kevin');
     expect(all(oh.local)).toContain('We may already know each other.');
@@ -79,12 +79,29 @@ describe('the owner\'s cold email copy', () => {
       expect(unpublishedOffers(text, { founders: false }), segment).toEqual([]);
       expect(text, segment).toContain('no credit card required');
       expect(text, segment).not.toContain('<div><br /></div><div><br /></div>');
-      expect(not[segment][0].steps.map(step => step.delay)).toEqual([0, 3, 5]);
+      expect(not[segment][0].steps.map(step => step.delay)).toEqual([3, 5, 5]);
       const sentences = html => new Set(html.split(/(?<=[.?!])\s+|<[^>]+>/).map(part => part.trim()).filter(Boolean));
       const lost = [...sentences(all(offered[segment]))].filter(part => !sentences(text).has(part));
       expect(lost.every(part => /Founders/.test(part)), `${segment}: ${lost.join(' | ')}`).toBe(true);
     }
     expect(all(not.chain)).toContain("If it earns its keep there, we'll set up the rest of your buildings.");
+  });
+
+  // Instantly's delay on a step is the wait before the NEXT email, so a 0 on any step but the last sends two emails back to back. Until
+  // 2026-12-06 every sequence held 0, 3 and 5 (days 1, 1 and 4); the five Pennsylvania campaigns were corrected in Instantly before any
+  // email went out.
+  it('sends the three emails on days 1, 4 and 9, as Instantly reads its waits', () => {
+    const sendDays = steps => steps.reduce((days, step, i) => (i === 0 ? [1] : [...days, days[i - 1] + steps[i - 1].delay]), []);
+    for (const founders of [true, false]) {
+      for (const state of ['PA', 'OH']) {
+        const sequences = launchSequences(state, { founders });
+        for (const segment of segments) {
+          const steps = sequences[segment][0].steps;
+          expect(sendDays(steps), `${state} ${segment}`).toEqual([1, 4, 9]);
+          expect(steps.every(step => Number.isInteger(step.delay) && step.delay >= 1), `${state} ${segment}`).toBe(true);
+        }
+      }
+    }
   });
 
   it('names each campaign as Pennsylvania\'s', () => {

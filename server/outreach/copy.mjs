@@ -38,7 +38,24 @@ function body(paras, { ps = null, sig = SIG } = {}) {
 const link = (campaign, content, text = 'caremetricintel.com') => '<a href="https://www.caremetricintel.com/login?signup=true&amp;utm_source=cold-email'
   + `&amp;utm_medium=email&amp;utm_campaign=${campaign}&amp;utm_content=${content}">${text}</a>`;
 
-const seq = (...steps) => [{ steps: steps.map(([delay, subject, text]) => ({ type: 'email', delay, variants: [{ subject, body: text }] })) }];
+/**
+ * One Instantly sequence from steps of [day, subject, body], where `day` is the day of the lead's sequence its email goes out (day 1 is
+ * the first email).
+ *
+ * Instantly's `delay` on a step is the wait after that step, before the next email: its API reads "The delay value before sending the
+ * NEXT email", and its help "the delay configured under Step 1 determines when Step 2 is sent"
+ * (https://help.instantly.ai/en/articles/7916860-time-to-wait-between-steps). The copy names days so it reads as a prospect gets it, and
+ * this turns them into Instantly's waits. Until 2026-12-06 the steps held 0, 3 and 5 as if each were the wait before its own email, which
+ * would have sent the second email right after the first (days 1, 1 and 4, not 1, 4 and 9); nothing had gone out. The last email has
+ * nothing after it, so its wait repeats the gap before it: a step added after it later never starts at 0, which Instantly sends at once.
+ */
+const seq = (...steps) => [{ steps: steps.map(([day, subject, text], i) => {
+  const next = steps[i + 1]?.[0];
+  const before = steps[i - 1]?.[0];
+  if (!Number.isInteger(day) || day < 1 || (before !== undefined && day <= before)) throw new Error('Each email\'s day comes after the one before');
+  const delay = next !== undefined ? next - day : before !== undefined ? day - before : 1;
+  return { type: 'email', delay, variants: [{ subject, body: text }] };
+}) }];
 
 const PS_SINGLE = 'P.S. Prefer to look around yourself? Intel is free for 30 days at caremetricintel.com, '
   + 'no credit card required. New accounts also get Founders discounts.';
@@ -71,7 +88,7 @@ export function utmCampaigns(state) {
 
 // Home health and hospice owners.
 const agency = utm => seq(
-  [0, 'referral sources in {{county}} County', body([
+  [1, 'referral sources in {{county}} County', body([
     "I'm COO of a home health and hospice agency, and I've spent almost 20 years in post-acute care, from nursing home administrator to hospice Executive Director.",
     'In every one of those jobs I had the same problem: I couldn\'t see what my marketers were doing without making them fill out reports, or point a new marketer in the right direction.',
     "So I built CareMetric Intel, and I'm opening it up to other agencies. It shows which physicians in your counties certify the most home health patients, which hospitals your residents use, and where you rank among every agency serving your counties. "
@@ -79,10 +96,10 @@ const agency = utm => seq(
     'Your data stays private. No other agency, mine included, can see it.',
     `Want a free {{county}} County report? ${REPORT_AGENCY} ${OFFER}`,
   ], { ps: PS_SINGLE })],
-  [3, '', body([
+  [4, '', body([
     'One more thing I learned running marketing teams: the referral source that quietly stops sending patients is usually the one nobody notices until the census drops.',
     SLIPPING('marketer'), PACKET, REPORT_AGAIN, TRIAL_SINGLE])],
-  [5, '', body([LAST,
+  [9, '', body([LAST,
     "When I was an Executive Director, I wanted to know right away when a competitor's star rating dropped, its owner changed, or it started serving my counties. Intel watches for all of that and tells you, and it shows each agency's share of every county, so your marketers know where to push.",
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
     'New accounts also get Founders discounts.', QUESTION])],
@@ -100,11 +117,11 @@ const nursingHome = (utm, { opener = null, sig = SIG } = {}) => {
   ];
   if (opener) first.unshift(opener);
   return seq(
-    [0, 'one nursing home administrator to another', body(first, { ps: PS_SINGLE, sig })],
-    [3, '', body([
+    [1, 'one nursing home administrator to another', body(first, { ps: PS_SINGLE, sig })],
+    [4, '', body([
       'One more thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until the census drops.',
       SLIPPING('liaison'), PACKET, REPORT_AGAIN, TRIAL_SINGLE], { sig })],
-    [5, '', body([LAST,
+    [9, '', body([LAST,
       `When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home on star ratings, staffing, inspections and Medicare share, and ${WATCH}, so your team knows where to push.`,
       `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
       'New accounts also get Founders discounts.', QUESTION], { sig })],
@@ -114,19 +131,19 @@ const LOCAL_OPENER = "We may already know each other. I've worked alongside the 
 
 // Corporate: large chains (many buildings, usually in several states).
 const chain = utm => seq(
-  [0, 'one view of every liaison', body([
+  [1, 'one view of every liaison', body([
     "I've spent almost 20 years in post-acute care, from nursing home administrator to hospice Executive Director, and today I'm COO of a home health and hospice agency.",
     "In every one of those roles I couldn't see what my liaisons were doing without making them fill out reports, or point a new liaison in the right direction. Across many markets, that problem multiplies.",
     "So I built CareMetric Intel. For each building, it shows which hospitals the county's residents use most and how the building compares with the nursing homes it competes against on star ratings, staffing, inspections and Medicare share. Leadership gets one view of every liaison's calls, referrals and expenses, without asking anyone for a report.",
     PRIVATE_CORP,
     `Want a free {{county}} County report, where {{companyName}} has a building? ${REPORT_SNF} ${OFFER}`,
   ], { ps: 'P.S. Intel is free for 30 days, no credit card required. New accounts also get Founders discounts.' })],
-  [3, '', body([
+  [4, '', body([
     'One thing I learned managing marketing teams: the referral source that quietly stops sending patients is usually the one nobody notices until the census drops. Across a portfolio, those slips are easy to miss.',
     "Intel flags the referral sources that are slipping at each building, so every liaison knows who to see next, and you see every building's referrals in one place. Each building can also hand its hospitals a one-page outcomes packet: the referrals they sent, how many were admitted, how fast they were answered, and the building's star ratings.",
     REPORT_AGAIN,
     TRIAL_SINGLE])],
-  [5, '', body([LAST,
+  [9, '', body([LAST,
     `If it's easier, start with one market. You can try Intel on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-pilot')}`,
     "If it earns its keep there, we'll set up the rest of your buildings, with Founders discounts for new accounts.",
     "Or, if someone else owns liaison and referral tracking at {{companyName}}, reply with their name and I'll reach out to them instead."])],
@@ -134,7 +151,7 @@ const chain = utm => seq(
 
 // Corporate: regional groups (2 to 19 buildings, nonprofits included).
 const regional = utm => seq(
-  [0, 'one view of every building', body([
+  [1, 'one view of every building', body([
     "I started my career in a nursing home, first in sales and marketing and then as administrator. Today I'm COO of a home health and hospice agency.",
     "Through all of it I couldn't see what my liaisons were doing without making them fill out reports, or point a new liaison in the right direction. With more than one building, you chase that at every location.",
     "So I built CareMetric Intel. For each of your buildings, it shows which hospitals the county's residents use most and how the building compares with the nursing homes nearby on star ratings, staffing and inspections. "
@@ -142,13 +159,13 @@ const regional = utm => seq(
     'Your data stays private. No other organization, mine included, can see it.',
     `Want a free {{county}} County report? ${REPORT_SNF} ${OFFER}`,
   ], { ps: 'P.S. Intel is free for 30 days, no credit card required. New accounts also get Founders discounts.' })],
-  [3, '', body([
+  [4, '', body([
     "One more thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until the census drops. With several buildings, it can happen at one while you're looking at another.",
     'Intel flags the referral sources that are slipping at each building, so your liaisons know who to see next, and a new liaison starts on day one with a ranked list of the referral sources in their territory instead of guessing.',
     PACKET,
     REPORT_AGAIN,
     TRIAL_SINGLE])],
-  [5, '', body([LAST,
+  [9, '', body([LAST,
     `When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home around each of your buildings on star ratings, staffing, inspections and Medicare share, and ${WATCH}.`,
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
     'New accounts also get Founders discounts.',
