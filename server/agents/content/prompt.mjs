@@ -99,3 +99,52 @@ export function buildUserMessage(topic, { productName }) {
   ];
   return lines.join('\n');
 }
+
+/**
+ * What each check that refused a draft asks of the next one, in the words the model needs. Codes it does not list (rarer ones, or a
+ * check added later) are named with a general instruction, so a new check never stops the second draft from being written.
+ */
+const revisionHints = Object.freeze({
+  guarantee: 'Do not use the words guarantee, warranty, promise, risk-free or money-back, or "100%" before a result, anywhere, even to say what is not promised.',
+  compliance_assurance: 'Do not say the product ensures, keeps or makes anyone compliant, helps pass surveys, inspections or audits, or prevents citations or fines.',
+  certification_claim: 'Do not claim any certification, accreditation or endorsement (HIPAA, SOC 2, HITRUST or any agency).',
+  call_offer: 'Do not offer a demo, a call or a meeting; point readers to the pages listed instead.',
+  testimonial: 'Do not mention customers, clients, users, case studies or testimonials.',
+  prove_word: 'Do not use the words prove, proof or evidence.',
+  competitor_named: 'Do not name any other company or product.',
+  unlisted_number: 'State no number, percentage, count or time span that is not written in the facts you were given; say it in words without a figure, or leave it out.',
+  unlisted_price: 'State no price or cost.',
+  trial_terms: 'Do not describe trial or pricing terms.',
+  too_long: `Keep the whole article, with its summary, FAQ, sources and links, under ${limits.preview.toLocaleString('en-US')} characters: aim for a body of about 3,000 characters and short FAQ answers.`,
+  body_length: `Write a body of ${range(limits.body)} characters.`,
+  description_length: `Write a meta description of ${range(limits.description)} characters.`,
+  title_length: `Write a title of ${range(limits.title)} characters.`,
+  title_format: 'Write the title as plain words, with no markup characters.',
+  summary_length: `Write a summary of ${range(limits.summary)} characters.`,
+  slug_format: `Write the slug in lower case words joined by hyphens, ${range(limits.slug)} characters.`,
+  outline: `Give an outline of ${range(limits.outlineItems)} items of up to ${limits.outlineItem[1]} characters each.`,
+  structure: `Use ${range(limits.sections)} sections that start with "## ", and no Sources, References, Learn more or FAQ heading in the body.`,
+  faq: `Give ${range(limits.faqItems)} FAQ items: each question ends with "?" and has up to ${limits.question[1]} characters, each answer ${range(limits.answer)} characters.`,
+  internal_links: `Link ${range(limits.links)} of the suggested pages, by their ids.`,
+  citation_count: `Cite up to ${limits.citations[1]} sources from the list (at least one for an article about a regulation).`,
+  citation_host: 'Cite only the source addresses listed, copied exactly.',
+  citation_unlisted: 'Cite only the source addresses listed, copied exactly.',
+  vocabulary: 'Use the vocabulary the instructions give for the product and its readers.',
+  ambiguous_term: 'Use the vocabulary the instructions give for the product and its readers.',
+  personal_information: 'Name no person and include no personal details.',
+  contact_detail: 'Include no email address or phone number.',
+  ai_mention: 'Do not mention AI models, prompts or how the article was written.',
+  founder_owns: 'Do not say the product was made by an agency owner.',
+});
+
+/**
+ * The note added to the user message when a first draft failed its checks: which checks it failed and what each asks. Only the check
+ * names reach the model, never the refused text, so the second draft is written afresh.
+ */
+export function revisionNote(reasons) {
+  const codes = [...new Set((Array.isArray(reasons) ? reasons : []).filter(code => typeof code === 'string' && /^[a-z_]{2,40}$/.test(code)))];
+  if (!codes.length) return '';
+  const hints = [...new Set(codes.map(code => revisionHints[code] ?? `Avoid what the "${code.replace(/_/g, ' ')}" check refuses, as the instructions describe.`))];
+  return ['', 'An earlier draft of this article was not offered, because it failed these checks:', ...hints.map(hint => `- ${hint}`),
+    'Write the article again from the start, keeping to everything above and to each of these.'].join('\n');
+}
