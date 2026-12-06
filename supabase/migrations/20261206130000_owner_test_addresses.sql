@@ -56,7 +56,7 @@ update private.leads set test = true where not test and id in (
 
 -- The growth organizations those tests made: from an inbound contact at an address the check now recognises or of a test lead above,
 -- not a customer's (no tenant), not already internal. Marked internal (drafting skips them, and nothing unsent goes out).
-do $
+do $$
 declare v_orgs uuid[];
 begin
   select array_agg(distinct c.organization_id) into v_orgs
@@ -75,4 +75,4 @@ begin
     insert into private.audit_events(action, entity_type, entity_id, metadata)
     select 'growth.marked_internal', 'growth_organization', id, jsonb_build_object('reason', 'owner_test_lead') from unnest(v_orgs) id;
   end if;
-end $;
+end $$;
