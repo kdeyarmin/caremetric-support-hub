@@ -14,6 +14,9 @@
 -- the rule above now covers, and five from addresses no rule can know (the reserved example.invalid, his other work address until he
 -- adds it to the setting, and three from two outside services he tested with). A reserved domain (.invalid, .example, .test) is not a
 -- test by itself: the Hub's own fixtures use them for prospects. Nothing else changes: a lead from anyone else stays a lead.
+-- The growth organization a county report from one of these addresses already made (one in production on 2026-12-06, with one
+-- follow-up delivered) is marked internal and its unsent messages cancelled, as 20261203190000_owner_leads_internal.sql did, so the
+-- Marketing Manager sends no more follow-ups to the owner's own tests.
 set local lock_timeout = '10s';
 
 insert into private.hub_settings (key, kind) values ('agents.owner_other_emails', 'list') on conflict (key) do nothing;
@@ -50,3 +53,26 @@ update private.leads set test = true where not test and id in (
   '05ca0ecc-bac1-47ae-80ba-68fed4e2d227', '233306dd-8005-4c3e-954f-3c33f7b1df2d', '95b58890-2f00-49c7-bc71-e570d007fde7',
   '72d986ab-9c53-4cdc-9734-2403f2933c3d', 'e754ca0d-37b6-4de0-8ac7-8367ca292446', 'a9c26c1e-5071-492e-86f7-c13e1c50b973',
   '6bbececf-9e6c-446c-adb3-cf65e19cb582', 'cd51593b-bece-4764-9b86-31f9168d2075');
+
+-- The growth organizations those tests made: from an inbound contact at an address the check now recognises or of a test lead above,
+-- not a customer's (no tenant), not already internal. Marked internal (drafting skips them, and nothing unsent goes out).
+do $
+declare v_orgs uuid[];
+begin
+  select array_agg(distinct c.organization_id) into v_orgs
+  from private.growth_contacts c join private.growth_organizations g on g.id = c.organization_id
+  where c.source_kind = 'inbound' and not g.internal and g.tenant_id is null
+    and (private.growth_internal_address(c.email)
+         or lower(btrim(c.email)) in (select lower(btrim(l.contact_email)) from private.leads l
+                                       where l.test and l.contact_email is not null and l.id in (
+           '05ca0ecc-bac1-47ae-80ba-68fed4e2d227', '233306dd-8005-4c3e-954f-3c33f7b1df2d', '95b58890-2f00-49c7-bc71-e570d007fde7',
+           '72d986ab-9c53-4cdc-9734-2403f2933c3d', 'e754ca0d-37b6-4de0-8ac7-8367ca292446', 'a9c26c1e-5071-492e-86f7-c13e1c50b973',
+           '6bbececf-9e6c-446c-adb3-cf65e19cb582', 'cd51593b-bece-4764-9b86-31f9168d2075')));
+  if v_orgs is not null then
+    update private.growth_organizations set internal = true where id = any(v_orgs);
+    update private.growth_messages set status = 'cancelled'
+     where status in ('draft', 'proposed') and contact_id in (select id from private.growth_contacts where organization_id = any(v_orgs));
+    insert into private.audit_events(action, entity_type, entity_id, metadata)
+    select 'growth.marked_internal', 'growth_organization', id, jsonb_build_object('reason', 'owner_test_lead') from unnest(v_orgs) id;
+  end if;
+end $;
