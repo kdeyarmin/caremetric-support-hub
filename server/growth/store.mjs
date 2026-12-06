@@ -44,6 +44,8 @@ export function growthStore(pool) {
     finish:(id,status,provider)=>server('private.growth_finish_message',[id,status,provider]),
     // A claimed email the server will not send (its words broke a rule added after it was written): cancelled and freed to be redrafted.
     withdraw:(id,reason)=>server('private.growth_withdraw_message',[id,reason]),
+    // Whether a growth email belongs to a website lead (its opportunity's memory.lead), for the cold email switch (20261206220000_hub_cold_email.sql).
+    messageForLead:id=>server('private.growth_message_for_lead',[id]),
     delivery:(event,id,kind,at,suppress=true)=>server('private.growth_delivery_event',[event,id,kind,at,...(suppress === false ? [false] : [])]),
     unsubscribe:hash=>server('private.growth_unsubscribe',[hash]),
     inquiry:(messageId)=>server('private.growth_inquiry',[messageId]),

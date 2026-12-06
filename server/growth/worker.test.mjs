@@ -364,7 +364,7 @@ describe('Settings → Customer growth → Hub cold email to prospects (owner de
  });
  it('off: withdraws an approved cold email before it goes, and still sends a lead\'s follow-up and a quiet follow-up',async()=>{
   const claimOf=over=>({send:true,to:'synthetic@example.org',id:'m',workId:'w',subject:'Hello',body:'Approved message',purpose:'marketing',sourceKind:'enriched',...over});
-  const store={claim:vi.fn(async()=>claimOf({})),finish:vi.fn(),withdraw:vi.fn(async()=>true)};
+  const store={claim:vi.fn(async()=>claimOf({})),finish:vi.fn(),withdraw:vi.fn(async()=>true),messageForLead:vi.fn(async()=>false)};
   const mail={configured:true,send:vi.fn(async()=>({delivery:'sent',id:'provider'}))};
   const exec=growthExecutors({growth:{store,configured:()=>true,coldEmail:false,unsubscribeToken:()=>'token'},mail,publicOrigin:'https://hub.example.org',postalAddress:'Synthetic address'})['growth.message'];
   expect(await exec({id:'a',input:{messageId:'m'}})).toEqual({delivery:'withdrawn',reason:'cold_email_off'});
@@ -377,11 +377,20 @@ describe('Settings → Customer growth → Hub cold email to prospects (owner de
   }
   expect(mail.send).toHaveBeenCalledTimes(4);
   expect(store.withdraw).toHaveBeenCalledTimes(1);
+  // A website lead from a business we already knew keeps its contact's old source: the database says the email is a lead's, and it goes.
+  store.messageForLead.mockResolvedValueOnce(true);
+  expect(await exec({id:'a',input:{messageId:'m'}})).toEqual({delivery:'accepted'});
+  // A database that cannot say yet (no such function) sends as before, and the question comes before the claim.
+  store.messageForLead.mockRejectedValueOnce(Object.assign(new Error('missing'),{code:'42883'}));
+  expect(await exec({id:'a',input:{messageId:'m'}})).toEqual({delivery:'accepted'});
+  expect(store.messageForLead.mock.invocationCallOrder[0]).toBeLessThan(store.claim.mock.invocationCallOrder[0]);
+  expect(mail.send).toHaveBeenCalledTimes(6);
+  expect(store.withdraw).toHaveBeenCalledTimes(1);
   // A database that cannot withdraw it marks it failed, and nothing is sent.
   store.claim.mockResolvedValueOnce(claimOf({}));store.withdraw.mockResolvedValueOnce(false);
   await expect(exec({id:'a',input:{messageId:'m'}})).rejects.toMatchObject({code:'cold_email_off'});
   expect(store.finish).toHaveBeenLastCalledWith('m','failed',null);
-  expect(mail.send).toHaveBeenCalledTimes(4);
+  expect(mail.send).toHaveBeenCalledTimes(6);
  });
 });
 it('dedupes growth notices on the Eastern day, including after UTC midnight, and tells the owner only when an email waits for them',async()=>{

@@ -700,12 +700,20 @@ export function growthExecutors({growth,mail,publicOrigin,postalAddress,features
   if(!growth)return {};
   const holding=(features instanceof Set?features.has(growthAddressCheckFeature):Array.isArray(features)&&features.includes(growthAddressCheckFeature))
     &&typeof growth.store.sendHold==='function';
+  // Whether a growth email belongs to a website lead: true, false, or null when the database cannot say (no such function yet).
+  const forLead=async id=>{
+    if(typeof growth.store.messageForLead!=='function')return null;
+    try {return await growth.store.messageForLead(id)===true;}
+    catch(error) {if(error?.code==='42883')return null;throw error;}
+  };
   return {'growth.content':async()=>({recorded:true,published:false}),'growth.message':async execution=>{
     if(!growth.configured()||!mail?.configured)throw deferred();
     // A cold email waits (tried again in 15 minutes) while the bounce guard holds cold email, and a first email until its address was
     // checked (with Strict, a shared address until it was confirmed, or it goes to review: 20261124150000_first_replies.sql). The send
     // claim below still decides everything else.
     if(holding&&await growth.store.sendHold(execution.input.messageId))throw deferred();
+    // Asked before the claim, so a database that cannot answer leaves nothing half-claimed (the cold email switch, below).
+    const lead=growth.coldEmail===false?await forLead(execution.input.messageId):null;
     const claimed=await growth.store.claim(execution.input.messageId,execution.id);
     if(!claimed.send){
       // Over the cap, outside the send hours (20261117190000_growth_priority.sql), too soon after the day's last cold email while they are
@@ -714,15 +722,13 @@ export function growthExecutors({growth,mail,publicOrigin,postalAddress,features
       if(finalRefusals.has(claimed.status))throw Object.assign(new Error('The message was not sent.'),{code:claimed.status});
       return {delivery:claimed.status};
     }
-    // An email can wait days for its turn under the caps and send hours. Words a rule added since it was written no longer allows (an
-    // Intel trial that needs a card to start, as if we saw a report opened, Intel's "the book") never go out: the email is withdrawn, and the
-    // next sweep writes that work again under today's rules (20261117220000_email_review.sql). A database without the withdrawal marks it
-    // failed instead, for the owner to see.
     // Cold email is Instantly's while Settings → Customer growth → Hub cold email to prospects is off (owner decision 2026-12-06): an
     // email to a prospect who never wrote to us that was approved before the switch went off is withdrawn, not sent. A website lead's
-    // follow-up (an inbound contact) and a quiet follow-up to a prospect who replied still go. A claim that does not name its contact's
-    // source (a database before it did) is sent as before.
-    if(growth.coldEmail===false&&claimed.purpose==='marketing'&&claimed.quiet!==true&&typeof claimed.sourceKind==='string'&&claimed.sourceKind!=='inbound') {
+    // follow-up and a quiet follow-up to a prospect who replied still go. A lead from a business we already knew keeps its contact's
+    // old source, so the database is asked whether the email's opportunity carries a lead; a database that cannot say yet (before
+    // 20261206220000_hub_cold_email.sql), or a claim that does not name its contact's source, sends as before.
+    if(growth.coldEmail===false&&claimed.purpose==='marketing'&&claimed.quiet!==true&&typeof claimed.sourceKind==='string'&&claimed.sourceKind!=='inbound'
+      &&lead===false) {
       let withdrawn=false;
       try {withdrawn=typeof growth.store.withdraw==='function'&&await growth.store.withdraw(claimed.id,'cold_email_off')===true;}
       catch(error) {if(error?.code!=='42883')throw error;}
@@ -730,6 +736,10 @@ export function growthExecutors({growth,mail,publicOrigin,postalAddress,features
       await growth.store.finish(claimed.id,'failed',null);
       throw Object.assign(new Error('The message was not sent.'),{code:'cold_email_off'});
     }
+    // An email can wait days for its turn under the caps and send hours. Words a rule added since it was written no longer allows (an
+    // Intel trial that needs a card to start, as if we saw a report opened, Intel's "the book") never go out: the email is withdrawn, and the
+    // next sweep writes that work again under today's rules (20261117220000_email_review.sql). A database without the withdrawal marks it
+    // failed instead, for the owner to see.
     const outdated=outdatedWords({product:claimed.product,subject:claimed.subject,body:claimed.body,purpose:claimed.purpose});
     if(outdated) {
       let withdrawn=false;
