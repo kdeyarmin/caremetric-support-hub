@@ -116,6 +116,11 @@ The copy is `server/outreach/copy.mjs`. It is Pennsylvania's five sequences, and
 state (`oh-snf`, `oh-starter`). A test checks that Pennsylvania's copy equals the campaigns built by hand. It also checks that
 no email has a telephone number or a discount as a number.
 
+Every caremetricintel.com an email names is a link tagged with its campaign and its email (`utm_content` `e1-ps`, `e2-trial`,
+`e3-competitors` or `e3-pilot`), so a trial started from any of the three emails is counted for it. Until December 6, 2026 the first and
+second emails named the address as plain text, which mail clients link without tags; Pennsylvania's campaigns were changed in Instantly
+the same day, before any email went out.
+
 Each email in the copy names the day it goes out (1, 4, 9), and `copy.mjs` turns those days into Instantly's waits. Instantly reads a
 step's wait as the time after that email, before the next one ([its help](https://help.instantly.ai/en/articles/7916860-time-to-wait-between-steps)).
 Until December 6, 2026 the waits were 0, 3 and 5, written as if each were the wait before its own email. That would have sent every
