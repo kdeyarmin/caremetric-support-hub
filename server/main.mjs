@@ -54,7 +54,7 @@ import { mailboxChecker } from './growth/mailbox.mjs';
 import { growthSender } from './growth/sender.mjs';
 import { socialConfig } from './agents/social/index.mjs';
 import { linkedinClient } from './agents/social/linkedin.mjs';
-import { rebuilt } from './live.mjs';
+import { live, rebuilt } from './live.mjs';
 import { nativeVisitorReader } from './agents/scorecard/visitors.mjs';
 import { googleAnalyticsReader, websiteVisitors } from './agents/scorecard/google-analytics.mjs';
 import { creativeConfig } from './agents/creative/index.mjs';
@@ -151,15 +151,18 @@ const optOuts=instantlyOptOuts({store:optOutStore(pool),instantly,features,enabl
 const audience={feed:intelFeedReader({features,enabled:setting('growth.audience'),key:intelFeedSecret}),enabled:setting('growth.audience'),
   markets:setting('growth.audience_markets'),states:setting('growth.audience_states'),daily:setting('growth.audience_daily'),
   monthly:setting('growth.audience_monthly'),hunterMonthly:setting('growth.audience_hunter_monthly'),keepLowYield:setting('growth.audience_keep_low_yield')};
+// Prospect research, account briefs and the Monday live writing evaluation only serve the Hub's own cold email: each runs only while its own
+// switch and Settings → Customer growth → Hub cold email to prospects are both on (owner decision 2026-12-06: Instantly sends cold email).
+const coldAnd=key=>{const own=setting(key),cold=setting('growth.hub_cold_email');return ()=>live(own)===true&&live(cold)===true;};
 const growth=growthService({store:growthStore(pool),research:growthResearch({apiKey:process.env.HUB_GROWTH_SEARCH_API_KEY}),sites:hunterCompanyFinder({apiKey:process.env.HUNTER_API_KEY}),contacts:growthContactFinder(),roster,audience,people,
   // Deeper research with web tools (Settings → Customer growth → Research prospects with web search).
-  deepResearch:{enabled:setting('growth.deep_research'),perDay:setting('growth.deep_research_per_day'),cents:setting('growth.deep_research_cents')},
+  deepResearch:{enabled:coldAnd('growth.deep_research'),perDay:setting('growth.deep_research_per_day'),cents:setting('growth.deep_research_cents')},
   // The weekly "what is working" memo, used in drafts once the owner approves it (Settings → Customer growth → Write from what is working).
   learning:{enabled:setting('growth.learning_memo')},
   // An account brief per agency, and first emails written from it with a reader's review (Settings → Customer growth).
   // Which agencies opened their market report, read from Intel with the feed's secret (Settings → Customer growth).
   views:{enabled:setting('growth.report_views'),feed:intelFeedReader({features,enabled:setting('growth.report_views'),key:intelFeedSecret})},
-  briefs:{enabled:setting('growth.account_brief'),perDay:setting('growth.brief_per_day'),cents:setting('growth.brief_cents'),
+  briefs:{enabled:coldAnd('growth.account_brief'),perDay:setting('growth.brief_per_day'),cents:setting('growth.brief_cents'),
     critic:setting('growth.draft_critic')},
   // First-email tests (Settings → Customer growth). Each stays off until the owner turns it on.
   offers:{oneFact:setting('growth.email_one_fact'),oneOffer:setting('growth.email_one_offer'),bookingUrl:setting('growth.booking_url')},
@@ -167,7 +170,7 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   // follow-up when a prospect who replied goes quiet. The send hours are read by the send claim itself.
   priority:{enabled:setting('growth.send_priority'),quietFollowup:setting('growth.quiet_followup')},
   // The Monday live writing evaluation (Settings → Customer growth → Run a live writing evaluation each Monday; stage 3).
-  liveEvaluation:{enabled:setting('growth.live_evaluation')},
+  liveEvaluation:{enabled:coldAnd('growth.live_evaluation')},
   // Each Medicare roster agency's free market report on Intel, linked in its outreach (growth/report-link.mjs; the feed's shared secret).
   reports:reportLinks({key:intelFeedSecret}),
   // The owner's own email sequences (docs/OWNER_SEQUENCES.md; Settings → Customer growth → Send your own email sequences): the owner's
@@ -187,7 +190,9 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
     hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),instantly,optOuts,features,
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
     hunterPerLaunch:setting('outreach.hunter_per_launch'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
-  importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY,eventKeys:{carebase:process.env.HUB_GROWTH_CAREBASE_EVENT_KEY,'caremetric-intel':process.env.HUB_GROWTH_INTEL_EVENT_KEY},webhookPublicKey:process.env.HUB_SENDGRID_EVENT_PUBLIC_KEY,
+  importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),
+  // Settings → Customer growth → Hub cold email to prospects: off while Instantly sends all cold email (owner decision 2026-12-06).
+  coldEmail:setting('growth.hub_cold_email'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY,eventKeys:{carebase:process.env.HUB_GROWTH_CAREBASE_EVENT_KEY,'caremetric-intel':process.env.HUB_GROWTH_INTEL_EVENT_KEY},webhookPublicKey:process.env.HUB_SENDGRID_EVENT_PUBLIC_KEY,
   sesEvents:snsReceiver({topicArn:setting('email.ses_events_topic')}),sesEventsReady:()=>snsTopicPattern.test(settings.get('email.ses_events_topic')??''),publicOrigin,postalAddress});
 // Cold email and sales follow-ups may come from their own address (Settings → Email → Growth email sender, normally on a subdomain), so
 // prospecting can never hurt the support address's reputation. Replies still go to the support inbox. Unset: the support sender.

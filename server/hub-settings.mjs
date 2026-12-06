@@ -139,6 +139,8 @@ export const settingsCatalog = Object.freeze([
     label: 'Twilio sending number', help: 'In +1… form. Used only when no Messaging Service SID is set.' },
   { key: 'growth.send', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: 'HUB_GROWTH_SEND_ENABLED', fromEnv: fromFlag,
     label: 'Send growth email', help: 'Master switch for the Hub\'s own prospecting and follow-up email. Off: nothing is sent, and no new prospect email or account brief is written, since it could only expire unsent. Instantly campaigns are not affected.' },
+  { key: 'growth.hub_cold_email', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
+    label: 'Hub cold email to prospects', help: 'The Marketing Manager\'s own emails to businesses that never wrote to you. Off (your choice, 2026-12-06: Instantly sends all cold email): it finds, researches and writes to no prospect, and withdraws one already approved. Website leads still get their follow-up, and replies and customers are unaffected. On also needs Send growth email.' },
   { key: 'growth.cold_email_daily_cap', group: 'growth', kind: 'number', input: 'number', default: 10, min: 1, max: 100, unit: 'emails', env: null, valid: wholeNumber(1, 100),
     label: 'Most cold emails a day', help: 'First-contact and follow-up emails to businesses that have not replied, per Eastern day, across every product (1 to 100). Raise it in steps (25, then 50) only while bounces stay under 2% and nobody marks the email as spam. Each product\'s own daily limit on the Growth page still applies beneath it.' },
   { key: 'growth.people_per_organization', group: 'growth', kind: 'number', input: 'number', default: 3, min: 1, max: 5, unit: 'people', env: null, valid: wholeNumber(1, 5),

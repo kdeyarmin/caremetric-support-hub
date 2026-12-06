@@ -216,11 +216,15 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     };
     const marketedList=owner==='marketing_manager'?await marketedNow(marketed):null;
     const prospecting=autonomy&&owner==='marketing_manager'&&task.agent?.autonomy!=='observe';
+    // Settings → Customer growth → Hub cold email to prospects. Off (owner decision 2026-12-06: Instantly sends all cold email, state by
+    // state), the Marketing Manager pays for nothing that only cold email would use: no prospect is assessed, re-asked, copied to a
+    // colleague or written to, and no new contact is looked up. A website lead's follow-up and a reply's quiet follow-up still go.
+    const coldOff=owner==='marketing_manager'&&growth.coldEmail===false;
     const productsByDomain=new Map();
     // The opportunities this sweep read, for the quiet follow-ups after the pipeline.
     const read=new Map();
     // Researched prospects that meet the qualification rules move to qualified before the pipeline is read (nothing is sent here).
-    if(prospecting&&reengaging&&typeof growth.store.reengage==='function')reengaged=(await growth.store.reengage(50))?.reengaged??0;
+    if(prospecting&&!coldOff&&reengaging&&typeof growth.store.reengage==='function')reengaged=(await growth.store.reengage(50))?.reengaged??0;
     if(prospecting)await growth.store.autoQualify(qualifyLimit);
     while(offset<total) {
       signal?.throwIfAborted(); const page=await growth.store.snapshot(offset);total=page.total;offset+=page.items.length;if(!page.items.length)break;
@@ -230,7 +234,7 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
         if(prospecting && ['identified','researched','qualified'].includes(o.stage))productsOf(productsByDomain,o);
         const plans=planOpportunity(o,now());
         if(task.agent?.autonomy==='observe')continue;
-        if(owner==='marketing_manager' && ['identified','researched'].includes(o.stage) && (!o.assessed_at || (o.evidence??[]).some(e=>Date.parse(e.observed_at)>Date.parse(o.assessed_at)))) {
+        if(owner==='marketing_manager' && !(coldOff&&!o.memory?.lead) && ['identified','researched'].includes(o.stage) && (!o.assessed_at || (o.evidence??[]).some(e=>Date.parse(e.observed_at)>Date.parse(o.assessed_at)))) {
           const asked=`${o.id}:${o.version??''}:${(o.evidence??[]).length}`;
           const waiting=clock()-(unanswered.get(asked)??-Infinity)<assessRetryMs;
           if(!waiting&&assessed<assessLimit&&!spent()) {
@@ -257,6 +261,8 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           // and be written again: none is written (owner direction, December 2, 2026: nobody reviews drafts that cannot be sent). The
           // work stays planned, and the first sweep after sending is turned on writes it.
           if(owner==='marketing_manager'&&growth.enabled===false){held.sending_off=(held.sending_off??0)+1;continue;}
+          // Cold email is Instantly's: an outreach email to a business that never wrote to us is not written. A website lead's is.
+          if(coldOff&&work.kind==='outreach'&&!o.memory?.lead){held.cold_email_off=(held.cold_email_off??0)+1;continue;}
           if(existing?.message_id && existing.message_status!=='cancelled') {if(existing.message_status==='draft')await growth.store.propose(task.id,existing.message_id);continue;}
           // Cancelled for a lasting reason (the contact unsubscribed, the business replied, the business was already contacted) with
           // nothing changed since: a new draft would pay for a model call and get that same cancelled message back, every sweep. Only a
@@ -351,11 +357,11 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     // The touches sent since the last sweep go to the organization's other decision-makers too.
     let colleagueEmails=0;
     // Not while "Send growth email" is off: a copy could only wait unsent, like the touch it copies (December 2, 2026).
-    if(prospecting&&colleagues&&growth.signingReady&&growth.enabled!==false&&!spent()){const copied=await prepareColleagues(task,marketedList,{signal});colleagueEmails=copied.proposed;waiting+=copied.waiting;}
+    if(prospecting&&!coldOff&&colleagues&&growth.signingReady&&growth.enabled!==false&&!spent()){const copied=await prepareColleagues(task,marketedList,{signal});colleagueEmails=copied.proposed;waiting+=copied.waiting;}
     // A few more discovered businesses' websites are read on every sweep, so a day's discoveries all get a contact search and a home
     // page summary the same day. No search provider is called here: only the business's own site is read.
     let contacts=null;
-    if(prospecting&&growth.contacts?.configured&&typeof growth.store.contactCandidates==='function'&&!spent())contacts=await findContacts(sweepContactLimit,productsByDomain,{signal,spent});
+    if(prospecting&&!coldOff&&growth.contacts?.configured&&typeof growth.store.contactCandidates==='function'&&!spent())contacts=await findContacts(sweepContactLimit,productsByDomain,{signal,spent});
     // Told once a day, and only when an email was written: re-saving the open work items on every sweep is not news (email review
     // 2026-11-17: this notice came eleven times in a week, at midnight, with "312 follow-up tasks reviewed; 0 message drafts prepared").
     const written=drafted+quietFollowups+colleagueEmails;
@@ -369,6 +375,8 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
   async function discover(task,{signal,now=()=>new Date()}={}) {
     if(!growth.research?.configured)return {result:{skipped:'research_not_configured'}};
     if(task.agent?.autonomy==='observe')return {result:{skipped:'observe_only'}};
+    // New prospects are only for cold email, which is Instantly's while Settings → Customer growth → Hub cold email to prospects is off.
+    if(growth.coldEmail===false)return {result:{skipped:'cold_email_off'}};
     const started=clock(),spent=()=>clock()-started>=workBudgetMs;
     let candidates=0,searches=0,stopped=null;
     const marketedList=await marketedNow(marketed);
@@ -692,12 +700,20 @@ export function growthExecutors({growth,mail,publicOrigin,postalAddress,features
   if(!growth)return {};
   const holding=(features instanceof Set?features.has(growthAddressCheckFeature):Array.isArray(features)&&features.includes(growthAddressCheckFeature))
     &&typeof growth.store.sendHold==='function';
+  // Whether a growth email belongs to a website lead: true, false, or null when the database cannot say (no such function yet).
+  const forLead=async id=>{
+    if(typeof growth.store.messageForLead!=='function')return null;
+    try {return await growth.store.messageForLead(id)===true;}
+    catch(error) {if(error?.code==='42883')return null;throw error;}
+  };
   return {'growth.content':async()=>({recorded:true,published:false}),'growth.message':async execution=>{
     if(!growth.configured()||!mail?.configured)throw deferred();
     // A cold email waits (tried again in 15 minutes) while the bounce guard holds cold email, and a first email until its address was
     // checked (with Strict, a shared address until it was confirmed, or it goes to review: 20261124150000_first_replies.sql). The send
     // claim below still decides everything else.
     if(holding&&await growth.store.sendHold(execution.input.messageId))throw deferred();
+    // Asked before the claim, so a database that cannot answer leaves nothing half-claimed (the cold email switch, below).
+    const lead=growth.coldEmail===false?await forLead(execution.input.messageId):null;
     const claimed=await growth.store.claim(execution.input.messageId,execution.id);
     if(!claimed.send){
       // Over the cap, outside the send hours (20261117190000_growth_priority.sql), too soon after the day's last cold email while they are
@@ -705,6 +721,20 @@ export function growthExecutors({growth,mail,publicOrigin,postalAddress,features
       if(['frequency_limited','daily_limit','evaluation_required','delivery_unresolved','outside_hours','paced'].includes(claimed.status))throw deferred(claimed.status);
       if(finalRefusals.has(claimed.status))throw Object.assign(new Error('The message was not sent.'),{code:claimed.status});
       return {delivery:claimed.status};
+    }
+    // Cold email is Instantly's while Settings → Customer growth → Hub cold email to prospects is off (owner decision 2026-12-06): an
+    // email to a prospect who never wrote to us that was approved before the switch went off is withdrawn, not sent. A website lead's
+    // follow-up and a quiet follow-up to a prospect who replied still go. A lead from a business we already knew keeps its contact's
+    // old source, so the database is asked whether the email's opportunity carries a lead; a database that cannot say yet (before
+    // 20261206220000_hub_cold_email.sql), or a claim that does not name its contact's source, sends as before.
+    if(growth.coldEmail===false&&claimed.purpose==='marketing'&&claimed.quiet!==true&&typeof claimed.sourceKind==='string'&&claimed.sourceKind!=='inbound'
+      &&lead===false) {
+      let withdrawn=false;
+      try {withdrawn=typeof growth.store.withdraw==='function'&&await growth.store.withdraw(claimed.id,'cold_email_off')===true;}
+      catch(error) {if(error?.code!=='42883')throw error;}
+      if(withdrawn)return {delivery:'withdrawn',reason:'cold_email_off'};
+      await growth.store.finish(claimed.id,'failed',null);
+      throw Object.assign(new Error('The message was not sent.'),{code:'cold_email_off'});
     }
     // An email can wait days for its turn under the caps and send hours. Words a rule added since it was written no longer allows (an
     // Intel trial that needs a card to start, as if we saw a report opened, Intel's "the book") never go out: the email is withdrawn, and the

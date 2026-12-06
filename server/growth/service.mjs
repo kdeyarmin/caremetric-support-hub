@@ -32,9 +32,12 @@ const equal=(a,b)=>{const x=Buffer.from(String(a)),y=Buffer.from(String(b));retu
 // A failure that must not opt the contact out (a transient or undetermined bounce, a reject) needs the five-argument delivery event
 // (20261113280000_growth_soft_bounce_reporting.sql). Until its contract declares this feature such an event is not recorded, as before.
 export const growthSoftBounceFeature='platform.agents.growth-soft-bounce.v1';
-export function growthService({store,research,sites=null,contacts=null,roster=null,audience=null,people=null,deepResearch=null,learning=null,briefs=null,views=null,reports=null,priority=null,liveEvaluation=null,sequences:sequenceFactory=null,launches=null,importKey='',features,enabled=false,signingKey='',eventKeys={},webhookPublicKey='',sesEvents=null,sesEventsReady=()=>false,publicOrigin,postalAddress=''}) {
+export function growthService({store,research,sites=null,contacts=null,roster=null,audience=null,people=null,deepResearch=null,learning=null,briefs=null,views=null,reports=null,priority=null,liveEvaluation=null,sequences:sequenceFactory=null,launches=null,importKey='',features,enabled=false,coldEmail=true,signingKey='',eventKeys={},webhookPublicKey='',sesEvents=null,sesEventsReady=()=>false,publicOrigin,postalAddress=''}) {
   // The sending switch and the footer's postal address are Hub settings; either may be a function, read on each use.
   const sending=()=>live(enabled)===true; const postal=()=>String(live(postalAddress)??'');
+  // Settings → Customer growth → Hub cold email to prospects: off while Instantly sends all cold email (owner decision 2026-12-06). The
+  // server passes the setting; a service built without it (tests, tools) keeps the earlier behaviour.
+  const cold=()=>live(coldEmail)===true;
   // How far the people step goes for an address (Settings → Customer growth → Finding people's addresses), and whether the businesses'
   // mail servers can be reached from here. Before the finder's migration only CMS owners are recorded.
   const peopleServices=()=>{const finder=features?.has('platform.agents.growth-people-finder.v1')===true,mode=live(people?.mode);
@@ -64,7 +67,7 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
     if(e?.code==='40001')throw new HttpError(409,typeof e.message==='string'&&e.message.length<=300?e.message:'This launch changed. Refresh it.');
     return safe(()=>{throw e;});}};
   return {
-    ready, store, research, sites, contacts, roster, audience, people, deepResearch, learning, briefs, views, reports, priority, liveEvaluation, sequences, launches, get enabled(){return sending();}, unsubscribeToken, hash, signingReady:signingKey.length>=32,
+    ready, store, research, sites, contacts, roster, audience, people, deepResearch, learning, briefs, views, reports, priority, liveEvaluation, sequences, launches, get enabled(){return sending();}, get coldEmail(){return cold();}, unsubscribeToken, hash, signingReady:signingKey.length>=32,
     // Configuration only: no provider request and no credential value leaves this service.
     readiness() {
       let deliveryFeedback = false;
