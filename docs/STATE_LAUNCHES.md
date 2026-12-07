@@ -90,12 +90,17 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
    - every nursing home in the state, from CMS's Provider Data Catalog (dataset `4pq5-n9py`), with its chain and how many
      buildings the chain has;
    - every home health agency and hospice, from Intel's marketing feed;
+   - every assisted living home Intel's company directory may give for this use (see "Assisted living" below);
    - the state's counties.
+
+   A state you choose again, after an earlier launch of it was launched, gathers only the kinds of organization none of its earlier
+   campaigns reached. Choosing Pennsylvania again gathers only its assisted living homes.
 2. **Finding people.** It looks for a decision-maker and a checked work address at each facility (see "Finding the people"). It
    goes in this order:
    1. chains and groups;
    2. your local nursing homes;
-   3. everyone else, smaller first.
+   3. everyone else, one of each kind of organization in turn (nursing home, home health, hospice, assisted living), smaller first.
+      Every kind gets its share of the state's Hunter searches.
 
    It stops when every facility is looked up or the state's Hunter searches are used.
 3. **Building the campaigns.** It checks every person again against the do-not-contact list, keeping one person per address and
@@ -120,6 +125,7 @@ These are the rules Pennsylvania was built with (`server/outreach/segment.mjs`).
 | Nursing home in a group of 2 to 19 buildings | Regional groups – leadership: one email to the group |
 | Any other nursing home | Skilled nursing administrators |
 | Home health agency or hospice | Home health & hospice owners |
+| Assisted living home | Assisted living: one email per operator of two or more homes, to the operator first |
 
 These are left out:
 
@@ -128,10 +134,24 @@ These are left out:
 - the other buildings of a chain or group;
 - an agency in Cambria County, your home county;
 - a national home health or hospice chain (Bayada, Amedisys, Gentiva and the like);
-- the second agency of a business with two (a home health agency and its hospice).
+- the second agency of a business with two (a home health agency and its hospice);
+- an assisted living home in Cambria County, and the other homes of an operator;
+- personal care homes, for now.
 
-The copy is `server/outreach/copy.mjs`. It is Pennsylvania's five sequences, and only each link's `utm_campaign` names the
-state (`oh-snf`, `oh-starter`). A test checks that Pennsylvania's copy equals the campaigns built by hand. It also checks that
+### Assisted living
+
+You decided on December 6, 2026: "this software is designed for home health, hospice, nursing homes, personal care and assisted
+living. Make sure marketing to all entities - not just home health and hospice." For email: "We aren't sending emails to pch's right
+now", then "You can do assisted living."
+
+Assisted living homes come from Intel's company directory (its `assisted_living` market: assisted living and memory care). Intel gives
+a home only where its state's licensing list may be used this way, and it says how many it held back. When it holds back every home of a
+state, you get a note and the other kinds go ahead. A licensed home has no CMS number, so its launch id is `L` and nine letters or
+digits made from Intel's key. Personal care homes are one line in `server/outreach/segment.mjs` (`residentialMarkets`) away, once you
+say so.
+
+The copy is `server/outreach/copy.mjs`. It is Pennsylvania's five sequences and the assisted living sequence (`oh-assisted-living`),
+and only each link's `utm_campaign` names the state (`oh-snf`, `oh-starter`). A test checks that Pennsylvania's copy equals the campaigns built by hand. It also checks that
 no email has a telephone number or a discount as a number.
 
 Every caremetricintel.com an email names is a link tagged with its campaign and its email (`utm_content` `e1-ps`, `e2-trial`,
@@ -326,4 +346,5 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 | Readiness | `server/outreach/readiness.mjs` (mailboxes, the State checker's rules); Instantly's figures and warm-up come from `instantly.mjs` (`analytics`, `mailboxes`, read at most once a minute); Intel's verdict from its signed `POST /api/hub/state-readiness` (Intel's `docs/HUB_MARKETING_FEED.md`, "State readiness"), read by `server/growth/intel-feed.mjs` (`stateReadiness`) every ten minutes. |
 | Opt-outs | `20261128230000_instantly_optouts.sql` adds **Tell Instantly about opt-outs** (`outreach.instantly_optouts`), `private.instantly_blocks` (what Instantly was told), `private.outreach_block_next`, `private.outreach_block_done` and `private.outreach_block_counts`, and makes `private.state_launch_event` queue an opted-out address. `20261128230100_instantly_optouts_contract.sql` declares `platform.agents.instantly-optouts.v1`. `server/outreach/optouts.mjs` runs the five-minute sweep from `server/main.mjs`; `instantly.mjs`'s `block()` adds one entry. |
 | Next state on its own | `20261207010000_state_launch_next_states.sql` adds **Build the next state on its own** (`outreach.auto_next_state`), **States to build next** (`outreach.next_states`) and `private.state_launch_auto_request`, which queues the first listed, verified state that never had a launch (audited with `auto: true`). `launch.mjs` `autoQueue` calls it when `outreach.launch` finds nothing open, reading Intel's verdict from the same ten-minute copy as the page. Before the migration the call fails with 42883 and nothing is queued. |
+| Assisted living | `20261207020000_state_launch_assisted_living.sql` widens the facilities' kinds (`assisted_living`, and `personal_care` for later) and campaigns (`residential`), takes each kind in turn in `private.state_launch_pending`, and adds `private.state_launch_covered` (the campaigns earlier launched launches of the state built). `segment.mjs` `residentialTargets` sorts the homes Intel's `company_directory` gives (`residentialMarkets`: assisted living only); `copy.mjs` has the sequence. Before the migration, `covered` answers nothing and a home is refused by the table's check, so apply it before the deploy. |
 | Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |

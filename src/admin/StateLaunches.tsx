@@ -10,12 +10,16 @@ type Launch = Entry['launches'][number];
 
 const segmentWords: Record<string, string> = {
   agency: 'Home health & hospice owners', snf: 'Skilled nursing administrators', local: 'Local nursing homes', chain: 'Chains – corporate',
-  regional: 'Regional groups – leadership',
+  regional: 'Regional groups – leadership', residential: 'Assisted living',
+};
+const settingWords: Record<string, string> = {
+  nursing_home: 'Nursing home', home_health: 'Home health', hospice: 'Hospice', personal_care: 'Personal care home', assisted_living: 'Assisted living',
 };
 /** Why a facility is not in a campaign, in the owner's words. */
 const noteWords: Record<string, string> = {
   hospital_based: 'In a hospital', government: 'Run by a government', same_chain: 'Its chain\'s head office gets the email',
-  same_group: 'Its group\'s leadership gets the email', home_area: 'In Cambria County, your home county', national_chain: 'A national chain',
+  same_group: 'Its group\'s leadership gets the email', same_operator: 'Its operator gets one email, for all its homes',
+  home_area: 'In Cambria County, your home county', national_chain: 'A national chain',
   same_name: 'The same business as another agency', no_domain: 'No website of its own found', domain_mismatch: 'The website Hunter found was another business\'s',
   domain_elsewhere: 'The website Hunter found was a business of the same name in another state',
   no_person: 'Nobody who decides found', search_limit: 'Not looked up: the state\'s Hunter searches ran out', do_not_contact: 'On the do-not-contact list',
@@ -31,7 +35,7 @@ const blockedWords: Record<string, string> = {
   switch_off: 'Turn on Settings → Customer growth → Build state launches in Instantly',
   instantly: 'Paste an Instantly API key (all scopes) into Railway as INSTANTLY_API_KEY',
   hunter: 'Set HUNTER_API_KEY in Railway so people can be found',
-  feed: 'Set HUB_INTEL_FEED_SECRET in Railway so agencies, hospices and county reports are included',
+  feed: 'Set HUB_INTEL_FEED_SECRET in Railway so agencies, hospices, assisted living homes and county reports are included',
   senders: 'Choose the sending mailboxes in Settings → Customer growth → Instantly mailboxes for state launches',
   webhook: 'Set HUB_GROWTH_SIGNING_KEY in Railway so replies and opt-outs come back',
   intel: 'Intel has not verified this state yet',
@@ -91,7 +95,7 @@ function LaunchDetail({ id, revision }: { id: string; revision: number }) {
   return <div>
     <p><button className="button" onClick={() => setShow(show === 'people' ? 'all' : 'people')}>{show === 'people' ? `Show all ${rows.length} facilities` : 'Show only the people found'}</button></p>
     <table><thead><tr><th>Facility</th><th>Campaign</th><th>Person</th><th>Status</th></tr></thead><tbody>
-      {shown.map(r => <tr key={r.id}><td>{r.name}<br /><small>{r.setting === 'nursing_home' ? 'Nursing home' : r.setting === 'hospice' ? 'Hospice' : 'Home health'}{r.city ? ` · ${r.city}` : ''}{r.county ? ` · ${r.county} County` : ''}{r.chainName ? ` · ${r.chainName}` : ''}</small></td>
+      {shown.map(r => <tr key={r.id}><td>{r.name}<br /><small>{settingWords[r.setting] ?? 'Home health'}{r.city ? ` · ${r.city}` : ''}{r.county ? ` · ${r.county} County` : ''}{r.chainName ? ` · ${r.chainName}` : ''}</small></td>
         <td>{segmentWords[r.segment] ?? r.segment}</td>
         <td>{r.personName ?? '—'}{r.title && <><br /><small>{r.title}</small></>}{r.email && <><br /><small>{r.email}</small></>}</td>
         <td>{statusWords[r.status] ?? r.status}{r.note && <><br /><small>{noteWords[r.note] ?? r.note}</small></>}</td></tr>)}
@@ -124,7 +128,7 @@ function Checks({ entry }: { entry: Entry }) {
     [entry.enabled, 'Build state launches in Instantly is on', 'Turn it on in Settings → Customer growth'],
     [s.instantly, 'The Hub can reach Instantly', 'Paste an Instantly API key (all scopes, from Instantly\'s Settings → Integrations) into Railway as INSTANTLY_API_KEY'],
     [s.hunter, 'Hunter finds the people', 'Set HUNTER_API_KEY in Railway'],
-    [s.feed, 'Intel\'s feed is connected (agencies, hospices, county reports, state readiness)', 'Set HUB_INTEL_FEED_SECRET in Railway'],
+    [s.feed, 'Intel\'s feed is connected (agencies, hospices, assisted living homes, county reports, state readiness)', 'Set HUB_INTEL_FEED_SECRET in Railway'],
     [s.webhook && s.subscribed, 'Replies and opt-outs come back to the Hub', s.webhook ? 'The Hub subscribes to Instantly\'s webhook on its next run' : 'Set HUB_GROWTH_SIGNING_KEY in Railway'],
     [boxes.ready, boxes.mailboxes.length ? `${boxes.mailboxes.length} sending mailboxes warmed up (${s.warmupDays} days, health 90 or more)` : 'Sending mailboxes chosen',
       boxes.error ? 'Instantly\'s mailboxes could not be read just now' : !boxes.mailboxes.length ? 'Choose them in Settings → Customer growth → Instantly mailboxes for state launches'

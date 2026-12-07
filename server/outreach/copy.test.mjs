@@ -19,7 +19,8 @@ describe('the owner\'s cold email copy', () => {
 
   it('names the state only in its links', () => {
     const oh = launchSequences('OH'); const pa = launchSequences('PA');
-    expect(utmCampaigns('OH')).toEqual({ agency: 'oh-starter', snf: 'oh-snf', local: 'oh-snf-local', chain: 'oh-chain', regional: 'oh-regional' });
+    expect(utmCampaigns('OH')).toEqual({ agency: 'oh-starter', snf: 'oh-snf', local: 'oh-snf-local', chain: 'oh-chain', regional: 'oh-regional',
+      residential: 'oh-assisted-living' });
     for (const segment of segments) {
       expect(all(oh[segment]).replaceAll(`utm_campaign=${utmCampaigns('OH')[segment]}`, `utm_campaign=${utmCampaigns('PA')[segment]}`)).toBe(all(pa[segment]));
     }
@@ -41,7 +42,18 @@ describe('the owner\'s cold email copy', () => {
     }
     expect(all(oh.local)).not.toContain('Dr. Kevin');
     expect(all(oh.local)).toContain('We may already know each other.');
-    for (const segment of ['agency', 'snf', 'chain', 'regional']) expect(all(oh[segment]), segment).toContain('Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG');
+    for (const segment of ['agency', 'snf', 'chain', 'regional', 'residential']) expect(all(oh[segment]), segment).toContain('Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG');
+  });
+
+  it('writes to assisted living as assisted living, never as agencies or nursing homes, and never to personal care homes (owner, 2026-12-06)', () => {
+    const text = all(launchSequences('OH').residential);
+    expect(segments).toContain('residential');
+    expect(text).toContain("I'm opening it up to assisted living");
+    expect(text).toContain('utm_campaign=oh-assisted-living');
+    // An assisted living community has no CMS star rating: the outcomes packet and the competitor note say nothing of one.
+    expect(text).not.toMatch(/star rating/i);
+    expect(text).not.toMatch(/liaison|census/i);
+    expect(campaignName('OH', 'residential', 'Ohio')).toBe('Ohio – Assisted living');
   });
 
   it('says only what Intel does, and keeps the first email short', () => {

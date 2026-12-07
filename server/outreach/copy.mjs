@@ -1,7 +1,8 @@
 /**
  * The owner's cold email copy for a state launch (docs/STATE_LAUNCHES.md): the five sequences written with the owner for Pennsylvania on
- * 2026-11-28 in his voice, as Instantly `sequences` arrays. Only each link's utm_campaign names the state ("oh-snf"); for Pennsylvania the
- * copy equals the campaigns built by hand (copy.test.mjs pins it).
+ * 2026-11-28 in his voice, and a sixth for assisted living (2026-12-06), as Instantly `sequences` arrays. Only
+ * each link's utm_campaign names the state ("oh-snf"); for Pennsylvania the five copy equals the campaigns built by hand (copy.test.mjs
+ * pins it).
  *
  * The owner's rules for this copy: his own voice and story; his signature, with "Dr." for everyone but his local nursing homes, who know
  * him; never a telephone number (his cell phone is never used on anything); the trial is 30 days free with no credit card; discounts are
@@ -86,7 +87,8 @@ const WATCH = 'tells you when a competitor\'s star rating or owner changes or a 
 export function utmCampaigns(state) {
   const code = String(state ?? '').trim().toLowerCase();
   if (!/^[a-z]{2}$/.test(code)) throw Object.assign(new Error('A state is two letters'), { code: 'state' });
-  return { agency: `${code}-starter`, snf: `${code}-snf`, local: `${code}-snf-local`, chain: `${code}-chain`, regional: `${code}-regional` };
+  return { agency: `${code}-starter`, snf: `${code}-snf`, local: `${code}-snf-local`, chain: `${code}-chain`, regional: `${code}-regional`,
+    residential: `${code}-assisted-living` };
 }
 
 // Home health and hospice owners.
@@ -175,7 +177,33 @@ const regional = utm => seq(
     "Or reply with the best person to talk to about liaison and referral tracking, and I'll reach out to them."])],
 );
 
-export const segments = Object.freeze(['agency', 'snf', 'local', 'chain', 'regional']);
+// Assisted living (owner, 2026-12-06: "this software is designed for home health, hospice, nursing homes, personal care and assisted
+// living. Make sure marketing to all entities", and for email "You can do assisted living", not personal care homes for now). Every claim
+// is one Intel makes for the line: New referral sources ranks the hospitals, nursing homes, agencies, hospices and primary care clinicians
+// that send residents (sourceCandidates.ts `pch`), Competitors lists the homes around one with their licensed beds, and New providers
+// raises a home that appears on its state's licensing list.
+const REPORT_RESIDENTIAL = 'It shows the hospitals residents use most, the county\'s Medicare use compared with the state, and its largest assisted living and personal care homes, nursing homes, home health agencies and hospices.';
+const residential = utm => seq(
+  [1, 'filling beds in {{county}} County', body([
+    "I've spent almost 20 years in post-acute care, from nursing home administrator to hospice Executive Director. Today I'm COO of a home health and hospice agency, and I also operate a personal care home.",
+    'Filling beds always came down to the same problem: knowing who actually sends residents our way, and seeing what our marketing was doing without asking for reports.',
+    "So I built CareMetric Intel, and I'm opening it up to assisted living. It ranks the hospitals, physicians, nursing homes and agencies around you as referral sources, and lists the assisted living communities near you with their licensed beds. "
+      + NO_REPORTS('staff'),
+    'Your data stays private. No other community or agency, mine included, can see it.',
+    `Want a free {{county}} County report? ${REPORT_RESIDENTIAL} ${OFFER}`,
+  ], { ps: psSingle(utm) })],
+  [4, '', body([
+    'One more thing I learned filling beds: the referral source that quietly stops sending residents is usually the one nobody notices until an apartment sits empty.',
+    'Intel flags the referral sources that are slipping, so whoever does your marketing knows who to see next, and someone new starts on day one with a ranked list of the referral sources in their area instead of guessing.',
+    'And when a hospital asks why it should send you residents, Intel builds a one-page outcomes packet to leave with its case managers: the referrals it sent, how many you admitted, and how fast you answered.',
+    REPORT_AGAIN, trialSingle(utm)])],
+  [9, '', body([LAST,
+    'When a new community opens near you, you want to know before your referral sources do. Intel tells you when a new assisted living community appears on the state\'s licensing list in your counties, and lists the communities around you with their licensed beds, so you know where you stand.',
+    `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
+    'New accounts also get Founders discounts.', QUESTION])],
+);
+
+export const segments = Object.freeze(['agency', 'snf', 'local', 'chain', 'regional', 'residential']);
 
 // The Founders sentences, as the copy above words them. Left out whole when Intel's catalog does not publish the introductory rate.
 const FOUNDERS = 'New accounts also get Founders discounts.';
@@ -199,8 +227,8 @@ export function unpublishedOffers(text, { founders = true } = {}) {
 }
 
 /**
- * The five sequences for `state`, by segment: { agency, snf, local, chain, regional }. With `founders: false` (Intel's catalog does not
- * publish the introductory rate now) every Founders sentence is left out; every other word is the owner's.
+ * The six sequences for `state`, by segment: { agency, snf, local, chain, regional, residential }. With `founders: false` (Intel's
+ * catalog does not publish the introductory rate now) every Founders sentence is left out; every other word is the owner's.
  */
 export function launchSequences(state, { founders = true } = {}) {
   const utm = utmCampaigns(state);
@@ -210,6 +238,7 @@ export function launchSequences(state, { founders = true } = {}) {
     local: nursingHome(utm.local, { opener: LOCAL_OPENER, sig: SIG_LOCAL }),
     chain: chain(utm.chain),
     regional: regional(utm.regional),
+    residential: residential(utm.residential),
   };
   if (founders) return all;
   return Object.fromEntries(Object.entries(all).map(([segment, sequence]) => [segment, sequence.map(({ steps }) => ({
@@ -220,6 +249,6 @@ export function launchSequences(state, { founders = true } = {}) {
 /** Each segment's campaign name in Instantly, as the owner named Pennsylvania's. */
 export function campaignName(state, segment, stateName = state) {
   const names = { agency: 'Home health & hospice owners', snf: 'Skilled nursing administrators', local: 'Local nursing homes',
-    chain: 'Chains – corporate', regional: 'Regional groups – leadership' };
+    chain: 'Chains – corporate', regional: 'Regional groups – leadership', residential: 'Assisted living' };
   return `${stateName} – ${names[segment] ?? segment}`;
 }

@@ -226,7 +226,8 @@ export async function findPerson(target, { hunter, npi = null, owners = [], stat
     if (answer.result === 'refused') throw Object.assign(new Error('Hunter refused the key'), { code: 'hunter_refused' });
     if (answer.result === 'limited') throw Object.assign(new Error('Hunter asked to slow down'), { code: 'hunter_limited', retryable: true });
   };
-  const corporate = target.segment === 'chain' || target.segment === 'regional';
+  // A chain or group's head office, and an operator of two or more personal care or assisted living homes, are written to first.
+  const corporate = target.segment === 'chain' || target.segment === 'regional' || (target.segment === 'residential' && Number(target.chainSize) >= 2);
   const attempts = corporate && target.chainName ? [{ name: target.chainName, corporate: true }, { name: target.name, corporate: false }] : [{ name: target.name, corporate: false }];
   let note = 'no_domain';
   for (const attempt of attempts) {

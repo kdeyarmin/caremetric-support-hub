@@ -29,10 +29,12 @@ export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezo
 export function leadFor(person, { state } = {}) {
   return {
     email: person.email, first_name: person.firstName ?? '', last_name: person.lastName ?? '',
-    company_name: person.segment === 'chain' || person.segment === 'regional' ? (person.chainName ?? person.name) : person.name,
+    company_name: person.segment === 'chain' || person.segment === 'regional' || (person.segment === 'residential' && person.chainName)
+      ? (person.chainName ?? person.name) : person.name,
     website: person.domain ? `https://${person.domain}` : undefined,
-    custom_variables: { county: person.county ?? '', state: state ?? '', setting: person.setting, ccn: person.ccn, title: person.title ?? '',
-      facility: person.name },
+    // A licensed home's launch id is not a CMS number, so it is not passed on as one.
+    custom_variables: { county: person.county ?? '', state: state ?? '', setting: person.setting,
+      ccn: /^[0-9A-Z]{6}$/.test(person.ccn ?? '') ? person.ccn : '', title: person.title ?? '', facility: person.name },
   };
 }
 
