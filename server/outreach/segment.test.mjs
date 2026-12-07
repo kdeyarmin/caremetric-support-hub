@@ -79,7 +79,8 @@ describe('which campaign each facility belongs in', () => {
 
   // Owner, 2026-12-06: "this software is designed for home health, hospice, nursing homes, personal care and assisted living", and for
   // email "You can do assisted living", not personal care homes for now.
-  it('sorts assisted living homes: his home county out, one email per operator, only homes Intel may give, no personal care homes', () => {
+  // Owner, 2026-12-07: "no home health or hospice agencies in Cambria county should get an email. everybody else can".
+  it('sorts assisted living homes: his home county in, one email per operator, only homes Intel may give, no personal care homes', () => {
     const rows = launchTargets({ counties, residentialHomes: [
       licensed('1001'),
       licensed('1002', { market: 'personal_care', key: 'license:OH|personal_care_home|1002' }),
@@ -95,7 +96,7 @@ describe('which campaign each facility belongs in', () => {
     expect(by['Home 1002']).toBeUndefined();
     expect(by['Sunrise Of Akron']).toMatchObject({ hold: null, chainName: 'Sunrise Senior Living, LLC', chainSize: 2 });
     expect(by['Sunrise Of Canton']).toMatchObject({ hold: 'same_operator', chainSize: 2 });
-    expect(by['Home 3001'].hold).toBe('home_area');
+    expect(by['Home 3001']).toMatchObject({ hold: null, segment: 'residential', county: 'Cambria', countyFips: '42021' });
     // A licensed home's id is never a six-character CMS number, and the same key always gives the same id.
     for (const row of rows) expect(row.ccn).toMatch(/^L[0-9A-Z]{9}$/);
     expect(residentialId('license:OH|assisted_living|1001')).toBe(by['Home 1001'].ccn);
