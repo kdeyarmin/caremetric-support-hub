@@ -211,7 +211,9 @@ export const settingsCatalog = Object.freeze([
   // Advantage enrollment after Pennsylvania).
   { key: 'outreach.next_states', group: 'growth', kind: 'list', input: 'lines', default: ['TX', 'FL', 'CA', 'NY', 'OH', 'MI', 'NC', 'GA', 'IL', 'TN'], env: null,
     valid: listOf(matches(/^[A-Z]{2}$/), 60),
-    label: 'States to build next', help: 'Two-letter codes, one per line, in order. When no state is open on State launches, the Marketing Manager builds the first one here that never had a launch and that Intel has verified, as if you had chosen it. Nothing is sent until you click Launch. Empty: you choose each state.' },
+    label: 'States to build next', help: 'Two-letter codes, one per line, in order, for "Build the next state on its own": the first one here that never had a launch and that Intel has verified is built next. Clearing the list restores the default order.' },
+  { key: 'outreach.auto_next_state', group: 'growth', kind: 'flag', input: 'toggle', default: true, env: null,
+    label: 'Build the next state on its own', help: 'When no state is open on State launches, the Marketing Manager builds the next one in "States to build next", as if you had chosen it, and tells you. Each build uses Hunter searches. Nothing is sent until you click Launch. Off: you choose each state.' },
   { key: 'outreach.local_counties', group: 'growth', kind: 'list', input: 'lines', default: ['42021', '42033', '42027', '42013', '42009', '42111', '42129', '42063'], env: null,
     valid: listOf(matches(/^\d{5}$/), 60),
     label: 'Your local counties', help: 'County FIPS codes, one per line. Nursing homes here get the local email, signed without "Dr.", since they know you. Home health agencies and hospices in Cambria County are never written to. Default: Cambria and the seven counties around it.' },

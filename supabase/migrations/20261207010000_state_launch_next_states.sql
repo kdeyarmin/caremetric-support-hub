@@ -1,18 +1,22 @@
--- Settings → Customer growth → "States to build next" (owner, December 6, 2026: "Send it to code to build", after asking whether the Hub
--- was still finding email addresses: Pennsylvania was launched and nothing else was open, so nothing was looking anyone up).
+-- Settings → Customer growth → "Build the next state on its own" and "States to build next" (owner, December 6, 2026: "Send it to code
+-- to build", after asking whether the Hub was still finding email addresses: Pennsylvania was launched and nothing else was open, so
+-- nothing was looking anyone up). The switch is its own setting: a list setting cannot be stored empty (an emptied list is "not set",
+-- which is the default order again), so emptying the list could never turn this off.
 --
--- While no state is open on State launches, the Marketing Manager's `outreach.launch` task queues the first listed state that never had a
+-- While the switch is on and no state is open on State launches, the Marketing Manager's `outreach.launch` task queues the first listed state that never had a
 -- launch and that Intel has verified, as if the owner had chosen it (server/outreach/launch.mjs `autoQueue`). It is built like any other
 -- state and waits for the owner's Launch click; nothing here starts sending. The rule of one state at a time is the owner's own (one open
 -- launch, state_launches_one_open_idx), and a state that had a launch before (launched, cancelled or failed) is never queued again on its
 -- own: the owner chooses it again on the page if he wants it.
 set local lock_timeout = '10s';
 
-insert into private.hub_settings (key, kind) values ('outreach.next_states', 'list') on conflict (key) do nothing;
+insert into private.hub_settings (key, kind) values ('outreach.next_states', 'list'), ('outreach.auto_next_state', 'flag')
+on conflict (key) do nothing;
 
 -- Queues the first state of p_wanted (the owner's list, in order) that is also in p_verified (those Intel verified) and never had a launch.
 -- Answers { id, state, left } for the state queued; { open } while a launch is open; { left } (how many listed states never had a launch)
--- when none can be queued; { off } while Settings → Customer growth → "Build state launches in Instantly" is off. Only the Hub server asks.
+-- when none can be queued; { off } while Settings → Customer growth → "Build state launches in Instantly" is off or "Build the next state
+-- on its own" was turned off (not set is the server's default, on). Only the Hub server asks.
 create or replace function private.state_launch_auto_request(p_wanted jsonb, p_verified jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -25,7 +29,8 @@ begin
     or jsonb_array_length(p_wanted) > 60 or jsonb_array_length(p_verified) > 60 then
     raise exception 'Invalid states' using errcode = '22023';
   end if;
-  if not coalesce((select s.value = 'true'::jsonb from private.hub_settings s where s.key = 'outreach.instantly'), false) then
+  if not coalesce((select s.value = 'true'::jsonb from private.hub_settings s where s.key = 'outreach.instantly'), false)
+    or coalesce((select s.value = 'false'::jsonb from private.hub_settings s where s.key = 'outreach.auto_next_state'), false) then
     return jsonb_build_object('off', true);
   end if;
   select l.state into v_open from private.state_launches l where l.status in ('queued', 'building', 'ready', 'launching') limit 1;

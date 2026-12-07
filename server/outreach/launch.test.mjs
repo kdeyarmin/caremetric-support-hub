@@ -202,7 +202,7 @@ describe('a state launch, from the owner\'s choice to Launch', () => {
 describe('the next state on its own (Settings → Customer growth → States to build next)', () => {
   // Pennsylvania launched and nothing open, as on December 6, 2026. The database's own rules (one open launch, a state that had a launch
   // is skipped) are tested in supabase/tests/999_state_launch_next_states.test.sql; here the fake answers as that function does.
-  function auto({ nextStates = ['TX', 'FL', 'CA'], verified = ['FL', 'CA'], answer = null } = {}) {
+  function auto({ nextStates = ['TX', 'FL', 'CA'], verified = ['FL', 'CA'], answer = null, autoNext = true, clock = null, readiness = null } = {}) {
     const store = memoryStore();
     store.launches.set('pa', { id: 'pa', state: 'PA', status: 'launched', stage: 'done', progress: {}, campaigns: {}, summary: {} });
     store.autoRequest = vi.fn(async (wanted, ok) => {
@@ -213,12 +213,12 @@ describe('the next state on its own (Settings → Customer growth → States to 
       const left = wanted.filter(code => !had.has(code)).length;
       return state ? { id: store.queue(state), state, left: left - 1 } : { left };
     });
-    const stateReadiness = vi.fn(async () => ({ states: { TX: { status: 'needs_review', gaps: ['review'] },
+    const stateReadiness = readiness ?? vi.fn(async () => ({ states: { TX: { status: 'needs_review', gaps: ['review'] },
       ...Object.fromEntries(verified.map(code => [code, { status: 'verified', gaps: [] }])) } }));
     const instantly = instantlyFake();
     const launches = stateLaunches({ store, feed: { ...feed, stateReadiness }, hunter: hunter(), instantly, features: new Set([stateLaunchesFeature]),
       senders: ['kevin@getcaremetricintel.com'], signingKey, publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0,
-      nextStates: () => nextStates });
+      nextStates: () => nextStates, autoNext: () => autoNext, ...(clock ? { now: clock } : {}) });
     const notifier = notifierFake();
     const handlers = launchHandlers({ launches, notifier });
     const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
@@ -243,6 +243,30 @@ describe('the next state on its own (Settings → Customer growth → States to 
     expect((await run()).result).toEqual({ idle: true });
     expect(store.autoRequest).not.toHaveBeenCalled();
     expect(stateReadiness).not.toHaveBeenCalled();
+    expect(notifier.sent).toEqual([]);
+  });
+
+  it('does nothing once the owner turns the switch off, whatever the list holds', async () => {
+    const { store, notifier, run, stateReadiness } = auto({ autoNext: false });
+    expect((await run()).result).toEqual({ idle: true });
+    expect(store.autoRequest).not.toHaveBeenCalled();
+    expect(stateReadiness).not.toHaveBeenCalled();
+    expect(notifier.sent).toEqual([]);
+  });
+
+  it('never queues on a verdict Intel gave before it became unreachable', async () => {
+    // Florida was verified yesterday; today Intel cannot be asked. The page still shows yesterday's answer; a build does not start on it.
+    let at = Date.parse('2026-12-07T13:00:00Z');
+    let reachable = true;
+    const readiness = vi.fn(async () => { if (!reachable) throw Object.assign(new Error('unreachable'), { code: 'intel_unreachable' }); return { states: { FL: { status: 'verified', gaps: [] } } }; });
+    const { store, notifier, run } = auto({ nextStates: ['FL'], answer: { open: 'OH' }, clock: () => at, readiness });
+    await run();
+    expect(store.autoRequest).toHaveBeenCalledTimes(1);
+    at += 86_400_000;
+    reachable = false;
+    expect((await run()).result).toMatchObject({ idle: true });
+    expect(readiness).toHaveBeenCalledTimes(2);
+    expect(store.autoRequest).toHaveBeenCalledTimes(1);
     expect(notifier.sent).toEqual([]);
   });
 

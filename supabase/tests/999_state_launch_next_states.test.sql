@@ -1,8 +1,9 @@
 begin;
-select plan(9);
+select plan(11);
 
 -- Settings → Customer growth → States to build next (20261207010000_state_launch_next_states.sql, owner 2026-12-06).
 select is((select kind from private.hub_settings where key = 'outreach.next_states'), 'list', 'States to build next is a list setting');
+select is((select kind from private.hub_settings where key = 'outreach.auto_next_state'), 'flag', 'Build the next state on its own is a flag setting');
 select ok(has_function_privilege('hub_app_server', 'private.state_launch_auto_request(jsonb, jsonb)', 'execute')
   and not has_function_privilege('authenticated', 'private.state_launch_auto_request(jsonb, jsonb)', 'execute')
   and not has_function_privilege('service_role', 'private.state_launch_auto_request(jsonb, jsonb)', 'execute')
@@ -19,6 +20,10 @@ insert into private.state_launches (state, status, stage, launched_at) values ('
 update private.hub_settings set value = 'false'::jsonb where key = 'outreach.instantly';
 select is(private.state_launch_auto_request('["TX","FL"]', '["TX","FL"]'), '{"off": true}'::jsonb, 'Nothing is queued while state launches are off');
 update private.hub_settings set value = 'true'::jsonb where key = 'outreach.instantly';
+-- The owner's switch, turned off, stops it; not set is the server's default (on).
+update private.hub_settings set value = 'false'::jsonb where key = 'outreach.auto_next_state';
+select is(private.state_launch_auto_request('["TX","FL"]', '["TX","FL"]'), '{"off": true}'::jsonb, 'Nothing is queued once the owner turns the switch off');
+update private.hub_settings set value = null where key = 'outreach.auto_next_state';
 
 -- Texas is listed first but Intel has not verified it: Florida, the next verified state, is queued, and the request is audited as automatic.
 select is((private.state_launch_auto_request('["TX","FL","CA"]', '["CA","FL"]') ->> 'state'), 'FL', 'The first listed state Intel verified is queued, in the list''s order');

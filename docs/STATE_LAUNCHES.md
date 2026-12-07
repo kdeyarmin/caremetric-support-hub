@@ -24,16 +24,18 @@ or cancelled.
 ### The next state on its own
 
 Your request on December 6, 2026, once Pennsylvania was sending and nothing was finding new addresses: "Send it to code to build".
-While no state is open, the Marketing Manager queues the first state in **Settings → Customer growth → States to build next** that
-never had a launch and that Intel has verified, as if you had chosen it, and tells you. It is built like any other state and waits for
+While **Settings → Customer growth → Build the next state on its own** is on (the default) and no state is open, the Marketing Manager
+queues the first state in **States to build next** that never had a launch and that Intel has verified, as if you had chosen it, and
+tells you. It is built like any other state and waits for
 your **Launch** click: nothing is sent on its own.
 
 - The list is in order, two-letter codes. The default is Intel's own rollout order (the ten largest states by Medicare Advantage
   enrollment after Pennsylvania): Texas, Florida, California, New York, Ohio, Michigan, North Carolina, Georgia, Illinois, Tennessee.
-- A listed state Intel has not verified is passed over until it is; one Intel could not check is not built unattended (you can still
-  choose it on the page).
+  Clearing the list restores that order; it does not turn this off.
+- A listed state Intel has not verified is passed over until it is. One Intel could not check, or whose last answer is more than ten
+  minutes old, is not built unattended (you can still choose it on the page).
 - A state that already had a launch (launched, cancelled or failed) is never queued again on its own. To skip a state, cancel it on the
-  page; to stop, empty the list.
+  page; to stop, turn off **Build the next state on its own**.
 - One state at a time still holds: the next one is queued only after you launch or cancel the open one.
 - Each build spends up to **Most Hunter searches for one state**, and the people found count against Instantly's plan.
 
@@ -323,5 +325,5 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 | Controls | `20261128220000_state_launch_controls.sql` adds **Days a mailbox warms up before Launch** (`outreach.warmup_days`) and `hub.state_launch_campaign`, the owner's audited pause and resume. `20261128220100_state_launch_controls_contract.sql` declares `platform.agents.state-launch-controls.v1`; until then the page shows no Pause or Resume. |
 | Readiness | `server/outreach/readiness.mjs` (mailboxes, the State checker's rules); Instantly's figures and warm-up come from `instantly.mjs` (`analytics`, `mailboxes`, read at most once a minute); Intel's verdict from its signed `POST /api/hub/state-readiness` (Intel's `docs/HUB_MARKETING_FEED.md`, "State readiness"), read by `server/growth/intel-feed.mjs` (`stateReadiness`) every ten minutes. |
 | Opt-outs | `20261128230000_instantly_optouts.sql` adds **Tell Instantly about opt-outs** (`outreach.instantly_optouts`), `private.instantly_blocks` (what Instantly was told), `private.outreach_block_next`, `private.outreach_block_done` and `private.outreach_block_counts`, and makes `private.state_launch_event` queue an opted-out address. `20261128230100_instantly_optouts_contract.sql` declares `platform.agents.instantly-optouts.v1`. `server/outreach/optouts.mjs` runs the five-minute sweep from `server/main.mjs`; `instantly.mjs`'s `block()` adds one entry. |
-| Next state on its own | `20261207010000_state_launch_next_states.sql` adds **States to build next** (`outreach.next_states`) and `private.state_launch_auto_request`, which queues the first listed, verified state that never had a launch (audited with `auto: true`). `launch.mjs` `autoQueue` calls it when `outreach.launch` finds nothing open, reading Intel's verdict from the same ten-minute copy as the page. Before the migration the call fails with 42883 and nothing is queued. |
+| Next state on its own | `20261207010000_state_launch_next_states.sql` adds **Build the next state on its own** (`outreach.auto_next_state`), **States to build next** (`outreach.next_states`) and `private.state_launch_auto_request`, which queues the first listed, verified state that never had a launch (audited with `auto: true`). `launch.mjs` `autoQueue` calls it when `outreach.launch` finds nothing open, reading Intel's verdict from the same ten-minute copy as the page. Before the migration the call fails with 42883 and nothing is queued. |
 | Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |
