@@ -61,7 +61,7 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 export const segmentSettings = Object.freeze({ agency: ['home_health', 'hospice'], snf: ['nursing_home'], local: ['nursing_home'], chain: ['nursing_home'],
   regional: ['nursing_home'], residential: ['personal_care', 'assisted_living'] });
 
-export function stateLaunches({ store, feed = null, hunter = null, npi = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
+export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
   localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true }) {
@@ -248,7 +248,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
         if (budget() < 1) return done({ stoppedAt: 'search_limit' });
         let found;
         try {
-          found = await findPerson(target, { hunter, npi, owners: owners.get(target.ccn) ?? [], state: launch.state, budget, signal });
+          found = await findPerson(target, { hunter, npi, site, owners: owners.get(target.ccn) ?? [], state: launch.state, budget, signal });
         } catch (error) {
           if (error?.code === 'hunter_limited') { await store.save(launch.id, { progress }); return { looked: progress.looked, waiting: 'hunter_rate' }; }
           if (error?.code === 'hunter_refused') {

@@ -4,8 +4,10 @@
  *
  * 1. Hunter's Domain Search, asked by the facility's name (a chain's or group's name for its corporate email), answers the business's own
  *    domain and up to ten senior people on it with their addresses. One search credit, and none when Hunter has no address.
- * 2. The domain must be the business's own: an operator's host (never a directory, a page builder or a government site) that carries
+ * 2. The domain must be the business's own: an operator's host (never a directory, a page builder, a government site or a website abroad) that carries
  *    most of the facility's distinctive name, or that Hunter files under a name that does.
+ *    Unless Hunter places it in the facility's own state, one of the business's own pages must also name the kind of care and
+ *    the facility's state or town (`siteFits`; a head office's, only the care).
  * 3. The person: at a facility, the owner, the CEO or president, the administrator, the executive director, or the director of
  *    admissions, marketing or business development; at a chain or group's head office, the officer for marketing, sales, business
  *    development or admissions first, then operations, then the CEO or president.
@@ -22,7 +24,7 @@ import { nameParts } from '../growth/mailbox.mjs';
 import { ownerRank } from '../growth/people.mjs';
 import { titleRank } from '../growth/team.mjs';
 import { operatorHost } from '../growth/playbook.mjs';
-import { distinctiveWords, searchName, stateNames } from '../growth/roster.mjs';
+import { distinctiveWords, pageWords, searchName, stateNames, statesNamed } from '../growth/roster.mjs';
 import { firstNameOf, hostedSite } from '../growth/sequence-batches.mjs';
 import { userAgent } from './cms.mjs';
 
@@ -35,10 +37,24 @@ const words = text => String(text ?? '').toLowerCase().replace(/&/g, ' and ').re
 const domainLabel = domain => String(domain ?? '').toLowerCase().replace(/^www\./, '').split('.').slice(0, -1).join('');
 const onDomain = (email, domain) => { const at = email.slice(email.lastIndexOf('@') + 1); return at === domain || at.endsWith(`.${domain}`); };
 
+// Two-letter top-level domains that US businesses use for no country of their own (.us, .co, .io and the like). Any other two-letter one is
+// a country's, and so is .eu: a same-named business abroad, never a US facility or its head office. Hunter, asked by a facility's name, answered
+// gracehouse.co.uk for a Florida "Grace House", unionhouse.pl and sweetcare.pt for others and purehealth.ae for a Texas nursing home's group,
+// often with no country of its own to say so (December 7, 2026).
+const usedWithoutCountry = new Set(['us', 'co', 'io', 'ai', 'me', 'tv', 'cc', 'ws', 'fm', 'ly']);
+const countrySecondLevel = /\.(?:com|co|org|net|ac|gov|edu|or|ne|go|nhs|ltd|plc|sch)\.[a-z]{2}$/;
+/** Whether `host` is a website of a business outside the United States, by its domain alone. */
+export function foreignHost(host) {
+  const value = String(host ?? '').trim().toLowerCase().replace(/^www\./, '');
+  const tld = value.slice(value.lastIndexOf('.') + 1);
+  if (tld === 'eu' || (countrySecondLevel.test(value) && tld !== 'us')) return true;
+  return tld.length === 2 && !usedWithoutCountry.has(tld);
+}
+
 /** Whether `domain` is the business's own for `name`: an operator's host carrying most of its distinctive name, or filed under a name that does. */
 export function domainFits(name, domain, organization = null) {
   const host = String(domain ?? '').trim().toLowerCase().replace(/^www\./, '');
-  if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || host.length > 253 || !operatorHost(host) || hostedSite(host)) return false;
+  if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || host.length > 253 || !operatorHost(host) || hostedSite(host) || foreignHost(host)) return false;
   const distinct = distinctiveWords(name);
   if (!distinct.length) return false;
   const label = domainLabel(host);
@@ -69,6 +85,52 @@ export function placeFits(place, state) {
   if (!place) return true;
   if (place.country && place.country !== 'US') return false;
   return !(place.state && /^[A-Z]{2}$/.test(state ?? '') && place.state !== state);
+}
+
+// The words that say a page is a care provider's of each kind a state launch writes to; a head office's page needs any of them.
+const careWords = Object.freeze({
+  home_health: ['home health', 'home healthcare', 'home care', 'homecare', 'skilled nursing', 'nursing'],
+  hospice: ['hospice', 'palliative', 'end of life'],
+  nursing_home: ['nursing', 'skilled nursing', 'rehabilitation', 'rehab', 'post acute', 'long term care', 'care center', 'senior living'],
+  assisted_living: ['assisted living', 'senior living', 'memory care', 'retirement', 'residents', 'personal care', 'care home'],
+  personal_care: ['personal care', 'care home', 'residential care', 'assisted living', 'senior living', 'residents'],
+});
+const anyCare = [...new Set(Object.values(careWords).flat())];
+
+/**
+ * Whether one page of the domain Hunter named shows it is the facility's own business (December 7, 2026: of the people found for
+ * Florida's and Texas's launches, about one in six was at a same-named business elsewhere: a Colorado charity for a Jacksonville
+ * home, a Wisconsin hospice for a Houston one, an insurer, a training firm). The page must name the kind of care, and, for a facility,
+ * its state (in full, or as a code before a ZIP code) or its town on a page that names no other state. A head office may be anywhere,
+ * so its page needs only the care. `html` is the page as read; nothing of it is kept.
+ */
+export function siteFits(target, html, { corporate = false } = {}) {
+  const page = pageWords(html);
+  if (page.trim() === '') return false;
+  const care = corporate ? anyCare : (careWords[target?.setting] ?? anyCare);
+  if (!care.some(word => page.includes(` ${word} `))) return false;
+  if (corporate) return true;
+  const own = String(target?.state ?? '').toUpperCase();
+  const named = statesNamed(page);
+  if (named.has(own)) return true;
+  const town = words(target?.city).join(' ');
+  return town !== '' && page.includes(` ${town} `) && ![...named].some(code => code !== own);
+}
+
+/**
+ * The check of the domain Hunter named on the business's own pages, through the contact finder (growth/contacts.mjs: robots.txt
+ * honoured, private addresses refused, redirects kept on the domain): 'confirmed' once a page fits (`siteFits`), 'unreadable' when
+ * no page could be read, 'unconfirmed' otherwise.
+ */
+export function launchSiteCheck(finder) {
+  if (!finder || typeof finder.find !== 'function') return null;
+  return {
+    async confirm(domain, target, { corporate = false, signal } = {}) {
+      const read = await finder.find(domain, { signal, judge: html => (siteFits(target, html, { corporate }) ? 'fits' : null) });
+      if (read?.judged) return 'confirmed';
+      return read?.reason === 'unreachable' || read?.reason === 'robots' ? 'unreadable' : 'unconfirmed';
+    },
+  };
 }
 
 /** A Hunter address entry's email when it may be written to: see the module's rule. */
@@ -220,7 +282,7 @@ const found = (domain, person, source, searches) => {
  * { status: 'not_found', note, searches }. Throws { code: 'hunter_refused' | 'hunter_limited' } when Hunter refuses the key or the rate.
  * `owners`: the agency's CMS owners (Intel's agency_facts); `npi`: npiOfficials(); `budget()`: the searches the launch may still use.
  */
-export async function findPerson(target, { hunter, npi = null, owners = [], state, budget = () => Infinity, signal } = {}) {
+export async function findPerson(target, { hunter, npi = null, site = null, owners = [], state, budget = () => Infinity, signal } = {}) {
   let searches = 0;
   const stop = answer => {
     if (answer.result === 'refused') throw Object.assign(new Error('Hunter refused the key'), { code: 'hunter_refused' });
@@ -239,6 +301,13 @@ export async function findPerson(target, { hunter, npi = null, owners = [], stat
     if (!domainFits(attempt.name, answer.domain, answer.organization)) { note = 'domain_mismatch'; continue; }
     // A chain's head office may be anywhere; a facility's own business is in its state.
     if (!attempt.corporate && !placeFits(answer.place, state)) { note = 'domain_elsewhere'; continue; }
+    // Hunter places few companies, so the business's own pages say whether the domain is the facility's (or, for a head office, a care
+    // provider's). A domain Hunter places in the facility's own state needs no page.
+    const placed = !attempt.corporate && answer.place?.state && answer.place.state === String(state ?? '').toUpperCase();
+    if (site && !placed) {
+      const checked = await site.confirm(answer.domain, { ...target, state }, { corporate: attempt.corporate, signal });
+      if (checked !== 'confirmed') { note = checked === 'unreadable' ? 'site_unreadable' : 'site_unconfirmed'; continue; }
+    }
     const person = choosePerson(answer.emails, { domain: answer.domain, corporate: attempt.corporate });
     if (person) return found(answer.domain, person, 'hunter_domain', searches);
     note = 'no_person';

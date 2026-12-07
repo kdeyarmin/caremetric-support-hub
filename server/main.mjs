@@ -36,7 +36,7 @@ import { sequenceBatches } from './growth/sequence-batches.mjs';
 import { hunterCompanyFinder, hunterFinder } from './growth/hunter.mjs';
 import { stateLaunches } from './outreach/launch.mjs';
 import { stateLaunchStore } from './outreach/store.mjs';
-import { hunterSearch, npiOfficials } from './outreach/people.mjs';
+import { hunterSearch, launchSiteCheck, npiOfficials } from './outreach/people.mjs';
 import { instantlyClient } from './outreach/instantly.mjs';
 import { instantlyOptOuts, optOutEveryMs, optOutStore } from './outreach/optouts.mjs';
 import { bounceGuardEveryMs, instantlyBounceGuard } from './outreach/guard.mjs';
@@ -187,7 +187,7 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   // the Marketing Manager builds its Instantly campaigns. INSTANTLY_API_KEY and HUNTER_API_KEY are the secrets it needs; Instantly's
   // webhook key is made from HUB_GROWTH_SIGNING_KEY.
   launches:stateLaunches({store:stateLaunchStore(pool),feed:intelFeedReader({features,enabled:true,key:intelFeedSecret}),
-    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),instantly,optOuts,features,
+    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),site:launchSiteCheck(growthContactFinder()),instantly,optOuts,features,
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
     hunterPerLaunch:setting('outreach.hunter_per_launch'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),nextStates:setting('outreach.next_states'),autoNext:setting('outreach.auto_next_state'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),

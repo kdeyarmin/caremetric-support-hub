@@ -22,6 +22,8 @@ const noteWords: Record<string, string> = {
   home_area: 'In Cambria County, your home county', national_chain: 'A national chain',
   same_name: 'The same business as another agency', no_domain: 'No website of its own found', domain_mismatch: 'The website Hunter found was another business\'s',
   domain_elsewhere: 'The website Hunter found was a business of the same name in another state',
+  site_unconfirmed: 'The website Hunter found does not show this facility\'s state and care', site_unreadable: 'The website Hunter found could not be read to confirm it',
+  wrong_business: 'Taken out: its website was a different business\'s',
   no_person: 'Nobody who decides found', search_limit: 'Not looked up: the state\'s Hunter searches ran out', do_not_contact: 'On the do-not-contact list',
   suppressed: 'On the suppression list', in_sequence: 'In one of your own sequences', growth_contacted: 'The Marketing Manager emailed it in the last 90 days',
   same_person: 'The same person as another facility', same_business: 'The same business as another facility', already_in_instantly: 'Already in Instantly',

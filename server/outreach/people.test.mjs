@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { acceptedEmail, choosePerson, corporateRank, domainFits, facilityRank, findPerson, hunterSearch, npiOfficials, properName, hunterPlace } from './people.mjs';
+import { acceptedEmail, choosePerson, corporateRank, domainFits, facilityRank, foreignHost, findPerson, hunterSearch, launchSiteCheck, npiOfficials, properName, hunterPlace, siteFits } from './people.mjs';
 
 const entry = (value, position, extra = {}) => {
   const [first, last] = value.split('@')[0].split('.');
@@ -15,6 +15,25 @@ describe('the business\'s own domain and its people', () => {
     expect(domainFits('Valley Hospice', 'acme.com', 'Acme Corp')).toBe(false);
     expect(domainFits('Valley Hospice', 'valleyhospice.wixsite.com')).toBe(false);
     expect(domainFits('Valley Hospice', 'medicare.gov')).toBe(false);
+  });
+
+  it('never takes a same-named business abroad for a US facility or its group', () => {
+    // Hunter's answers for Florida and Texas launches on December 7, 2026.
+    expect(domainFits('Grace House', 'gracehouse.co.uk')).toBe(false);
+    expect(domainFits('Highland Hospice', 'highlandhospice.org.uk')).toBe(false);
+    expect(domainFits('CareChoice', 'carechoice.com.au')).toBe(false);
+    expect(domainFits('Better @ Home', 'betterhome.com.eg')).toBe(false);
+    expect(domainFits('Union House', 'unionhouse.pl')).toBe(false);
+    expect(domainFits('Sweet Care Corp', 'sweetcare.pt')).toBe(false);
+    expect(domainFits('Somerset', 'somerset.eu')).toBe(false);
+    expect(domainFits('Purehealth', 'purehealth.ae')).toBe(false);
+    expect(foreignHost('www.gracehouse.co.uk')).toBe(true);
+    // Top-level domains US businesses use, and the new generic ones, stay.
+    for (const host of ['msstx.us', 'gracehouse.co', 'arcadia.io', 'avh.care', 'ams.health', 'greenwood.place', 'valley.org', 'valley.net', 'valley.com']) {
+      expect(foreignHost(host)).toBe(false);
+    }
+    expect(domainFits('Grace House', 'gracehouse.co')).toBe(true);
+    expect(domainFits('Some Place Like Home', 'someplacelikehome.care')).toBe(true);
   });
 
   it('keeps an address only on the domain and checked', () => {
@@ -72,6 +91,51 @@ describe('looking one facility\'s person up', () => {
     expect(hunterPlace({ country: 'us', state: 'Ohio' })).toEqual({ country: 'US', state: 'OH' });
     expect(hunterPlace({ state: 'TX' })).toEqual({ country: null, state: 'TX' });
     expect(hunterPlace({ state: 'Somewhere' })).toEqual({ country: null, state: null });
+  });
+
+  // December 7, 2026: Hunter places few companies, so a same-named business elsewhere passed (a Colorado charity for a Jacksonville
+  // assisted living home, a Wisconsin hospice for a Houston one, an insurer for a Plano agency). The business's own pages decide.
+  it('keeps a domain only when its own pages show the facility\'s state and care, unless Hunter places it there', async () => {
+    const page = text => `<html><body><h1>${text}</h1><script>var florida = 1;</script></body></html>`;
+    const shelton = { name: 'Shelton Manor', setting: 'assisted_living', city: 'Pensacola', state: 'FL' };
+    expect(siteFits(shelton, page('Shelton Manor ALF, assisted living in Pensacola, FL 32505'))).toBe(true);
+    expect(siteFits(shelton, page('Shelton Manor assisted living, licensed in the State of Florida'))).toBe(true);
+    expect(siteFits(shelton, page('Shelton Manor assisted living in Pensacola'))).toBe(true);
+    expect(siteFits(shelton, page('Shelton Manor assisted living, Columbus, OH 43004'))).toBe(false);
+    expect(siteFits(shelton, page('Shelton Manor assisted living in Pensacola and across Ohio'))).toBe(false);
+    expect(siteFits(shelton, page('Shelton Manor capital partners, Pensacola, FL 32505'))).toBe(false);
+    expect(siteFits(shelton, '')).toBe(false);
+    // A head office may be anywhere, but its pages must be a care provider's.
+    expect(siteFits(shelton, page('Arcadia senior living, Dallas, TX 75201'), { corporate: true })).toBe(true);
+    expect(siteFits(shelton, page('Priority Management: time management training'), { corporate: true })).toBe(false);
+
+    const answer = { 'Heritage Home Health': { result: 'found', domain: 'heritagehomehealth.com', organization: 'Heritage Home Health', charged: 1,
+      emails: [entry('ann.owner@heritagehomehealth.com', 'Owner')] } };
+    const target = { name: 'Heritage Home Health', segment: 'agency', setting: 'home_health', city: 'Dayton' };
+    const site = verdict => ({ confirm: vi.fn(async () => verdict) });
+    for (const [verdict, note] of [['unconfirmed', 'site_unconfirmed'], ['unreadable', 'site_unreadable']]) {
+      const check = site(verdict);
+      expect(await findPerson(target, { hunter: hunter({ company: answer }), site: check, state: 'OH' })).toMatchObject({ status: 'not_found', note, searches: 1 });
+      expect(check.confirm).toHaveBeenCalledWith('heritagehomehealth.com', expect.objectContaining({ name: 'Heritage Home Health', state: 'OH' }), expect.objectContaining({ corporate: false }));
+    }
+    expect(await findPerson(target, { hunter: hunter({ company: answer }), site: site('confirmed'), state: 'OH' })).toMatchObject({ status: 'found' });
+    const placed = site('unconfirmed');
+    const inOhio = { 'Heritage Home Health': { ...answer['Heritage Home Health'], place: { country: 'US', state: 'OH' } } };
+    expect(await findPerson(target, { hunter: hunter({ company: inOhio }), site: placed, state: 'OH' })).toMatchObject({ status: 'found' });
+    expect(placed.confirm).not.toHaveBeenCalled();
+  });
+
+  it('reads the business\'s pages through the contact finder and says what it found', async () => {
+    const finder = verdictPage => ({ find: vi.fn(async (domain, { judge }) => {
+      if (verdictPage === null) return { email: null, reason: 'unreachable' };
+      const judged = judge(verdictPage);
+      return judged ? { email: null, reason: 'none', judged } : { email: null, reason: 'none' };
+    }) });
+    const target = { name: 'Valley Hospice', setting: 'hospice', city: 'Dayton', state: 'OH' };
+    expect(await launchSiteCheck(finder('<p>Valley Hospice, Dayton, OH 45402</p>')).confirm('valleyhospice.org', target)).toBe('confirmed');
+    expect(await launchSiteCheck(finder('<p>Valley Hospice, Madison, WI 53703</p>')).confirm('valleyhospice.org', target)).toBe('unconfirmed');
+    expect(await launchSiteCheck(finder(null)).confirm('valleyhospice.org', target)).toBe('unreadable');
+    expect(launchSiteCheck(null)).toBeNull();
   });
 
   it('looks up an owner CMS lists when nobody on the domain decides', async () => {
