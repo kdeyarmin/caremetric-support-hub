@@ -189,7 +189,7 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   launches:stateLaunches({store:stateLaunchStore(pool),feed:intelFeedReader({features,enabled:true,key:intelFeedSecret}),
     hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),instantly,optOuts,features,
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
-    hunterPerLaunch:setting('outreach.hunter_per_launch'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
+    hunterPerLaunch:setting('outreach.hunter_per_launch'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),nextStates:setting('outreach.next_states'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),
   // Settings → Customer growth → Hub cold email to prospects: off while Instantly sends all cold email (owner decision 2026-12-06).
   coldEmail:setting('growth.hub_cold_email'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY,eventKeys:{carebase:process.env.HUB_GROWTH_CAREBASE_EVENT_KEY,'caremetric-intel':process.env.HUB_GROWTH_INTEL_EVENT_KEY},webhookPublicKey:process.env.HUB_SENDGRID_EVENT_PUBLIC_KEY,

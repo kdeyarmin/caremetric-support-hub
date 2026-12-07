@@ -207,6 +207,11 @@ export const settingsCatalog = Object.freeze([
     label: 'Most emails a day from each Instantly mailbox', help: 'Per mailbox, for each state launch campaign (1 to 100). 30 suits a new mailbox.' },
   { key: 'outreach.instantly_states', group: 'growth', kind: 'list', input: 'lines', default: ['PA'], env: null, valid: listOf(matches(/^[A-Z]{2}$/), 60),
     label: 'States Instantly sends to', help: 'Two-letter state codes, one per line. Your own weekly sequence batches stop for these states, so an agency never gets both. Pennsylvania is Instantly\'s (your choice, 2026-11-28).' },
+  // The order Intel's own rollout follows (Intel's docs/operations/state-rollout-2026-11-19.md: the ten largest states by Medicare
+  // Advantage enrollment after Pennsylvania).
+  { key: 'outreach.next_states', group: 'growth', kind: 'list', input: 'lines', default: ['TX', 'FL', 'CA', 'NY', 'OH', 'MI', 'NC', 'GA', 'IL', 'TN'], env: null,
+    valid: listOf(matches(/^[A-Z]{2}$/), 60),
+    label: 'States to build next', help: 'Two-letter codes, one per line, in order. When no state is open on State launches, the Marketing Manager builds the first one here that never had a launch and that Intel has verified, as if you had chosen it. Nothing is sent until you click Launch. Empty: you choose each state.' },
   { key: 'outreach.local_counties', group: 'growth', kind: 'list', input: 'lines', default: ['42021', '42033', '42027', '42013', '42009', '42111', '42129', '42063'], env: null,
     valid: listOf(matches(/^\d{5}$/), 60),
     label: 'Your local counties', help: 'County FIPS codes, one per line. Nursing homes here get the local email, signed without "Dr.", since they know you. Home health agencies and hospices in Cambria County are never written to. Default: Cambria and the seven counties around it.' },
