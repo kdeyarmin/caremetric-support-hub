@@ -179,7 +179,15 @@ This is `server/outreach/people.mjs`.
 1. **Domain Search.** Hunter is asked by the facility's name, or by a chain's or group's name for its corporate email. It answers
    the business's domain and up to ten senior people there with their addresses.
 2. **Domain check.** The domain is kept only if it is the business's own: an operator's site carrying most of the facility's
-   name, never a directory, a page builder or a government site.
+   name, never a directory, a page builder or a government site. A website abroad is never kept either: a country's domain
+   (`.co.uk`, `.com.au`, `.pl`, `.eu` and the like; `.us`, `.co`, `.io` and other domains US businesses use stay) is a
+   same-named business in another country, which Hunter can answer for a US facility's name.
+   Hunter places few companies, so unless it places the domain in the facility's own state, the business's own pages are read
+   (the contact finder: robots.txt honoured, private addresses refused) and one of them must name the kind of care and the
+   facility's state, or its town on a page that names no other state. A chain's or group's head office may be anywhere, but its
+   pages must still be a care provider's. A site that doesn't show it, or can't be read, is not used ("The website Hunter found
+   does not show this facility's state and care"). On December 7, 2026, before this check, about one in six of the people found
+   for Florida's and Texas's launches was at a same-named business elsewhere or one that gives no care, and was taken out by hand.
 3. **Choosing the person.**
    - At a facility: the owner, the CEO or president, the administrator, the executive director, or the director of admissions,
      marketing or business development.
