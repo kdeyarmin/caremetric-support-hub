@@ -104,6 +104,61 @@ function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 4
   return { store, instantly, launches, notifier, run, calls };
 }
 
+// Owner, 2026-12-06: "this software is designed for home health, hospice, nursing homes, personal care and assisted living. Make sure
+// marketing to all entities - not just home health and hospice", then "We aren't sending emails to pch's right now" and "You can do
+// assisted living".
+describe('assisted living homes in a state launch', () => {
+  const home = (key, market, name, extra = {}) => ({ key: `license:OH|${market}|${key}`, market, source: 'state_licensing', name, operator: null,
+    chain_id: null, category: market, city: 'Akron', state: 'OH', zip: '44301', county_fips: '39153', phone: null, ccn: null, license_number: key,
+    source_issues: [], as_of: '2026-11-19', use: 'permitted', ...extra });
+  const directoryFeed = (pages, summary = { listed: 2, withheld: [], sources: [] }) => ({ ...feed, roster: vi.fn(feed.roster.getMockImplementation()),
+    companyDirectory: vi.fn(async ({ market }) => ({ items: pages[market] ?? [], next_cursor: null, summary })) });
+  const build = ({ feedWith, covered = null }) => {
+    const store = memoryStore();
+    if (covered) store.covered = vi.fn(async () => covered);
+    const notifier = notifierFake();
+    const launches = stateLaunches({ store, feed: feedWith, hunter: hunter(), instantly: instantlyFake(), features: new Set([stateLaunchesFeature]),
+      senders: ['kevin@getcaremetricintel.com'], signingKey, publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {},
+      paceMs: 0, foundersOffered: () => true });
+    const run = () => launchHandlers({ launches, notifier })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    return { store, notifier, run };
+  };
+
+  it('gathers the state\'s assisted living homes beside its nursing homes and agencies, in their own campaign, and no personal care homes', async () => {
+    const feedWith = directoryFeed({ personal_care: [home('P1', 'personal_care', 'MAPLE RIDGE PERSONAL CARE')],
+      assisted_living: [home('A1', 'assisted_living', 'BROOK HOLLOW ASSISTED LIVING'), home('A2', 'assisted_living', 'ELSEWHERE', { state: 'PA' })] });
+    const { store, run } = build({ feedWith });
+    store.queue('OH');
+    expect((await run()).result).toMatchObject({ stage: 'gather', gathered: 6 });
+    expect(feedWith.companyDirectory).toHaveBeenCalledWith(expect.objectContaining({ market: 'assisted_living', states: ['OH'] }));
+    expect(feedWith.companyDirectory).not.toHaveBeenCalledWith(expect.objectContaining({ market: 'personal_care' }));
+    const homes = store.targets.filter(t => t.segment === 'residential');
+    expect(homes.map(t => [t.name, t.setting])).toEqual([['Brook Hollow Assisted Living', 'assisted_living']]);
+    for (const t of homes) expect(t.ccn).toMatch(/^L[0-9A-Z]{9}$/);
+    expect([...store.launches.values()][0].progress.gathered).toMatchObject({ nursing_home: 3, home_health: 1, hospice: 1, assisted_living: 1 });
+  });
+
+  it('chosen again, a state gathers only the kinds of organization no earlier launch of it reached', async () => {
+    const feedWith = directoryFeed({ assisted_living: [home('A1', 'assisted_living', 'BROOK HOLLOW ASSISTED LIVING')] });
+    const { roster } = feedWith;
+    const { store, run } = build({ feedWith, covered: ['agency', 'snf', 'local', 'chain', 'regional'] });
+    store.queue('OH');
+    expect((await run()).result).toMatchObject({ stage: 'gather', gathered: 1 });
+    expect(store.targets.map(t => t.setting)).toEqual(['assisted_living']);
+    expect(roster).not.toHaveBeenCalled();
+    expect([...store.launches.values()][0].progress.covered).toEqual(expect.arrayContaining(['nursing_home', 'home_health', 'hospice']));
+  });
+
+  it('tells the owner when the state\'s list may not be used this way, and builds the other kinds', async () => {
+    const feedWith = directoryFeed({}, { listed: 0, withheld: [{ reason: 'source_unreviewed', count: 812 }], sources: [] });
+    const { store, notifier, run } = build({ feedWith });
+    store.queue('OH');
+    expect((await run()).result).toMatchObject({ stage: 'gather', gathered: 5 });
+    const notice = notifier.sent.find(message => /assisted living homes left out/.test(message.subject));
+    expect(notice.body).toContain('812 assisted living homes');
+  });
+});
+
 describe('a state launch, from the owner\'s choice to Launch', () => {
   it('names the Founders discounts only while Intel\'s catalog publishes them (owner, 2026-12-05)', async () => {
     for (const offered of [true, false]) {

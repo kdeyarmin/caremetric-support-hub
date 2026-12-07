@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countyIndex, countyWord, launchTargets } from './segment.mjs';
+import { countyIndex, countyWord, launchTargets, residentialId } from './segment.mjs';
 import { nursingHomeRow } from './cms.mjs';
 
 const home = (ccn, extra = {}) => ({ ccn, setting: 'nursing_home', name: `Home ${ccn}`, city: 'Akron', zip: '44301', county: 'Summit', ownership: 'For profit - Corporation',
@@ -9,6 +9,9 @@ const agency = (ccn, extra = {}) => ({ ccn, name: `Agency ${ccn}`, setting: 'hom
 const counties = [{ county_fips: '39153', county_name: 'Summit County', state: 'OH' }, { county_fips: '42021', county_name: 'Cambria County', state: 'PA' },
   { county_fips: '42013', county_name: 'Blair County', state: 'PA' }];
 const byCcn = rows => Object.fromEntries(rows.map(row => [row.ccn, row]));
+const licensed = (key, extra = {}) => ({ key: `license:OH|assisted_living|${key}`, market: 'assisted_living', source: 'state_licensing', name: `HOME ${key}`,
+  operator: null, chain_id: null, category: 'Residential care facility', city: 'Akron', state: 'OH', zip: '44301', county_fips: '39153', phone: null,
+  ccn: null, license_number: key, source_issues: [], as_of: '2026-11-19', use: 'permitted', ...extra });
 
 describe('which campaign each facility belongs in', () => {
   it('reads CMS\'s nursing home rows', () => {
@@ -72,5 +75,30 @@ describe('which campaign each facility belongs in', () => {
     expect(by['361007']).toMatchObject({ hold: null, setting: 'hospice' });
     expect(by['361006']).toBeUndefined();
     expect(by['398009']).toBeUndefined();
+  });
+
+  // Owner, 2026-12-06: "this software is designed for home health, hospice, nursing homes, personal care and assisted living", and for
+  // email "You can do assisted living", not personal care homes for now.
+  it('sorts assisted living homes: his home county out, one email per operator, only homes Intel may give, no personal care homes', () => {
+    const rows = launchTargets({ counties, residentialHomes: [
+      licensed('1001'),
+      licensed('1002', { market: 'personal_care', key: 'license:OH|personal_care_home|1002' }),
+      licensed('2001', { operator: 'Sunrise Senior Living, LLC', name: 'SUNRISE OF AKRON' }),
+      licensed('2002', { operator: 'Sunrise Senior Living LLC', name: 'SUNRISE OF CANTON' }),
+      licensed('3001', { county_fips: '42021', state: 'PA', key: 'license:PA|assisted_living|3001' }),
+      licensed('4001', { use: 'restricted' }),
+      licensed('5001', { market: 'adult_day' }),
+    ] });
+    const by = Object.fromEntries(rows.map(row => [row.name, row]));
+    expect(rows).toHaveLength(4);
+    expect(by['Home 1001']).toMatchObject({ setting: 'assisted_living', segment: 'residential', county: 'Summit', countyFips: '39153', hold: null, chainSize: null });
+    expect(by['Home 1002']).toBeUndefined();
+    expect(by['Sunrise Of Akron']).toMatchObject({ hold: null, chainName: 'Sunrise Senior Living, LLC', chainSize: 2 });
+    expect(by['Sunrise Of Canton']).toMatchObject({ hold: 'same_operator', chainSize: 2 });
+    expect(by['Home 3001'].hold).toBe('home_area');
+    // A licensed home's id is never a six-character CMS number, and the same key always gives the same id.
+    for (const row of rows) expect(row.ccn).toMatch(/^L[0-9A-Z]{9}$/);
+    expect(residentialId('license:OH|assisted_living|1001')).toBe(by['Home 1001'].ccn);
+    expect(new Set(rows.map(row => row.ccn)).size).toBe(4);
   });
 });

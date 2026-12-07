@@ -6,10 +6,11 @@
  *
  * The Marketing Manager's task `outreach.launch` (every five minutes, while Settings → Customer growth → "Build state launches in
  * Instantly" is on) takes the oldest open launch one stage further each run:
- * 1. gather: every nursing home in the state (CMS), every home health agency and hospice (Intel's feed) and the state's counties, sorted
- *    into campaigns and left-out facilities (segment.mjs);
+ * 1. gather: every nursing home in the state (CMS), every home health agency and hospice (Intel's feed), every assisted living home
+ *    Intel's company directory may give for this use (not personal care homes for now), and the state's counties, sorted into campaigns and left-out facilities
+ *    (segment.mjs). A state chosen again gathers only the kinds of organization no earlier launch of it built a campaign for;
  * 2. contacts: a person and a checked work address for each facility, chains and groups first, then the owner's local nursing homes, then
- *    the rest smaller first (people.mjs), until every facility is looked up or the state's Hunter searches are spent ("Most Hunter searches
+ *    the rest, taking each kind of organization in turn so every kind gets its share of the searches, smaller first (people.mjs), until every facility is looked up or the state's Hunter searches are spent ("Most Hunter searches
  *    for one state");
  * 3. campaigns: every person checked again against the do-not-contact list, one per address and per business domain, then one draft
  *    campaign per segment in Instantly with the owner's copy (copy.mjs) and the people as its leads; the launch is ready and the owner is
@@ -35,7 +36,7 @@ import { findPerson } from './people.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
 import { campaignStatusWords, defaultWarmupDays, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
-import { defaultLocalCounties, launchTargets } from './segment.mjs';
+import { defaultLocalCounties, launchTargets, residentialMarkets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { outreachReplies } from './replies.mjs';
 
@@ -56,6 +57,9 @@ const number = (value, fallback, min, max) => { const n = Number(live(value)); r
 const list = value => (Array.isArray(live(value)) ? live(value).filter(item => typeof item === 'string' && item.trim()).map(item => item.trim()) : []);
 const tally = (rows, key) => rows.reduce((counts, row) => { const k = key(row); if (k) counts[k] = (counts[k] ?? 0) + 1; return counts; }, {});
 const fail = (message, code) => Object.assign(new Error(message), { code });
+/** The kinds of organization each campaign reaches: a later launch of a state leaves out the kinds an earlier one built a campaign for. */
+export const segmentSettings = Object.freeze({ agency: ['home_health', 'hospice'], snf: ['nursing_home'], local: ['nursing_home'], chain: ['nursing_home'],
+  regional: ['nursing_home'], residential: ['personal_care', 'assisted_living'] });
 
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
   localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
@@ -140,7 +144,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     }
     const name = stateNames[answer.state];
     await tell({ severity: 'info', attention: 'update', subject: `Building ${name} on its own`,
-      body: `Nothing was open on State launches, so the Marketing Manager started ${name}: the next state in Settings → Customer growth → States to build next that Intel has verified. It finds ${name}'s nursing homes, home health agencies and hospices, a decision-maker and a checked address at each, and builds draft Instantly campaigns with your copy, as Pennsylvania was built. Nothing is sent until you open State launches and click Launch. To skip ${name}, cancel it there; to change the order, edit the list; to stop this, turn off Settings → Customer growth → Build the next state on its own.`,
+      body: `Nothing was open on State launches, so the Marketing Manager started ${name}: the next state in Settings → Customer growth → States to build next that Intel has verified. It finds ${name}'s nursing homes, home health agencies, hospices and assisted living homes, a decision-maker and a checked address at each, and builds draft Instantly campaigns with your copy, as Pennsylvania was built. Nothing is sent until you open State launches and click Launch. To skip ${name}, cancel it there; to change the order, edit the list; to stop this, turn off Settings → Customer growth → Build the next state on its own.`,
       dedupeKey: `state-launch:auto:${answer.id}` }, task);
     return answer.state;
   }
@@ -161,12 +165,19 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   async function gather(launch, { signal, task }) {
     const state = launch.state;
     const warnings = [];
-    const homes = await nursingHomes({ state, fetchImpl, signal });
-    let agencies = []; let counties = [];
+    // A state chosen again builds only the kinds of organization no earlier launch of it reached (Pennsylvania, built by hand before
+    // assisted living was in, gets just that).
+    const covered = new Set();
+    if (typeof store.covered === 'function') {
+      for (const segment of await store.covered(launch.id) ?? []) for (const setting of segmentSettings[segment] ?? []) covered.add(setting);
+    }
+    const wants = setting => !covered.has(setting);
+    const homes = wants('nursing_home') ? await nursingHomes({ state, fetchImpl, signal }) : [];
+    let agencies = []; let counties = []; const residentialHomes = []; const residential = {};
     if (feed?.configured) {
       counties = (await feed.counties({ states: [state], signal })).counties ?? [];
       let cursor = null;
-      for (let page = 0; page < 40; page += 1) {
+      for (let page = 0; (wants('home_health') || wants('hospice')) && page < 40; page += 1) {
         signal?.throwIfAborted();
         if (page) await sleep(feed.paceMs ?? 1000);
         const answer = await feed.roster({ states: [state], cursor, limit: 500, signal });
@@ -174,12 +185,37 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
         cursor = answer.next_cursor;
         if (!cursor) break;
       }
+      // Assisted living homes from Intel's company directory: only the homes whose state's list may be used this way.
+      for (const market of Object.keys(residentialMarkets)) {
+        if (!wants(market) || typeof feed.companyDirectory !== 'function') continue;
+        let next = null;
+        for (let page = 0; page < 40; page += 1) {
+          signal?.throwIfAborted();
+          await sleep(feed.paceMs ?? 1000);
+          const answer = await feed.companyDirectory({ market, states: [state], cursor: next, limit: 500, signal });
+          residentialHomes.push(...(answer.items ?? []).filter(item => item.market === market && item.state === state && item.use === 'permitted'));
+          if (!page && answer.summary) {
+            residential[market] = { listed: answer.summary.listed ?? 0,
+              withheld: (answer.summary.withheld ?? []).reduce((sum, item) => sum + (Number(item.count) || 0), 0) };
+          }
+          next = answer.next_cursor;
+          if (!next) break;
+        }
+      }
     } else warnings.push('feed');
-    const rows = launchTargets({ nursingHomes: homes, agencies, counties, localCounties: list(localCounties).length ? list(localCounties) : defaultLocalCounties });
+    const rows = launchTargets({ nursingHomes: homes, agencies: agencies.filter(item => wants(item.setting === 'hospice' ? 'hospice' : 'home_health')),
+      residentialHomes, counties, localCounties: list(localCounties).length ? list(localCounties) : defaultLocalCounties });
     for (let at = 0; at < rows.length; at += 1000) await store.addTargets(launch.id, rows.slice(at, at + 1000));
     const progress = { ...launch.progress, warnings, gathered: tally(rows, row => row.setting), held: tally(rows.filter(row => row.hold), row => row.hold),
-      segments: tally(rows.filter(row => !row.hold), row => row.segment), hunterSearches: 0, passSearches: 0, looked: 0, found: 0, notFound: 0 };
+      segments: tally(rows.filter(row => !row.hold), row => row.segment), covered: [...covered], residential,
+      hunterSearches: 0, passSearches: 0, looked: 0, found: 0, notFound: 0 };
     await store.save(launch.id, { stage: 'contacts', progress });
+    const withheld = Object.values(residential).reduce((sum, item) => sum + item.withheld, 0);
+    if (!residentialHomes.length && withheld) {
+      await tell({ severity: 'info', attention: 'update', subject: `${stateNames[state]}: assisted living homes left out`,
+        body: `Intel holds ${withheld} assisted living homes for ${stateNames[state]}, but none can be emailed from this launch: Intel lets a state's licensing list be used this way only where the state's terms allow it, and ${stateNames[state]}'s terms do not say so yet. The other kinds go ahead.`,
+        dedupeKey: `state-launch:residential-withheld:${launch.id}` }, task);
+    }
     if (warnings.includes('feed')) {
       await tell({ severity: 'warning', attention: 'now', subject: `${stateNames[state]}: home health and hospice left out`,
         body: `The ${stateNames[state]} launch has the state's nursing homes but no home health agencies or hospices: Intel's marketing feed is not set up (HUB_INTEL_FEED_SECRET in Railway). The nursing homes go ahead; their county reports need the feed too.`,
@@ -202,7 +238,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       if (!Array.isArray(pending) || !pending.length) return done({});
       // The agencies' CMS owners (Intel's agency_facts), only to name a person when Hunter finds nobody who decides.
       const owners = new Map();
-      const ccns = pending.filter(target => target.setting !== 'nursing_home').map(target => target.ccn);
+      const ccns = pending.filter(target => target.setting === 'home_health' || target.setting === 'hospice').map(target => target.ccn);
       if (ccns.length && feed?.configured && typeof feed.agencyFacts === 'function') {
         try { for (const agency of (await feed.agencyFacts({ ccns: ccns.slice(0, 25), signal })).agencies ?? []) owners.set(agency.ccn, agency.owners ?? []); }
         catch (error) { if (signal?.aborted) throw error; }

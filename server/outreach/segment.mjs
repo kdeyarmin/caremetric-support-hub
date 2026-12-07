@@ -13,7 +13,14 @@
  * - in Cambria County (the owner's home county, where his own agencies compete), a national chain, or run by a government: left out;
  * - two agencies of the same name (a home health agency and its hospice) are one business: the second is left out;
  * - every other one: the owners email (home health and hospice).
+ * Assisted living homes (Intel's company directory; owner, 2026-12-06: "this software is designed for home health, hospice, nursing
+ * homes, personal care and assisted living. Make sure marketing to all entities", and for email "You can do assisted living", not
+ * personal care homes for now):
+ * - in Cambria County, the owner's home county: left out, as its agencies are;
+ * - two or more homes of one operator: one email, to the operator first, its other homes left out;
+ * - every other home: the assisted living email.
  */
+import { createHash } from 'node:crypto';
 import { displayName, ownAgencies, rosterClosed, searchName } from '../growth/roster.mjs';
 
 /** Cambria County: the owner's home county. Its agencies compete with his own and are never written to (as the owner's batches). */
@@ -46,7 +53,8 @@ const government = ownership => /\bgovernment\b/i.test(String(ownership ?? ''));
  * The launch's facilities as rows for private.state_launch_add_targets: { ccn, setting, name, city, zip, county, countyFips, ownership,
  * size, chainId, chainName, chainSize, segment, hold }. `hold` names why a facility is left out; null for one to look a person up for.
  */
-export function launchTargets({ nursingHomes = [], agencies = [], counties = [], localCounties = defaultLocalCounties, now = new Date() } = {}) {
+export function launchTargets({ nursingHomes = [], agencies = [], residentialHomes = [], counties = [], localCounties = defaultLocalCounties,
+  now = new Date() } = {}) {
   const index = countyIndex(counties);
   const local = new Set(localCounties ?? []);
   const rows = [];
@@ -90,6 +98,67 @@ export function launchTargets({ nursingHomes = [], agencies = [], counties = [],
     else if (government(item.control_type)) row.hold = 'government';
     else if (names.has(key)) row.hold = 'same_name';
     names.add(key);
+    rows.push(row);
+  }
+
+  // Assisted living homes (Intel's company directory, only the records its source's terms let us use).
+  rows.push(...residentialTargets({ homes: residentialHomes, index }));
+  return rows;
+}
+
+/**
+ * The state-licensed homes a launch writes to, by Intel's directory market (its assisted_living market holds assisted living and memory
+ * care). Assisted living only (owner, 2026-12-06: "We aren't sending emails to pch's right now", then "You can do assisted living"):
+ * personal care homes are added here once he says so.
+ */
+export const residentialMarkets = Object.freeze({ assisted_living: 'assisted_living' });
+
+/**
+ * A licensed home's launch id: the launch keys every facility by a CMS number, and a licensed home has none, so its Intel directory key
+ * ("license:PA|personal_care_home|…") is hashed to "L" and nine letters or digits. Never six characters, so nothing that reads a CMS
+ * number (the do-not-contact list, the agencies' owners) ever takes it for one.
+ */
+export function residentialId(key) {
+  const digest = createHash('sha256').update(String(key)).digest();
+  const value = digest.readUIntBE(0, 6) % 101559956668416; // 36 ** 9
+  return `L${value.toString(36).toUpperCase().padStart(9, '0')}`;
+}
+
+const operatorKey = name => searchName(String(name ?? '').replace(/\b(inc|llc|l\.l\.c|corp|corporation|co|company|ltd|lp|llp|pc)\b\.?/gi, ' '));
+
+/**
+ * Assisted living homes as launch rows, by the rules the nursing homes and agencies follow:
+ * - in Cambria County (the owner's home county): left out, as its agencies are;
+ * - two or more homes of one operator (the licensee the state names): one email, written to the operator first, the other homes left out;
+ * - every other home: the assisted living email.
+ * Intel leaves out a family-home program, a home whose name its source withheld and any state whose list may not be used this way.
+ */
+export function residentialTargets({ homes = [], index = countyIndex([]) } = {}) {
+  const items = (homes ?? []).filter(item => item?.key && item.use === 'permitted' && residentialMarkets[item.market])
+    .map(item => ({ ...item, name: displayName(String(item.name ?? '').trim()) })).filter(item => item.name)
+    .sort((a, b) => a.name.localeCompare(b.name) || String(a.key).localeCompare(String(b.key)));
+  const byOperator = new Map();
+  for (const item of items) {
+    const key = item.operator ? operatorKey(item.operator) : '';
+    if (key) byOperator.set(key, (byOperator.get(key) ?? 0) + 1);
+  }
+  const seen = new Set(); const represented = new Set(); const rows = [];
+  for (const item of items) {
+    const id = residentialId(item.key);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const fips = /^\d{5}$/.test(item.county_fips ?? '') ? item.county_fips : null;
+    const operator = item.operator ? operatorKey(item.operator) : '';
+    const size = operator ? byOperator.get(operator) ?? 1 : 1;
+    const row = { ccn: id, setting: item.market, name: item.name, city: item.city ?? null, zip: item.zip ?? null, county: index.name(fips),
+      countyFips: fips, ownership: null, size: null, chainId: size >= 2 ? `operator:${operator}`.slice(0, 40) : null,
+      chainName: size >= 2 ? displayName(String(item.operator).trim()).slice(0, 300) : null, chainSize: size >= 2 ? size : null,
+      segment: 'residential', hold: null };
+    if (fips === homeCounty) row.hold = 'home_area';
+    else if (size >= 2) {
+      if (represented.has(operator)) row.hold = 'same_operator';
+      else represented.add(operator);
+    }
     rows.push(row);
   }
   return rows;
