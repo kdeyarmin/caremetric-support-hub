@@ -17,6 +17,9 @@
  * 4. after the owner clicks Launch: each campaign is started in Instantly.
  * One state at a time (owner, 2026-11-28: "Finish PA before going to the next state"): the next state can be chosen only once the open
  * one is launched or cancelled. Pennsylvania, built by hand, is the first launch, ready with its five campaigns.
+ * The next state on its own (owner, 2026-12-06: "Send it to code to build"): while Settings → Customer growth → "Build the next state on
+ * its own" is on and nothing is open, the first state of "States to build next" that never had a launch and that Intel has verified is
+ * queued, as if the owner had chosen it (`autoQueue`). It is built like any other and waits for his Launch click; Launch is never automatic.
  * Instantly's replies and opt-outs come back through webhook.mjs, for every campaign of the workspace, and the Sales Executive answers the
  * replies (replies.mjs) while Settings → Customer growth → "Answer Instantly replies with the AI team" is on; with it off, every reply a
  * person must answer alerts the owner. Either way unanswered.mjs reminds the owner, every half hour, of each reply still without an
@@ -30,7 +33,7 @@ import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaign
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
-import { campaignStatusWords, defaultWarmupDays, mailboxesState, stateBoard } from './readiness.mjs';
+import { campaignStatusWords, defaultWarmupDays, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
 import { defaultLocalCounties, launchTargets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
@@ -57,7 +60,7 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
   localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
-  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered }) {
+  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -93,6 +96,53 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       await instantly.createWebhook({ target_hook_url: hookUrl(), event_type: event, name: `CareMetric Hub: ${event}`, headers: { [webhookHeader]: webhookKey } }, { signal });
     }
     subscribed = true;
+  }
+
+  // The listed states that had no launch when last asked, so a list whose states have all had one reads Intel no more (until it changes).
+  let nothingLeftFor = null;
+
+  /**
+   * The next state on its own (Settings → Customer growth → Build the next state on its own, and States to build next; owner, 2026-12-06):
+   * with nothing open, the first listed state that never had a launch, launched, cancelled or failed, and that Intel has verified
+   * (`unknown` or `unreachable`, which let the owner build by hand, are not enough unattended) is queued; the owner is told, and the next
+   * run builds it. Nothing is sent: Launch stays his click. Any missing piece (the database function, a service, Intel's answer) leaves it
+   * for a later run. The switch is its own setting because an emptied list is stored as "not set", which is the default order again.
+   */
+  async function autoQueue(signal, task) {
+    if (live(autoNext) !== true) return null;
+    const wanted = [...new Set(list(nextStates).map(code => code.toUpperCase()).filter(isState))];
+    if (!wanted.length || typeof store?.autoRequest !== 'function') return null;
+    const key = wanted.join(',');
+    if (nothingLeftFor === key) return null;
+    // What a build needs from the start (readiness.mjs 'can_build'): Instantly, Hunter, Intel's feed and the sending mailboxes. The webhook
+    // is subscribed each run; its absence stops Launch, not a build.
+    const services = readiness();
+    if (!services.instantly || !services.hunter || !services.feed || !services.senders || typeof feed?.stateReadiness !== 'function') return null;
+    let intel;
+    try { intel = await cachedRead('intel', intelKeptMs, () => feed.stateReadiness(), { waitMs: intelWaitMs }); }
+    catch (error) { if (signal?.aborted) throw error; return null; }
+    // The page is shown Intel's last answer when a new one fails or is late (cachedRead); a state is queued only on one read within the
+    // last ten minutes, so a verdict from before Intel became unreachable never starts a build (Codex on #435, December 7, 2026).
+    const read = kept.get('intel');
+    if (!read || read.value !== intel || now() - read.at >= intelKeptMs) return null;
+    const verified = wanted.filter(code => intelFor(code, intel).status === 'verified');
+    let answer;
+    try { answer = await store.autoRequest(wanted, verified); }
+    catch (error) {
+      if (signal?.aborted) throw error;
+      // Before its migration (42883: no such function), or a launch the owner opened in the same moment (23505: one open at a time).
+      if (['42883', '23505'].includes(error?.code)) return null;
+      throw error;
+    }
+    if (!answer?.state) {
+      if (answer?.left === 0) nothingLeftFor = key;
+      return null;
+    }
+    const name = stateNames[answer.state];
+    await tell({ severity: 'info', attention: 'update', subject: `Building ${name} on its own`,
+      body: `Nothing was open on State launches, so the Marketing Manager started ${name}: the next state in Settings → Customer growth → States to build next that Intel has verified. It finds ${name}'s nursing homes, home health agencies and hospices, a decision-maker and a checked address at each, and builds draft Instantly campaigns with your copy, as Pennsylvania was built. Nothing is sent until you open State launches and click Launch. To skip ${name}, cancel it there; to change the order, edit the list; to stop this, turn off Settings → Customer growth → Build the next state on its own.`,
+      dedupeKey: `state-launch:auto:${answer.id}` }, task);
+    return answer.state;
   }
 
   // Replies in Instantly's Unibox still waiting for the owner's answer, every half hour (unanswered.mjs), whether or not a launch is open:
@@ -311,7 +361,11 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
     try { replies = await watchReplies(signal, task); } catch (error) { if (signal?.aborted) throw error; replies = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
     const seen = { ...(replies ? { replies } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
-    if (!launch) return { result: { idle: true, ...seen } };
+    if (!launch) {
+      let queued = null;
+      try { queued = await autoQueue(signal, task); } catch (error) { if (signal?.aborted) throw error; return { result: { idle: true, autoError: String(error?.code ?? 'failed').slice(0, 60), ...seen } }; }
+      return { result: { idle: true, ...(queued ? { queued } : {}), ...seen } };
+    }
     const step = launch.status === 'launching' ? activate : launch.stage === 'gather' ? gather : launch.stage === 'contacts' ? contacts : campaigns;
     if (launch.status === 'launching' && !instantly?.configured) return { result: { waiting: 'instantly', ...seen } };
     try {
@@ -342,6 +396,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
   // answer (or "checking") at once and the next refresh the new one.
   const kept = new Map();
   const reading = new Map();
+  /** How long Intel's state readiness is kept before it is asked again. */
+  const intelKeptMs = 600_000;
   async function cachedRead(key, ttlMs, read, { waitMs = Infinity } = {}) {
     const hit = kept.get(key);
     if (hit && now() - hit.at < ttlMs) return hit.value;
@@ -370,7 +426,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, i
       instantly?.configured && typeof instantly.analytics === 'function'
         ? cachedRead('analytics', 60_000, () => instantly.analytics()).then(value => ({ value }), error => ({ error: failed(error) })) : { value: {}, skipped: true },
       feed?.configured && typeof feed.stateReadiness === 'function'
-        ? cachedRead('intel', 600_000, () => feed.stateReadiness(), { waitMs: intelWaitMs }).then(value => ({ value }), error => ({ error: failed(error) })) : { value: null, skipped: true },
+        ? cachedRead('intel', intelKeptMs, () => feed.stateReadiness(), { waitMs: intelWaitMs }).then(value => ({ value }), error => ({ error: failed(error) })) : { value: null, skipped: true },
       // Opt-outs told to Instantly's blocklist (optouts.mjs): null before its migration or when it cannot be read.
       typeof optOuts?.summary === 'function' ? optOuts.summary().catch(() => null) : null,
     ]);

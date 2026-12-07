@@ -21,6 +21,9 @@ export function stateLaunchStore(pool) {
     // business domains a launch already put in a campaign.
     reportRelease: target => server('private.state_launch_report_release', [target]),
     usedDomains: id => server('private.state_launch_used_domains', [id]),
+    // The next state on its own (20261207010000_state_launch_next_states.sql; launch.mjs autoQueue): the listed states in order, and those
+    // Intel verified.
+    autoRequest: (wanted, verified) => server('private.state_launch_auto_request', [json(wanted), json(verified)]),
     // The AI team's answers to Instantly replies (20261128200000_instantly_replies.sql; replies.mjs).
     replyContext: (campaign, email) => server('private.outreach_reply_context', [campaign, email]),
     claimReport: (email, state) => server('private.outreach_report_claim', [email, state]),
