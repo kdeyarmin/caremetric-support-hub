@@ -132,17 +132,19 @@ These are left out:
 - a nursing home in a hospital;
 - any facility run by a government;
 - the other buildings of a chain or group;
-- an agency in Cambria County, your home county;
+- a home health agency or hospice in Cambria County, your home county (its nursing homes and assisted living homes are written to);
 - a national home health or hospice chain (Bayada, Amedisys, Gentiva and the like);
 - the second agency of a business with two (a home health agency and its hospice);
-- an assisted living home in Cambria County, and the other homes of an operator;
+- the other assisted living homes of an operator;
 - personal care homes, for now.
 
 ### Assisted living
 
 You decided on December 6, 2026: "this software is designed for home health, hospice, nursing homes, personal care and assisted
 living. Make sure marketing to all entities - not just home health and hospice." For email: "We aren't sending emails to pch's right
-now", then "You can do assisted living."
+now", then "You can do assisted living." On December 7 you set who in Cambria County is left out: "no home health or hospice
+agencies in Cambria county should get an email. everybody else can." So Cambria County's assisted living homes get the assisted living
+email like any other.
 
 Assisted living homes come from Intel's company directory (its `assisted_living` market: assisted living and memory care). Intel gives
 a home only where its state's licensing list may be used this way, and it says how many it held back. When it holds back every home of a

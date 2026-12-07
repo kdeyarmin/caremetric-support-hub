@@ -15,15 +15,18 @@
  * - every other one: the owners email (home health and hospice).
  * Assisted living homes (Intel's company directory; owner, 2026-12-06: "this software is designed for home health, hospice, nursing
  * homes, personal care and assisted living. Make sure marketing to all entities", and for email "You can do assisted living", not
- * personal care homes for now):
- * - in Cambria County, the owner's home county: left out, as its agencies are;
+ * personal care homes for now). Cambria County's homes get it too: only its home health agencies and hospices are left out (owner,
+ * 2026-12-07: "no home health or hospice agencies in Cambria county should get an email. everybody else can"):
  * - two or more homes of one operator: one email, to the operator first, its other homes left out;
  * - every other home: the assisted living email.
  */
 import { createHash } from 'node:crypto';
 import { displayName, ownAgencies, rosterClosed, searchName } from '../growth/roster.mjs';
 
-/** Cambria County: the owner's home county. Its agencies compete with his own and are never written to (as the owner's batches). */
+/**
+ * Cambria County: the owner's home county. Its home health agencies and hospices compete with his own and are never written to (as the
+ * owner's batches); its nursing homes and assisted living homes are.
+ */
 export const homeCounty = '42021';
 /** The owner's local counties by default: Cambria and the seven around it, whose nursing homes refer to him and know him. */
 export const defaultLocalCounties = Object.freeze(['42021', '42033', '42027', '42013', '42009', '42111', '42129', '42063']);
@@ -128,7 +131,7 @@ const operatorKey = name => searchName(String(name ?? '').replace(/\b(inc|llc|l\
 
 /**
  * Assisted living homes as launch rows, by the rules the nursing homes and agencies follow:
- * - in Cambria County (the owner's home county): left out, as its agencies are;
+ * - Cambria County's homes included: only its home health agencies and hospices are left out (owner, 2026-12-07);
  * - two or more homes of one operator (the licensee the state names): one email, written to the operator first, the other homes left out;
  * - every other home: the assisted living email.
  * Intel leaves out a family-home program, a home whose name its source withheld and any state whose list may not be used this way.
@@ -154,8 +157,7 @@ export function residentialTargets({ homes = [], index = countyIndex([]) } = {})
       countyFips: fips, ownership: null, size: null, chainId: size >= 2 ? `operator:${operator}`.slice(0, 40) : null,
       chainName: size >= 2 ? displayName(String(item.operator).trim()).slice(0, 300) : null, chainSize: size >= 2 ? size : null,
       segment: 'residential', hold: null };
-    if (fips === homeCounty) row.hold = 'home_area';
-    else if (size >= 2) {
+    if (size >= 2) {
       if (represented.has(operator)) row.hold = 'same_operator';
       else represented.add(operator);
     }
