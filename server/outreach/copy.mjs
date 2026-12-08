@@ -80,6 +80,15 @@ const PRIVATE_CORP = 'Your data stays private. No other company, mine included, 
 const REPORT_SNF = 'It shows the hospitals residents use most, the county\'s Medicare use compared with the state, and its largest nursing homes, home health agencies and hospices.';
 const REPORT_AGENCY = 'It shows the hospitals residents use most, the county\'s use of home health and hospice compared with the state, and its largest agencies, hospices and nursing homes.';
 const OFFER = `Just reply "yes" and I'll send it, or ${REPORT_LINK('open it here')}.`;
+/**
+ * The two "reply yes" sentences as campaigns built before the link have them, and as the copy has them now: report-links.mjs brings those
+ * campaigns' first and second emails up to the copy (owner, 2026-12-08, asked whether the running campaigns should get the link too:
+ * "yes"), and the tests read the old copy back through them.
+ */
+export const reportSentences = Object.freeze({
+  offer: Object.freeze({ before: 'Just reply "yes" and I\'ll send it.', now: OFFER }),
+  again: Object.freeze({ before: 'The free {{county}} County report is still yours if you want it. Just reply "yes."', now: REPORT_AGAIN }),
+});
 // Field work without reports: the spoken debrief proposes the visit note, and calls, referrals and expenses land in one place.
 const NO_REPORTS = (who) => `Your ${who} log a visit by simply saying what happened, and you see every call, referral and expense without asking anyone for a report.`;
 // The outcomes packet: a one-page PDF for a hospital or facility (Intel's Referral scorecard).
