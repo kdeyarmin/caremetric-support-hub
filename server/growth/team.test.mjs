@@ -19,6 +19,9 @@ describe('reading who leads a business from its own pages', () => {
     expect(decidingTitle('Chris Park (Community Liaison)')).toBeNull();
     expect(decidingTitle('We are proud to serve. Our administrator is here.')).toBeNull();
     expect([titleRank('Owner'), titleRank('Administrator'), titleRank('Nurse')]).toEqual([0, 2, Infinity]);
+    // A computer administrator is not the business's administrator.
+    expect(['Senior System Administrator', 'Network Administrator', 'IT Administrator', 'EHR Administrator'].map(titleRank)).toEqual([Infinity, Infinity, Infinity, Infinity]);
+    expect(titleRank('Nursing Home Administrator')).toBe(2);
   });
 
   it('pairs each name with its title, on one line or on the line below', () => {

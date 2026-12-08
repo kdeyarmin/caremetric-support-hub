@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { launchExecutors, launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, stateLaunchInstantlyFeature, webhookEvents } from './launch.mjs';
+import { chainPerson, launchExecutors, launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, stateLaunchInstantlyFeature, webhookEvents } from './launch.mjs';
 import { hunterMisses } from './supersearch.mjs';
 import { webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { repliesFeature } from './replies.mjs';
@@ -965,13 +965,19 @@ describe('the facility\'s website by a web search where Hunter gives none', () =
 
 // Owner, 2026-12-08: "yes chain and group", to emailing each chain or group building's administrator beside the head office.
 describe('a chain\'s or group\'s buildings in the campaigns', () => {
+  // "ann.one@…" is Ann One.
+  const nameOf = email => {
+    const [first, last] = email.split('@')[0].split('.').map(part => part[0].toUpperCase() + part.slice(1));
+    return { personName: `${first} ${last}`, firstName: first, lastName: last };
+  };
+
   it('keeps each building\'s administrator, on the chain\'s domain too, and one person per business elsewhere', async () => {
     const { store, instantly, run } = setup();
     const id = store.queue('OH');
     Object.assign(store.launches.get(id), { status: 'building', stage: 'campaigns' });
     const add = (ccn, email, extra = {}) => store.targets.push({ id: `t${store.targets.length + 1}`, launchId: id, ccn, setting: 'nursing_home', name: `Home ${ccn}`,
-      city: 'Akron', county: 'Summit', countyFips: '39153', segment: 'snf', status: 'found', email, domain: email.split('@')[1], personName: 'Ann Bee',
-      firstName: 'Ann', lastName: 'Bee', title: 'Administrator', chainName: null, size: 100, ...extra });
+      city: 'Akron', county: 'Summit', countyFips: '39153', segment: 'snf', status: 'found', email, domain: email.split('@')[1],
+      ...nameOf(email), title: 'Administrator', chainName: null, size: 100, ...extra });
     add('360010', 'lee.vance@arcadiacare.com', { segment: 'chain', chainName: 'Arcadia Care', title: 'VP of Business Development' });
     add('360011', 'ann.one@arcadiacare.com', { chainName: 'Arcadia Care' });
     add('360012', 'bo.two@arcadiacare.com', { chainName: 'Arcadia Care' });
@@ -985,5 +991,31 @@ describe('a chain\'s or group\'s buildings in the campaigns', () => {
     expect(added).not.toContain('di.four@valleycare.org');
     expect(store.targets.find(t => t.ccn === '360013')).toMatchObject({ status: 'skipped', note: 'same_person' });
     expect(store.targets.find(t => t.ccn === '360015')).toMatchObject({ status: 'skipped', note: 'same_business' });
+  });
+
+  it('writes to the same person at a chain\'s other buildings once, whatever the address, and tells two people of one name apart by chain', async () => {
+    const { store, instantly, run } = setup();
+    const id = store.queue('OH');
+    Object.assign(store.launches.get(id), { status: 'building', stage: 'campaigns' });
+    const add = (ccn, email, extra = {}) => store.targets.push({ id: `t${store.targets.length + 1}`, launchId: id, ccn, setting: 'nursing_home', name: `Home ${ccn}`,
+      city: 'Akron', county: 'Summit', countyFips: '39153', segment: 'snf', status: 'found', email, domain: email.split('@')[1], personName: 'Craig Neis',
+      firstName: 'Craig', lastName: 'Neis', title: 'Authorized Agent', chainName: 'Lifeworks Rehab', size: 100, ...extra });
+    add('360020', 'cneis@kinghealth.com');
+    add('360021', 'craig@lenoirhealth.com');
+    add('360022', 'craig@perrycreekhealth.com', { personName: 'Craig Neis, MHA', firstName: null, lastName: null });
+    add('360023', 'craig.neis@othercare.com', { chainName: 'Other Care' });
+    await run();
+    const added = instantly.leads.flatMap(batch => batch.leads.map(lead => lead.email));
+    expect(added).toEqual(expect.arrayContaining(['cneis@kinghealth.com', 'craig.neis@othercare.com']));
+    expect(added).not.toEqual(expect.arrayContaining(['craig@lenoirhealth.com']));
+    expect(added).not.toContain('craig@perrycreekhealth.com');
+    for (const ccn of ['360021', '360022']) expect(store.targets.find(t => t.ccn === ccn)).toMatchObject({ status: 'skipped', note: 'same_person' });
+  });
+
+  it('reads a chain\'s person by first and last name, letters only', () => {
+    expect(chainPerson({ chainName: 'Lifeworks Rehab', firstName: 'Craig', lastName: 'Neis' })).toBe('lifeworks rehab|craig neis');
+    expect(chainPerson({ chainName: 'Liberty Senior Living', personName: 'Sarah Dison, MHA' })).toBe('liberty senior living|sarah dison');
+    expect(chainPerson({ chainName: null, personName: 'Ann Bee' })).toBeNull();
+    expect(chainPerson({ chainName: 'Arcadia Care', personName: 'Cher' })).toBeNull();
   });
 });
