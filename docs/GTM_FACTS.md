@@ -78,7 +78,7 @@ The [feature and function reference](#feature-and-function-reference) below cont
 | Product | Feature sources | Saved source used in the reference |
 | --- | --- | --- |
 | CareBase | https://cmcarebase.com/features, https://cmcarebase.com/ and https://cmcarebase.com/faq | [carebase-features.json](../server/agents/content/carebase-features.json), reviewed 2026-11-16: 112 capabilities in 8 areas, each with the plan or add-on it needs, plus roles, workflow and operating conditions. |
-| Intel | https://www.caremetricintel.com/features, https://www.caremetricintel.com/, and its `/platform`, `/solutions`, `/data` and `/faq` pages | [intel-features.json](../server/agents/content/intel-features.json), feature list reviewed 2026-12-02: 129 features in 12 areas, plus 8 data families and the site's 10 care settings. |
+| Intel | https://www.caremetricintel.com/features, https://www.caremetricintel.com/, and its `/platform`, `/solutions`, `/data` and `/faq` pages | [intel-features.json](../server/agents/content/intel-features.json), feature list reviewed 2026-12-08: 129 features in 12 areas, plus 8 data families and the site's 10 care settings. |
 
 [features.mjs](../server/agents/content/features.mjs) presents these same catalogs to the AI team; refresh them with
 `npm run refresh:features` ([AI_TEAM.md](AI_TEAM.md), "What each product does"). Prices and offers remain governed by this sheet

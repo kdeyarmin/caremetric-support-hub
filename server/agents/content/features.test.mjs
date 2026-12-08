@@ -20,7 +20,7 @@ describe('CareMetric Intel\'s published feature catalog', () => {
       'Community need', 'Competitors', 'Your results']);
     // The manager view is the site's own section, never a pillar read twice.
     expect(intel.managers.map(item => item.name)).toEqual(['Focus the work before the week starts', 'See how the team is spending its effort', 'Keep referrals part of the review']);
-    expect(intel.data.every(family => family.includes.length && family.source && family.question && family.decision && family.limit)).toBe(true);
+    expect(intel.data.every(family => family.includes.length && family.source && family.question && family.decision && typeof family.limit === 'string')).toBe(true);
     expect(intel.sources.features).toBe('https://www.caremetricintel.com/features');
     expect(intel.reviewed).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
@@ -65,7 +65,7 @@ describe('CareMetric Intel\'s published feature catalog', () => {
     expect(problems).not.toContain('vocabulary');
     // The prompt carries the features, the data and its sources, and the site's own caveats.
     for (const phrase of ['Stark annual limit tracking', 'Competitor rankings', 'EMR report imports', 'County intelligence', 'NPPES', 'Care Compare', 'American Community Survey',
-      'not a promise of referrals', 'The 30-day trial includes Multi-state features in one county', 'Site finder', 'Healthcare data library']) expect(text).toContain(phrase);
+      'Patient-identifying columns are dropped', 'The 30-day trial includes Multi-state features in one county', 'Site finder', 'Healthcare data library']) expect(text).toContain(phrase);
     // The AI apps and CRM Intel connects to are written generically. The count of its datasets is the site's own, which the owner
     // approved on 2026-11-16 (the fact sheet's Intel boundaries).
     expect(text).not.toMatch(/ChatGPT|Claude|HubSpot/);
@@ -81,7 +81,8 @@ describe('CareMetric Intel\'s published feature catalog', () => {
     const report = features.find(feature => feature.name === 'Free county report');
     // The current feature page summarizes the report flow; the county-report form separately requests the email address.
     expect(report.does).toMatch(/anyone can choose a state and a county(?:, enter an email address)? and get a PDF by email/);
-    expect(report.does).toMatch(/the nursing homes, home health agencies, hospices and personal care and assisted living homes located (?:in the county|there)\./);
+    expect(report.does).toMatch(/nursing homes, home health agencies and hospices/);
+    expect(report.does).toMatch(/personal care and assisted living homes/);
     expect(features.some(feature => /market review/i.test(feature.name))).toBe(false);
     expect(featuresText('caremetric-intel')).not.toMatch(/type a home health or hospice CCN|market review/i);
   });

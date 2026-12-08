@@ -46,6 +46,8 @@ const first = (pattern, text) => pattern.exec(text)?.[1] ?? null;
 // not offer (growth/playbook.mjs offersMeeting). Intel's published count of its datasets stays: the owner approved data-scale figures on
 // 2026-11-16 (docs/INTEL_MARKETING_PLAYBOOK.md, "Decisions for the owner"), and a catalog's numbers are ones drafts may state.
 const vendorEdit = replacement => `EMR vendors named on the page are written generically: "${replacement}"`;
+const estimateEdit = replacement => `Marketing estimate wording is written as a proprietary formula: "${replacement}"`;
+const datasetEdit = replacement => `The retired dataset count is the inventory figure: "${replacement}"`;
 const productEdit = replacement => `Other products named on the page are written generically: "${replacement}"`;
 const generic = [
   [/Saved layouts cover HCHB, WellSky, Axxess and MatrixCare\./g, 'Saved layouts cover common home health and hospice EMR reports.', vendorEdit],
@@ -56,10 +58,23 @@ const generic = [
   [/\(or have MatrixCare deliver it on a schedule\)/g, '(or have a supported EMR deliver it on a schedule)', vendorEdit],
   [/start from a saved layout for Homecare Homebase, WellSky, Axxess, or MatrixCare\. These are file-based imports; the listed layouts do not imply a live vendor connection\./g,
     'start from a saved layout for a common home health or hospice EMR report. These are file-based imports, not live EMR connections.', vendorEdit],
+  [/start from a saved layout for Homecare Homebase, WellSky, Axxess, or MatrixCare\. These are file-based imports\./g,
+    'start from a saved layout for a common home health or hospice EMR report. These are file-based imports, not live EMR connections.', vendorEdit],
+  [/Import referral reports from HCHB, WellSky, Axxess and MatrixCare as CSV files/g,
+    'Import referral reports from common home health and hospice EMRs as CSV files', vendorEdit],
   [/connect Claude, ChatGPT or any MCP app to Intel/g, 'connect an AI app that supports MCP to Intel', productEdit],
   [/accounts to HubSpot as companies/g, 'accounts to a supported CRM as companies', productEdit],
   [/ ?You can also explore demo options with fictional facility data before setting up your own organization\./g, '', () => 'A sentence offering demo options is left out: CareMetric offers no demos.'],
   [/without a sales call/g, 'on your own', () => '"Without a sales call" is written "on your own": the team never mentions sales calls.'],
+  // Kevin, 2026-12-08: outreach and the feature catalog say the figure is built with proprietary formulas, and the dataset
+  // count is intelDatasetFigure, not the site's older "more than 150" line or a live "estimated" tag.
+  [/an estimated share/gi, 'a share built with our proprietary formulas using CMS data', estimateEdit],
+  [/hospice planning estimates/gi, 'hospice planning built with our proprietary formulas using CMS data', estimateEdit],
+  [/Labeled estimates from CMS counts and county Medicare payments\./g, 'Built with our proprietary formulas using CMS data, from CMS counts and county Medicare payments.', estimateEdit],
+  [/says when a figure is an estimate/g, 'says when a figure is built with our proprietary formulas using CMS data', estimateEdit],
+  [/CareMetric[’']s estimate, not any hospital[’']s score\./g, 'Built with our proprietary formulas using CMS data, not any hospital’s score.', estimateEdit],
+  [/More than 150 healthcare datasets/g, `${intelDatasetFigure} healthcare datasets`, datasetEdit],
+  [/across 150\+ datasets/g, 'across the healthcare datasets', datasetEdit],
   // A trial's card and billing terms are the fact sheet's (facts.mjs `trialCardTerms`), as purchasing and the end of the trial are: a
   // catalog answer that states them is read without them, so a page that lags a change of terms (Intel's on 2026-11-23) never contradicts it.
   [/ ?[^.]*\b(?:credit card|bills automatically|without a card)\b[^.]*\./gi, '', () => 'A trial\'s card and billing terms are left out of the answers: the fact sheet states them.'],
@@ -124,7 +139,8 @@ export function extractIntel(home, features, detail = {}) {
   const managers = cardsOf(first(/<ul class="cm-outcome-list">([\s\S]*?)<\/ul>/, sectionOf(solutions, 'for-managers')) ?? '');
   // The site's own figures about its data ("The data behind every decision", section#by-the-numbers): each a figure, what it counts and a
   // line on it. The owner approved them on 2026-11-16 as the only figures about its data the team may state.
-  const scaleSection = sectionOf(dataPage, 'by-the-numbers');
+  // The "Estimated stored records" tag is a volatile inventory note. Outreach does not call those figures estimates.
+  const scaleSection = sectionOf(dataPage, 'by-the-numbers').replace(/<span class="cm-data-scale-estimate">[\s\S]*?<\/span>/g, '');
   const dynamicScale = /\bcm-data-scale-grid\b/.test(scaleSection);
   const displayedScale = [...plain(scaleSection).matchAll(/<dt>(?:<span><\/span>)?<strong>([\s\S]*?)<\/strong><span>([\s\S]*?)<\/span><\/dt><dd>([\s\S]*?)<\/dd>/g)]
     .map(([, figure, label, text]) => ({ figure: clean(figure), label: clean(label), text: clean(text.replace(/<span>/g, ' <span>')) }));
@@ -132,7 +148,8 @@ export function extractIntel(home, features, detail = {}) {
   // Carry metric definitions rather than turning a momentary count into a static approved marketing claim.
   const liveScale = dynamicScale ? displayedScale.map(({ label, text }) => ({ label, text })) : undefined;
   const tabs = Object.fromEntries([...dataPage.matchAll(/id="(_R_[^"]+-tab-\d+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*<span>([\s\S]*?)<\/span>/g)].map(([, tab, label]) => [tab, clean(label)]));
-  const data = [...dataPage.matchAll(/role="tabpanel" aria-labelledby="([^"]+)"[^>]*class="cm-data-panel"[^>]*>([\s\S]*?<p class="cm-data-limit">[\s\S]*?<\/p>)/g)].map(([, tab, panel]) => ({
+  // The decision panel used to end at a limit note. The live page now ends the panel at the next tab, with no cm-data-limit.
+  const data = [...dataPage.matchAll(/role="tabpanel" aria-labelledby="([^"]+)"[^>]*class="cm-data-panel"[^>]*>([\s\S]*?)(?=role="tabpanel"|<\/section>|$)/g)].map(([, tab, panel]) => ({
     family: tabs[tab] ?? null,
     headline: clean(first(/<h3>([\s\S]*?)<\/h3>/, panel)),
     includes: [...panel.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, item]) => clean(item)),

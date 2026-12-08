@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-02",
+  "reviewed": "2026-12-08",
   "product": "caremetric-intel",
   "sources": {
     "home": "https://www.caremetricintel.com/",
@@ -9,7 +9,7 @@
     "data": "https://www.caremetricintel.com/data",
     "faq": "https://www.caremetricintel.com/faq"
   },
-  "contentSha256": "2dbeac4d56790f2c",
+  "contentSha256": "84ff1bce0f402583",
   "edits": [
     "A trial's card and billing terms are left out of the answers: the fact sheet states them.",
     "EMR vendors named on the page are written generically: \"(or have a supported EMR deliver it on a schedule)\"",
@@ -17,10 +17,17 @@
     "EMR vendors named on the page are written generically: \"Scheduled EMR report delivery\"",
     "EMR vendors named on the page are written generically: \"Some EMR reports can be delivered\"",
     "EMR vendors named on the page are written generically: \"start from a saved layout for a common home health or hospice EMR report. These are file-based imports, not live EMR connections.\"",
+    "Marketing estimate wording is written as a proprietary formula: \"Built with our proprietary formulas using CMS data, from CMS counts and county Medicare payments.\"",
+    "Marketing estimate wording is written as a proprietary formula: \"Built with our proprietary formulas using CMS data, not any hospital’s score.\"",
+    "Marketing estimate wording is written as a proprietary formula: \"a share built with our proprietary formulas using CMS data\"",
+    "Marketing estimate wording is written as a proprietary formula: \"hospice planning built with our proprietary formulas using CMS data\"",
+    "Marketing estimate wording is written as a proprietary formula: \"says when a figure is built with our proprietary formulas using CMS data\"",
     "Other products named on the page are written generically: \"accounts to a supported CRM as companies\"",
-    "Other products named on the page are written generically: \"connect an AI app that supports MCP to Intel\""
+    "Other products named on the page are written generically: \"connect an AI app that supports MCP to Intel\"",
+    "The retired dataset count is the inventory figure: \"261 healthcare datasets\"",
+    "The retired dataset count is the inventory figure: \"across the healthcare datasets\""
   ],
-  "overview": "Healthcare market intelligence and referral CRM for organizations across specialties. Find opportunities, focus outreach and measure results.",
+  "overview": "Find the referral sources worth your time, see where you stand against competitors, and track what every visit brings in.",
   "legend": "Features without a label are available to every role on every plan, within the plan’s territory and service-line allowance. Labels name additional role or plan requirements. The 30-day trial includes Multi-state features in one county, with your choice of healthcare service lines.",
   "publishedCount": 129,
   "pillars": [
@@ -607,7 +614,7 @@
         },
         {
           "name": "Free county report",
-          "does": "On the public site, anyone can choose a state and a county and get a PDF by email: the county at a glance, the hospitals its residents use most, and the nursing homes, home health agencies, hospices and personal care and assisted living homes located there. A sample report opens from the page.",
+          "does": "On the public site, anyone can choose a state and a county and get a PDF by email: the county beside its state and where it ranks among the state’s counties, what traditional Medicare pays for its care, how people on Medicare there use care, the hospitals its residents use most, its nursing homes, home health agencies and hospices ranked with their shares and CMS star ratings, its personal care and assisted living homes, the physicians who see the most Medicare patients and the providers new there. A sample report opens from the page.",
           "access": null
         }
       ]
@@ -795,7 +802,7 @@
         },
         {
           "name": "Business menu and search",
-          "does": "Pick a healthcare service line to focus your CRM, referral tracking, and available research views. Use Other healthcare services for an unlisted specialty. Datasets and specialized reports vary by setting. Press Ctrl+K anywhere to search accounts, providers, NPIs, lead lists, pages and individual reports.",
+          "does": "Pick a healthcare service line to focus your CRM, referral tracking, and available research views. Use Other healthcare services for an unlisted specialty. Press Ctrl+K anywhere to search accounts, providers, NPIs, lead lists, pages and individual reports.",
           "access": null
         },
         {
@@ -829,7 +836,7 @@
       "source": "NPPES, the NUCC taxonomy, CMS Physician & Other Practitioners, Order & Referring, Part D Prescribers, the Quality Payment Program, Open Payments and the OIG exclusion list",
       "question": "Which physicians and practices should we call on first?",
       "decision": "Compare clinicians by specialty, location, and available Medicare activity, see who opened or moved a practice, and review their CMS standing before investing in a relationship.",
-      "limit": "A provider’s presence or activity is a research signal, not a promise of referrals. CMS lists a clinician’s counts only above ten patients."
+      "limit": ""
     },
     {
       "family": "Facilities",
@@ -844,7 +851,7 @@
       "source": "CMS Provider of Services, Care Compare, cost reports (HCRIS), ownership and staffing files, and available state licensing files",
       "question": "Which facilities should we partner with, and who are we up against?",
       "decision": "Walk into a hospital or nursing home already knowing its ratings, ownership, size and service area, and print a branded profile for the visit.",
-      "limit": "Licensed-home coverage and available detail vary by state and source. Measures describe the periods CMS publishes."
+      "limit": ""
     },
     {
       "family": "Medicare use & share",
@@ -859,7 +866,7 @@
       "source": "CMS Market Saturation, Geographic Variation, Hospital Service Area, Post-Acute Care utilization, inpatient, outpatient and DME files",
       "question": "Where is the volume, and who is capturing it?",
       "decision": "Review the Medicare volume available for your service line alongside local provider supply and hospital activity before assigning outreach resources.",
-      "limit": "Post-discharge spending is a planning indicator, not a count of transfers. Medicare populations and coverage vary by dataset and service line."
+      "limit": ""
     },
     {
       "family": "Demographics",
@@ -873,7 +880,7 @@
       "source": "U.S. Census Bureau 2020 geography, American Community Survey 5-year estimates and population estimates",
       "question": "Where should we open, expand or send more marketing time?",
       "decision": "Compare local demand with the providers already there before you hire, open an office or redraw territories.",
-      "limit": "Demographic estimates provide planning context; they do not identify individual prospects. A ZIP area carries its county’s growth."
+      "limit": ""
     },
     {
       "family": "Payers & Medicare Advantage",
@@ -886,7 +893,7 @@
       "source": "CMS Medicare Monthly Enrollment, Medicare Advantage enrollment, star rating and plan benefit files, and marketplace data files",
       "question": "Which plans do our patients carry, and how is the mix changing?",
       "decision": "Plan payer conversations and outreach with the county’s current Medicare Advantage penetration and the plans that hold the most members.",
-      "limit": "Enrollment is by county of residence, for the period CMS published."
+      "limit": ""
     },
     {
       "family": "Community need",
@@ -900,7 +907,7 @@
       "source": "CDC PLACES and Social Vulnerability Index, HRSA, AHRQ, the CMS Office of Minority Health, ACL, BLS, Census County Business Patterns and the VA",
       "question": "Where is need highest and access weakest?",
       "decision": "Find the communities that most need your services, and see local wage levels for the staff you would hire before you expand.",
-      "limit": "Measures are county-level estimates from each publisher’s latest release."
+      "limit": ""
     },
     {
       "family": "Competitors",
@@ -914,7 +921,7 @@
       "source": "CMS Care Compare, ZIP service areas, Provider of Services and ownership files",
       "question": "Who are we losing to, and what should we say about it?",
       "decision": "Spot a rival’s weakness or a new entrant early, and give marketers facts to use in the next conversation.",
-      "limit": "Rankings describe the periods CMS publishes, not this week’s referrals."
+      "limit": ""
     },
     {
       "family": "Your results",
@@ -928,7 +935,7 @@
       "source": "The information your organization records or imports",
       "question": "Where should we follow up, coach the team, or change the plan?",
       "decision": "Reduce the time spent reconstructing account history and bring recorded results into the conversation about marketing priorities.",
-      "limit": "Results reflect your records. CSV imports are file-based, not live EMR connections; patient-identifying columns are dropped."
+      "limit": ""
     }
   ],
   "scale": [
@@ -950,25 +957,25 @@
     {
       "figure": "Daily",
       "label": "checks for new CMS releases",
-      "text": "Each source has its own reporting period and publishing schedule. CareMetric Intel checks the CMS catalogs every day for new releases, refreshes the stored data when one arrives, and shows each dataset’s release and load date in the app so you can assess the information before using it. Data years more than ten years old are removed, and a dataset whose publisher stopped releasing it is retired rather than shown as current. Coverage and available detail vary by dataset, geography, and care setting."
+      "text": "Each source has its own reporting period and publishing schedule. CareMetric Intel checks the CMS catalogs every day for new releases, refreshes the stored data when one arrives, and shows each dataset’s release and load date in the app so you can assess the information before using it. Data years more than ten years old are removed, and a dataset whose publisher stopped releasing it is retired rather than shown as current."
     }
   ],
   "liveScale": [
     {
-      "label": "Source files and feeds",
+      "label": "Source files & feeds across the healthcare datasets",
       "text": "Each file or feed counted once, from federal agencies, state programs and other data publishers, including sources awaiting their first load."
     },
     {
       "label": "Provider records",
-      "text": "Physicians, clinicians, practices, and organizations in the stored NPI registry. Estimated stored records"
+      "text": "Physicians, clinicians, practices, and organizations in the stored NPI registry."
     },
     {
       "label": "Provider location records",
-      "text": "Practice and mailing addresses that put healthcare organizations on the map. Estimated stored records"
+      "text": "Practice and mailing addresses that put healthcare organizations on the map."
     },
     {
       "label": "Medicare billing-code records",
-      "text": "Provider service and utilization records across the reporting years loaded in the app. Estimated stored records"
+      "text": "Provider service and utilization records across the reporting years loaded in the app."
     },
     {
       "label": "Counties & equivalents",
@@ -1040,7 +1047,7 @@
   "faq": [
     {
       "question": "Who is CareMetric Intel for?",
-      "answer": "CareMetric Intel serves healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living and personal care, home health, hospice, diagnostics, dialysis and DME. Owners, managers, marketers and liaisons can research markets, coordinate outreach, manage relationships and track recorded results. Choose your service lines within your plan’s allowance; specialized data coverage varies by setting."
+      "answer": "CareMetric Intel serves healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living and personal care, home health, hospice, diagnostics, dialysis and DME. Owners, managers, marketers and liaisons can research markets, coordinate outreach, manage relationships and track recorded results. Choose your service lines within your plan’s allowance."
     },
     {
       "question": "Is CareMetric Intel a CRM?",
@@ -1048,7 +1055,7 @@
     },
     {
       "question": "What data does CareMetric Intel include?",
-      "answer": "261 healthcare datasets, linked by NPI, CCN, county and ZIP. Providers: every individual and organization in the national NPI registry, with Medicare services by clinician, home health certifications, hospice care-plan oversight, Order & Referring enrollment, Part D prescribing, MIPS scores, Open Payments totals and OIG exclusions. Facilities: hospitals, home health agencies, hospices, nursing homes, inpatient rehab, long-term care hospitals, DME suppliers and community health centers, with star ratings, patient surveys, inspections, staffing, ownership and cost reports, plus state-licensed personal care and assisted living homes where loaded. Markets: Medicare use, supply, spending, readmissions and market share by county. People: Census demographics and growth for every county and ZIP area. Payers: Medicare Advantage enrollment, penetration, star ratings and benefits. Community: CDC, HRSA, AHRQ and BLS measures of health, need and workforce. Coverage varies by dataset and geography, and the Data sources & use page lists every source."
+      "answer": "261 healthcare datasets, linked by NPI, CCN, county and ZIP. Providers: every individual and organization in the national NPI registry, with Medicare services by clinician, home health certifications, hospice care-plan oversight, Order & Referring enrollment, Part D prescribing, MIPS scores, Open Payments totals and OIG exclusions. Facilities: hospitals, home health agencies, hospices, nursing homes, inpatient rehab, long-term care hospitals, DME suppliers and community health centers, with star ratings, patient surveys, inspections, staffing, ownership and cost reports, plus state-licensed personal care and assisted living homes where loaded. Markets: Medicare use, supply, spending, readmissions and market share by county. People: Census demographics and growth for every county and ZIP area. Payers: Medicare Advantage enrollment, penetration, star ratings and benefits. Community: CDC, HRSA, AHRQ and BLS measures of health, need and workforce. The Data sources & use page lists every source."
     },
     {
       "question": "How is this different from a general-purpose CRM?",
@@ -1060,39 +1067,35 @@
     },
     {
       "question": "How does this help save time and money?",
-      "answer": "CareMetric Intel helps your team research accounts, focus its target lists, prepare calls and visits, and keep follow-ups and referral records together. That gives managers a practical way to reduce repeated research, unfocused outreach, and missed next steps. To see whether it is paying off, open Results: it puts each month’s visits beside the referrals and admissions that followed, by source and by marketer. We don’t promise a number; you’ll see your own."
+      "answer": "CareMetric Intel helps your team research accounts, focus its target lists, prepare calls and visits, and keep follow-ups and referral records together. That gives managers a practical way to reduce repeated research, unfocused outreach, and missed next steps. To see whether it is paying off, open Results: it puts each month’s visits beside the referrals and admissions that followed, by source and by marketer."
     },
     {
       "question": "How does referral tracking work?",
-      "answer": "Your team can record referrals and admissions against accounts or import supported referral facts from CSV reports. Review source trends, conversion, and lost reasons alongside the outreach your team logs. Market patterns and opportunity scores remain research signals and are not treated as confirmed referrals."
+      "answer": "Your team can record referrals and admissions against accounts or import supported referral facts from CSV reports. Review source trends, conversion, and lost reasons alongside the outreach your team logs."
     },
     {
       "question": "Can marketers track expenses and mileage?",
-      "answer": "Yes. Marketers log each expense against the account it was for, start from a receipt photo, and list who attended so a shared meal is valued per person. Each physician’s running total is tracked against the Stark nonmonetary-compensation limit, and per-meal caps, meal frequency, missing receipts, and possible duplicates are flagged. Managers approve or deny, record reimbursement, and export register, compliance, and payroll reports. Mileage adds the straight-line distance between a day’s visit check-ins at your organization’s rate. These tools support your compliance program; they are not legal advice."
+      "answer": "Yes. Marketers log each expense against the account it was for, start from a receipt photo, and list who attended so a shared meal is valued per person. Each physician’s running total is tracked against the Stark nonmonetary-compensation limit, and per-meal caps, meal frequency, missing receipts, and possible duplicates are flagged. Managers approve or deny, record reimbursement, and export register, compliance, and payroll reports. Mileage adds the straight-line distance between a day’s visit check-ins at your organization’s rate."
     },
     {
       "question": "What can we explore during the free trial?",
-      "answer": "The 30-day trial covers one county and includes three marketer seats and one manager seat. Create your organization account, select the county in Billing, and explore the available research, planning, and reporting tools. A labeled sample book gives you examples to work through. Until you add one, the trial has smaller daily limits on AI requests, emails and exports."
+      "answer": "The 30-day trial covers one county and includes three marketer seats and one manager seat. Create your organization account, choose the county in guided setup, and explore the available research, planning, and reporting tools. A labeled sample book gives you examples to work through. Until you add one, the trial has smaller daily limits on AI requests, emails and exports."
     },
     {
       "question": "Can we keep an eye on competitors?",
-      "answer": "Yes. Research providers and facilities across specialties using their locations, ownership, and available CMS measures. The Competitors share rankings, watchlists, and change alerts cover hospitals, nursing homes, home health agencies and hospices from Medicare datasets. Those specialized analyses describe the populations and periods in those sources; other settings can use provider and facility research alongside their own referral records."
-    },
-    {
-      "question": "Does market data show confirmed referrals?",
-      "answer": "Provider activity figures and opportunity scores provide research context. They do not establish a confirmed referral relationship. Your organization’s referral and admission reporting uses the facts your team records or imports into its marketing book."
+      "answer": "Yes. Research providers and facilities across specialties using their locations, ownership, and available CMS measures. The Competitors share rankings, watchlists, and change alerts cover hospitals, nursing homes, home health agencies and hospices from Medicare datasets, and personal care and assisted living homes are ranked by licensed beds. Other settings can use provider and facility research alongside their own referral records."
     },
     {
       "question": "How current is the market information?",
-      "answer": "Each source has its own reporting period and publishing schedule. CareMetric Intel checks the CMS catalogs every day for new releases, refreshes the stored data when one arrives, and shows each dataset’s release and load date in the app so you can assess the information before using it. Data years more than ten years old are removed, and a dataset whose publisher stopped releasing it is retired rather than shown as current. Coverage and available detail vary by dataset, geography, and care setting."
+      "answer": "Each source has its own reporting period and publishing schedule. CareMetric Intel checks the CMS catalogs every day for new releases, refreshes the stored data when one arrives, and shows each dataset’s release and load date in the app so you can assess the information before using it. Data years more than ten years old are removed, and a dataset whose publisher stopped releasing it is retired rather than shown as current."
     },
     {
       "question": "Can we import results from our EMR reports?",
-      "answer": "Owners can import referral and admission facts from CSV files, map their columns, and review a preview before saving. Use column mapping for your organization’s report, or start from a saved layout for a common home health or hospice EMR report. These are file-based imports, not live EMR connections."
+      "answer": "Organization admins and intake staff can import referral and admission facts from CSV files, map their columns, and review a preview before saving. Use column mapping for your organization’s report, or start from a saved layout for a common home health or hospice EMR report. These are file-based imports, not live EMR connections."
     },
     {
       "question": "Can we use the platform across locations?",
-      "answer": "Yes. Team includes up to three locations, and Multi-state includes up to ten. Assign people to locations, organize account ownership, and review reports within their access scope. Plan limits and purchased add-ons determine the territory and team size your organization can use."
+      "answer": "Yes. Team includes up to three locations, and Multi-state includes up to ten. Assign people to locations, organize account ownership, and review reports within their access scope."
     },
     {
       "question": "Does CareMetric Intel use patient-level data?",
@@ -1100,15 +1103,8 @@
     },
     {
       "question": "What do the AI features help with?",
-      "answer": "Where receipt reading is configured, a receipt photo is read into an expense draft for you to check. Ask the book answers supported questions about your marketing book with fixed reports, such as your top sources last quarter. Availability depends on your plan, your role, and the services configured for your organization. Review generated text and figures before using them in outreach or business decisions."
+      "answer": "On every plan, AI field help summarizes visit notes and turns a spoken debrief into a visit note, next step and follow-up date for the marketer to confirm. On Team and Multi-state, and during the trial, the AI Assistant answers questions about your market, your book and your day in plain English, and proposes lead lists, visits, tasks, call plans and outreach drafts that are saved only when you confirm. A receipt photo can be read into an expense draft, and Ask the book answers questions about your marketing book, such as your top sources last quarter."
     }
   ],
-  "caveats": [
-    "The catalog counts each supported source file or feed once, including sources awaiting their first load. Record totals are estimates; multiple records can describe the same provider. Geographic totals reflect loaded boundaries. Research coverage varies by dataset, territory, and plan.",
-    "Feature availability and usage limits vary by plan.",
-    "Feature availability and usage limits vary by plan. Opportunity scores support research and outreach planning. AI-assisted features depend on supported reports and configured services. Expense compliance tools support your compliance program; they are not legal advice.",
-    "Coverage depends on the dataset, geography, reporting period, and your plan. Not every field is available in every market. Medicare measures describe the populations and periods included in the source; these patterns do not confirm individual referrals.",
-    "Feature availability, territory and usage limits vary by plan. Research coverage varies by dataset, geography and care setting. Market data signals support research and planning; they do not confirm referrals. Your organization’s results come from what your team records or imports. Patient-identifying columns are dropped from referral imports, and notes should never name a patient.",
-    "Every plan welcomes healthcare organizations across specialties. Choose your healthcare service lines within your plan’s allowance. Datasets and specialized analyses cover particular settings and geographies; availability varies by source."
-  ]
+  "caveats": []
 }

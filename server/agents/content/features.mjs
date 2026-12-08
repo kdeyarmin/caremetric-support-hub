@@ -93,7 +93,8 @@ function intelText(catalog) {
   }
   if (catalog.liveScale?.length) lines.push('Live inventory measures (definitions only; never quote changing totals as fixed marketing claims or count records as unique people):', ...catalog.liveScale.map(item => `- ${item.label}: ${item.text}`));
   for (const family of catalog.data) {
-    lines.push(`- ${family.family}: ${family.headline} Includes: ${family.includes.join('; ')}. Source: ${family.source}. The decision it helps make: ${family.question} ${family.decision} Limit: ${family.limit}`);
+    const limit = family.limit ? ` Limit: ${family.limit}` : '';
+    lines.push(`- ${family.family}: ${family.headline} Includes: ${family.includes.join('; ')}. Source: ${family.source}. The decision it helps make: ${family.question} ${family.decision}${limit}`);
   }
   lines.push('', 'By care setting:', ...catalog.settings.map(setting => `- ${setting.name}: ${setting.text}`));
   // Product audience spans all catalog settings; campaign targeting remains a separate policy.
