@@ -11,9 +11,13 @@ const ranks = [
   [/\b(owner|founder|co-?founder)\b/i, 0], [/\b(chief executive|ceo|president)\b/i, 1], [/\badministrator\b/i, 2],
   [/\bexecutive director\b/i, 3], [/\b(business development|community liaison|community relations|marketing)\b/i, 4], [/\b(director|chief|vp|vice president)\b/i, 5],
 ];
+// A computer administrator ("Senior System Administrator", "Network Administrator") is not the business's administrator: on November 8's
+// North Carolina launch an IT system administrator was taken for a nursing home's.
+const computerAdministrator = /\b(systems?|network|database|it|sql|server|cloud|security|applications?|web|linux|windows|ehr|emr)\s+administrator\b/i;
 /** How much a title decides, lower first; Infinity for a title that does not decide. */
 export function titleRank(title) {
   const text = String(title ?? '');
+  if (computerAdministrator.test(text)) return Infinity;
   for (const [pattern, rank] of ranks) if (pattern.test(text)) return rank;
   return Infinity;
 }
