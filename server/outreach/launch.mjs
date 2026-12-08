@@ -71,6 +71,17 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 export const segmentSettings = Object.freeze({ agency: ['home_health', 'hospice'], snf: ['nursing_home'], local: ['nursing_home'], chain: ['nursing_home'],
   regional: ['nursing_home'], residential: ['assisted_living'], personal_care: ['personal_care'] });
 
+/**
+ * A chain's person, for telling the same person apart at its buildings: the chain's name and the person's first and last names, letters
+ * only ("Sarah Dison, MHA" is Sarah Dison), or null outside a chain or without a name.
+ */
+export function chainPerson(person) {
+  const letters = value => String(value ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const chain = letters(person?.chainName);
+  const full = letters(person?.firstName && person?.lastName ? `${person.firstName} ${person.lastName}` : String(person?.personName ?? '').split(',')[0]);
+  return chain && full.includes(' ') ? `${chain}|${full}` : null;
+}
+
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, research = null, instantly = null, peopleSearch = null, features = null, senders = [],
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
@@ -441,7 +452,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     const leadsBefore = Object.values(launch.campaigns ?? {}).reduce((sum, c) => sum + (Number(c?.leads) || 0), 0);
     const skips = new Map();
     const skip = (person, reason) => { if (!skips.has(reason)) skips.set(reason, []); skips.get(reason).push(person.id); };
-    const emails = new Set(); const domains = new Set(); const bySegment = new Map();
+    const emails = new Set(); const domains = new Set(); const chainPeople = new Set(); const bySegment = new Map();
     // "Find more people" keeps one person per business: the domains already in a campaign count (Phase 1 review, November 28, 2026).
     if (has(outreachGuardsFeature) && typeof store.usedDomains === 'function') {
       for (const domain of await store.usedDomains(launch.id) ?? []) if (typeof domain === 'string' && !free.test(domain)) domains.add(domain);
@@ -449,11 +460,15 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     for (const person of Array.isArray(people) ? people : []) {
       if (person.blocked) { skip(person, person.blocked); continue; }
       if (emails.has(person.email)) { skip(person, 'same_person'); continue; }
+      // The same person at a chain's other buildings under another address (the Email Finder at each building's own domain gave one NPI
+      // official six addresses on December 8, 2026's North Carolina launch): written to once.
+      const sameChain = chainPerson(person);
+      if (sameChain && chainPeople.has(sameChain)) { skip(person, 'same_person'); continue; }
       const domain = person.email.split('@')[1];
       // One person per business, except a chain's or group's buildings: each building's administrator is written to, on the chain's
       // domain too (owner, 2026-12-08: "yes chain and group"); the same person twice is still left out above.
       if (!free.test(domain) && domains.has(domain) && !chainBuilding(person)) { skip(person, 'same_business'); continue; }
-      emails.add(person.email); domains.add(domain);
+      emails.add(person.email); domains.add(domain); if (sameChain) chainPeople.add(sameChain);
       if (!bySegment.has(person.segment)) bySegment.set(person.segment, []);
       bySegment.get(person.segment).push(person);
     }

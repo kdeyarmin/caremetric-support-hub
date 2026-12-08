@@ -227,7 +227,9 @@ This is `server/outreach/people.mjs`.
    are chosen as usual. On the chain's domain Hunter lists people from anywhere in the chain, so only the name the NPI registry lists
    for the building is looked up with the Email Finder. Instantly's people search takes only someone in the building's town with a
    facility title, and looks a building up even when it already found someone at its chain. In the campaigns a building's person may
-   share the chain's domain; the same person twice is still left out. Before then, the other buildings were left out ("Its chain's
+   share the chain's domain; the same person twice is still left out, by address and, at one chain's buildings, by first and last name
+   (the Email Finder can give one official an address at each building's own domain). A computer administrator ("Senior System
+   Administrator") is never taken for a facility's administrator. Before then, the other buildings were left out ("Its chain's
    head office gets the email").
 8. **Checking the address.** An address is kept only if all of these hold:
    - it is on the business's own domain;
