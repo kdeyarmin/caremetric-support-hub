@@ -143,6 +143,15 @@ describe('Instantly\'s people search in the client', () => {
     expect(calls[0]).toEqual(['POST', '/supersearch-enrichment/preview-leads-from-supersearch', { search_filters: { company_name: { include: ['Providence Place'] } }, skip_owned_leads: false }]);
   });
 
+  it('says so when Instantly found people but hides them all, as it did in Florida, Texas, Ohio and California', async () => {
+    const { client } = fake(() => ({ number_of_leads: 0, number_of_redacted_results: 43, leads: [] }));
+    await expect(client.searchPeople({ company_name: { include: ['HarborChase'] } })).rejects.toMatchObject({ code: 'instantly_redacted' });
+    // Nobody there, and a page of people shown with the rest past it, are answers.
+    expect(await fake(() => ({ number_of_leads: 0, number_of_redacted_results: 0, leads: [] })).client.searchPeople({})).toEqual([]);
+    expect(await fake(() => ({ number_of_redacted_results: 485, leads: [{ fullName: 'Pat Doe', companyName: 'Brookdale' }] })).client.searchPeople({}))
+      .toHaveLength(1);
+  });
+
   it('looks one address up in a list of its own, reads it back and deletes the lead and the list', async () => {
     let reads = 0;
     const { calls, client } = fake((method, path) => {

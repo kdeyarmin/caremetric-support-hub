@@ -865,6 +865,26 @@ describe('Instantly\'s people search for the facilities Hunter could not place',
     expect(store.launches.get(id).progress).toMatchObject({ instantlyLookups: 1, instantlySameBusiness: 2 });
   });
 
+  it('keeps Hunter\'s notes and tells the owner once when Instantly hides the state\'s people', async () => {
+    const hidden = async () => { throw Object.assign(new Error('hidden'), { code: 'instantly_redacted' }); };
+    const { store, peopleSearch, launches, notifier, run } = build({ used: 300, find: hidden });
+    const id = store.queue('OH');
+    await run(); await run(); await run();
+    store.launches.get(id).status = 'launching';
+    await run();
+    Object.assign(store.targets.find(t => t.ccn === '367001'), { status: 'not_found', note: 'no_person' });
+    store.used = 0;
+    await launches.lookUp('owner-token', id);
+    await run();
+    expect(peopleSearch.find).toHaveBeenCalledTimes(1);
+    expect(store.targets.filter(t => t.status === 'not_found').map(t => t.note).sort()).toEqual(['no_domain', 'no_person']);
+    expect(store.launches.get(id)).toMatchObject({ stage: 'campaigns', progress: { stoppedAt: 'people_hidden' } });
+    await run();
+    expect(store.launches.get(id).status).toBe('launched');
+    expect(notifier.sent.filter(m => m.subject === 'Instantly\'s people search stopped for Ohio')).toHaveLength(1);
+    expect(notifier.sent.find(m => m.subject === 'Instantly\'s people search stopped for Ohio').body).toMatch(/hides them all/);
+  });
+
   it('refuses "Find people with Instantly" while the people search is off', async () => {
     const { launches } = build({ declared: false });
     expect(() => launches.lookUp('owner-token', 'x')).toThrow(/people search is off/);
