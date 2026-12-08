@@ -817,6 +817,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     run, event,
     controls,
     list: async token => board(await store.list(token)),
+    // The end-of-day summary's picture (store.picture). Null before its migration.
+    picture: async () => (typeof store.picture === 'function' ? store.picture() : null),
     campaign: (token, id, campaign, action) => campaignAction(token, id, campaign, action),
     detail: (token, id) => store.detail(token, id),
     request: (token, state) => { if (!isState(state)) throw fail('Choose a state by its two-letter code', 'state'); return store.request(token, state); },

@@ -5,6 +5,7 @@ import { briefNeeds, briefWatch, growthSection } from './brief.mjs';
 import { watchdogFindings } from './watchdog.mjs';
 import { dueMoment, mustHaveReached, plural, recordRun } from './shared.mjs';
 import { composeLaunchMetrics, launchWindow } from './launch-metrics.mjs';
+import { composeOutreach } from './outreach-picture.mjs';
 
 /**
  * The Chief of Staff's end-of-day summary (owner decision 2026-11-18): "I only want emails when something needs my decision or for me
@@ -116,7 +117,7 @@ const channelList = byChannel => Object.entries(byChannel ?? {}).filter(([, n]) 
  * `facts` are the brief's (what needs the owner now), `day` the summary's own (private.agent_summary_facts: the window's work, what came
  * in and went out, the approvals waiting by kind and the alerts held or sent), `growth` the window's growth figures or null.
  */
-export function composeSummary(facts, day, { now = new Date(), since, publicOrigin, services = {}, labels = {}, growth = null, watchdog = [], truth = false, launch = null } = {}) {
+export function composeSummary(facts, day, { now = new Date(), since, publicOrigin, services = {}, labels = {}, growth = null, watchdog = [], truth = false, launch = null, outreach = null } = {}) {
   const generated = facts?.generatedAt ?? now;
   const findings = Array.isArray(watchdog) ? watchdog : [];
   const growthPart = growthSection(growth);
@@ -131,6 +132,7 @@ export function composeSummary(facts, day, { now = new Date(), since, publicOrig
     const oldest = day.unanswered.oldestAt ? ` (oldest ${waited(day.unanswered.oldestAt, generated)})` : '';
     needs.splice(approvalsRow ? needs.indexOf(approvalsRow) + 1 : 0, 0, ['Messages waiting for an answer', `${unanswered}${oldest}`]);
   }
+  if (Array.isArray(outreach?.needs)) needs.push(...outreach.needs);
 
   const notes = day?.notifications ?? {};
   const sent = Array.isArray(notes.sent) ? notes.sent : [];
@@ -184,6 +186,7 @@ export function composeSummary(facts, day, { now = new Date(), since, publicOrig
     decisions ? `Needs you:\n${needs.map(([label, value]) => `- ${label}: ${value}`).join('\n')}` : null,
     sentLines.length ? `Already emailed to you since the last summary, because it could not wait:\n${sentLines.map(line => `- ${line}`).join('\n')}` : null,
     launch?.body,
+    outreach?.body,
     `What the team did ${sinceWords}: ${doneLine}`,
     `What came in:\n${inRows.map(([label, value]) => `- ${label}: ${value}`).join('\n')}`,
     `What went out:\n${outRows.map(([label, value]) => `- ${label}: ${value}`).join('\n')}`,
@@ -202,6 +205,7 @@ export function composeSummary(facts, day, { now = new Date(), since, publicOrig
       ...(decisions ? [{ type: 'details', rows: needs }] : []),
       ...(sentLines.length ? [{ type: 'paragraph', text: 'Already emailed to you since the last summary, because it could not wait:' }, ...list(sentLines)] : []),
       ...(launch?.blocks ?? []),
+      ...(outreach?.blocks ?? []),
       { type: 'paragraph', text: `What the team did ${sinceWords}: ${doneLine}` },
       ...(byAgent.length ? [{ type: 'details', rows: byAgent }] : []),
       { type: 'paragraph', text: 'What came in' },
@@ -220,7 +224,7 @@ export function composeSummary(facts, day, { now = new Date(), since, publicOrig
  * used: `enabled` (One end-of-day summary) and `hour` (Summary time). The notifier reads "Email new messages and approvals right away" itself.
  */
 export function summaryHandlers({ store, notifier, publicOrigin, services = {}, labels = {}, features = null, toolkit = null, watchdogIdleDays = 3,
-  settings = {}, visitors = null, log = line => console.warn(line) }) {
+  settings = {}, visitors = null, outreach = null, log = line => console.warn(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   if (!has(summaryFeature) || typeof store?.summaryFacts !== 'function') return {};
   const truth = has('platform.agents.support-truth.v1');
@@ -291,9 +295,18 @@ export function summaryHandlers({ store, notifier, publicOrigin, services = {}, 
     // Switched off, nothing is sent, unless updates were held before it was switched off: those are still delivered, once. The window
     // still ends here, so turning it on again starts from today.
     if (!owner && !on && !count(day?.notifications?.heldCount)) return { result: { date, until: until.toISOString(), skipped: 'summary_off' } };
-    const [facts, growth, findings, launch] = await Promise.all([store.briefFacts(), growthFacts(since, until), watchdog(moment), launchFacts(until, signal)]);
+    const [facts, growth, findings, launch, stateLaunches] = await Promise.all([store.briefFacts(), growthFacts(since, until), watchdog(moment), launchFacts(until, signal),
+      (async () => {
+        if (typeof outreach !== 'function') return null;
+        try { return composeOutreach(await outreach()); }
+        catch (error) {
+          if (signal?.aborted) throw error;
+          log(JSON.stringify({ event: 'hub_agent_summary_launches_unread' }));
+          return null;
+        }
+      })()]);
     if (signal?.aborted) throw Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
-    const content = composeSummary(facts, day, { now: moment, since, publicOrigin, services, labels, growth, watchdog: findings, truth, launch });
+    const content = composeSummary(facts, day, { now: moment, since, publicOrigin, services, labels, growth, watchdog: findings, truth, launch, outreach: stateLaunches });
     const results = await notifier.send({
       severity: content.needsYou > 0 ? 'warning' : 'info', subject: content.subject, body: content.body, blocks: content.blocks,
       dedupeKey: owner ? `summary:owner:${task.id}` : `summary:${date}`, agentKey: task.agentKey, taskId: task.id, attention: 'now',

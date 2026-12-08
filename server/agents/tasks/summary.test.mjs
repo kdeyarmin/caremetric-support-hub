@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { actionList, composeSummary, easternAt, summaryFeature, summaryHandlers, summaryHour } from './summary.mjs';
+import { composeOutreach } from './outreach-picture.mjs';
 import { briefHandlers } from './brief.mjs';
 import { builtInHandlers } from './index.mjs';
 
@@ -54,6 +55,15 @@ describe('composing the end-of-day summary', () => {
     expect(summary.body).toContain('What went out:\n- Replies sent from Communications: 4 messages in 3 conversations\n- Carried out by the team: 3 prospect emails, 2 replies to customers and 1 social post');
     expect(summary.blocks).toContainEqual({ type: 'details', rows: [['Support Concierge', '5 jobs done, $0.40 of AI'], ['Social Media Manager', '3 jobs done']] });
     expect(summary.blocks.at(-1)).toEqual({ type: 'button', label: 'Open the AI team', url: `${origin}/admin/team` });
+  });
+
+  it('counts a state that is ready to launch as something that needs the owner, and says what the team is already doing', () => {
+    const outreach = composeOutreach([{ state: 'TX', status: 'ready', leads: 105, hunterCredits: 400, creditsSaved: 18, found: 105, inCampaign: 0, bounced: 0 }]);
+    const summary = composeSummary(facts(), day(), { now: evening, outreach });
+    expect(summary.needsYou).toBe(1);
+    expect(summary.subject).toBe('CareMetric end of day, Wed, Nov 18: 1 thing needs you');
+    expect(summary.body).toContain('Texas is ready (105 people). Open State launches and click Launch.');
+    expect(summary.body).toContain('18 from the facilities\' own sites');
   });
 
   it('puts what needs the owner first, with what the approvals are', () => {
