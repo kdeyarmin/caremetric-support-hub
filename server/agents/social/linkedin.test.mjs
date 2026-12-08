@@ -78,7 +78,7 @@ describe('December executive or marketing audience', () => {
     saved.format = 'SINGLE_VIDEO';
     expect(writes()).toBe(before);
     await expect(li.startCampaign(start)).rejects.toMatchObject({ code: 'linkedin_audience_changed' });
-    await expect(li.startCampaign({ ...start, audience: null })).rejects.toMatchObject({ code: 'linkedin_audience_unresolved' });
+    await expect(li.startCampaign({ ...start, audience: null })).rejects.toMatchObject({ code: 'linkedin_audience_changed' });
     await expect(li.verifyPaidVideoDraft(check)).resolves.toEqual({ verified: true, campaignGroupId: '701', campaignId: '702', groupStatus: 'DRAFT', campaignStatus: 'DRAFT', audience, total: 1200 });
     group.totalBudget.amount = '101.00';
     await expect(li.verifyPaidVideoDraft(check)).rejects.toMatchObject({ code: 'linkedin_video_draft_mismatch' });
@@ -122,6 +122,30 @@ describe('dedicated Intel paid identity', () => {
     await li.publishPost({ message: 'Organic post' });
     const organic = fetchImpl.mock.calls.find(([url, init]) => String(url).endsWith('/posts') && init?.method === 'POST');
     expect(bodyOf(organic).author).toBe(org);
+  });
+
+  it('starts an ordinary Intel campaign when the saved targeting is the roster audience, and not a video', async () => {
+    const identity = '561614589:147049306';
+    let saved = null;
+    const fetchImpl = vi.fn(async (url, init = {}) => {
+      const path = new URL(url).pathname;
+      const method = init.method ?? 'GET';
+      if (path.endsWith('/adAccounts/561614589') && method === 'GET') return json({ id: 561614589, reference: 'urn:li:organization:147049306', currency: 'USD', status: 'ACTIVE', test: false, servingStatuses: ['RUNNABLE'], type: 'BUSINESS' });
+      if (path.endsWith('/adTargetingEntities')) return json({ elements: [{ name: 'Pennsylvania, United States', urn: 'urn:li:geo:101689' }] });
+      if (method === 'POST' && path.endsWith('/adCampaignGroups')) return json({}, 201, { 'x-restli-id': 'urn:li:sponsoredCampaignGroup:701' });
+      if (method === 'POST' && path.endsWith('/adCampaigns') && !path.includes('PARTIAL')) { saved = JSON.parse(init.body); return json({}, 201, { 'x-restli-id': 'urn:li:sponsoredCampaign:702' }); }
+      if (method === 'GET' && path.endsWith('/adCampaigns/702')) return json({ ...saved, id: 702 });
+      if (method === 'POST') return json({});
+      return json({}, 404);
+    });
+    const li = client(fetchImpl, { paidIdentity: identity });
+    const states = [{ code: 'PA', name: 'Pennsylvania' }];
+    await li.createCampaign({ name: 'Intel prospecting', dailyBudgetCents: 1000, expectedPaidIdentity: identity, states });
+    expect(saved.format).toBe('STANDARD_UPDATE');
+    expect(saved.targetingCriteria.include.and[0].or['urn:li:adTargetingFacet:locations']).toEqual(['urn:li:geo:101689']);
+    await expect(li.startCampaign({ campaignGroupId: '701', campaignId: '702', expectedPaidIdentity: identity, states })).resolves.toEqual({ started: true });
+    saved.format = 'SINGLE_VIDEO';
+    await expect(li.startCampaign({ campaignGroupId: '701', campaignId: '702', expectedPaidIdentity: identity, states })).rejects.toMatchObject({ code: 'linkedin_audience_changed' });
   });
 });
 
@@ -747,14 +771,37 @@ describe('the founder\'s own profile', () => {
     });
     const li = linkedinClient({ memberToken: 'AQV-member-token-0123456789', fetchImpl });
     expect(li.configured).toEqual({ page: false, ads: false, member: true });
-    expect(await li.publishMemberPost({ message: 'A plain post.' })).toEqual({ id: 'urn:li:share:7300000000000000001' });
+    expect(await li.publishMemberPost({ message: 'A plain post.' })).toEqual({ id: 'urn:li:share:7300000000000000001', image: false });
     await li.publishMemberPost({ message: 'Another.' });
     expect(calls.filter(([url]) => url.endsWith('/userinfo'))).toHaveLength(1);
     const [url, init] = calls[1];
     expect(url).toBe('https://api.linkedin.com/rest/posts');
     expect(init.headers.Authorization).toBe('Bearer AQV-member-token-0123456789');
     expect(JSON.parse(init.body)).toMatchObject({ author: 'urn:li:person:AbC123_x', commentary: 'A plain post.', visibility: 'PUBLIC', lifecycleState: 'PUBLISHED' });
+    expect(JSON.parse(init.body).content).toBeUndefined();
     await expect(linkedinClient({}).publishMemberPost({ message: 'x' })).rejects.toMatchObject({ code: 'linkedin_not_configured' });
+  });
+
+  it('publishes a founder link as an article card, and uploads its image as that member', async () => {
+    const image = 'urn:li:image:C4E10AQFfounder';
+    const calls = [];
+    const fetchImpl = vi.fn(async (url, init = {}) => {
+      const parsed = new URL(url);
+      calls.push([init.method ?? 'GET', parsed.host, parsed.pathname]);
+      if (parsed.pathname === '/v2/userinfo') return json({ sub: 'AbC123_x' });
+      if (parsed.host === 'cdn.example.com') return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200, headers: { 'Content-Type': 'image/png' } });
+      if (parsed.pathname === '/rest/images') return json({ value: { uploadUrl: 'https://www.linkedin.com/dms-uploads/sp/v2/founder', image } });
+      if (parsed.pathname.startsWith('/dms-uploads/')) return new Response(null, { status: 201 });
+      return json({}, 201, { 'x-restli-id': 'urn:li:share:7300000000000000001' });
+    });
+    const li = linkedinClient({ memberToken: token, fetchImpl });
+    expect(await li.publishMemberPost({ message: 'A note for home health marketers.', link: 'https://www.caremetricintel.com/county-report', linkTitle: 'Free county report', imageUrl: 'https://cdn.example.com/brand.png' })).toEqual({ id: 'urn:li:share:7300000000000000001', image: true });
+    expect(calls.map(call => call[0] + ' ' + call[2])).toEqual([
+      'GET /v2/userinfo', 'GET /brand.png', 'POST /rest/images', 'PUT /dms-uploads/sp/v2/founder', 'POST /rest/posts',
+    ]);
+    expect(bodyOf(fetchImpl.mock.calls[2])).toEqual({ initializeUploadRequest: { owner: 'urn:li:person:AbC123_x' } });
+    expect(bodyOf(fetchImpl.mock.calls[4]).content).toEqual({ article: { source: 'https://www.caremetricintel.com/county-report', title: 'Free county report', thumbnail: image } });
+    expect(fetchImpl.mock.calls[4][1].headers.Authorization).toBe(`Bearer ${token}`);
   });
 });
 
