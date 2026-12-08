@@ -88,9 +88,6 @@ function campaignCreative(asset, product, platform, origin) {
   return copy ? { ...copy, imageUrl: `${origin}/api/creative/a/${asset.token}.png`, creativeAssetId: asset.id } : null;
 }
 
-// Owner-approved one-time December 2026 test; never divert its allocation to another platform or product.
-const decemberLinkedIn = moment => easternDate(moment).slice(0, 7) === '2026-12';
-const decemberTarget = 'linkedin:caremetric-intel:2026-12';
 const identityVerified = (identity, readiness) => {
   const expected = linkedinPaidIdentity(identity);
   return Boolean(expected && readiness?.account?.ready && readiness.account.organizationMatches === true
@@ -165,8 +162,8 @@ export function adsConfig(env = {}, setting = null) {
     serverConversions: value('ads.server_conversions') === true,
     metaAudienceId: text('ads.meta_audience_id'), metaPixelId: text('ads.meta_pixel_id'),
     linkedinIntelIdentity: intelIdentity,
-    // The legacy conversion rule belongs to the legacy account. Do not send Intel click events to it.
-    linkedinConversionId: intelIdentity ? '' : text('ads.linkedin_conversion_id'),
+    // Each ad account reports to its own conversion rule. The legacy rule is not the Intel account's.
+    linkedinConversionId: intelIdentity ? text('ads.linkedin_intel_conversion_id') : text('ads.linkedin_conversion_id'),
     googleConversionAction: text('ads.google_conversion_action'),
     competitorKeywords: value('ads.google_competitor_keywords') === true,
     // Settings → Paid ads → "Most to pay for one click" and "Call button on search ads" (review 2026-12-02).
@@ -420,14 +417,9 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         const moment = now();
         const monthly = config().monthlyBudgetCents;
         const month = easternDate(moment).slice(0, 7);
-        const isolated = decemberLinkedIn(moment);
-        // Owner directive #368 (December 1): the static first-ad pipeline is superseded.
-        // Hold the entire isolated flight until a reviewed paid-video pipeline and destination are available.
-        // Read-only provider readiness is still recorded by the outer handler.
-        if (isolated) return { result: { skipped: 'december_linkedin_video_required' } };
-        if (isolated && (monthly !== 10000 || config().flightDays !== 10 || states().length !== 1 || states()[0].code !== 'PA')) return { result: { skipped: 'december_linkedin_settings' } };
-        if (isolated && (!linkedinReady?.ready || !linkedinReady?.inventory?.clear || !identityVerified(config().linkedinIntelIdentity, linkedinReady))) return { result: { skipped: 'december_linkedin_readiness' } };
-        if (!isolated && task.sourceKind === 'schedule' && easternWeekday.format(moment) !== 'Mon') {
+        // The one-time December video flight was closed on December 5, 2026 (handled in Campaign Manager, not run again).
+        // Ordinary campaigns are planned every month, including December. That flight is refused at execution by its audience.
+        if (task.sourceKind === 'schedule' && easternWeekday.format(moment) !== 'Mon') {
           // A flight that failed this month is tried again the next day, on a platform that is not failing, up to flightAttempts times
           // (review 2026-11-17: November's only flight failed on a Monday and the next plan was a week away).
           const tried = monthly && config().flightDays > 0 ? await store.adsMonthCampaigns(month).catch(error => { if (error?.transient) throw error; return null; }) : null;
@@ -437,7 +429,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         }
         if (!monthly) return { result: { skipped: 'no_monthly_budget' } };
         const list = await marketedNow(marketed);
-        const products = (isolated ? ['caremetric-intel'] : ['caremetric-intel', 'carebase']).filter(product => markets(list, product));
+        const products = ['caremetric-intel', 'carebase'].filter(product => markets(list, product));
         let failing = new Set();
         if (typeof store.adsPlatformRefusals === 'function') {
           try { failing = failingPlatforms(await store.adsPlatformRefusals()); }
@@ -459,8 +451,6 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         // Not knowing the month's campaigns, the plan proposes no flight rather than risk a second one.
         if (flights && !Array.isArray(history)) return { result: { proposed: 0, skipped: { flight_history_unread: 1 } } };
         // The limit applies on Mondays and owner runs too; otherwise each Monday could restart a month's exhausted retries.
-        // For this single authorized flight, any previous campaign action requires reconciliation rather than another attempt.
-        if (isolated && history.length) return { result: { skipped: 'december_linkedin_history' } };
         if (flights && history.filter(item => item.flight === true && (item.status === 'failed' || item.empty === true)).length >= flightAttempts) {
           return { result: { proposed: 0, skipped: { flight_attempts_used: 1 } } };
         }
@@ -472,9 +462,9 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           signal?.throwIfAborted();
           const page = productPage(landing[product]);
           if (!page) { skip('no_landing_page'); continue; }
-          for (const platform of (isolated ? ['linkedin'] : ['linkedin', 'meta'])) {
+          for (const platform of ['linkedin', 'meta']) {
             const client = platform === 'linkedin' ? linkedin : meta;
-            if (!isolated && !config().platforms.includes(platform)) { skip(`${platform}_not_chosen`); continue; }
+            if (!config().platforms.includes(platform)) { skip(`${platform}_not_chosen`); continue; }
             if (platform === 'linkedin' && config().linkedinIntelIdentity && (product !== 'caremetric-intel' || !identityVerified(config().linkedinIntelIdentity, linkedinReady))) { skip('linkedin_identity_not_verified'); continue; }
             if (!client?.configured?.ads || typeof client.createCampaign !== 'function') { skip(`${platform}_not_connected`); continue; }
             if (platform === 'linkedin' && linkedinReady && !linkedinReady.ready) { skip('linkedin_readiness_blocked'); continue; }
@@ -485,7 +475,6 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
             slots.push({ product, page, platform, kind: 'social.campaign_create', targetId,
               name: `${campaignLabel(product)} ${platform === 'meta' ? 'retargeting' : 'prospecting'} ${month}` });
           }
-          if (isolated) continue;
           if (!config().platforms.includes('google')) { skip('google_not_chosen'); continue; }
           if (!model?.configured) { skip('model_not_configured'); continue; }
           if (failing.has('google')) { skip('google_connection_failing'); continue; }
@@ -496,7 +485,6 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         // 2. Launched live: a LinkedIn or Meta campaign with approved creative for its first ad, a Google one through the API. They share the
         //    month's number, so together they stay within it (each reserves its share in the database before it is created).
         for (const slot of slots) if (onItsOwn(slot.kind) && slot.platform !== 'google') slot.firstAd = await firstAd(slot.product, slot.platform, slot.name);
-        if (isolated && !slots.some(slot => onItsOwn(slot.kind) && slot.firstAd)) return { result: { skipped: 'december_linkedin_creative_or_approval' } };
         // 3. Flights (Settings → Paid ads → "Run each month's campaign as a short flight"): the month's number goes to one campaign, run at
         //    a few days' share of it a day, which ends on its own. The first that can carry it, in the order above, one that would start on
         //    its own first; none while a campaign was already proposed this month, so the month's number is never spent twice. A Google
@@ -545,8 +533,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
             const where = statesWords();
             // Intel's free county report serves every kind of organization (2026-11-19), so no product's audience is narrowed to agencies.
             const audience = platform === 'meta' ? `your website visitors (Custom Audience ${config().metaAudienceId}) in ${where}`
-              : isolated ? `people in ${where} in Hospitals and Health Care who are Directors, VPs, CxOs, Partners or Owners OR work in Marketing or Business Development; no audience expansion or offsite delivery` 
-                : `people in ${where} in Hospitals and Health Care, manager level or above (to narrow it, upload one of Growth's LinkedIn company lists in Campaign Manager; a market's own list only with that market's own ads or the all-markets ones)`;
+              : `people in ${where} in Hospitals and Health Care, manager level or above (to narrow it, upload one of Growth's LinkedIn company lists in Campaign Manager; a market's own list only with that market's own ads or the all-markets ones)`;
             const ad = slot.firstAd;
             const how = !onItsOwn(kind)
               ? `It is created ${pausedWords[platform]}: nothing runs or spends until you start it. It starts with no ads: add its first ad in ${managers[platform]} (your approved creative is on the Creative screen). Once an ad is running in it, the team's daily ad review can propose more.${flightNote(slot)}`
@@ -557,7 +544,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
               preview: `New ${platformNames[platform]} campaign for ${productNames[product]}: ${name}.\n\n${budgetLine(slot, daily)}\nAudience: ${audience}.${leftOutNote()}\nGoal: visits to ${page.label} (${link}).\n\n${how}`.slice(0, 6000),
               input: { platform, product, name, dailyBudgetCents: daily, ...(platform === 'meta' ? { audienceId: config().metaAudienceId } : {}),
                 ...(platform === 'linkedin' && config().linkedinIntelIdentity ? { linkedinPaidIdentity: config().linkedinIntelIdentity } : {}),
-                ...(isolated && platform === 'linkedin' ? { linkedinAudience: intelExecutiveMarketingAudience } : {}), link, ...(onItsOwn(kind) && ad ? { firstAd: ad } : {}),
+                link, ...(onItsOwn(kind) && ad ? { firstAd: ad } : {}),
                 ...(slot.flight ? { flightDays: slot.flight.days } : {}) } })
               .catch(error => { if (error?.code === '42501') return null; throw error; });
           } else {
@@ -706,7 +693,6 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         const settings = config();
         if (platform === 'linkedin' && (settings.linkedinIntelIdentity || input.linkedinPaidIdentity) &&
           (input.product !== 'caremetric-intel' || !linkedinPaidIdentity(settings.linkedinIntelIdentity) || input.linkedinPaidIdentity !== settings.linkedinIntelIdentity)) return null;
-        if (decemberLinkedIn(now()) && (platform !== 'linkedin' || input.product !== 'caremetric-intel' || settings.monthlyBudgetCents !== 10000 || settings.flightDays !== 10 || input.flightDays !== 10 || input.dailyBudgetCents !== 1000 || states().length !== 1 || states()[0].code !== 'PA')) return null;
         if (input.flightDays === undefined) return settings.flightDays > 0 ? null : campaignDailyBudget({ monthlyBudgetCents: settings.monthlyBudgetCents, maxDailyBudgetCents: social.maxDailyBudgetCents }, platform);
         if (!Number.isInteger(input.flightDays) || input.flightDays < leastFlightDays || input.flightDays > 30 || settings.flightDays <= 0) return null;
         const flight = flightBudget({ monthlyBudgetCents: settings.monthlyBudgetCents, maxDailyBudgetCents: social.maxDailyBudgetCents, flightDays: settings.flightDays }, platform);
@@ -758,7 +744,6 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
       async function launchSocial(execution, input, client, createPaused) {
         const platform = input.platform;
         const fallback = async reason => {
-          if (decemberLinkedIn(now())) throw failure('december_linkedin_preflight');
           const created = await createPaused();
           await tell(execution, 'info', `New ${platformNames[platform]} campaign created ${pausedWords[platform]}: ${input.name}`,
             `${fallbackWords[reason] ?? `It could not be started on its own (${reason.replaceAll('_', ' ')}).`} So it was created ${pausedWords[platform]} with no ads, as when you approve one: add its first ad in ${managers[platform]} (your approved creative is on the Creative screen) and start it there.`);
@@ -783,19 +768,10 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         // A flight runs its own days (never past the month); any other campaign to the month's end.
         const left = campaignWindow(moment, input.flightDays ?? null);
         if (monthLeft(moment).days < 2) return fallback('month_ending');
-        if (decemberLinkedIn(moment)) {
-          if (typeof client.verifyIntelAudience !== 'function') throw failure('december_linkedin_preflight');
-          const audience = await client.verifyIntelAudience(located());
-          if (audience?.audience !== intelExecutiveMarketingAudience || !Number.isSafeInteger(audience.total) || audience.total < 300) throw failure('linkedin_audience_too_small_or_unverified');
-        }
         const reservation = await reserve(execution, input.dailyBudgetCents, platform, left.days);
         if (!reservation?.reserved) return fallback(/^[a-z][a-z_]{0,59}$/.test(reservation?.reason ?? '') ? reservation.reason : 'not_reserved');
         const daily = reservation.dailyBudgetCents;
         const total = reservation.committedCents ?? daily * (reservation.days ?? left.days);
-        if (decemberLinkedIn(moment) && (daily !== 1000 || total !== 10000 || left.days !== 10 || (reservation.days ?? left.days) !== 10)) {
-          await release(execution);
-          throw failure('budget_changed');
-        }
         if (platform === 'linkedin' && total < 10000) {
           await release(execution);
           throw failure('linkedin_budget_minimum');
@@ -810,7 +786,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
         } catch (error) {
           // Paused, or not there at all: nothing can spend, so its share of the month is given back.
           // In this test any ambiguous or partial create must be reconciled before another attempt.
-          if (!decemberLinkedIn(moment)) await release(execution);
+          await release(execution);
           throw error;
         }
         let made;
@@ -821,14 +797,14 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
               ...(platform === 'linkedin' ? { platform: 'linkedin', ...(input.linkedinPaidIdentity ? { linkedinPaidIdentity: input.linkedinPaidIdentity } : {}) } : {}) } });
         } catch (error) {
           // The campaign was never started, so nothing spends: its share is given back and it waits, paused, for the owner.
-          if (!decemberLinkedIn(moment)) await release(execution);
+          await release(execution);
           await tell(execution, 'warning', `New ${platformNames[platform]} campaign not started: ${input.name}`,
             `Its first ad, from your approved creative, was not accepted (${codeOf(error).replaceAll('_', ' ')}), so the campaign stays ${pausedWords[platform]} with no ads running. Add its first ad in ${managers[platform]} and start it there, or leave it.`);
           return { created: true, ...created, launched: false, reason: codeOf(error) };
         }
         try {
-          await client.startCampaign({ ...created, ...(input.linkedinPaidIdentity ? { expectedPaidIdentity: input.linkedinPaidIdentity } : {}),
-            ...(input.linkedinAudience ? { audience: input.linkedinAudience, ...located() } : {}) });
+          await client.startCampaign({ ...created, ...located(), ...(input.linkedinPaidIdentity ? { expectedPaidIdentity: input.linkedinPaidIdentity } : {}),
+            ...(input.linkedinAudience ? { audience: input.linkedinAudience } : {}) });
         } catch (error) {
           // The campaign and its ad exist; whether it started is not known for certain. Its budget and end date bound it either way, so its
           // share stays reserved.
@@ -912,10 +888,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           const input = execution.input ?? {};
           const automatic = execution.autoApproved === true;
           if (automatic && !(await trusted(execution))) throw failure('approval_required');
-          if (decemberLinkedIn(now()) && (!automatic || execution.targetId !== decemberTarget || !input.firstAd || input.linkedinAudience !== intelExecutiveMarketingAudience)) throw failure('december_linkedin_preflight');
-          if (!decemberLinkedIn(now()) && (execution.targetId === decemberTarget || input.linkedinAudience !== undefined)) throw failure('december_linkedin_preflight');
-          // Even previously approved, correctly targeted proposals must not reserve or create the old static campaign.
-          if (decemberLinkedIn(now())) throw failure('december_linkedin_video_required');
+          // The December 2026 video flight was closed after it was created in Campaign Manager. Its audience must not be created again.
+          if (input.linkedinAudience === intelExecutiveMarketingAudience) throw failure('december_linkedin_video_required');
           const allowed = allowedFor(input.platform, input);
           if (!allowed || !Number.isSafeInteger(input.dailyBudgetCents) || input.dailyBudgetCents < (leastDailyCents[input.platform] ?? 500) || input.dailyBudgetCents > allowed) throw failure('budget_changed');
           // A flight is created with its last day, so it ends on its own even when it is started later (it then runs fewer days, never more).
@@ -927,10 +901,8 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           }
           if (input.platform === 'linkedin') {
             if (!linkedin?.configured?.ads) throw failure('linkedin_not_configured');
-            if (decemberLinkedIn(now()) && typeof linkedin.advertisingReadiness !== 'function') throw failure('december_linkedin_preflight');
             if (typeof linkedin.advertisingReadiness === 'function') {
               const readiness = await linkedin.advertisingReadiness();
-              if (decemberLinkedIn(now()) && (!readiness?.inventory?.clear || !identityVerified(config().linkedinIntelIdentity, readiness))) throw failure('december_linkedin_preflight');
               if (input.linkedinPaidIdentity && !identityVerified(input.linkedinPaidIdentity, readiness)) throw failure('linkedin_identity_changed');
               if (!readiness?.ready) throw failure(/^linkedin_[a-z_]{1,40}$/.test(readiness?.code ?? '') ? readiness.code : 'linkedin_not_configured');
             }

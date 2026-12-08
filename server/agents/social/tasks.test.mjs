@@ -909,7 +909,9 @@ describe('posts for the founder\'s own profile', () => {
     expect(JSON.parse(h.model.run.mock.calls[0][1].user).postsToWrite.founder).toBe(2);
     const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
     expect(founder.map(item => [item.targetKind, item.targetId])).toEqual([['social_item', 'founder:2026-11-09:1'], ['social_item', 'founder:2026-11-09:2']]);
-    expect(founder[0].input).toMatchObject({ product: 'caremetric-intel', message: `${texts[0]}\n\nGet your free county report.\n\nhttps://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post\n\n#HomeHealth` });
+    expect(founder[0].input).toMatchObject({ product: 'caremetric-intel', message: `${texts[0]}\n\nGet your free county report.\n\n#HomeHealth`,
+      link: 'https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post', linkLabel: 'Free county report from CareMetric Intel' });
+    expect(founder[0].input.message).not.toContain('https://');
     expect(founder[0].preview).toContain('once you approve it');
     expect(done.result.founder).toBe(2);
   });

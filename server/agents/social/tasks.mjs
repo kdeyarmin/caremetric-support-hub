@@ -386,18 +386,23 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
         if (draft.linkId && !founderPage) { rejected.link = (rejected.link ?? 0) + 1; continue; }
         const founderContent = reach ? postContent({ week, platform: 'founder', index: founderPosts + 1 }) : 'post';
         const founderLink = tagSocialLink(founderPage?.url ?? null, { platform: 'linkedin', product: draft.product, content: founderContent, extraLinks: articleUrls(draft.product) });
-        const founderText = tagSocialText(withHashtags(founderLink ? `${draft.text.trim()}\n\n${founderLink}` : draft.text, draft.hashtags), { platform: 'linkedin', product: draft.product, content: founderContent, extraLinks: articleUrls(draft.product) });
+        // LinkedIn does not build a preview from a URL in the text. A connected profile gets the link as a card; a post emailed to paste carries the URL.
+        const pasted = !li.configured.member || Boolean(founderRefusal);
+        const founderText = tagSocialText(withHashtags(pasted && founderLink ? `${draft.text.trim()}\n\n${founderLink}` : draft.text, draft.hashtags), { platform: 'linkedin', product: draft.product, content: founderContent, extraLinks: articleUrls(draft.product) });
         const founderChecked = checkSocialText(founderText, { surface: 'linkedin', product: draft.product, extraLinks: articleUrls(draft.product) });
         if (!founderChecked.ok) { rejected[founderChecked.reason] = (rejected[founderChecked.reason] ?? 0) + 1; continue; }
         founderPosts += 1;
         const founderTarget = `founder:${week}:${founderPosts}`;
         if (targets.has(`social.founder_post:${founderTarget}`)) continue;
-        if (!li.configured.member || founderRefusal) { founder.push({ product: draft.product, text: founderChecked.text }); continue; }
+        if (pasted) { founder.push({ product: draft.product, text: founderChecked.text }); continue; }
         const founderSlot = slotFor({ week, day: draft.day, platform: 'founder', index: founderPosts, now: moment });
+        const brandImages = imagesFor(draft.product);
+        const imageUrl = brandImages.length ? brandImages[(Number(week.replaceAll('-', '')) + founderPosts) % brandImages.length] : null;
         const founderProposal = await propose(task, { kind: 'social.founder_post', targetKind: 'social_item', targetId: founderTarget,
-          preview: `Post for your own LinkedIn profile (${productNames[draft.product]}), to publish ${when(founderSlot)} ${founderOnItsOwn ? 'on its own (you handed founder posts over)' : 'once you approve it'}:\n\n${founderChecked.text}`,
+          preview: `Post for your own LinkedIn profile (${productNames[draft.product]}), to publish ${when(founderSlot)} ${founderOnItsOwn ? 'on its own (you handed founder posts over)' : 'once you approve it'}:\n\n${founderChecked.text}${founderLink ? `\n\nLink: ${founderLink}` : ''}${imageUrl ? `\n\nImage: ${imageUrl}` : ''}`,
           input: { product: draft.product, pillar: draft.pillar, message: founderChecked.text, scheduledFor: founderSlot,
-            ...articleProof({ product: draft.product, message: founderChecked.text }), ...(reach ? { utmContent: founderContent } : {}) } });
+            ...(founderLink ? { link: founderLink, linkLabel: founderPage.label } : {}), ...(imageUrl ? { imageUrl } : {}),
+            ...articleProof({ product: draft.product, message: founderChecked.text, ...(founderLink ? { link: founderLink } : {}) }), ...(reach ? { utmContent: founderContent } : {}) } });
         if (!founderProposal) break;
         if (founderProposal.created !== false) { await store.socialSchedule(founderProposal.id, null); proposed += 1; }
         continue;
