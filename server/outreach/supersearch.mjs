@@ -10,7 +10,9 @@
  * (`companyFits`), and then either works in the facility's town with a facility title (administrator, executive director …) or leads
  * the operator (chief executive, operations, marketing …). The one chosen is looked up for a work address Instantly checked
  * (`instantly.lookupEmail`, a credit when an address is found); an address at a free mail service, abroad, unchecked, or at a website that
- * is not a care provider's is not written to.
+ * is not a care provider's is not written to. A person at a business the launch already found someone at is not looked up: the campaign
+ * keeps one person per business, so the credit would buy an address it drops (Pennsylvania's re-run spent 4 of its 20 lookups that way,
+ * on Providence Place Senior Living's homes).
  */
 import { distinctiveWords, searchName, stateNames } from '../growth/roster.mjs';
 import { firstNameOf } from '../growth/sequence-batches.mjs';
@@ -27,6 +29,9 @@ const market = setting => (setting === 'assisted_living' || setting === 'persona
 const decidingTitles = ['Executive Director', 'Administrator', 'Director', 'President', 'Chief', 'Owner', 'Founder', 'CEO', 'COO', 'Vice President', 'General Manager'];
 const notDeciding = ['Assistant', 'Activities', 'Dining', 'Maintenance', 'Housekeeping', 'Environmental', 'Intern', 'Aide', 'Recruit', 'Human Resources',
   'Information Technology', 'IT Director', 'Payroll', 'Accounts'];
+/** The key a LinkedIn company is remembered by: its name's words, lower case ("Providence Place Senior Living" → "providence place senior living"). */
+export const businessKey = name => words(name).join(' ');
+
 /** The notes Hunter leaves on a facility it could not place, which Instantly's people search may still answer. */
 export const hunterMisses = Object.freeze(['no_domain', 'no_person', 'domain_mismatch', 'domain_elsewhere', 'site_unconfirmed', 'site_unreadable']);
 
@@ -107,18 +112,21 @@ export function searchFilters(target, state) {
 }
 
 /**
- * The adapter the launch uses: `find(target, { state })` answers { status: 'found', domain, email, personName, firstName, lastName, title,
- * source: 'instantly_search', lookups } or { status: 'not_found', note, lookups }, where `lookups` is 1 when a work address was asked for
- * (what the monthly limit counts). Instantly's refusals throw with its code (instantly_limited, instantly_plan …).
+ * The adapter the launch uses: `find(target, { state, taken })` answers { status: 'found', domain, email, personName, firstName, lastName,
+ * title, source: 'instantly_search', business, lookups } or { status: 'not_found', note, lookups }, where `lookups` is 1 when a work address
+ * was asked for (what the monthly limit counts) and `business` is the LinkedIn company the person was found at. `taken(companyName)` says
+ * whether the launch already found someone at that business: then no address is asked for (note instantly_same_business). Instantly's
+ * refusals throw with its code (instantly_limited, instantly_plan …).
  */
 export function instantlyPeople({ instantly = null, site = null } = {}) {
   return {
     get configured() { return instantly?.configured === true && typeof instantly.searchPeople === 'function' && typeof instantly.lookupEmail === 'function'; },
-    async find(target, { state, signal } = {}) {
+    async find(target, { state, signal, taken = null } = {}) {
       if (!stateNames[state] || !companyQueries(target).length) return { status: 'not_found', note: 'instantly_none', lookups: 0 };
       const people = await instantly.searchPeople(searchFilters(target, state), { signal });
       const person = choosePeople(target, people);
       if (!person) return { status: 'not_found', note: 'instantly_none', lookups: 0 };
+      if (typeof taken === 'function' && taken(person.companyName)) return { status: 'not_found', note: 'instantly_same_business', lookups: 0 };
       const answer = await instantly.lookupEmail({ name: [person.fullName], company_name: { include: [person.companyName] },
         locations: [{ state: stateNames[state], country: 'United States' }] }, { label: `Hub lookup: ${target.name}`.slice(0, 100), signal });
       const email = String(answer?.email ?? '');
@@ -134,7 +142,7 @@ export function instantlyPeople({ instantly = null, site = null } = {}) {
       const name = properName(person.fullName);
       const parts = name.split(' ');
       return { status: 'found', domain, email, personName: name, firstName: firstNameOf(name), lastName: parts.length > 1 ? parts.at(-1) : null,
-        title: (answer.title || person.title || '').slice(0, 200) || null, source: 'instantly_search', lookups: 1 };
+        title: (answer.title || person.title || '').slice(0, 200) || null, source: 'instantly_search', business: person.companyName, lookups: 1 };
     },
   };
 }

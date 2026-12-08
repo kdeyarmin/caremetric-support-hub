@@ -229,6 +229,10 @@ Instantly's people search (`server/outreach/supersearch.mjs`; owner, December 8,
 3. **Their work address.** Instantly looks up that person's work address and checks it. An address it did not find valid, at a free
    mail service, abroad, or at a website that does not show a care provider, is not used. The lookup list Instantly makes is deleted
    once read.
+4. **One person per business.** A campaign keeps one person per business, so once Instantly has found someone at a business (its
+   LinkedIn company), another home of it is not looked up: it is marked "Someone at the same business was already found" and costs
+   no lookup. Pennsylvania's re-run on December 8 spent 4 of its 20 lookups on more people at Providence Place Senior Living, whom
+   the campaign then dropped, and about 300 of Florida's homes share a name with another of its homes.
 
 A lookup that finds an address uses one Instantly credit. **Most Instantly email lookups a month** (default 300, from the 1st, Eastern
 time) caps them; 0 turns the people search off. A facility Hunter misses during a build goes to Instantly at once, while lookups are

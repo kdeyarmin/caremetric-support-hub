@@ -834,6 +834,37 @@ describe('Instantly\'s people search for the facilities Hunter could not place',
     expect(spent.notifier.sent.filter(m => m.subject === 'Instantly\'s people search stopped for Ohio')).toHaveLength(1);
   });
 
+  it('looks up no second person at a business it already found someone at, in this run or a later one', async () => {
+    // Instantly finds Maple Grove Senior Living's administrator for any home asked about, as it found Providence Place's for four homes.
+    const find = async (target, { taken }) => (taken('Maple Grove  Senior Living') ? { status: 'not_found', note: 'instantly_same_business', lookups: 0 }
+      : { ...ann, business: 'Maple Grove Senior Living' });
+    const { store, peopleSearch, launches, run } = build({ used: 300, find });
+    const id = store.queue('OH');
+    await run(); await run(); await run();
+    // Valley Hospice was missed too, in this telling.
+    Object.assign(store.targets.find(t => t.ccn === '367001'), { status: 'not_found', note: 'no_person' });
+    store.used = 0;
+    await launches.lookUp('owner-token', id);
+    await run();
+    expect(peopleSearch.find).toHaveBeenCalledTimes(2);
+    const both = store.targets.filter(t => t.ccn === '365002' || t.ccn === '367001');
+    const first = both.find(t => t.status === 'found');
+    const second = both.find(t => t !== first);
+    expect(first).toMatchObject({ email: 'ann.lee@maplegrovesenior.org', source: 'instantly_search' });
+    expect(first).not.toHaveProperty('business');
+    expect(second).toMatchObject({ status: 'not_found', note: 'instantly_same_business' });
+    expect(store.launches.get(id).progress).toMatchObject({ instantlyLookups: 1, instantlyFound: 1, instantlySameBusiness: 1,
+      instantlyBusinesses: ['maple grove senior living'] });
+
+    // A later pass remembers it.
+    Object.assign(second, { status: 'not_found', note: 'no_person' });
+    store.launches.get(id).status = 'ready';
+    await launches.lookUp('owner-token', id);
+    await run();
+    expect(second).toMatchObject({ status: 'not_found', note: 'instantly_same_business' });
+    expect(store.launches.get(id).progress).toMatchObject({ instantlyLookups: 1, instantlySameBusiness: 2 });
+  });
+
   it('refuses "Find people with Instantly" while the people search is off', async () => {
     const { launches } = build({ declared: false });
     expect(() => launches.lookUp('owner-token', 'x')).toThrow(/people search is off/);
