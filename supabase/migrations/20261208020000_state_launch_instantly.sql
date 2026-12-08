@@ -15,9 +15,14 @@
 --    are used) goes back to "Not found" with Hunter's note, to be asked about next month.
 -- 4. private.state_launch_save: a launch built again may go from building back to launched, keeping the day it was first launched.
 -- 5. private.state_launch_pending gives each facility's note (only facilities put back by item 2 have one while to look up).
+-- 6. A person found through Instantly is stored with the source instantly_search (the table took Hunter's two sources only).
 set local lock_timeout = '10s';
 
 insert into private.hub_settings (key, kind) values ('outreach.instantly_lookups_per_month', 'number') on conflict (key) do nothing;
+
+alter table private.state_launch_targets drop constraint if exists state_launch_targets_email_source_check;
+alter table private.state_launch_targets add constraint state_launch_targets_email_source_check
+  check (email_source in ('hunter_domain', 'hunter_finder', 'instantly_search'));
 
 -- The notes Hunter leaves on a facility it could not place (server/outreach/supersearch.mjs hunterMisses).
 create or replace function private.state_launch_hunter_missed(p_note text) returns boolean
@@ -140,6 +145,10 @@ begin
   end if;
   if not exists (select 1 from private.hub_settings where key = 'outreach.instantly_lookups_per_month' and kind = 'number') then
     raise exception 'The monthly Instantly lookup setting is missing' using errcode = '55000';
+  end if;
+  if position('instantly_search' in (select pg_get_constraintdef(c.oid) from pg_constraint c
+      where c.conrelid = 'private.state_launch_targets'::regclass and c.conname = 'state_launch_targets_email_source_check')) is distinct from true then
+    raise exception 'A person found through Instantly must be storable' using errcode = '55000';
   end if;
   foreach fn in array array['private.state_launch_instantly_used()', 'private.state_launch_return_misses(uuid)', 'private.state_launch_save(uuid,jsonb)',
       'private.state_launch_pending(uuid,integer)'] loop
