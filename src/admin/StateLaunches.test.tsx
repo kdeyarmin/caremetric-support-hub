@@ -136,6 +136,17 @@ it('launches without asking once everything is ready', async () => {
   expect(screen.getByText('Launch it in Campaigns above')).toBeTruthy();
 });
 
+it('shows approximate opens beside sent, replies and bounces', async () => {
+  const sending = { ...pa, status: 'launched', launchedAt: '2026-12-15T13:00:00Z',
+    campaigns: { agency: { ...pa.campaigns.agency, live: { ...live(1, 'Sending', 40, 2), opens: 8, openRate: 20 } } } };
+  api({ launches: entry({ launches: [sending], mailboxes: warm }) });
+  render(<StateLaunchesPanel revision={0} />);
+  const campaigns = within(await screen.findByRole('region', { name: 'Campaigns' }));
+  expect(campaigns.getByText(/40 emails sent · 2 people replied · 8 opens, approximate/)).toBeTruthy();
+  expect(campaigns.getByText(/8 · 20%/)).toBeTruthy();
+  expect(campaigns.getByText(/Apple Mail and spam filters can open mail on their own/)).toBeTruthy();
+});
+
 it('pauses and resumes a sending campaign, and shows its figures', async () => {
   const sending = { ...pa, status: 'launched', launchedAt: '2026-12-15T13:00:00Z',
     campaigns: { agency: { ...pa.campaigns.agency, live: live(1, 'Sending', 120, 4) }, snf: { id: 'd1dead79-7e80-44dd-850c-6c06fdb4732a', name: 'PA skilled nursing', leads: 216, live: live(2, 'Paused', 40, 1) } } };

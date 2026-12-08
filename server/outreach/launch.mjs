@@ -88,7 +88,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true, websitePass = true,
-  reportSecret = '' }) {
+  reportSecret = '', openTracking = true, log = line => console.info(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -500,7 +500,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       if (!made[segment]?.id) {
         const name = campaignName(state, segment, stateNames[state]);
         const created = await instantly.createCampaign(campaignBody({ name, sequences: sequences[segment], senders: list(senders), dailyLimit: limit,
-          timezone: sendingZone(state) }), { signal });
+          timezone: sendingZone(state), openTracking: live(openTracking) !== false }), { signal });
         made[segment] = { id: created.id, name, leads: 0 };
         // Saved at once, so a run that stops here never makes a second campaign for the segment.
         await store.save(launch.id, { campaigns: made });
@@ -576,6 +576,44 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     return { launched: started.length };
   }
 
+  // Campaigns the Hub already built, Pennsylvania's drafts included: open tracking matches the setting, and nothing else is sent.
+  // Remembered for this process, so a tick patches a campaign only when the setting changed or the campaign is new.
+  let opensApplied = null;
+  const opensConfirmed = new Set();
+  async function syncOpenTracking(signal) {
+    if (!instantly?.configured || typeof instantly.campaign !== 'function' || typeof instantly.setOpenTracking !== 'function') return { skipped: 'not_configured' };
+    if (typeof store.campaignIds !== 'function') return { skipped: 'not_declared' };
+    const wanted = live(openTracking) !== false;
+    if (opensApplied !== null && opensApplied !== wanted) opensConfirmed.clear();
+    let rows;
+    try { rows = await store.campaignIds(); }
+    catch (error) {
+      if (signal?.aborted) throw error;
+      if (error?.code === '42883') return { skipped: 'not_declared' };
+      throw error;
+    }
+    const list = (Array.isArray(rows) ? rows : []).filter(row => /^[0-9a-f-]{36}$/.test(String(row?.id ?? '')));
+    if (opensApplied === wanted && list.every(row => opensConfirmed.has(row.id))) return { unchanged: list.length };
+    const updated = [];
+    for (const row of list) {
+      if (opensApplied === wanted && opensConfirmed.has(row.id)) continue;
+      signal?.throwIfAborted();
+      try {
+        const current = await instantly.campaign(row.id, { signal });
+        if (current?.open_tracking === wanted) { opensConfirmed.add(row.id); continue; }
+        await instantly.setOpenTracking(row.id, wanted, { signal });
+        opensConfirmed.add(row.id);
+        updated.push(row.name || row.id);
+        log(JSON.stringify({ event: 'instantly_open_tracking', campaign: row.id, name: String(row.name ?? '').slice(0, 200), open_tracking: wanted }));
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        log(JSON.stringify({ event: 'instantly_open_tracking', campaign: row.id, error: String(error?.code ?? 'failed').slice(0, 60) }));
+      }
+    }
+    if (list.every(row => opensConfirmed.has(row.id))) opensApplied = wanted;
+    return { updated };
+  }
+
   async function run(task, { signal } = {}) {
     if (!declared()) return { result: { skipped: 'not_declared' } };
     if (task?.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
@@ -592,10 +630,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     }
     let replies = null;
     try { replies = await watchReplies(signal, task); } catch (error) { if (signal?.aborted) throw error; replies = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
+    let opens = null;
+    try { opens = await syncOpenTracking(signal); } catch (error) { if (signal?.aborted) throw error; opens = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
     // A step of the report link for the campaigns built before it; one that fails is tried again on the next run.
     let links = null;
     try { links = await reportLinks.run({ signal }); } catch (error) { if (signal?.aborted) throw error; links = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
-    const seen = { ...(replies ? { replies } : {}), ...(links ? { reportLinks: links } : {}), ...(subscribeError ? { subscribeError } : {}) };
+    const seen = { ...(replies ? { replies } : {}), ...(opens?.updated?.length || opens?.error ? { openTracking: opens } : {}), ...(links ? { reportLinks: links } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {
       // Facilities already gathered, one launched state at a time, before a new state is queued.

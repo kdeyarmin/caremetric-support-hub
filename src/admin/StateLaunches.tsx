@@ -185,18 +185,20 @@ function Campaigns({ entry, busy, act, onFacilities, open, search }: { entry: En
       const campaigns = Object.entries(l.campaigns);
       const pendingLeft = (l.summary as Record<string, unknown>).pendingLeft === true;
       const websitesLeft = (l.counts.not_found ?? 0) + (l.counts.held ?? 0) + (l.counts.pending ?? 0) > 0;
-      const total = campaigns.reduce((sum, [, c]) => ({ sent: sum.sent + (c.live?.sent ?? 0), replies: sum.replies + (c.live?.replies ?? 0) }), { sent: 0, replies: 0 });
+      const total = campaigns.reduce((sum, [, c]) => ({ sent: sum.sent + (c.live?.sent ?? 0), replies: sum.replies + (c.live?.replies ?? 0), opens: sum.opens + (c.live?.opens ?? 0), opensKnown: sum.opensKnown || c.live?.opens != null }), { sent: 0, replies: 0, opens: 0, opensKnown: false });
       return <article key={l.id} className="launch-card" aria-labelledby={`launch-${l.id}`}>
         <h3 id={`launch-${l.id}`}>{name}</h3>
-        <p>{stateOf(l)}{l.status === 'launched' ? ` · ${total.sent} emails sent · ${total.replies} people replied` : ''}</p>
-        {campaigns.length > 0 && <div className="owner-campaign-table"><table><thead><tr><th>Campaign</th><th>Status</th><th>People</th><th>Contacted</th><th>Sent</th><th>Replied</th><th>Bounced</th><th>Unsubscribed</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
+        <p>{stateOf(l)}{l.status === 'launched' ? ` · ${total.sent} emails sent · ${total.replies} people replied${total.opensKnown ? ` · ${total.opens} opens, approximate` : ''}` : ''}</p>
+        {campaigns.length > 0 && <div className="owner-campaign-table"><table><thead><tr><th>Campaign</th><th>Status</th><th>People</th><th>Contacted</th><th>Sent</th><th>Replied</th><th>Bounced</th><th>Opened</th><th>Unsubscribed</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
           {campaigns.map(([segment, c]) => {
             const live = c.live;
             const sending = live && [1, 4].includes(live.status ?? -100);
             const paused = live?.status === 2;
             return <tr key={segment}><td>{c.name}<br /><small>{segmentWords[segment] ?? segment}</small></td>
               <td>{campaignStatus(c)}</td><td>{live?.leads ?? c.leads}</td><td>{live?.contacted ?? '—'}</td><td>{live?.sent ?? '—'}</td>
-              <td>{live?.replies ?? '—'}</td><td>{live?.bounced ?? '—'}</td><td>{live?.unsubscribed ?? '—'}</td>
+              <td>{live?.replies ?? '—'}</td><td>{live?.bounced ?? '—'}</td>
+              <td>{live?.opens == null ? '—' : <>{live.opens}{live.openRate != null ? ` · ${live.openRate}%` : ''}<br /><small>Approximate. Apple Mail and spam filters can open mail on their own.</small></>}</td>
+              <td>{live?.unsubscribed ?? '—'}</td>
               <td>{entry.services.controls && l.status === 'launched' && sending && <button className="button" disabled={busy} onClick={() => void act('launchCampaign', { id: l.id, campaign: c.id, action: 'pause' }, `${c.name} is paused in Instantly.`)}>Pause</button>}
                 {entry.services.controls && l.status === 'launched' && paused && <button className="button" disabled={busy} onClick={() => void act('launchCampaign', { id: l.id, campaign: c.id, action: 'resume' }, `${c.name} is sending again.`)}>Resume</button>}</td></tr>;
           })}

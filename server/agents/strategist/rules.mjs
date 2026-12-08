@@ -193,8 +193,8 @@ export function candidates(facts, previous = null) {
       opensKnown ? 'Read the reader\'s weakest sentences on Growth and change the first email\'s offer, not its wording.'
         : 'Turn on recording report opens (Settings → Customer growth), and read the reader\'s weakest sentences on Growth.', opensKnown ? 'openRate' : 'replies');
   }
-  // The Instantly campaigns delivered but drew no reply, over two weeks. Instantly records no opens for these campaigns (open tracking is
-  // off), so replies alone decide. Offered only when both weeks were read (a week that could not be read is not a week without replies)
+  // The Instantly campaigns delivered but drew no reply, over two weeks. Opens can be recorded (Track opens in Instantly campaigns)
+  // but an open is approximate, so replies alone decide. Offered only when both weeks were read (a week that could not be read is not a week without replies)
   // and the Hub's own emails did not already make the message the constraint.
   const instantlyTwoWeeks = f.instantlySent + (before?.instantlySent ?? 0);
   const instantlyBothRead = facts?.instantly != null && previous?.instantly != null;
