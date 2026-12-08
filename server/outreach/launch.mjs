@@ -33,6 +33,7 @@ import { intelFoundingOffered } from '../agents/content/facts.mjs';
 import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
+import { directoryPerson, licenseKey, nursingHomeOwners } from './owners.mjs';
 import { businessKey, hunterMisses } from './supersearch.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
 import { campaignStatusWords, defaultWarmupDays, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
@@ -73,7 +74,7 @@ export const segmentSettings = Object.freeze({ agency: ['home_health', 'hospice'
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, research = null, instantly = null, peopleSearch = null, features = null, senders = [],
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
-  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true }) {
+  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true, websitePass = true }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -265,6 +266,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     // The LinkedIn companies Instantly already found someone at in this launch, kept across runs and passes: another home of one is not
     // looked up, since the campaign keeps one person per business.
     const businesses = new Set((Array.isArray(progress.instantlyBusinesses) ? progress.instantlyBusinesses : []).filter(key => typeof key === 'string'));
+    const nursing = nursingHomeOwners({ fetchImpl });
+    const nursingCache = new Map();
+    let licensed = null;
     const started = now();
     while (now() - started < runBudgetMs) {
       signal?.throwIfAborted();
@@ -273,8 +277,11 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       // "Find people with Instantly" (hub.state_launch_instantly) puts back the facilities Hunter missed, with Hunter's note: those go to
       // Instantly alone, or back as they were once no lookup is left.
       const missed = target => hunterMisses.includes(target.note);
+      // The website pass still reads pages after the Hunter cap is spent. A saved website (site_found) is put back to wait, so it
+      // does not sit at the front of the queue and stop the facilities that still need a web search.
+      const webOnly = target => target.note === 'website_pass';
       if (lookups < 1 && pending.every(missed)) return done({ stoppedAt: lookupStop() });
-      if (budget() < 1 && !pending.some(missed)) return done({ stoppedAt: 'search_limit' });
+      if (budget() < 1 && !pending.some(target => webOnly(target) || missed(target) || target.note === 'site_found')) return done({ stoppedAt: 'search_limit' });
       // The agencies' CMS owners (Intel's agency_facts), only to name a person when Hunter finds nobody who decides.
       const owners = new Map();
       const ccns = pending.filter(target => !missed(target) && (target.setting === 'home_health' || target.setting === 'hospice')).map(target => target.ccn);
@@ -282,18 +289,55 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         try { for (const agency of (await feed.agencyFacts({ ccns: ccns.slice(0, 25), signal })).agencies ?? []) owners.set(agency.ccn, agency.owners ?? []); }
         catch (error) { if (signal?.aborted) throw error; }
       }
+      // Nursing-home owners CMS publishes (Ownership file), and the license administrator or person licensee for a home.
+      const nursingCcns = pending.filter(target => target.setting === 'nursing_home' && /^[0-9A-Z]{6}$/.test(target.ccn ?? '') && !nursingCache.has(target.ccn)).map(target => target.ccn);
+      await Promise.all(nursingCcns.map(async ccn => {
+        try { nursingCache.set(ccn, await nursing.forCcn(ccn, { signal })); }
+        catch (error) { if (signal?.aborted) throw error; nursingCache.set(ccn, []); }
+      }));
+      const licensedPerson = async target => {
+        if (target.setting !== 'assisted_living' && target.setting !== 'personal_care') return null;
+        if (!licensed && feed?.configured && typeof feed.companyDirectory === 'function') {
+          licensed = new Map();
+          try {
+            for (const market of ['assisted_living', 'personal_care']) {
+              let cursor = null;
+              for (let page = 0; page < 40; page += 1) {
+                const answer = await feed.companyDirectory({ market, states: [launch.state], cursor, limit: 500, signal });
+                for (const item of answer?.items ?? []) {
+                  const person = directoryPerson(item);
+                  const key = licenseKey(item);
+                  if (person && key && !licensed.has(key)) licensed.set(key, person);
+                }
+                cursor = answer?.next_cursor;
+                if (!cursor) break;
+              }
+            }
+          } catch (error) { if (signal?.aborted) throw error; }
+        }
+        return licensed?.get(licenseKey(target)) ?? null;
+      };
       let handled = 0;
       for (const target of pending) {
         if (now() - started >= runBudgetMs) break;
         const again = missed(target);
+        const webPass = target.note === 'website_pass' || target.note === 'site_found';
         let found;
         if (again) {
           if (lookups < 1) continue;
           found = { status: 'not_found', note: target.note, searches: 0 };
         } else {
-          if (budget() < 1) continue;
+          if (target.note === 'site_found' && budget() < 1) {
+            await store.targetSave(target.id, { status: 'not_found', note: 'site_found', domain: target.domain ?? null, searches: 0 });
+            handled += 1;
+            continue;
+          }
+          if (!webPass && budget() < 1) continue;
           try {
-            found = await findPerson(target, { hunter, npi, site, research, owners: owners.get(target.ccn) ?? [], state: launch.state, budget, signal });
+            const named = [...(owners.get(target.ccn) ?? []), ...(nursingCache.get(target.ccn) ?? [])];
+            const licensee = await licensedPerson(target);
+            if (licensee) named.push(licensee);
+            found = await findPerson(target, { hunter, npi, site, research, owners: named, state: launch.state, budget, signal, webFirst: webPass });
           } catch (error) {
             if (error?.code === 'hunter_limited') { await store.save(launch.id, { progress }); return { looked: progress.looked, waiting: 'hunter_rate' }; }
             if (error?.code === 'hunter_refused') {
@@ -313,7 +357,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         if (instantlyAnswered && found.status === 'not_found' && hunterMisses.includes(found.note)) found = { ...found, note: target.note };
         // Where Hunter could not place the facility, Instantly's people search may know its operator's people (supersearch.mjs).
         let paused = null;
-        if (found.status === 'not_found' && hunterMisses.includes(found.note) && lookups > 0) {
+        if (!webPass && found.status === 'not_found' && hunterMisses.includes(found.note) && lookups > 0) {
           try {
             // A chain's or group's building is looked up whoever else was found at its chain: it is written to its own administrator.
             const building = chainBuilding(target);
@@ -465,8 +509,11 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     await store.save(launch.id, { status: sending ? 'launched' : 'ready', stage: 'done', summary, campaigns: made, progress: { ...progress, waiting: null } });
     if (sending) {
       const added = Math.max(0, summary.leads - leadsBefore);
-      await tell({ severity: 'info', attention: 'update', subject: `${stateNames[state]}: ${added} more people from Instantly`,
-        body: `Instantly's people search looked up the ${stateNames[state]} facilities Hunter could not place: ${progress.passInstantlyFound ?? 0} found. ${added} of them were added to the campaigns already sending (${summary.campaigns.map(c => c.name).join('; ')}).`,
+      const websites = progress.websitePass === 'done';
+      await tell({ severity: 'info', attention: 'update', subject: websites ? `${stateNames[state]}: ${added} more people from their websites` : `${stateNames[state]}: ${added} more people from Instantly`,
+        body: websites
+          ? `The website pass looked up ${stateNames[state]} facilities that had no accepted website, and chain buildings that had been left out. ${added} people were added to the campaigns already sending (${summary.campaigns.map(c => c.name).join('; ')}). Hunter was asked only after a website was confirmed, and only within Most Hunter searches for one state. A website found after that number was used waits. Raise that setting one step, and only while bounces stay under Pause cold email at this bounce rate, then choose Look up websites again.`
+          : `Instantly's people search looked up the ${stateNames[state]} facilities Hunter could not place: ${progress.passInstantlyFound ?? 0} found. ${added} of them were added to the campaigns already sending (${summary.campaigns.map(c => c.name).join('; ')}).`,
         dedupeKey: `state-launch:more:${launch.id}:${summary.leads}` }, task);
       return { ready: summary.leads, added };
     }
@@ -518,6 +565,21 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     const seen = { ...(replies ? { replies } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {
+      // Facilities already gathered, one launched state at a time, before a new state is queued.
+      if (live(websitePass) !== false && typeof store.websiteOpen === 'function') {
+        try {
+          const opened = await store.websiteOpen();
+          if (opened?.state) {
+            await tell({ severity: 'info', attention: 'update', subject: `Looking up websites in ${stateNames[opened.state]}`,
+              body: `Nothing else is open, so the Marketing Manager is looking up websites for ${stateNames[opened.state]} facilities that had none accepted, and for chain buildings that were left out. Hunter is asked only after a website is confirmed, within Most Hunter searches for one state. People it finds join the campaigns already sending. To stop, turn off Settings → Customer growth → Look up websites for facilities already gathered.`,
+              dedupeKey: `state-launch:websites:${opened.id}` }, task);
+            return { result: { websites: opened.state, facilities: opened.facilities, ...seen } };
+          }
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          if (error?.code !== '42883') return { result: { idle: true, websiteError: String(error?.code ?? 'failed').slice(0, 60), ...seen } };
+        }
+      }
       let queued = null;
       try { queued = await autoQueue(signal, task); } catch (error) { if (signal?.aborted) throw error; return { result: { idle: true, autoError: String(error?.code ?? 'failed').slice(0, 60), ...seen } }; }
       return { result: { idle: true, ...(queued ? { queued } : {}), ...seen } };
@@ -689,6 +751,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     more: (token, id) => store.more(token, id),
     // "Find people with Instantly": the facilities Hunter could not place, looked up again in Instantly's people search.
     lookUp: (token, id) => { if (!people()) throw fail('Instantly\'s people search is off: apply its migration, set INSTANTLY_API_KEY and a monthly limit above 0.', 'not_declared'); return store.lookUp(token, id); },
+    websites: (token, id) => { if (typeof store.websites !== 'function') throw fail('Apply the website-pass database migration first.', 'not_declared'); return store.websites(token, id); },
     cancel: (token, id) => store.cancel(token, id),
   };
 }

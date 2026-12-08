@@ -27,7 +27,9 @@ const noteWords: Record<string, string> = {
   domain_elsewhere: 'The website Hunter found was a business of the same name in another state',
   site_unconfirmed: 'The website Hunter found does not show this facility\'s state and care', site_unreadable: 'The website Hunter found could not be read to confirm it',
   wrong_business: 'Taken out: its website was a different business\'s',
-  no_person: 'Nobody who decides found', instantly_none: 'Not found in Instantly\'s people search either',
+  no_person: 'Nobody who decides found', site_found: 'Website found; Hunter searches for this pass are used',
+  website_pass: 'Looking up its website',
+  instantly_none: 'Not found in Instantly\'s people search either',
   instantly_no_email: 'Instantly found someone who decides, but no checked work address',
   instantly_same_business: 'Someone at the same business was already found',
   instantly_unconfirmed: 'The address Instantly found is at a website that does not show this facility\'s state and care', search_limit: 'Not looked up: the state\'s Hunter searches ran out', do_not_contact: 'On the do-not-contact list',
@@ -175,6 +177,7 @@ function Campaigns({ entry, busy, act, onFacilities, open, search }: { entry: En
       const name = names.get(l.state) ?? l.state;
       const campaigns = Object.entries(l.campaigns);
       const pendingLeft = (l.summary as Record<string, unknown>).pendingLeft === true;
+      const websitesLeft = (l.counts.not_found ?? 0) + (l.counts.held ?? 0) + (l.counts.pending ?? 0) > 0;
       const total = campaigns.reduce((sum, [, c]) => ({ sent: sum.sent + (c.live?.sent ?? 0), replies: sum.replies + (c.live?.replies ?? 0) }), { sent: 0, replies: 0 });
       return <article key={l.id} className="launch-card" aria-labelledby={`launch-${l.id}`}>
         <h3 id={`launch-${l.id}`}>{name}</h3>
@@ -196,6 +199,8 @@ function Campaigns({ entry, busy, act, onFacilities, open, search }: { entry: En
           {l.status === 'ready' && pendingLeft && <button className="button" disabled={busy} onClick={() => void act('launchMore', { id: l.id }, `Looking for more people in ${name}.`)}>Find more people</button>}
           {entry.services.people && ['ready', 'launched'].includes(l.status) && (l.counts.not_found ?? 0) > 0 && !openOther(l) && <button className="button" disabled={busy}
             onClick={() => void act('launchLookUp', { id: l.id }, `Looking up ${name}'s facilities Hunter missed in Instantly. Each address found uses an Instantly credit.`)}>Find people with Instantly</button>}
+          {['ready', 'launched'].includes(l.status) && !openOther(l) && websitesLeft && <button className="button" disabled={busy}
+            onClick={() => void act('launchWebsites', { id: l.id }, `Looking up websites in ${name}. Hunter is asked only after a website is confirmed.`)}>Look up websites</button>}
           {['queued', 'building', 'ready'].includes(l.status) && <button className="button" disabled={busy} onClick={() => void act('launchCancel', { id: l.id }, `${name} cancelled. Campaigns already made stay in Instantly as drafts.`)}>Cancel</button>}
           <button className="button" onClick={() => onFacilities(l.id)}>{open === l.id ? 'Hide facilities' : 'Facilities'}</button>
         </p>

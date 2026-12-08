@@ -64,6 +64,8 @@ const directoryItem = z.object({
   county_fips: z.string().regex(/^\d{5}$/).nullable(), phone: z.string().regex(/^\d{10}$/).nullable(), ccn: z.string().regex(/^[0-9A-Z]{6,10}$/).nullable(),
   license_number: z.string().max(60).nullable(), source_issues: z.array(z.string().regex(/^[a-z_]{1,40}$/)).max(12), as_of: z.string().max(10).nullable(),
   use: z.literal('permitted'),
+  // The person the license names, when Intel sends one. Absent until that feed is deployed; a person licensee is read from operator.
+  administrator: z.object({ name: z.string().min(1).max(200), title: z.string().max(200).nullable().optional() }).nullable().optional(),
 });
 const directorySchema = z.object({ contract: z.literal(intelFeedContract), action: z.literal('company_directory'), market: z.enum(directoryMarkets),
   source_line: z.string().max(1000), items: z.array(directoryItem).max(500),
@@ -74,7 +76,8 @@ const directorySchema = z.object({ contract: z.literal(intelFeedContract), actio
 /** A directory item as linkedin-cohorts.mjs reads a directory record. */
 export const directoryRecordOf = item => ({ key: item.key, market: item.market, ccn: item.ccn, name: item.name, operator: item.operator,
   chainId: item.chain_id, category: item.category, city: item.city, state: item.state, zip: item.zip, phone: item.phone, use: item.use,
-  sourceIssues: item.source_issues, licenseNumber: item.license_number });
+  sourceIssues: item.source_issues, licenseNumber: item.license_number,
+  administrator: item.administrator ? { name: item.administrator.name, title: item.administrator.title ?? null } : null });
 const owner = z.object({ name: z.string().min(1).max(200), kind: z.enum(['individual', 'organization']).nullable(), role: z.string().max(200).nullable(),
   percentage: z.number().min(0).max(100).nullable(), data_year: z.string().max(10).nullable() });
 const factsSchema = z.object({ contract: z.literal(intelFeedContract), action: z.literal('agency_facts'), source_line: z.string().max(1000),

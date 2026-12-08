@@ -162,7 +162,7 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
         if(operation==='sequenceStop'){const parsed=parse(z.object({id:uuid,recipient:uuid.optional()}).strict(),data);return sequenceSafe(()=>sequences.stop(token,parsed.id,parsed.recipient??null));}
         return sequenceSafe(()=>sequences.discard(token,parse(z.object({id:uuid}).strict(),data).id));
       }
-      if(['launches','launch','launchRequest','launchApprove','launchMore','launchLookUp','launchCancel','launchCampaign'].includes(operation)) {
+      if(['launches','launch','launchRequest','launchApprove','launchMore','launchLookUp','launchWebsites','launchCancel','launchCampaign'].includes(operation)) {
         // State launches (docs/STATE_LAUNCHES.md): the owner picks a state; the Marketing Manager builds it in Instantly.
         if(!launches?.declared?.())throw new HttpError(503,'Apply the state launches database migration first.');
         if(operation==='launches'){parse(z.object({}).strict(),data);return launchSafe(()=>launches.list(token));}
@@ -179,6 +179,7 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
         if(operation==='launchMore')return launchSafe(()=>launches.more(token,id));
         // Instantly's people search for the facilities Hunter could not place (20261208020000_state_launch_instantly.sql).
         if(operation==='launchLookUp'){if(typeof launches.lookUp!=='function')throw new HttpError(503,'Apply the state launch Instantly database migration first.');return launchSafe(()=>launches.lookUp(token,id));}
+        if(operation==='launchWebsites'){if(typeof launches.websites!=='function')throw new HttpError(503,'Apply the website-pass database migration first.');return launchSafe(()=>launches.websites(token,id));}
         return launchSafe(()=>launches.cancel(token,id));
       }
       if(!growthSchemas[operation])throw new HttpError(400,'Unsupported growth action.');

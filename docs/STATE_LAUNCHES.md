@@ -208,7 +208,8 @@ This is `server/outreach/people.mjs`.
 4. **Email Finder fallback.** When the domain is right but nobody there decides, Email Finder searches are tried for up to two
    names, best first: an agency's individual owner CMS lists, the person the business's own pages name with a title that decides
    (its team, about or contact page: the administrator, executive director, owner …; since December 8, 2026), and the official the
-   NPI registry lists for the facility.
+   NPI registry lists for the facility. A nursing home's individual owners come from CMS's Ownership file. An assisted living or personal
+   care home uses the administrator Intel sends with the license, or the licensee when that name is a person's rather than a company's.
 5. **The website by a web search.** Where Hunter, asked by name, gives no domain that is the facility's own, the Hub searches the web
    for its website (owner, December 8, 2026: "I could google it and get more than 50 contacts that I need"; Hunter had given no
    website for any of North Carolina's 175 misses, and a web search found it for most of 20 tried by hand). The search is the
@@ -219,7 +220,8 @@ This is `server/outreach/people.mjs`.
    that names no other state. Hunter's Domain Search is then asked by that domain, and steps 3 and 4 follow on it. A website with
    nobody who decides is noted "Nobody who decides found"; no website leaves Hunter's note. The launch counts both
    (`webSites`, `webFound`). A web search costs no Hunter search; the Domain Search costs one only when Hunter returns an address.
-6. **A chain's or group's other buildings.** Since December 8, 2026 (owner: "yes chain and group") each building beside the head office
+6. **The website pass.** For a facility the company-name search could not place, and for a chain building an earlier gather left out, the web search comes first (Brave). Hunter is asked only about a domain a page of that site confirmed, and only up to **Most Hunter searches for one state**. A company-name search that returns another business does not spend that number. When nothing else is open, and **Look up websites for facilities already gathered** is on, the Marketing Manager starts this for the oldest launched state that still has such facilities. People it finds join the campaigns already sending. A website found after the Hunter number is used waits. Raise that number one step, and only while bounces stay under **Pause cold email at this bounce rate**, then choose **Look up websites** again.
+7. **A chain's or group's other buildings.** Since December 8, 2026 (owner: "yes chain and group") each building beside the head office
    is written to its own administrator or executive director, never an owner or chief executive, whom the chain's own email reaches.
    On the building's own website (its domain carries a word of its name that is not the chain's, such as its town) Hunter's people
    are chosen as usual. On the chain's domain Hunter lists people from anywhere in the chain, so only the name the NPI registry lists
@@ -227,7 +229,7 @@ This is `server/outreach/people.mjs`.
    facility title, and looks a building up even when it already found someone at its chain. In the campaigns a building's person may
    share the chain's domain; the same person twice is still left out. Before then, the other buildings were left out ("Its chain's
    head office gets the email").
-7. **Checking the address.** An address is kept only if all of these hold:
+8. **Checking the address.** An address is kept only if all of these hold:
    - it is on the business's own domain;
    - Hunter's check calls it valid with a score of 80 or more, or, on a domain that accepts every address, Hunter saw it
      published with a score of 90 or more.

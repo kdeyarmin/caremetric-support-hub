@@ -987,3 +987,27 @@ describe('a chain\'s or group\'s buildings in the campaigns', () => {
     expect(store.targets.find(t => t.ccn === '360015')).toMatchObject({ status: 'skipped', note: 'same_business' });
   });
 });
+
+// The website pass (owner, 2026-12-08): web search first, Hunter only on a confirmed domain, and a saved website waits once the cap is spent.
+describe('the website pass over facilities already gathered', () => {
+  it('does not ask Hunter by company name, and parks a saved website so the rest of the pass still reads pages', async () => {
+    const store = memoryStore();
+    const id = store.queue('NC');
+    Object.assign(store.launches.get(id), { status: 'building', stage: 'contacts', progress: { websitePass: 'done', passSearches: 0 } });
+    store.targets.push(
+      { id: 't-saved', launchId: id, ccn: '450010', setting: 'assisted_living', name: 'Quiet Pines', city: 'Austin', zip: '78701', segment: 'residential', status: 'pending', note: 'site_found', domain: 'quietpines.example', size: 40 },
+      { id: 't-web', launchId: id, ccn: '450011', setting: 'assisted_living', name: 'Brookstone Living Of Pembroke', city: 'Pembroke', zip: '28372', segment: 'residential', status: 'pending', note: 'website_pass', domain: null, size: 40 },
+    );
+    const hunterFake = { configured: true, company: vi.fn(), domain: vi.fn(), person: vi.fn() };
+    const research = { configured: true, search: vi.fn(async () => [{ domain: 'brookstoneliving.com', url: 'https://brookstoneliving.com/', name: 'Brookstone Living of Pembroke | Assisted Living', claim: 'Assisted living in Pembroke, North Carolina.' }]) };
+    const site = { confirm: vi.fn(async () => 'confirmed'), identify: vi.fn(async () => 'confirmed') };
+    const launches = stateLaunches({ store, hunter: hunterFake, site, research, instantly: { configured: false }, features: new Set([stateLaunchesFeature]),
+      hunterPerLaunch: 0, sleep: async () => {}, paceMs: 0 });
+    await launchHandlers({ launches, notifier: notifierFake() })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    expect(hunterFake.company).not.toHaveBeenCalled();
+    expect(hunterFake.domain).not.toHaveBeenCalled();
+    expect(store.targets.find(t => t.id === 't-saved')).toMatchObject({ status: 'not_found', note: 'site_found', domain: 'quietpines.example' });
+    expect(store.targets.find(t => t.id === 't-web')).toMatchObject({ status: 'not_found', note: 'site_found', domain: 'brookstoneliving.com' });
+    expect(research.search).toHaveBeenCalled();
+  });
+});

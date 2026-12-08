@@ -110,6 +110,15 @@ it('shows a built state\'s campaigns, and asks before launching while the mailbo
   expect(await screen.findByText(/This state was built by hand/)).toBeTruthy();
 });
 
+it('looks up websites for a launched state when nothing else is open', async () => {
+  const launched = { ...pa, status: 'launched', counts: { not_found: 1200 } };
+  const calls = api({ launches: entry({ launches: [launched], mailboxes: warm }), launchWebsites: { state: 'PA', facilities: 1200 } });
+  render(<StateLaunchesPanel revision={0} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Look up websites' }));
+  await waitFor(() => expect(calls.find(c => c.operation === 'launchWebsites')?.data).toEqual({ id: pa.id }));
+  expect(await screen.findByText(/Looking up websites in Pennsylvania/)).toBeTruthy();
+});
+
 it('launches without asking once everything is ready', async () => {
   const calls = api({ launches: entry({ mailboxes: warm, board: [row('PA', 'Pennsylvania', 'ready', { step: 'launch' })] }), launchApprove: {} });
   const confirm = vi.spyOn(window, 'confirm');

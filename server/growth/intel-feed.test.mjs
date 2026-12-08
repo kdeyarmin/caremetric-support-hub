@@ -208,7 +208,9 @@ describe('company directory', () => {
     expect(result.next_cursor).toBe('WyJDVCJd');
     // An item becomes a directory record the cohort builder reads.
     const record = directoryRecordOf(result.items[0]);
-    expect(record).toMatchObject({ key: 'license:CT|personal_care_home|1934', market: 'personal_care', operator: 'Maple Care LLC', use: 'permitted', sourceIssues: [] });
+    expect(record).toMatchObject({ key: 'license:CT|personal_care_home|1934', market: 'personal_care', operator: 'Maple Care LLC', use: 'permitted', sourceIssues: [], administrator: null });
+    const named = directoryRecordOf(entry({ administrator: { name: 'Pat Kim', title: 'Administrator' } }));
+    expect(named.administrator).toEqual({ name: 'Pat Kim', title: 'Administrator' });
     expect(buildLinkedinCohorts([], { directory: [record] }).omitted).toEqual([{ reason: 'unverified', count: 1 }]);
   });
 
