@@ -238,7 +238,7 @@ describe('a state launch, from the owner\'s choice to Launch', () => {
     }
     // The do-not-contact list wins over a person Hunter found.
     expect(store.targets.find(t => t.ccn === '365002')).toMatchObject({ status: 'skipped', note: 'do_not_contact' });
-    expect(store.launches.get(id)).toMatchObject({ status: 'ready', summary: { leads: 2, skipped: { do_not_contact: 1 }, pendingLeft: false } });
+    expect(store.launches.get(id)).toMatchObject({ status: 'ready', summary: { leads: 2, skipped: { do_not_contact: 1 }, pendingLeft: false, hunterCredits: 3, creditsSaved: 0 } });
     expect(instantly.activated).toEqual([]);
     expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Ohio is ready to launch (2 people)', attention: 'decision' });
     expect(notifier.sent.at(-1).body).toContain('Nothing is sent until you open State launches and click Launch.');

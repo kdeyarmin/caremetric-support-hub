@@ -240,28 +240,35 @@ describe('the facility\'s website by a web search', () => {
       .toEqual({ status: 'not_found', note: 'no_domain', searches: 0 });
   });
 
-  it('searches the web only where Hunter gave no domain of the facility\'s own, and never past the state\'s searches', async () => {
-    // Hunter's domain is the facility's but nobody there decides: the web search would find the same business.
+  it('searches the web before Hunter, and keeps a saved website once the state\'s searches are used', async () => {
+    // The web search places the facility, so Hunter is not asked by the company name. Nobody on the site decides.
     const search = research([brookstone]);
     const own = hunter({ company: { [target.name]: { result: 'found', domain: 'brookstoneliving.com', organization: 'Brookstone Living', charged: 1,
       place: { country: 'US', state: 'NC' }, emails: [entry('kim.it@brookstoneliving.com', 'IT Manager')] } } });
-    expect(await findPerson(target, { hunter: own, site: identify('confirmed'), research: search, state: 'NC' })).toMatchObject({ status: 'not_found', note: 'no_person' });
-    expect(search.search).not.toHaveBeenCalled();
-    // Hunter's domain was another business's: the web search finds the facility's own.
+    expect(await findPerson(target, { hunter: own, site: identify('confirmed'), research: search, state: 'NC' })).toMatchObject({ status: 'not_found', note: 'no_person', web: true });
+    expect(search.search).toHaveBeenCalled();
+    expect(own.company).not.toHaveBeenCalled();
+    // The web search finds the facility's own site, and Hunter's Domain Search is asked by that domain.
     const wrong = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } },
       domain: { 'brookstoneliving.com': { result: 'found', domain: 'brookstoneliving.com', charged: 1, emails: [entry('dana.lee@brookstoneliving.com', 'Executive Director')] } } });
     expect(await findPerson(target, { hunter: wrong, site: identify('confirmed'), research: research([brookstone]), state: 'NC' }))
       .toMatchObject({ status: 'found', email: 'dana.lee@brookstoneliving.com', searches: 1, web: true });
-    // The wrong company does not spend the cap, so the web search still runs.
+    expect(wrong.company).not.toHaveBeenCalled();
+    // No names and no address on the domain: still no company-name search.
     const spent = research([brookstone]);
     const once = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } } });
     expect(await findPerson(target, { hunter: once, site: identify('confirmed'), research: spent, state: 'NC', budget: () => 1 }))
       .toMatchObject({ status: 'not_found', note: 'no_person', web: true });
     expect(spent.search).toHaveBeenCalled();
+    expect(once.company).not.toHaveBeenCalled();
+    // The cap is spent: the web search still runs, and a confirmed site is saved with no Hunter call.
     const blocked = research([brookstone]);
-    expect(await findPerson(target, { hunter: once, site: identify('confirmed'), research: blocked, state: 'NC', budget: () => 0 }))
-      .toEqual({ status: 'not_found', note: 'search_limit', searches: 0 });
-    expect(blocked.search).not.toHaveBeenCalled();
+    const capped = hunter();
+    expect(await findPerson(target, { hunter: capped, site: identify('confirmed'), research: blocked, state: 'NC', budget: () => 0 }))
+      .toMatchObject({ status: 'not_found', note: 'site_found', domain: 'brookstoneliving.com', searches: 0, web: true });
+    expect(blocked.search).toHaveBeenCalled();
+    expect(capped.domain).not.toHaveBeenCalled();
+    expect(capped.company).not.toHaveBeenCalled();
   });
 
   it('on a website pass searches the web first and asks Hunter only about that domain', async () => {
@@ -280,12 +287,33 @@ describe('the facility\'s website by a web search', () => {
     expect(await findPerson({ ...target, note: 'website_pass' }, { hunter: capped, site: identify('confirmed'), research: research([brookstone]), state: 'NC', webFirst: true, budget: () => 0 }))
       .toMatchObject({ status: 'not_found', note: 'site_found', domain: 'brookstoneliving.com', searches: 0, web: true });
     expect(capped.domain).not.toHaveBeenCalled();
-    // No website, and Hunter searches still left: the company-name search is not asked. That is what already failed, and a wrong business spends the cap.
+    // No website, and Hunter searches still left: the company-name search is the fallback. A hit on another business does not spend the cap.
     const none = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } } });
     expect(await findPerson({ ...target, note: 'website_pass' }, { hunter: none, site: identify('confirmed'), research: research([]), state: 'NC', webFirst: true, budget: () => 400 }))
-      .toEqual({ status: 'not_found', note: 'no_domain', searches: 0 });
-    expect(none.company).not.toHaveBeenCalled();
+      .toMatchObject({ status: 'not_found', note: 'domain_mismatch', searches: 0 });
+    expect(none.company).toHaveBeenCalled();
     expect(none.domain).not.toHaveBeenCalled();
+  });
+
+  it('keeps an address the facility publishes for a person who decides, and does not ask Hunter', async () => {
+    const site = { confirm: vi.fn(async () => 'confirmed'), identify: vi.fn(async () => 'confirmed'),
+      team: vi.fn(async () => ({ people: [{ name: 'Dana Lee', title: 'Executive Director' }, { name: 'Lee Ward', title: 'Activities Coordinator' }],
+        addresses: [{ email: 'info@brookstoneliving.com', sourceUrl: 'https://brookstoneliving.com/contact' }, { email: 'dana.lee@brookstoneliving.com', sourceUrl: 'https://brookstoneliving.com/team' }] })) };
+    const h = hunter({ domain: { 'brookstoneliving.com': { result: 'found', domain: 'brookstoneliving.com', charged: 1, emails: [entry('dana.lee@brookstoneliving.com', 'Executive Director')] } },
+      company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } } });
+    expect(await findPerson(target, { hunter: h, site, research: research([brookstone]), state: 'NC' }))
+      .toMatchObject({ status: 'found', email: 'dana.lee@brookstoneliving.com', personName: 'Dana Lee', title: 'Executive Director', source: 'site_published', searches: 0, web: true });
+    expect(h.company).not.toHaveBeenCalled();
+    expect(h.domain).not.toHaveBeenCalled();
+    expect(h.person).not.toHaveBeenCalled();
+    // info@ is not a person. With no other published address, Email Finder runs and the Domain Search does not.
+    const named = { confirm: vi.fn(), identify: vi.fn(async () => 'confirmed'), team: vi.fn(async () => ({ people: [{ name: 'Dana Lee', title: 'Executive Director' }],
+      addresses: [{ email: 'info@brookstoneliving.com' }] })) };
+    const finder = hunter({ person: { 'Dana Lee': { result: 'found', email: 'dana.lee@brookstoneliving.com', charged: 1 } },
+      domain: { 'brookstoneliving.com': { result: 'found', charged: 1, emails: [entry('someone@brookstoneliving.com', 'Owner')] } } });
+    expect(await findPerson(target, { hunter: finder, site: named, research: research([brookstone]), state: 'NC' }))
+      .toMatchObject({ status: 'found', source: 'hunter_finder', searches: 1 });
+    expect(finder.domain).not.toHaveBeenCalled();
   });
 
   it('looks up the administrator the facility\'s own pages name when Hunter lists nobody there, then the NPI registry\'s name', async () => {

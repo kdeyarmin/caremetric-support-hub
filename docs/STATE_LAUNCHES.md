@@ -199,9 +199,16 @@ before anything goes to Instantly. The AI team's answers to replies are held to 
 
 ## Finding the people
 
-This is `server/outreach/people.mjs`.
+This is `server/outreach/people.mjs`. Free sources come first (December 8, 2026: spend as few Hunter credits as possible). Hunter is asked only after they find no one, and a credit is spent only when Hunter returns an address.
 
-1. **Domain Search.** Hunter is asked by the facility's name, or by a chain's or group's name for its corporate email. It answers
+1. The facility's website, by a web search, before any Hunter call. It is kept only when a page names the facility. Hunter's Domain Search by company name runs only when that search cannot place a site. A chain's or group's head office is still asked by its company name, because its page is not one building's.
+2. The confirmed site's contact, team and about pages. A named person with a title that decides, whose address those pages publish on that domain, is kept with no Hunter call. Never info@. A domain that accepts every address keeps a published address; Hunter's own accept-all result is kept only when Hunter saw it published, at a score of 90 or more.
+3. Names gathered for free (CMS owners, the license administrator or a person licensee, the team page, the NPI authorized official), then Hunter's Email Finder for at most two of those names on the confirmed domain. A miss is free.
+4. Hunter's Domain Search only when those found no one, within **Most Hunter searches for one state**. Each facility records which source found the address and how many Hunter credits it spent. The launch summary shows the credits spent and how many addresses came off the facilities' own sites.
+
+The checks that follow still decide whether a domain and a person are the facility's own.
+
+1. **Domain Search.** When the web search cannot place the site, Hunter is asked by the facility's name, or by a chain's or group's name for its corporate email. It answers
    the business's domain and up to ten senior people there with their addresses.
 2. **Domain check.** The domain is kept only if it is the business's own: an operator's site carrying most of the facility's
    name, never a directory, a page builder or a government site. A website abroad is never kept either: a country's domain
@@ -218,21 +225,20 @@ This is `server/outreach/people.mjs`.
      marketing or business development.
    - At a head office: the officer for marketing, sales, business development or admissions first, then operations, then the
      CEO.
-4. **Email Finder fallback.** When the domain is right but nobody there decides, Email Finder searches are tried for up to two
+4. **Email Finder.** Before a broad Domain Search, and after a published address, Email Finder searches are tried for up to two
    names, best first: an agency's individual owner CMS lists, the person the business's own pages name with a title that decides
    (its team, about or contact page: the administrator, executive director, owner …; since December 8, 2026), and the official the
    NPI registry lists for the facility. A nursing home's individual owners come from CMS's Ownership file. An assisted living or personal
    care home uses the administrator Intel sends with the license, or the licensee when that name is a person's rather than a company's.
-5. **The website by a web search.** Where Hunter, asked by name, gives no domain that is the facility's own, the Hub searches the web
-   for its website (owner, December 8, 2026: "I could google it and get more than 50 contacts that I need"; Hunter had given no
-   website for any of North Carolina's 175 misses, and a web search found it for most of 20 tried by hand). The search is the
+   A miss costs no credit. The Domain Search runs only when this finds no one.
+5. **The website by a web search.** This now comes before Hunter (the order at the top of this section). The search is the
    facility's name, town and state, and its kind of care when the name doesn't say it (the same search as the roster's,
    `HUB_GROWTH_SEARCH_API_KEY`). The result must carry the facility's name and clearly beat every other result. It must be an
    operator's own site in the United States, never a directory, a page builder or a site abroad. It is kept only once one of its
    own pages names the facility (most of the words that tell it apart), its kind of care, and its state, or its town on a page
-   that names no other state. Hunter's Domain Search is then asked by that domain, and steps 3 and 4 follow on it. A website with
-   nobody who decides is noted "Nobody who decides found"; no website leaves Hunter's note. The launch counts both
-   (`webSites`, `webFound`). A web search costs no Hunter search; the Domain Search costs one only when Hunter returns an address.
+   that names no other state. On December 8, 2026 Hunter had given no website for any of North Carolina's 175 misses, and a web
+   search found it for most of 20 tried by hand. A website with nobody who decides is noted "Nobody who decides found". The launch
+   counts both (`webSites`, `webFound`). A web search costs no Hunter credit.
 6. **The website pass.** For a facility the company-name search could not place, and for a chain building an earlier gather left out, the web search comes first (Brave). Hunter is asked only about a domain a page of that site confirmed, and only up to **Most Hunter searches for one state**. A company-name search that returns another business does not spend that number. When nothing else is open, and **Look up websites for facilities already gathered** is on, the Marketing Manager starts this for the oldest launched state that still has such facilities. People it finds join the campaigns already sending. A website found after the Hunter number is used waits. Raise that number one step, and only while bounces stay under **Pause cold email at this bounce rate**, then choose **Look up websites** again.
 7. **A chain's or group's other buildings.** Since December 8, 2026 (owner: "yes chain and group") each building beside the head office
    is written to its own administrator or executive director, never an owner or chief executive, whom the chain's own email reaches.

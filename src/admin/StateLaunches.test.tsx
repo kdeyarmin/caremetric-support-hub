@@ -110,6 +110,13 @@ it('shows a built state\'s campaigns, and asks before launching while the mailbo
   expect(await screen.findByText(/This state was built by hand/)).toBeTruthy();
 });
 
+it('shows Hunter credits spent and addresses taken from the facilities\' own sites', async () => {
+  const ready = { ...pa, summary: { ...pa.summary, hunterCredits: 40, creditsSaved: 12 } };
+  api({ launches: entry({ launches: [ready] }) });
+  render(<StateLaunchesPanel revision={0} />);
+  expect((await screen.findByText(/Ready: 579 people/)).textContent).toContain('40 Hunter credits, 12 from the facilities\' own sites');
+});
+
 it('looks up websites for a launched state when nothing else is open', async () => {
   const launched = { ...pa, status: 'launched', counts: { not_found: 1200 } };
   const calls = api({ launches: entry({ launches: [launched], mailboxes: warm }), launchWebsites: { state: 'PA', facilities: 1200 } });

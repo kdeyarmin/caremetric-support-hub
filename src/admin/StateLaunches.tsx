@@ -36,6 +36,9 @@ const noteWords: Record<string, string> = {
   suppressed: 'On the suppression list', in_sequence: 'In one of your own sequences', growth_contacted: 'The Marketing Manager emailed it in the last 90 days',
   same_person: 'The same person as another facility', same_business: 'The same business as another facility', already_in_instantly: 'Already in Instantly',
 };
+const sourceWords: Record<string, string> = {
+  site_published: 'On the facility\'s site', hunter_finder: 'Hunter Email Finder', hunter_domain: 'Hunter Domain Search', instantly_search: 'Instantly',
+};
 const statusWords: Record<string, string> = {
   pending: 'To look up', held: 'Left out', found: 'Found', not_found: 'Not found', added: 'In a campaign', skipped: 'Left out', replied: 'Replied',
   opted_out: 'Said no: never again', bounced: 'Bounced',
@@ -79,10 +82,14 @@ function stateOf(l: Launch) {
     if (p.waiting === 'instantly') return 'Waiting for the Instantly API key in Railway';
     if (p.waiting === 'senders') return 'Waiting for Instantly mailboxes in Settings';
     if (l.stage === 'gather') return 'Gathering the state\'s facilities';
-    if (l.stage === 'contacts') return `Finding people: ${looked} looked up, ${num(p.found)} found, ${num(p.hunterSearches)} Hunter searches`;
+    if (l.stage === 'contacts') return `Finding people: ${looked} looked up, ${num(p.found)} found, ${num(p.hunterSearches)} Hunter credits${num(p.creditsSaved) ? `, ${num(p.creditsSaved)} from the facilities' own sites` : ''}`;
     return 'Building the Instantly campaigns';
   }
-  if (l.status === 'ready') return `Ready: ${num((l.summary as Record<string, unknown>).leads)} people in draft campaigns${(l.summary as Record<string, unknown>).builtByHand ? ', built by hand on November 28' : ''}. Nothing is sent until you click Launch.`;
+  if (l.status === 'ready') {
+    const summary = l.summary as Record<string, unknown>;
+    const credits = typeof summary.hunterCredits === 'number' ? ` ${num(summary.hunterCredits)} Hunter credits${num(summary.creditsSaved) ? `, ${num(summary.creditsSaved)} from the facilities' own sites` : ''}.` : '';
+    return `Ready: ${num(summary.leads)} people in draft campaigns${summary.builtByHand ? ', built by hand on November 28' : ''}.${credits} Nothing is sent until you click Launch.`;
+  }
   if (l.status === 'launching') return 'Starting the campaigns in Instantly';
   if (l.status === 'launched') return `Sending since ${l.launchedAt ? new Date(l.launchedAt).toLocaleDateString() : 'launch'}`;
   if (l.status === 'failed') return `Stopped: ${l.error ?? 'unknown'}. Nothing was sent.`;
@@ -107,7 +114,7 @@ function LaunchDetail({ id, revision }: { id: string; revision: number }) {
     <table><thead><tr><th>Facility</th><th>Campaign</th><th>Person</th><th>Status</th></tr></thead><tbody>
       {shown.map(r => <tr key={r.id}><td>{r.name}<br /><small>{settingWords[r.setting] ?? 'Home health'}{r.city ? ` · ${r.city}` : ''}{r.county ? ` · ${r.county} County` : ''}{r.chainName ? ` · ${r.chainName}` : ''}</small></td>
         <td>{segmentWords[r.segment] ?? r.segment}</td>
-        <td>{r.personName ?? '—'}{r.title && <><br /><small>{r.title}</small></>}{r.email && <><br /><small>{r.email}</small></>}</td>
+        <td>{r.personName ?? '—'}{r.title && <><br /><small>{r.title}</small></>}{r.email && <><br /><small>{r.email}</small></>}{r.emailSource && <><br /><small>{sourceWords[r.emailSource] ?? r.emailSource}{typeof r.searches === 'number' ? ` · ${r.searches} Hunter ${r.searches === 1 ? 'credit' : 'credits'}` : ''}</small></>}</td>
         <td>{statusWords[r.status] ?? r.status}{r.note && <><br /><small>{noteWords[r.note] ?? r.note}</small></>}</td></tr>)}
     </tbody></table>
     {shown.length < (show === 'people' ? rows.filter(r => r.email).length : rows.length) && <p>The first 500 are shown.</p>}
