@@ -88,7 +88,8 @@ describe('what a reply says', () => {
 describe('Instantly', () => {
   it('builds a draft campaign as Pennsylvania\'s were set up', () => {
     const body = campaignBody({ name: 'Ohio – Skilled nursing administrators', sequences: [{ steps: [] }], senders: ['kevin@getcaremetricintel.com'], dailyLimit: 30, timezone: 'America/Detroit' });
-    expect(body).toMatchObject({ email_list: ['kevin@getcaremetricintel.com'], daily_limit: 30, email_gap: 10, stop_on_reply: true, open_tracking: false, link_tracking: false });
+    expect(body).toMatchObject({ email_list: ['kevin@getcaremetricintel.com'], daily_limit: 30, email_gap: 10, stop_on_reply: true, open_tracking: true, link_tracking: false, text_only: false });
+    expect(campaignBody({ name: 'Held', sequences: [], senders: ['kevin@getcaremetricintel.com'], openTracking: false }).open_tracking).toBe(false);
     expect(body.campaign_schedule.schedules[0]).toEqual({ name: 'Weekdays', timing: { from: '08:00', to: '16:00' },
       days: { 0: false, 1: true, 2: true, 3: true, 4: true, 5: true, 6: false }, timezone: 'America/Detroit' });
   });
@@ -133,7 +134,7 @@ describe('Instantly\'s figures for State launches', () => {
     const fetchImpl = reply([{ campaign_id: '01a22025-ddd5-70e2-97ec-decc9bca9484', campaign_status: 1, leads_count: 272, contacted_count: 40, emails_sent_count: 41,
       reply_count: 5, reply_count_unique: 3, reply_count_automatic_unique: 1, bounced_count: 1, unsubscribed_count: 0, completed_count: 0 }, { campaign_id: 'not-a-campaign' }]);
     expect(await instantlyClient({ apiKey: 'k', fetchImpl }).analytics()).toEqual({ '01a22025-ddd5-70e2-97ec-decc9bca9484':
-      { status: 1, leads: 272, contacted: 40, sent: 41, replies: 3, autoReplies: 1, bounced: 1, unsubscribed: 0, completed: 0, name: '' } });
+      { status: 1, leads: 272, contacted: 40, sent: 41, replies: 3, autoReplies: 1, bounced: 1, unsubscribed: 0, completed: 0, opens: null, openRate: null, name: '' } });
     expect(new URL(fetchImpl.mock.calls[0][0]).pathname).toBe('/api/v2/campaigns/analytics');
     expect(new URL(fetchImpl.mock.calls[0][0]).search).toBe('');
   });
@@ -141,7 +142,7 @@ describe('Instantly\'s figures for State launches', () => {
   it('counts only the days asked for, and ignores anything that is not a day', async () => {
     const fetchImpl = reply([{ campaign_id: '01a22025-ddd5-70e2-97ec-decc9bca9484', campaign_name: 'PA chain', campaign_status: 1, emails_sent_count: 30, bounced_count: 2 }]);
     const client = instantlyClient({ apiKey: 'k', fetchImpl });
-    expect((await client.analytics({ since: '2026-11-29', until: '2026-12-05' }))['01a22025-ddd5-70e2-97ec-decc9bca9484']).toMatchObject({ name: 'PA chain', sent: 30, bounced: 2 });
+    expect((await client.analytics({ since: '2026-11-29', until: '2026-12-05' }))['01a22025-ddd5-70e2-97ec-decc9bca9484']).toMatchObject({ name: 'PA chain', sent: 30, bounced: 2, opens: null, openRate: null });
     const asked = new URL(fetchImpl.mock.calls[0][0]);
     expect([asked.searchParams.get('start_date'), asked.searchParams.get('end_date')]).toEqual(['2026-11-29', '2026-12-05']);
     await client.analytics({ since: '2026-11-29&x=1', until: null });
@@ -156,6 +157,19 @@ describe('Instantly\'s figures for State launches', () => {
       { email: 'kevin@getcaremetricintel.com', found: true, status: 1, warmup: true, warmupStartedAt: '2026-11-28T03:13:07.333Z', dailyLimit: 30, health: 100 },
       { email: 'gone@trycaremetricintel.com', found: false, status: null, warmup: false, warmupStartedAt: null, dailyLimit: null, health: null }]);
     expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ emails: ['kevin@getcaremetricintel.com', 'gone@trycaremetricintel.com'] });
+  });
+
+  it('counts opens and their rate, and sets open tracking without sending anything else', async () => {
+    const id = '01a22025-ddd5-70e2-97ec-decc9bca9484';
+    const fetchImpl = vi.fn(async url => ({ ok: true, status: 200, text: async () => JSON.stringify(
+      String(url).endsWith('/analytics') ? [{ campaign_id: id, emails_sent_count: 40, open_count: 8 }] : {}) }));
+    const client = instantlyClient({ apiKey: 'k', fetchImpl });
+    expect((await client.analytics())[id]).toMatchObject({ sent: 40, opens: 8, openRate: 20 });
+    await client.setOpenTracking(id, true);
+    const patch = fetchImpl.mock.calls.at(-1);
+    expect(patch[1].method).toBe('PATCH');
+    expect(JSON.parse(patch[1].body)).toEqual({ open_tracking: true });
+    await expect(client.setOpenTracking('not-an-id', false)).rejects.toMatchObject({ code: 'instantly_invalid' });
   });
 
   it('pauses a campaign', async () => {
