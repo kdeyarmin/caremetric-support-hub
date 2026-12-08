@@ -36,7 +36,7 @@ describe('version 4 setting-safe Intel campaign blocks',()=>{
   loadFixedIntelFacts();
   const options={trialUrl:trial,reportUrl:county,setting:'personal_care',version:4};
   const second=withCampaign(opening(2),2,options);
-  expect(second).toContain('first 12 paid months after the free trial');
+  expect(second).toContain('Local is $99 a month');
   expect(second).toContain('Start your 30-day free trial');
   expect(second).toContain(county);
   const read=readCampaign(second,{reports});

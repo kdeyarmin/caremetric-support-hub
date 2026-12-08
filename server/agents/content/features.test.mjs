@@ -69,9 +69,9 @@ describe('CareMetric Intel\'s published feature catalog', () => {
     // The AI apps and CRM Intel connects to are written generically. The count of its datasets is the site's own, which the owner
     // approved on 2026-11-16 (the fact sheet's Intel boundaries).
     expect(text).not.toMatch(/ChatGPT|Claude|HubSpot/);
-    expect(text).toContain('More than 150 healthcare datasets');
+    expect(text).toContain('261 healthcare datasets');
     // The site's own figures about its data, the only ones the team may state (the fact sheet's Intel boundaries).
-    for (const figure of ['- 150+ healthcare datasets:', '- 33,000+ ZIP areas and 3,200+ counties:', '- Every NPI in the national provider registry:']) expect(text).toContain(figure);
+    for (const figure of ['- 261 healthcare datasets:', '- 33,000+ ZIP areas and 3,200+ counties:', '- Every NPI in the national provider registry:']) expect(text).toContain(figure);
     expect(featuresText('intel')).toBe(text);
     expect(featuresText('advisors')).toBe('');
   });

@@ -24,13 +24,14 @@ describe('authoritative Intel commercial pricing', () => {
     expect(catalog.trial_card_required_to_start).toBe(false);
     expect(catalog.founding_offer.rates.map(r => [r.introductory_cents, r.regular_cents])).toEqual([[9900,12900],[99000,129000],[19900,24900],[199000,249000],[49900,59900],[499000,599000]]);
     const facts = intelFactsFromCatalog(catalog);
-    expect(facts.pricing.join('\n')).toContain('Local: $99 per month for the first 12 paid months, then $129 per month; annual billing $990 first year, then $1,290 per year.');
-    expect(facts.pricing.join('\n')).toContain('Team: $199 per month for the first 12 paid months, then $249 per month');
-    expect(facts.pricing.join('\n')).toContain('Multi-state: $499 per month for the first 12 paid months, then $599 per month');
+    expect(facts.pricing.join('\n')).toContain('Local: $99 per month; annual billing $990 per year.');
+    expect(facts.pricing.join('\n')).toContain('Team: $199 per month; annual billing $1,990 per year.');
+    expect(facts.pricing.join('\n')).toContain('Multi-state: $499 per month; annual billing $4,990 per year.');
+    expect(facts.pricing.join('\n')).not.toContain('$129');
     expect(intelFoundingOffered()).toBe(false);
     useAppCatalogFacts('caremetric-intel', catalog);
-    expect(intelIntroOfferSummary()).toContain('first 12 paid months');
-    expect(intelIntroOfferSummary()).not.toMatch(/never goes up|50%/);
+    expect(intelIntroOfferSummary()).toContain('Local is $99 a month');
+    expect(intelIntroOfferSummary()).not.toMatch(/first 12 paid months|never goes up|50%/);
   });
   it.each([
     body => { body.founding_offer.rates.pop(); },

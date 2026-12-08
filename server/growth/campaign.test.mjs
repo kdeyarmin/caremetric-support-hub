@@ -48,7 +48,7 @@ describe('the marketing sections of an email about CareMetric Intel (email revie
     const second = campaignBlock(2, links(2, 'home_health'));
     expect(second).toMatch(/^A week in CareMetric Intel\n\nMonday: Pick who to see\n/);
     expect(copy.weekSteps.map(step => step.tag)).toEqual(['Monday', 'Every day', 'After each visit', 'Friday']);
-    expect(second).toContain('Founders Sale: Introductory pricing\nEligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
+    expect(second).toContain('Pricing: Plans start at $99 per month\nLocal is $99 a month, Team is $199 a month, and Multi-state is $499 a month. There is no fee for another marketer.');
     expect(second).not.toMatch(/75%|never goes up|lifetime/i);
     expect(second).toContain(`Try it on your county, free for ${products.intel.trialDays} days\nYour own county, your own team. No demo to sit through, and the prices are on our website.\n${trial(2)}`);
     expect(second).toMatch(new RegExp(`Your market report is still here:\\n${report.replace(/[.]/g, '\\.')}$`));
@@ -140,7 +140,7 @@ describe('the marketing sections of an email about CareMetric Intel (email revie
     for (const phrase of ['I manage a home health and hospice company, and I run a healthcare consulting company.', 'find every potential referral source in my market', 'So I built CareMetric Intel', 'I use it every day']) expect(founderQuote).toContain(phrase);
     expect(founder.story.join(' ')).toContain('I manage a home health and hospice company, and I run a healthcare consulting company.');
     // The figures are the ones Intel's own site publishes, and the report card names only what every report holds.
-    expect(dataFigures.map(([value]) => value)).toEqual(['150+', 'Every NPI', '3,200+', 'Daily']);
+    expect(dataFigures.map(([value]) => value)).toEqual(['261', 'Every NPI', '3,200+', 'Daily']);
     expect(campaignCopy('hospice').reportTiles).toEqual(['Where you stand', 'Who leads the county', 'Top hospitals', 'Top physicians for outreach']);
   });
 
@@ -200,7 +200,7 @@ describe('the marketing sections of an email about CareMetric Intel (email revie
     expect(first[5]).toMatchObject({ text: founderQuote, name: founder.signOff[0], role: founder.signOff[1] });
     expect(first[6].button).toMatchObject({ label: 'Start your free trial', url: trial(1), quiet: true });
     expect(blocksFor(1, 'home_health', false)[2]).toMatchObject({ label: 'Get your free county report', url: reviewPage(), note: 'Choose your state and county and it is emailed to you as a PDF.' });
-    expect(blocksFor(2).map(block=>block.type)).toEqual(['message','cards','panel']);
+    expect(blocksFor(2).map(block=>block.type)).toEqual(['message','cards','offer','panel']);
     loadFixedIntelFacts();
     const second = blocksFor(2);
     expect(second.map(block => block.type)).toEqual(['message', 'cards', 'offer', 'panel']);

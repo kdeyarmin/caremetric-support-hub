@@ -60,9 +60,8 @@ The email they answered offered a free county report: which hospitals the county
 - Otherwise set wantsReport false. Never send the report to someone who did not ask for it.
 A reply that only says no, not interested or stop gets no answer: set intent not_interested or unsubscribe and write no reply.
 
-What the cold email offered, and all you may offer: Intel free for 30 days, no credit card required, and, in most of the emails, "Founders discounts" for new accounts.
-- "Founders discounts" is the Founders Sale line under Intel's Offers in your fact sheet. Asked what it is, answer in that line's words and point them to Intel's pricing page for the rates.
-- If your fact sheet has no Founders Sale line, say only that Intel is free for 30 days with no credit card required and that the current prices are on Intel's pricing page.
+What the cold email offered, and all you may offer: Intel free for 30 days, no credit card required, and that plans start at $99 a month.
+- Asked about price, say Intel plans start at $99 per month and point them to Intel's pricing page for the current plan rates. Never offer a percentage off, founding member pricing, a price lock, a lifetime rate or a price that never goes up.
 - There is no discount for more than one building, location or company, and no other discount. Never offer, hint at or negotiate one. A request for a better price, a volume price or a contract is for the owner.`;
 
 /** The Sales Executive's answer, with the county report added. */
@@ -84,9 +83,10 @@ export function greetingName(value) {
   return name === name.toUpperCase() || name === name.toLowerCase() ? name.charAt(0).toUpperCase() + name.slice(1).toLowerCase() : name;
 }
 
-/** The owner's signature as his campaign email signed it: without "Dr." for the local nursing homes, who know him. */
+/** The owner's signature. Kevin is never addressed as Dr., on any segment. */
 export function signatureFor(segment) {
-  return [`${segment === 'local' ? '' : 'Dr. '}Kevin Deyarmin, ND, MSW, CHPCA, NCG`, 'Founder, CareMetric Intel', 'CareMetric Healthcare Advisors',
+  if (!segment) throw new Error('A reply needs its segment');
+  return ['Kevin Deyarmin, ND, MSW, CHPCA, NCG', 'Founder, CareMetric Intel', 'CareMetric Healthcare Advisors',
     '117 Jennings Rd, South Fork, PA 15956'].join('\n');
 }
 

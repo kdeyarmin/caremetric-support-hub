@@ -182,7 +182,7 @@ written on Claude Opus 5.5 at high effort, so there was nothing left to choose
 **AI answer quality** (Customer support), when you have not chosen: support reply drafts are written on Claude Opus 5.5 ("Best quality")
 since 2026-12-02. "Standard" writes them on Claude Sonnet 5.5, which is faster and costs less.
 
-**Growth email display name**, when empty: a founder-signed email to a prospect arrives from "Dr. Kevin Deyarmin, CareMetric", and
+**Growth email display name**, when empty: a founder-signed email to a prospect arrives from "Kevin Deyarmin, CareMetric", and
 every other growth email from "CareMetric". A name set there is used for all of them.
 
 ## What stays in Railway

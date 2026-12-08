@@ -125,7 +125,7 @@ describe('creative copy', () => {
     expect(landingFor('carebase', 'carebase-signup')).toBe('https://cmcarebase.com/signup');
     expect(landingFor('carebase', 'intel-home')).toBe('https://cmcarebase.com/signup');
     const message = JSON.parse(briefUserMessage({ brief: { product: 'carebase', goal: 'g', audience: 'a', angle: '', platforms: ['meta'], formats: ['static'], videoLengths: [], offerCode: 'FOUNDERS75' }, brandKit: { voiceNotes: 'Warm' }, learnings: [] }));
-    expect(message.offer.name).toBe('Founders Sale');
+    expect(message.offer).toBeNull();
     expect(message.pages.every(page => page.id.startsWith('carebase-'))).toBe(true);
     expect(message.brandTheme).toEqual({ name: 'CareBase', mode: 'light', tagline: null });
     const intel = JSON.parse(briefUserMessage({ brief: { product: 'caremetric-intel', goal: 'g', audience: 'a', angle: '', platforms: ['meta'], formats: ['static'], videoLengths: [], offerCode: null }, brandKit: {}, learnings: [] }));

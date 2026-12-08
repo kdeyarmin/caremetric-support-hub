@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { contactPaths, growthContactFinder, pinnedFetch, privateAddress, roleAddresses, roleLocalParts, robotsAllows, robotsPatternMatches } from './contacts.mjs';
+import { coldEmailCounsel, contactPaths, growthContactFinder, pinnedFetch, privateAddress, roleAddresses, roleLocalParts, robotsAllows, robotsPatternMatches } from './contacts.mjs';
 
 const publicLookup = vi.fn(async () => [{ address: '93.184.216.34', family: 4 }]);
 const page = (body, { status = 200, type = 'text/html; charset=utf-8', location = null } = {}) =>
@@ -17,6 +17,12 @@ function site(pages) {
   });
   return { fetchImpl, calls };
 }
+
+describe('cold email counsel', () => {
+  it('records the December 8, 2026 approval without a sending cap', () => {
+    expect(coldEmailCounsel).toEqual({ approvedOn: '2026-12-08', scope: 'businesses\' public role addresses' });
+  });
+});
 
 describe('role addresses', () => {
   it('keeps only role addresses on the business\'s exact domain, best first', () => {

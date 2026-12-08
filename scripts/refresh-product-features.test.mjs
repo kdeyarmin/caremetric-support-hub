@@ -83,7 +83,7 @@ describe('reading Intel\'s published features', () => {
     const catalog = extractIntel(page, featuresPage());
     expect(catalog.otherSettings).toContainEqual({ name: 'Physician practices & clinics', text: 'Research clinicians.' });
     expect(catalog.liveScale).toHaveLength(6);
-    expect(catalog.scale.map(item => item.figure)).toEqual(['150+', 'Every NPI', '33,000+', 'Daily']);
+    expect(catalog.scale.map(item => item.figure)).toEqual(['261', 'Every NPI', '33,000+', 'Daily']);
     expect(JSON.stringify(catalog.liveScale)).not.toMatch(/257|9\.5M|41,195/);
     expect(extractIntel(page.replace('257', '258'), featuresPage())).toEqual(catalog);
     expect(() => extractIntel(page.replace('41,195', '30,000'), featuresPage())).toThrow(/no longer supports/);

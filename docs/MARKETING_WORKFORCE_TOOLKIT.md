@@ -1,6 +1,6 @@
 # Marketing workforce: tools and activation
 
-Reviewed November 11, 2026 against Hub source and read-only production evidence. The team already has most of the core tools for
+Reviewed November 11, 2026 against Hub source and read-only production evidence. Claims the team may state, as of December 8, 2026: CareMetric Intel plans start at $99 per month (Intel is not on the 75% Founders Sale), and Intel's healthcare dataset count is 261, from Intel's `supportedDatasetCount()` (kdeyarmin/intel#900). Never call Kevin Deyarmin Dr. The team already has most of the core tools for
 research, content, sales replies, social publishing, ad optimization, and customer retention. The immediate opportunity is to connect
 and activate those tools, improve the evidence behind prospect qualification, and measure trials through paid conversion.
 

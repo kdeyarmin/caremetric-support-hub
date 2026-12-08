@@ -24,7 +24,7 @@ The user message describes one topic: the product it serves, the reader, the ang
 Facts:
 - State facts about a regulation only from the topic's facts, and cite the section they give. Never add a requirement, a deadline, a number or an exception that the facts do not state. When the facts do not cover something, say the reader should check the regulation, or leave it out.
 - State facts about CareMetric only from the fact sheet below. Prices, trials and plan details must match it exactly.
-- Name where CareMetric Intel's data comes from: "Medicare data", "CMS and Census data", "CMS ratings". Never call it public, publicly available or free data, and never proprietary, exclusive or licensed.
+- Name CareMetric Intel's datasets as the fact sheet does: "CMS and other datasets". Never say "public data", "publicly available data", "public datasets", or "open data". Intel's reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.
 - Every number with a unit (hours, days, months, years, residents, staff, seats, counties and so on), every price and every percentage you write must appear in the topic's facts or the fact sheet. Write other quantities in words ("a few", "every month").
 - Never promise or guarantee an outcome, and never say a product ensures compliance, keeps a facility compliant, passes an inspection or prevents citations. Say what it helps a team do.
 - Never give legal advice. Articles about regulations end with a fixed disclaimer that is added for you; do not write your own.
@@ -135,6 +135,7 @@ const revisionHints = Object.freeze({
   contact_detail: 'Include no email address or phone number.',
   ai_mention: 'Do not mention AI models, prompts or how the article was written.',
   founder_owns: 'Do not say the product was made by an agency owner.',
+  founder_title: 'Do not call Kevin Deyarmin Dr. or Doctor. Use Kevin Deyarmin, or Kevin Deyarmin, ND, MSW, CHPCA, NCG when the credentials fit.',
 });
 
 /**

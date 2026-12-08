@@ -1,5 +1,7 @@
 # Intel fixed first-year billing release gate — November 29, 2026
 
+**Retired on 2026-12-08.** Intel's prices are permanent: Local $99, Team $199 and Multi-state $499 a month, annual billing at 10 months' price, Enterprise from $18,000 a year, and no fee for another marketer. Do not turn on Settings → Billing → Intel first-year introductory rates, and do not activate the staged step-up prices below. This page is the record of that retired release.
+
 Owner-approved catalog: Intel PR #648; Support Hub PR #338; issue #337; website PR #650.
 Amounts in USD: Local 99 → 129 monthly, 990 → 1290 annual; Team 199 → 249 monthly, 1990 → 2490 annual; Multi-state 499 → 599 monthly, 4990 → 5990 annual.
 The 30-day no-card trial precedes the first 12 paid months. Additional marketers and other add-ons are separate. Historical agreements are not repriced.

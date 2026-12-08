@@ -21,6 +21,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
+import { intelDatasetFigure } from '../server/agents/content/facts.mjs';
 
 const args = process.argv.slice(2);
 const option = name => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
@@ -154,18 +155,19 @@ export function extractIntel(home, features, detail = {}) {
   const scale = dynamicScale ? (() => {
     const byLabel = label => displayedScale.find(item => item.label === label);
     const exactCount = item => /^\d[\d,]*$/.test(item?.figure ?? '') ? Number(item.figure.replaceAll(',', '')) : null;
-    const dataAnswer = faq.find(item => item.question === 'What data does CareMetric Intel include?')?.answer ?? '';
     const currentAnswer = faq.find(item => item.question === 'How current is the market information?')?.answer ?? '';
     const npi = data.find(item => item.family === 'Providers')?.includes?.find(item => /Every individual and organization in the national NPI registry/i.test(item));
-    const files = byLabel('Source files & feeds across 150+ datasets');
+    const files = displayedScale.find(item => /source files/i.test(item.label));
     const counties = byLabel('Counties & equivalents'), zips = byLabel('ZIP areas');
-    if (!files || !npi || !/More than 150 healthcare datasets/i.test(dataAnswer) ||
+    // The approved dataset count is the Intel inventory (facts.mjs intelSourceDatasetCount), not the
+    // page's stale "150+" line and not the live source-file total, which moves as files are added.
+    if (!files || !npi ||
         !(exactCount(counties) >= 3200) || !(exactCount(zips) >= 33000) ||
         !/checks the CMS catalogs every day for new releases/i.test(currentAnswer)) {
-      throw new Error('Live data-scale evidence is unavailable or no longer supports the previously approved rounded claims; review before refreshing.');
+      throw new Error('Live data-scale evidence is unavailable or no longer supports the county, ZIP and daily-check claims; review before refreshing.');
     }
     return [
-      { figure: '150+', label: 'healthcare datasets', text: files.text },
+      { figure: intelDatasetFigure, label: 'healthcare datasets', text: files.text },
       { figure: 'Every NPI', label: 'in the national provider registry', text: npi },
       { figure: '33,000+', label: 'ZIP areas and 3,200+ counties', text: zips.text + ' ' + counties.text },
       { figure: 'Daily', label: 'checks for new CMS releases', text: currentAnswer },

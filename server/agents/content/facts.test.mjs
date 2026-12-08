@@ -14,10 +14,11 @@ const doc = readFileSync(new URL('../../../docs/GTM_FACTS.md', import.meta.url),
 describe('the fact sheet', () => {
   it('states every price, percentage and trial length the agent may use in docs/GTM_FACTS.md as well', () => {
     expect(allowedAmounts.length).toBeGreaterThan(15);
-    expect(allowedAmounts).not.toContain('$499'); // Intel prices are held until a verified provider catalog is loaded.
+    expect(allowedAmounts).toContain('$499'); // CareMetric Intel Multi-state.
     for (const amount of allowedAmounts) expect(doc, amount).toContain(amount);
     for (const percent of allowedPercents) expect(doc, percent).toContain(percent);
-    expect(allowedPercents).toEqual(['75%']); // The Intel annual saving is held until its catalog is verified.
+    expect(allowedPercents).not.toContain('75%');
+    expect(allowedPercents).not.toContain('50%');
     expect(products.carebase.trialDays).toBe(30);
     expect(doc).toContain('a **30-day** free trial');
     expect(products.intel.trialDays).toBe(30);
@@ -30,7 +31,7 @@ describe('the fact sheet', () => {
     // $499 is Intel Multi-state's price since 2026-11-28, never a CareBase package.
     expect(products.carebase.pricing.join(' ')).not.toContain('$499');
     expect(products.carebase.offers.join(' ')).not.toContain('$499');
-    expect(factSheetText()).not.toMatch(/Multi-state: \$499 per month/);
+    expect(factSheetText()).toMatch(/Multi-state: \$499 per month/);
     expect(products.carebase.pricing[0]).toMatch(/^CareBase Core: \$199 per facility per month/);
     expect(doc).toMatch(/CareBase Core is \$199 per facility per month/);
     expect(doc).toMatch(/MARKETING_SITE_REDESIGN_HANDOFF\.md[\s\S]{0,200}\$499/);
@@ -52,25 +53,16 @@ describe('the fact sheet', () => {
     expect(doc).toContain('founding-partner pricing locked for as long as they subscribe');
   });
 
-  it('keeps the sale duration, renewal, exclusions and assisted trial redemption with CareBase, and Intel\'s founding member pricing instead', () => {
-    // The Founders Sale ended for new Intel subscriptions on 2026-11-28 (server/founders-sale.mjs FOUNDERS_ENROLLING_APPS).
-    expect(products.intel.offers.find(line => line.startsWith('Founders Sale:'))).toBeUndefined();
+  it('does not teach the retired Founders Sale, and Intel has no introductory offer', () => {
+    expect(products.intel.offers.join(' ')).not.toMatch(/Founders Sale|75%|50%/);
+    expect(products.carebase.offers.join(' ')).not.toMatch(/75%|50%|FOUNDERS75|FOUNDERS50/);
+    expect(products.carebase.offers.join(' ')).toContain('The Founders Sale is retired');
     expect(products.intel.offers.find(line => line.startsWith(facts.INTEL_FOUNDING_PREFIX))).toBeUndefined();
     expect(facts.intelFoundingOffered()).toBe(false);
     expect(facts.intelOfferMismatch('Founding member pricing never goes up.')).toBe(true);
     expect(facts.intelOfferMismatch('Founders Sale: first 12 paid months.')).toBe(true);
-    for (const product of [products.carebase]) {
-      const offer = product.offers.find(line => line.startsWith('Founders Sale:'));
-      expect(offer).toContain('75% off');
-      expect(offer).toContain('first 12 months of paid service');
-      expect(offer).toContain('including existing free-trial users');
-      expect(offer).toContain('when paid service starts');
-      expect(offer).toContain('Standard pricing resumes');
-      expect(offer).toContain('custom contracts are excluded');
-      expect(offer).toContain('Other promotional discounts cannot be combined');
-      expect(offer).toContain('applied automatically');
-    }
     expect(products.advisors.offers.join(' ')).not.toContain('FOUNDERS75');
+    expect(factSheetText()).not.toMatch(/FOUNDERS75|FOUNDERS50/);
   });
 
   it('allows a listed host and its subdomains, and nothing that merely contains one', () => {
@@ -224,7 +216,7 @@ describe('the fact sheet', () => {
     for (const line of [...facts.founder.story, facts.founder.storyAbout]) expect(textProblems(line, { product: 'intel' }), line).toEqual([]);
     // A superlative is allowed in creative only when the fact source says it, so the sheet never spells one out, even as a "never".
     expect(text.toLowerCase()).not.toMatch(/the best|the leading|number one|#1/);
-    expect(facts.founder.signOff).toEqual(['Dr. Kevin C. Deyarmin', 'Founder, CareMetric']);
+    expect(facts.founder.signOff).toEqual(['Kevin Deyarmin, ND, MSW, CHPCA, NCG', 'Founder, CareMetric']);
   });
 
   it('opens with how everything must read: plain words, concrete, complete sentences', () => {
@@ -256,8 +248,10 @@ describe("Intel's facts from its published catalog", () => {
   const catalog = (edit = body => body) => parseAppCatalog(edit(structuredClone(fixture)), 'caremetric-intel');
   const repriced = catalog(body => {
     body.version = 'abcdef0123456789';
-    body.products.find(product => product.entitlement_key === 'growth').prices.find(price => price.interval === 'month').unit_amount = 94900;
-    body.founding_offer.rates.find(rate => rate.plan === 'growth' && rate.interval === 'month').regular_cents = 94900;
+    body.products.find(product => product.entitlement_key === 'growth').prices.find(price => price.interval === 'month').unit_amount = 99900;
+    const growthMonth = body.founding_offer.rates.find(rate => rate.plan === 'growth' && rate.interval === 'month');
+    growthMonth.regular_cents = 99900;
+    growthMonth.introductory_cents = 94900;
     return body;
   });
   afterEach(() => resetAppCatalogFacts());
@@ -273,7 +267,7 @@ describe("Intel's facts from its published catalog", () => {
     const before = facts.factsRevision;
     expect(useAppCatalogFacts('caremetric-intel', repriced)).toEqual(['$949']);
     expect(facts.factsRevision).toBe(before + 1);
-    expect(products.intel.pricing[1]).toMatch(/^Team: \$199 per month for the first 12 paid months, then \$949 per month/);
+    expect(products.intel.pricing[2]).toMatch(/^Team: \$949 per month/);
     expect(facts.allowedAmounts).toContain('$949');
     expect(facts.allowedAmounts).not.toContain('$899');
     expect(factSheetText()).toContain('Intel catalog abcdef0123456789');
@@ -299,7 +293,7 @@ describe("Intel's facts from its published catalog", () => {
       outreach.outreachSystemPrompt, google.googleSystem, creative.conceptSystem, creative.variantsSystem, growth.growthSystem, brief.briefSystem];
     for (const text of prompts()) expect(text).not.toContain('$949');
     useAppCatalogFacts('caremetric-intel', repriced);
-    for (const text of prompts()) expect(text).toContain('then $949 per month');
+    for (const text of prompts()) expect(text).toContain('$949 per month');
     resetAppCatalogFacts();
     for (const text of prompts()) expect(text).not.toContain('$949');
   });
@@ -310,23 +304,23 @@ describe("Intel's facts from its published catalog", () => {
     expect(textProblems(summary, { product: 'intel' })).toContain('retired_offer');
     expect(offerCallout('caremetric-intel', 'CareMetric Intel')).toBeNull();
     useAppCatalogFacts('caremetric-intel',catalog());
-    expect(textProblems(summary,{product:'intel'})).not.toContain('retired_offer');
-    expect(offerCallout('caremetric-intel','CareMetric Intel')).toMatchObject({title:'Founders Sale.'});
+    expect(textProblems(summary,{product:'intel'})).toContain('retired_offer');
+    expect(offerCallout('caremetric-intel','CareMetric Intel')).toBeNull();
     for (const words of ['CareMetric Intel founding member pricing keeps your price locked.','With CareMetric Intel your plan price never goes up.','Founders Sale: 75% off.','Introductory plan rate for the first 24 paid months.'])
       expect(textProblems(words,{product:'intel'})).toContain('retired_offer');
     useAppCatalogFacts('caremetric-intel',catalog(body=>{body.version='fedcba9876543210';delete body.founding_offer;return body;}));
     expect(facts.intelFoundingOffered()).toBe(false);
     expect(offerCallout('caremetric-intel','CareMetric Intel')).toBeNull();
-    expect(offerCallout('carebase','CareBase')).toMatchObject({title:'The Founders Sale.'});
+    expect(offerCallout('carebase','CareBase')).toBeNull();
   });
 
   it('goes back to the reviewed copy, and ignores catalogs of applications whose facts are reviewed by hand', () => {
     useAppCatalogFacts('caremetric-intel', repriced);
     resetAppCatalogFacts();
-    expect(products.intel.pricing.join(' ')).toContain('do not quote a price');
+    expect(products.intel.pricing.join(' ')).toContain('Local: $99 per month');
     expect(facts.allowedAmounts).toEqual(allowedAmounts);
     expect(textProblems('Intel Team is $949 per month.')).toContain('unlisted_price');
     expect(useAppCatalogFacts('carebase', repriced)).toEqual([]);
-    expect(products.intel.pricing.join(' ')).toContain('do not quote a price');
+    expect(products.intel.pricing.join(' ')).toContain('Local: $99 per month');
   });
 });

@@ -29,7 +29,6 @@
  */
 import { live } from '../live.mjs';
 import { nursingHomes } from './cms.mjs';
-import { intelFoundingOffered } from '../agents/content/facts.mjs';
 import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
 import { countyReportPath } from './county-link.mjs';
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
@@ -87,7 +86,7 @@ export function chainPerson(person) {
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, research = null, instantly = null, peopleSearch = null, features = null, senders = [],
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
-  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true, websitePass = true,
+  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = () => true, nextStates = [], autoNext = true, websitePass = true,
   reportSecret = '', openTracking = true, log = line => console.info(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';

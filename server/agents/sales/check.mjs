@@ -23,7 +23,7 @@ import { screenIdentifiers } from '../concierge/screen.mjs';
 import { smsLimit, wrapReply } from '../concierge/templates.mjs';
 import { factSheetText, factsRevision, helpCenterOrigin } from '../content/facts.mjs';
 import { catalogNumbers, featuresTexts } from '../content/features.mjs';
-import { allowedNumbers, normalizeTerms, textProblems } from '../content/validate.mjs';
+import { allowedNumbers, callsMarketingEstimate, normalizeTerms, textProblems } from '../content/validate.mjs';
 import { productAmounts } from '../../growth/draft.mjs';
 import { emailStatesStanding } from '../../growth/standing.mjs';
 import { mentionsOpen } from '../../growth/opens.mjs';
@@ -107,6 +107,7 @@ export function checkSalesReply({ reply, product, route, guides = [], text = '',
   if (screenIdentifiers(words).flagged) return { ok: false, reason: 'identifier' };
   const problems = textProblems(words, { product: book.factsKey, numbers: book.factsKey ? catalogNumbers(book.factsKey) : sheet().numbers, answer: true });
   if (problems.length) return { ok: false, reason: problems[0] };
+  if (book.factsKey === 'intel' && callsMarketingEstimate(words)) return { ok: false, reason: 'estimate_claim' };
   const own = productAmounts(book.factsKey);
   if ((words.match(/\$\s?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?/g) ?? []).some(amount => !own.has(Number(amount.replace(/[$,\s]/g, ''))))) return { ok: false, reason: 'other_product_price' };
   if (offersMeeting(words)) return { ok: false, reason: 'meeting_offer' };

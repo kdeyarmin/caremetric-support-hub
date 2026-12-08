@@ -163,7 +163,7 @@
         },
         {
           "name": "Physician group certifications",
-          "does": "Open a physician group in the market list to see which members certify home health or oversee hospice care, the patients Medicare published for each, who is on your book, what your book admitted from them in 12 months and an estimated share. Members CMS doesn’t list show as not listed, never zero, and high-volume members not on your book go to a lead list in one step.",
+          "does": "Open a physician group in the market list to see which members certify home health or oversee hospice care, the patients Medicare published for each, who is on your book, what your book admitted from them in 12 months and a share built with our proprietary formulas using CMS data. Members CMS doesn’t list show as not listed, never zero, and high-volume members not on your book go to a lead list in one step.",
           "access": null
         },
         {
@@ -431,12 +431,12 @@
         },
         {
           "name": "New referral sources",
-          "does": "For a home health agency, a hospice, a nursing home, a personal care home or a hospital: the hospitals, nursing homes, agencies, personal care and assisted living homes and clinicians that refer to an organization like yours, ranked by reported volume, with which are already accounts and what each referred. Add a source to accounts in one click. Home health and hospice also get under-worked hospitals and physicians, hospice planning estimates, and counties with high need and little local supply.",
+          "does": "For a home health agency, a hospice, a nursing home, a personal care home or a hospital: the hospitals, nursing homes, agencies, personal care and assisted living homes and clinicians that refer to an organization like yours, ranked by reported volume, with which are already accounts and what each referred. Add a source to accounts in one click. Home health and hospice also get under-worked hospitals and physicians, hospice planning built with our proprietary formulas using CMS data, and counties with high need and little local supply.",
           "access": null
         },
         {
           "name": "Physician share",
-          "does": "Your admissions from each physician divided by the home health certifications or hospice care-plan oversight Medicare published for them, banded as mostly yours, split, rarely yours or none yet, with the Medicare dollars behind each physician’s patients and the part you didn’t admit. Labeled estimates from CMS counts and county Medicare payments.",
+          "does": "Your admissions from each physician divided by the home health certifications or hospice care-plan oversight Medicare published for them, banded as mostly yours, split, rarely yours or none yet, with the Medicare dollars behind each physician’s patients and the part you didn’t admit. Built with our proprietary formulas using CMS data, from CMS counts and county Medicare payments.",
           "access": null
         },
         {
@@ -516,7 +516,7 @@
     {
       "key": "data",
       "name": "Healthcare data library",
-      "intro": "More than 150 healthcare datasets from CMS, NPPES, the U.S. Census Bureau, HRSA, CDC, AHRQ, BLS, the HHS Office of Inspector General and state licensing agencies, linked by NPI, CCN, county and ZIP.",
+      "intro": "261 healthcare datasets from CMS, NPPES, the U.S. Census Bureau, HRSA, CDC, AHRQ, BLS, the HHS Office of Inspector General and state licensing agencies, linked by NPI, CCN, county and ZIP.",
       "features": [
         {
           "name": "Providers and clinicians",
@@ -664,7 +664,7 @@
         },
         {
           "name": "AI Assistant",
-          "does": "Ask about your market, your book and your day in plain English. It looks answers up in the app’s data inside your plan’s territory, says when a figure is an estimate, and proposes lead lists, visits, tasks, call plans and outreach drafts that are saved only when you confirm. Each question counts against your organization’s monthly AI Assistant allowance (about 100 questions a month on Team and 300 on Multi-state), which Billing shows with about how many are left; an AI pack adds more.",
+          "does": "Ask about your market, your book and your day in plain English. It looks answers up in the app’s data inside your plan’s territory, says when a figure is built with our proprietary formulas using CMS data, and proposes lead lists, visits, tasks, call plans and outreach drafts that are saved only when you confirm. Each question counts against your organization’s monthly AI Assistant allowance (about 100 questions a month on Team and 300 on Multi-state), which Billing shows with about how many are left; an AI pack adds more.",
           "access": "Team & Multi-state · organization admins, and the team when turned on"
         },
         {
@@ -733,7 +733,7 @@
         },
         {
           "name": "How a hospital would score you",
-          "does": "Your home health agency, hospice or nursing home against the county’s largest on the CMS measures hospitals weigh when they choose post-acute partners: a score out of 100 and its rank, what to work on first, and where you lead. Change how much each measure counts and the score follows. Pick a hospital on your book to see its referrals, the share you admitted and your response time beside it. CareMetric’s estimate, not any hospital’s score.",
+          "does": "Your home health agency, hospice or nursing home against the county’s largest on the CMS measures hospitals weigh when they choose post-acute partners: a score out of 100 and its rank, what to work on first, and where you lead. Change how much each measure counts and the score follows. Pick a hospital on your book to see its referrals, the share you admitted and your response time beside it. Built with our proprietary formulas using CMS data, not any hospital’s score.",
           "access": null
         },
         {
@@ -933,7 +933,7 @@
   ],
   "scale": [
     {
-      "figure": "150+",
+      "figure": "261",
       "label": "healthcare datasets",
       "text": "Each file or feed counted once, from federal agencies, state programs and other data publishers, including sources awaiting their first load."
     },
@@ -955,7 +955,7 @@
   ],
   "liveScale": [
     {
-      "label": "Source files & feeds across 150+ datasets",
+      "label": "Source files and feeds",
       "text": "Each file or feed counted once, from federal agencies, state programs and other data publishers, including sources awaiting their first load."
     },
     {
@@ -1048,7 +1048,7 @@
     },
     {
       "question": "What data does CareMetric Intel include?",
-      "answer": "More than 150 healthcare datasets, linked by NPI, CCN, county and ZIP. Providers: every individual and organization in the national NPI registry, with Medicare services by clinician, home health certifications, hospice care-plan oversight, Order & Referring enrollment, Part D prescribing, MIPS scores, Open Payments totals and OIG exclusions. Facilities: hospitals, home health agencies, hospices, nursing homes, inpatient rehab, long-term care hospitals, DME suppliers and community health centers, with star ratings, patient surveys, inspections, staffing, ownership and cost reports, plus state-licensed personal care and assisted living homes where loaded. Markets: Medicare use, supply, spending, readmissions and market share by county. People: Census demographics and growth for every county and ZIP area. Payers: Medicare Advantage enrollment, penetration, star ratings and benefits. Community: CDC, HRSA, AHRQ and BLS measures of health, need and workforce. Coverage varies by dataset and geography, and the Data sources & use page lists every source."
+      "answer": "261 healthcare datasets, linked by NPI, CCN, county and ZIP. Providers: every individual and organization in the national NPI registry, with Medicare services by clinician, home health certifications, hospice care-plan oversight, Order & Referring enrollment, Part D prescribing, MIPS scores, Open Payments totals and OIG exclusions. Facilities: hospitals, home health agencies, hospices, nursing homes, inpatient rehab, long-term care hospitals, DME suppliers and community health centers, with star ratings, patient surveys, inspections, staffing, ownership and cost reports, plus state-licensed personal care and assisted living homes where loaded. Markets: Medicare use, supply, spending, readmissions and market share by county. People: Census demographics and growth for every county and ZIP area. Payers: Medicare Advantage enrollment, penetration, star ratings and benefits. Community: CDC, HRSA, AHRQ and BLS measures of health, need and workforce. Coverage varies by dataset and geography, and the Data sources & use page lists every source."
     },
     {
       "question": "How is this different from a general-purpose CRM?",

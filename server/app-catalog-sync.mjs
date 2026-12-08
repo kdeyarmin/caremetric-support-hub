@@ -222,7 +222,7 @@ export function planCatalogSync(catalog, stripeProducts, stripePrices, reviewed 
   const products = stripeProducts.map(product => ({ raw: product, view: normalizeProduct(product) }))
     .filter(({ view }) => view.app === catalog.app && view.active && view.entitlement_key);
   const planNames = new Map(catalog.products.filter(item => item.kind === 'plan').map(item => [item.entitlement_key, item.name]));
-  const plan = { productCreates: [], creates: [], changes: [], descriptions: [], renames: [], names: [], held: [], missing: [], skipped: [], unchanged: 0 };
+  const plan = { productCreates: [], creates: [], changes: [], descriptions: [], renames: [], names: [], held: [], missing: [], skipped: [], archives: [], unchanged: 0 };
   const syncPrices = (item, product, forPlan, targets) => {
     for (const target of targets) {
       const current = stripePrices.filter(price => productOf(price) === product.id && publicRecurring(price) && price.recurring.interval === target.interval);
@@ -293,5 +293,37 @@ export function planCatalogSync(catalog, stripeProducts, stripePrices, reviewed 
       syncPrices(item, matches[0].raw, forPlan, targets);
     }
   }
+  // An add-on the catalog no longer sells, starting with extra seats, has its published prices archived.
+  // That is not a held price change: nothing is created and nobody is moved onto a new seat price.
+  const sold = new Set(catalog.products.map(item => item.entitlement_key));
+  for (const { raw, view } of products) {
+    if (view.kind !== 'addon' || sold.has(view.entitlement_key) || view.entitlement_key !== 'extra_seat') continue;
+    for (const price of stripePrices.filter(price => productOf(price) === raw.id && publicRecurring(price))) {
+      plan.archives.push({
+        entitlement_key: view.entitlement_key, kind: 'addon', ...(view.metadata?.[FOR_PLAN_KEY] ? { plan: view.metadata[FOR_PLAN_KEY] } : {}),
+        product: raw.id, price: price.id, interval: price.recurring.interval, unit_amount: price.unit_amount,
+      });
+    }
+  }
   return plan;
+}
+
+/** Prices the sync writes. A leftover introductory offer is quoted at its introductory cents, never the later step-up. */
+export function catalogForSync(catalog) {
+  const offer = catalog.founding_offer?.kind === 'fixed_introductory_rate' ? catalog.founding_offer : null;
+  if (!offer) return catalog;
+  return {
+    ...catalog,
+    founding_offer: null,
+    products: catalog.products.map(item => {
+      if (item.kind !== 'plan') return item;
+      return {
+        ...item,
+        prices: item.prices.map(price => {
+          const intro = offer.rates.find(rate => rate.plan === item.entitlement_key && rate.interval === price.interval)?.introductory_cents;
+          return intro ? { ...price, unit_amount: intro } : price;
+        }),
+      };
+    }),
+  };
 }

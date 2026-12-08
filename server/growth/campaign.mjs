@@ -33,7 +33,7 @@
  * `readCampaign` never reads a letter back, so it is sent in the letter layout with the founder's signature.
  */
 import { agencyCampaignBlocks, agencyCampaignText, currentReportSettings, emailAngles, firstWithoutTrial, isAgencyTrialUrl } from './agency-campaign.mjs';
-import { founder, products as facts, intelIntroOfferSummary } from '../agents/content/facts.mjs';
+import { founder, intelDatasetFigure, products as facts, intelIntroOfferSummary } from '../agents/content/facts.mjs';
 import { untaggedUrl } from '../agents/links.mjs';
 import { linkablePages, playbookFor } from './playbook.mjs';
 import { letterText, letterVersion } from './letter.mjs';
@@ -51,9 +51,9 @@ const trialDays = () => facts.intel.trialDays;
  */
 export const founderQuote = 'I manage a home health and hospice company, and I run a healthcare consulting company. I needed a way to research my competitors and find every potential referral source in my market. So I built CareMetric Intel, and I use it every day.';
 
-/** The figures about its data that Intel's own site publishes (its catalog's "By the numbers"), without the word "public". */
+/** The figures about its data the features catalog allows, without the word "public". The dataset count is `intelSourceDatasetCount`. */
 export const dataFigures = Object.freeze([
-  ['150+', 'healthcare datasets, linked by provider and county'],
+  [intelDatasetFigure, 'healthcare datasets, linked by provider and county'],
   ['Every NPI', 'in the national provider registry'],
   ['3,200+', 'counties and 33,000+ ZIP areas'],
   ['Daily', 'checks for new CMS releases'],
@@ -151,10 +151,9 @@ const shared = {
   closeText: () => `Try CareMetric Intel free for ${trialDays()} days on one county, with your own team. No demo to sit through, and the prices are on our website.`,
   closeNote: 'Have a question first? Just reply. I\'ll answer it.',
   weekHeading: 'A week in CareMetric Intel',
-  offerEyebrow: 'Founders Sale',
-  offerTitle: 'Introductory pricing',
-  // Intel's founding member pricing in everyday words (facts.mjs `intelFoundingTerms`, 2026-11-28: it replaced the Founders Sale's 75%
-  // first year for Intel): the plan price a subscriber starts with stays while they stay subscribed, and only marketers take a seat.
+  offerEyebrow: 'Pricing',
+  offerTitle: 'Plans start at $99 per month',
+  // Shown only while Intel's catalog publishes the introductory rate. Not a percentage off.
   offerText: () => intelIntroOfferSummary(),
   weekCloseTitle: () => `Try it on your county, free for ${trialDays()} days`,
   weekCloseText: 'Your own county, your own team. No demo to sit through, and the prices are on our website.',

@@ -96,7 +96,7 @@ describe('the second email follows whether the report was opened', () => {
     for (const plan of [viewedTouchAngle, unviewedTouchAngle]) {
       expect(plan).toMatch(/^Second outreach step for an agency with a market report\. Do not say or hint that you know whether anyone received or opened it\./);
       // The writer writes the opening; the founder's letter below it offers the trial (letter.mjs).
-      expect(plan).toMatch(/Below your words the email adds, as your own letter: one or two more things CareMetric Intel does for this kind of organization, the 30-day free trial's link, verified introductory pricing when available, and the report's link\./);
+      expect(plan).toMatch(/Below your words the email adds, as your own letter: one or two more things CareMetric Intel does for this kind of organization, the 30-day free trial's link, the published plan prices, and the report's link\./);
       expect(plan).toMatch(/No link in your words, and nothing about the credit card or billing\./);
       expect(plan).not.toMatch(/credit card is required|canceling before it ends|card terms/);
     }

@@ -79,7 +79,7 @@ export function composeReview({ items, now = new Date(), publicOrigin = null }) 
         ['This week: replies', String(moved.replies)], ['This week: trials started', String(moved.trials)], ['This week: became paying', String(moved.paid)],
       ] },
     ]),
-    { type: 'paragraph', text: 'Trials that convert get their product\'s offer automatically: for CareBase and Train the Founders Sale (75% off eligible charges for the first 12 months of paid service), for CareMetric Intel the introductory plan rate its catalog lists, while it lists one. Counts come from the growth records and the products\' own events; a missing event is not proof that nothing happened.' },
+    { type: 'paragraph', text: 'The Founders Sale is retired, and CareMetric Intel\'s prices are the permanent rates on the fact sheet. Counts come from the growth records and the products\' own events; a missing event is not proof that nothing happened.' },
     ...(needs.length && origin ? [{ type: 'button', label: 'Open Growth', url: `${origin}/admin/growth` }] : []),
   ];
   return {

@@ -4,9 +4,9 @@
  * each link's utm_campaign names the state ("oh-snf"); for Pennsylvania the five copy equals the campaigns built by hand (copy.test.mjs
  * pins it).
  *
- * The owner's rules for this copy: his own voice and story; his signature, with "Dr." for everyone but his local nursing homes, who know
- * him; never a telephone number (his cell phone is never used on anything); the trial is 30 days free with no credit card; discounts are
- * never given as a number ("Founders discounts"). Instantly fills {{firstName}}, {{county}}, {{companyName}} and {{report_path}} (the lead's
+ * The owner's rules for this copy: his own voice and story; his signature, never "Dr." (Kevin Deyarmin, ND, MSW, CHPCA, NCG);
+ * never a telephone number (his cell phone is never used on anything); the trial is 30 days free with no credit card. Intel plans
+ * start at $99 a month. Instantly fills {{firstName}}, {{county}}, {{companyName}} and {{report_path}} (the lead's
  * own part of its county report link, county-link.mjs) from each lead.
  *
  * Rewritten for quality on 2026-12-05 at the owner's request ("high quality, professional, how the software helps their organization"):
@@ -15,15 +15,15 @@
  * report is described as Intel draws it (the largest providers of each kind, never "every"), and the competitor watch as it alerts.
  *
  * Only offers Intel's catalog publishes (owner, 2026-12-05): the multi-building discount the chain and regional emails named was taken out,
- * because no such discount exists and billing could not honor it. "Founders discounts" names the introductory rate Intel's catalog
- * publishes as `founding_offer`; `launchSequences(state, { founders: false })` leaves every mention of it out, for a launch built while
- * the catalog does not publish it.
+ * because no such discount exists and billing could not honor it. "Plans start at $99 a month" is Local's permanent
+ * price. Team is $199 a month and Multi-state is $499 a month. There is no introductory year and no fee for another
+ * marketer. Never a percentage off, and never "Dr."
  */
 
-const SIG = '<div>Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG<br />Founder, CareMetric Intel<br />'
+const SIG = '<div>Kevin Deyarmin, ND, MSW, CHPCA, NCG<br />Founder, CareMetric Intel<br />'
   + 'CareMetric Healthcare Advisors<br />117 Jennings Rd, South Fork, PA 15956</div>';
-// Local referral sources know him: no "Dr." (owner, 2026-11-28).
-const SIG_LOCAL = SIG.replace('Dr. Kevin Deyarmin', 'Kevin Deyarmin');
+// The same signature for local nursing homes. Kevin is never addressed as Dr.
+const SIG_LOCAL = SIG;
 const OPT = '<div>Not a fit? Reply "no thanks" and I won\'t write again.</div>';
 const BR = '<div><br /></div>';
 const HI = 'Hi {{firstName}},';
@@ -62,10 +62,11 @@ const seq = (...steps) => [{ steps: steps.map(([day, subject, text], i) => {
 // Every caremetricintel.com the copy names is a link tagged with its campaign and email (utm_content e1-ps, e2-trial, e3-…), so a trial
 // started from any of the three emails is counted for it: as plain text the address was linked by mail clients without tags, and those
 // trials arrived as unknown (owner request, 2026-12-06).
+const STARTING = 'Plans start at $99 a month.';
 const psSingle = utm => `P.S. Prefer to look around yourself? Intel is free for 30 days at ${link(utm, 'e1-ps')}, `
-  + 'no credit card required. New accounts also get Founders discounts.';
+  + `no credit card required. ${STARTING}`;
 const trialSingle = utm => `You can also try Intel free for 30 days at ${link(utm, 'e2-trial')}, no credit card required. `
-  + 'New accounts also get Founders discounts.';
+  + STARTING;
 // The reader's county report is one click away beside "reply yes" (owner, 2026-12-08: "add a link to the email to their county report in
 // addition to replying yes ... so they can at least click on it if they don't want to send an email"). The address is fixed here and
 // {{report_path}} is each lead's own part (county-link.mjs): its county's PDF on Intel, or the free report form when a lead has none.
@@ -121,10 +122,10 @@ const agency = utm => seq(
   [9, '', body([LAST,
     "When I was an Executive Director, I wanted to know right away when a competitor's star rating dropped, its owner changed, or it started serving my counties. Intel watches for all of that and tells you, and it shows each agency's share of every county, so your marketers know where to push.",
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
-    'New accounts also get Founders discounts.', QUESTION])],
+    `${STARTING}`, QUESTION])],
 );
 
-// Skilled nursing administrators, and the owner's local ones (an opener, and his signature without "Dr.").
+// Skilled nursing administrators, and the owner's local ones (an opener). The signature never says Dr.
 const nursingHome = (utm, { opener = null, sig = SIG } = {}) => {
   const first = [
     "I started my career in a nursing home, first in sales and marketing and then as administrator. Today I'm COO of a home health and hospice agency.",
@@ -143,7 +144,7 @@ const nursingHome = (utm, { opener = null, sig = SIG } = {}) => {
     [9, '', body([LAST,
       `When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home on star ratings, staffing, inspections and Medicare share, and ${WATCH}, so your team knows where to push.`,
       `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
-      'New accounts also get Founders discounts.', QUESTION], { sig })],
+      `${STARTING}`, QUESTION], { sig })],
   );
 };
 const LOCAL_OPENER = "We may already know each other. I've worked alongside the nursing homes in our area for years through hospice and home health, and I wanted you to hear about this from me directly.";
@@ -156,7 +157,7 @@ const chain = utm => seq(
     "So I built CareMetric Intel. For each building, it shows which hospitals the county's residents use most and how the building compares with the nursing homes it competes against on star ratings, staffing, inspections and Medicare share. Leadership gets one view of every liaison's calls, referrals and expenses, without asking anyone for a report.",
     PRIVATE_CORP,
     `Want a free {{county}} County report, where {{companyName}} has a building? ${REPORT_SNF} ${OFFER}`,
-  ], { ps: 'P.S. Intel is free for 30 days, no credit card required. New accounts also get Founders discounts.' })],
+  ], { ps: `P.S. Intel is free for 30 days, no credit card required. ${STARTING}` })],
   [4, '', body([
     'One thing I learned managing marketing teams: the referral source that quietly stops sending patients is usually the one nobody notices until the census drops. Across a portfolio, those slips are easy to miss.',
     "Intel flags the referral sources that are slipping at each building, so every liaison knows who to see next, and you see every building's referrals in one place. Each building can also hand its hospitals a one-page outcomes packet: the referrals they sent, how many were admitted, how fast they were answered, and the building's star ratings.",
@@ -164,7 +165,7 @@ const chain = utm => seq(
     trialSingle(utm)])],
   [9, '', body([LAST,
     `If it's easier, start with one market. You can try Intel on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-pilot')}`,
-    "If it earns its keep there, we'll set up the rest of your buildings, with Founders discounts for new accounts.",
+    `If it earns its keep there, we'll set up the rest of your buildings. ${STARTING}`,
     "Or, if someone else owns liaison and referral tracking at {{companyName}}, reply with their name and I'll reach out to them instead."])],
 );
 
@@ -177,7 +178,7 @@ const regional = utm => seq(
       + NO_REPORTS('liaisons'),
     'Your data stays private. No other organization, mine included, can see it.',
     `Want a free {{county}} County report? ${REPORT_SNF} ${OFFER}`,
-  ], { ps: 'P.S. Intel is free for 30 days, no credit card required. New accounts also get Founders discounts.' })],
+  ], { ps: `P.S. Intel is free for 30 days, no credit card required. ${STARTING}` })],
   [4, '', body([
     "One more thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until the census drops. With several buildings, it can happen at one while you're looking at another.",
     'Intel flags the referral sources that are slipping at each building, so your liaisons know who to see next, and a new liaison starts on day one with a ranked list of the referral sources in their territory instead of guessing.',
@@ -187,7 +188,7 @@ const regional = utm => seq(
   [9, '', body([LAST,
     `When I ran a nursing home, I always wanted to know how the facilities around me really stacked up. Intel ranks every competing nursing home around each of your buildings on star ratings, staffing, inspections and Medicare share, and ${WATCH}.`,
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
-    'New accounts also get Founders discounts.',
+    STARTING,
     "Or reply with the best person to talk to about liaison and referral tracking, and I'll reach out to them."])],
 );
 
@@ -214,7 +215,7 @@ const residential = utm => seq(
   [9, '', body([LAST,
     'When a new community opens near you, you want to know before your referral sources do. Intel tells you when a new assisted living community appears on the state\'s licensing list in your counties, and lists the communities around you with their licensed beds, so you know where you stand.',
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
-    'New accounts also get Founders discounts.', QUESTION])],
+    `${STARTING}`, QUESTION])],
 );
 
 // Personal care homes (owner, 2026-12-08: "Also do personal care homes"): the assisted living letter in a personal care home's words, as
@@ -237,37 +238,30 @@ const personalCare = utm => seq(
   [9, '', body([LAST,
     'When a new home opens near you, you want to know before your referral sources do. Intel tells you when a new personal care or assisted living home appears on the state\'s licensing list in your counties, and lists the homes around you with their licensed beds, so you know where you stand.',
     `If you'd rather look around yourself, you can try it on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-competitors')}`,
-    'New accounts also get Founders discounts.', QUESTION])],
+    `${STARTING}`, QUESTION])],
 );
 
 export const segments = Object.freeze(['agency', 'snf', 'local', 'chain', 'regional', 'residential', 'personal_care']);
 
-// The Founders sentences, as the copy above words them. Left out whole when Intel's catalog does not publish the introductory rate.
-const FOUNDERS = 'New accounts also get Founders discounts.';
-const withoutFounders = html => html
-  .replaceAll(`<div>${FOUNDERS}</div>${BR}`, '')
-  .replaceAll(` ${FOUNDERS}`, '')
-  .replaceAll(', with Founders discounts for new accounts.', '.');
-
 /**
- * Words in `text` that promise a discount the copy may not make: any "discount" but "Founders discounts", and "Founders discounts"
- * while `founders` is false. Empty when the copy is true. A launch refuses copy this finds anything in (launch.mjs).
+ * Words in `text` that promise a discount the copy may not make: any "discount", a percentage, or a dollar amount other than
+ * "Plans start at $99 a month". That sentence is Local's permanent price. Empty when the copy is true. A launch refuses
+ * copy this finds anything in (launch.mjs).
  */
-export function unpublishedOffers(text, { founders = true } = {}) {
+export function unpublishedOffers(text) {
   const found = [];
-  for (const match of String(text ?? '').matchAll(/(\b\w+\s+)?discounts?\b/gi)) {
-    const named = /^founders\s+$/i.test(match[1] ?? '');
-    if (!named || !founders) found.push(match[0].trim());
-  }
-  if (/\b\d{1,3}\s?%|\$\s?\d/.test(String(text ?? ''))) found.push('a number');
+  const value = String(text ?? '');
+  for (const match of value.matchAll(/\bdiscounts?\b/gi)) found.push(match[0]);
+  if (/\b\d{1,3}\s?%|\$\s?\d/.test(value.replaceAll(STARTING, ''))) found.push('a number');
   return found;
 }
 
 /**
- * The seven sequences for `state`, by segment: { agency, snf, local, chain, regional, residential, personal_care }. With `founders: false` (Intel's
- * catalog does not publish the introductory rate now) every Founders sentence is left out; every other word is the owner's.
+ * The seven sequences for `state`, by segment: { agency, snf, local, chain, regional, residential, personal_care }.
+ * Every sequence names Local's permanent starting price. `founders` is ignored: there is no introductory rate to hide.
  */
 export function launchSequences(state, { founders = true } = {}) {
+  void founders;
   const utm = utmCampaigns(state);
   const all = {
     agency: agency(utm.agency),
@@ -278,10 +272,7 @@ export function launchSequences(state, { founders = true } = {}) {
     residential: residential(utm.residential),
     personal_care: personalCare(utm.personal_care),
   };
-  if (founders) return all;
-  return Object.fromEntries(Object.entries(all).map(([segment, sequence]) => [segment, sequence.map(({ steps }) => ({
-    steps: steps.map(step => ({ ...step, variants: step.variants.map(variant => ({ ...variant, body: withoutFounders(variant.body) })) })),
-  }))]));
+  return all;
 }
 
 /** Each segment's campaign name in Instantly, as the owner named Pennsylvania's. */

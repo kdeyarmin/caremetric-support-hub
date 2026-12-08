@@ -11,7 +11,7 @@
  * the prompt names the product's whole audience, its offers and the competitor keywords to add, and every campaign gets the product's
  * own sitelinks, callouts and call button (`searchAssets`) and, when set, a most-per-click limit (Settings → Paid ads).
  */
-import { namesCompetitor, textProblems } from '../content/validate.mjs';
+import { callsMarketingEstimate, namesCompetitor, textProblems } from '../content/validate.mjs';
 import { readCredentials, signAssertion, tokenUrl } from '../seo/search-console.mjs';
 import { factSheetText, onFactsChange, products, trialCardTerms } from '../content/facts.mjs';
 import { playbookText } from '../../growth/playbook.mjs';
@@ -30,7 +30,7 @@ Rules:
 - State facts about CareMetric only from the fact sheet below, exactly as written. No number, price, discount or claim that is not there; no promise of referrals, revenue or compliance; never a competitor's name in a headline or description.
 - Tell the founder's story only as the fact sheet tells it: the founder manages a home health and hospice company and owns none, so never "made by an owner", "built by an agency owner" or anything like it.
 - Speak to the product's whole audience in the request (audience). For CareMetric Intel, never address the reader only as an agency: write for healthcare organizations that depend on referrals, and name a kind of organization only in a headline meant for it.
-- Name where CareMetric Intel's data comes from: "Medicare data", "CMS and Census data", "CMS ratings". Never call it public, publicly available or free data, and never proprietary, exclusive or licensed.
+- Name CareMetric Intel's datasets as the fact sheet does: "CMS and other datasets". Never say "public data", "publicly available data", "public datasets", or "open data". Intel's reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.
 - Keywords: 25 to 40 short phrases the request's audience would search for, with a match type: EXACT, PHRASE or BROAD. Prefer PHRASE and EXACT. For CareMetric Intel, cover every kind of organization in its audience (owners, administrators, marketers and liaisons of each), plus healthcare referral marketing, market research and competitor research in general; for CareBase, a Pennsylvania personal care home or assisted living owner.
 - Negative keywords: 10 to 40 words or phrases for searches the product cannot help: jobs and careers, patient care at home, free software lists, logins of other products, and similar.
 - When the request says competitors are allowed, add every name in its competitorKeywords as an EXACT keyword, in lowercase (at most five); when it lists none, you may add up to five competitor product names as EXACT keywords. When competitors are not allowed, none.
@@ -62,6 +62,7 @@ export function checkGooglePlan(raw, { factsKey, competitors = false, full = fal
   const copy = (list, max, kind) => unique((Array.isArray(list) ? list : []).map(clean).filter(text => {
     if (!fits(text, max)) { problems.add(`${kind}_length`); return false; }
     const found = textProblems(text, { product: factsKey });
+    if (factsKey === 'intel' && callsMarketingEstimate(text)) found.unshift('estimate_claim');
     if (namesCompetitor(text)) found.unshift('competitor_named');
     if (found.length) { problems.add(found[0]); return false; }
     return true;

@@ -10,7 +10,7 @@ export const intelVisualDirection = Object.freeze({
 });
 export const intelShowcaseFamilies = freezeRows([
   { key: 'competitor_report', title: 'Competitor report', benefit: 'Understand how your organization compares.', evidence: 'Actual exported competitor report PDF; show its cover and relevant published comparison page, not an invented dashboard.' },
-  { key: 'market_share', title: 'Market share analysis', benefit: 'Understand your position in the market.', evidence: 'Actual market-share view for an eligible service line, including units, geography, source period, estimates and unavailable-data notes.' },
+  { key: 'market_share', title: 'Market share analysis', benefit: 'Understand your position in the market.', evidence: 'Actual market-share view for an eligible service line, including units, geography, source period, and unavailable-data notes.' },
   { key: 'referral_sources', title: 'Referral source analysis', benefit: 'Understand which relationships need attention.', evidence: 'Actual source research or recorded top-referral-source report; distinguish research signals from referrals actually recorded in the book.' },
   { key: 'target_builder', title: 'Target Builder', benefit: 'Build a focused outreach list.', evidence: 'Actual Target Builder with reviewed search criteria, matched provider rows and saved list; use only controls present in the current app.' },
   { key: 'territory_opportunities', title: 'Territory and opportunity research', benefit: 'Explore where to focus your next growth decision.', evidence: 'Actual County, Territory or Site finder view appropriate to the subscribed setting; no fabricated revenue or incremental-patient forecasts.' },
@@ -24,7 +24,7 @@ export const intelShowcaseFamilies = freezeRows([
 ]);
 export const intelIndustryShowcases = freezeRows([
   { segment: 'home health agencies', headline: 'Find the right referral partners.', focus: 'Territory research, targeted outreach, recorded referrals.', evidence: 'Current provider research and home-health-specific comparison; Penn Home Health only with verified matching records.' },
-  { segment: 'hospice agencies', headline: 'Build stronger referral relationships.', focus: 'Hospice market research, relationship management and follow-ups.', evidence: 'Current hospice research and correctly labeled estimated market measures; Penn Hospice only with verified matching records.' },
+  { segment: 'hospice agencies', headline: 'Build stronger referral relationships.', focus: 'Hospice market research, relationship management and follow-ups.', evidence: 'Current hospice research and market measures built with our proprietary formulas using CMS data; Penn Hospice only with verified matching records.' },
   { segment: 'nursing homes', headline: 'Compete with greater clarity.', focus: 'Skilled nursing market measures and referral research.', evidence: 'Current skilled nursing rankings and applicable source-backed measures.' },
   { segment: 'personal care homes', headline: 'Know your local care market.', focus: 'Nationwide state-specific licensed personal care categories, capacity and referral research.', evidence: 'Current personal care or state-equivalent licensing view; never restrict PCH to Pennsylvania or include adult family homes.' },
   { segment: 'assisted living facilities', headline: 'Focus your next growth decision.', focus: 'Licensed communities, territory and outreach planning.', evidence: 'Current assisted living licensing and comparable capacity data, distinct from personal care; never imply live occupancy.' },

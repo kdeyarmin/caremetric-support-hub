@@ -66,7 +66,7 @@ the owner, model-written or not.
   without images, so it reads like an email a person typed and is not filed as a promotion. It is in the theme of the
   product's app: an Intel letter is the Intel app's own dark Emberline letter, with the ember accent on its links. It opens with "Hello,", then
   the approved words (the product's own pages are clickable links, nothing else is), then the sign-off with the product's
-  website: prospect outreach is the founder's own letter, signed "Dr. Kevin C. Deyarmin, Founder, CareMetric" (owner direction
+  website: prospect outreach is the founder's own letter, signed "Kevin Deyarmin, ND, MSW, CHPCA, NCG, Founder, CareMetric" (owner direction
   2026-11-12), and a customer message is signed by the product's team ("The CareMetric Intel team"), and a small footer with the company, its postal address and the opt-out
   link ("Opt out of these emails", at `/api/growth/preferences/<token>`; the footer and the address avoid the word "unsubscribe" because
   until 2026-11-13 the database read that word anywhere in a reply, quoted text included, as a request to stop, so a prospect who
@@ -116,8 +116,9 @@ the owner, model-written or not.
 
 Nothing is sent until "Send growth email" is on in Settings → Customer growth, a signing key is set and an enabled product
 policy is in place, and the finder
-runs only with `HUB_GROWTH_SEARCH_API_KEY`. A counsel check of cold email to businesses' public addresses was recommended to the
-owner before enabling it. `npm run test:growth-autonomy:db` runs the integration checks against a disposable local database.
+runs only with `HUB_GROWTH_SEARCH_API_KEY`. Kevin's attorney approved cold email to businesses' public addresses on December 8, 2026
+(`coldEmailCounsel` in `server/growth/contacts.mjs`). That approval does not change the daily sending cap or the requirement that each
+message is approved before it is sent. `npm run test:growth-autonomy:db` runs the integration checks against a disposable local database.
 
 ### How replies are read
 
@@ -177,7 +178,7 @@ Both settings are in the Hub's Settings → Email:
   not keep reputation apart.
 - "Growth email display name" (optional): the display name, at most 64 characters with no quotes or angle brackets. The Settings
   page refuses a name it cannot use. Empty (owner decision 2026-11-17): a founder-signed email (cold email, its follow-ups and a
-  quiet follow-up) arrives from "Dr. Kevin Deyarmin, CareMetric" (`founder.fromName` in `facts.mjs`), and every other growth email
+  quiet follow-up) arrives from "Kevin Deyarmin, CareMetric" (`founder.fromName` in `facts.mjs`), and every other growth email
   from "CareMetric". A name set here is used for all of them.
 - **Reply-To does not change.** Growth email still replies to the support inbox ("Reply-To" in Settings → Email, else the support
   address), so a prospect's answer reaches the signed Inbound Parse route, joins Communications and is handed to the Sales
@@ -243,7 +244,7 @@ claim still comes from the fact sheet (`server/agents/content/facts.mjs`, the co
   writer its own product's published catalog (`server/agents/content/features.mjs`), as its own cached block after the instructions,
   the way the Sales Executive and the Social Media Manager get it. Its numbers join the fact sheet's in that message's checks, so a
   sentence about the product may state them as the catalog words them, and no other figure: for Intel, the figures its site publishes
-  about its data ("150+ healthcare datasets", "33,000+ ZIP areas and 3,200+ counties"); for CareBase, the Pennsylvania
+  about its data ("261 healthcare datasets", "33,000+ ZIP areas and 3,200+ counties"); for CareBase, the Pennsylvania
   requirements its site states ("12 hours of training a year" for a personal care home's direct care workers, 16 in an ALF). Neither
   message may state the other product's numbers.
 - **Campaign tags**: the product pages in every growth message, model-written or template, carry utm_source `caremetric`,
@@ -366,8 +367,8 @@ the fact sheet, and added to the email when it is drafted (`withCampaign`). So *
 whole email**, sections included, and the sent text part is those words. `campaign.test.mjs` runs every section through the checks
 a written email passes (the fact sheet's numbers, no card, no "public", no rank or rating of an agency, no demo, nothing about opens).
 
-**Since 2026-12-05 the emails are the founder's letter** (the owner: "Revise cold emails"; `growth.29`, `critic.9`,
-`sales-playbook.12`, campaign version 5 in `server/growth/letter.mjs`). The designed emails below had brought no reply from 133
+**Since 2026-12-05 the emails are the founder's letter** (the owner: "Revise cold emails"; now `growth.30`, `critic.9`,
+`sales-playbook.13`, campaign version 5 in `server/growth/letter.mjs`). The designed emails below had brought no reply from 133
 delivered emails. Like the owner's own Pennsylvania cold email (`server/outreach/copy.mjs`), each email is now one short letter in the
 founder's voice: the writer's opening, then the founder's story in two sentences, what Intel does for that kind of organization,
 that its data stays private, and one ask. It is sent in the letter layout with the founder's signature, never as cards and panels
@@ -889,7 +890,7 @@ behaves as before).
   list of referral sources and accounts, which the writer had copied from the fact sheet ("shows what the book says about why" went
   to an agency on November 16). The writer is told both, and each has a repair hint.
 - **The market report is described as Intel describes it.** The first email's instructions said the report shows "the hospitals and
-  physicians who refer the most"; public Medicare data does not show who referred whom (GTM facts). It now says "the hospitals its
+  physicians who refer the most"; CMS data does not show who referred whom (GTM facts). It now says "the hospitals its
   county's residents use and the physicians Intel ranks highest as referral sources", and the trial is "the way to see the referral
   sources in a county they serve" (the trial covers one county), not "every source in their territory". (Later the same day the
   physicians became "the highest-ranked physicians for outreach": the rank check refused "ranks highest". See

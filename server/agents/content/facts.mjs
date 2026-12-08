@@ -40,7 +40,21 @@
 
 import { readersWorldText } from './market.mjs';
 
-export const factsVersion = '2026-12-02.1';
+export const factsVersion = '2026-12-08.3';
+
+/**
+ * Supported source datasets, Intel's own `supportedDatasetCount()` in `server/lib/datasetInventory.ts`
+ * (kdeyarmin/intel#900, commit 78fdeefa). That function is what `/api/public/data-scale` publishes as `catalogDatasets`
+ * once that release is deployed. One catalog id each, including sources not loaded yet: 159 available CMS files,
+ * 2 NPPES files, 89 reference files (each state licensing list included), 1 HRSA Area Health Resources File, and
+ * 10 opportunity sources. Census geography and the NUCC taxonomy are not catalog datasets. Not a count of loaded rows.
+ * The retired marketing line was "150+"; a press headline said 69. Production's data band can still show 257 until
+ * intel#900 is deployed, because that build is an older copy of the same counter. Hub materials use this reviewed count
+ * until that release is live; they do not copy the older band.
+ */
+export const intelSourceDatasetCount = 261;
+export const intelDatasetFigure = `${intelSourceDatasetCount}`;
+export const intelDatasetLabel = 'healthcare datasets';
 
 /** Owner-directed default marketing segments; never use these as a product-access or sending authorization rule. */
 export const intelPrimaryMarketingSegments = Object.freeze(['home health agencies', 'hospice agencies', 'nursing homes', 'personal care homes', 'assisted living facilities']);
@@ -76,21 +90,24 @@ export const noCardToStart = 'No credit card needed to start.';
  */
 export const trialMention = `Offer the free trial in plain words: its length and what it covers. You may add, asked or not, that no credit card is needed to start ("${noCardToStart}"). Do not bring up how billing works unasked: state the terms above, exactly as written, when the reader asks what the trial needs or what happens when it ends. Never say that a card is required to start the trial, and never call the trial risk-free.`;
 /**
- * How Intel's data is named (owner direction 2026-11-17, first for email, then "fix everywhere" the same day): by its source, never
- * as public, publicly available or free data, so it reads as CareMetric's own analysis. Every surface refuses the word in code
- * (validate.mjs `public_data`: prospect email, sales replies, social posts and replies, ads, articles). Nothing may call the data
- * proprietary, exclusive or licensed either, and a reader who asks where it comes from gets a plain answer.
+ * How Intel's datasets are named (owner direction 2026-12-08): "CMS and other datasets", never "public data",
+ * "publicly available data", "public datasets", or "open data". Reports and rankings are built with proprietary formulas.
+ * The datasets themselves are not called proprietary, exclusive, or licensed. Every surface refuses the banned phrases
+ * (validate.mjs `public_data`).
  */
-export const dataMention = 'Name where the data comes from: "Medicare data", "CMS and Census data", "CMS ratings". Never call it public, publicly available or free data, and never proprietary, exclusive or licensed. When someone asks where it comes from or whether anyone can get it, answer plainly: it is CMS, NPPES and Census Bureau data that CareMetric Intel links and analyzes.';
-const foundersSaleTerms = 'Founders Sale: 75% off eligible subscription charges for the first 12 months of paid service on new paid product subscriptions, including existing free-trial users. The discount is applied automatically to eligible subscriptions after the trial, when paid service starts. No code or activation request is needed. Monthly billing receives 75% off the regular monthly rate; annual billing receives 75% off the published annual price paid upfront. Standard pricing resumes after the introductory year. Setup fees, taxes, legacy plans and custom contracts are excluded. Other promotional discounts cannot be combined. One introductory year per organization and product; plan eligibility and capacity limits still apply. No enrollment deadline or cap has been set. Source: live Stripe offer verified 2026-11-24; docs/PRICING_RESEARCH_AND_FOUNDERS_SALE.md.';
+export const dataMention = `Say "CMS and other datasets" (${intelSourceDatasetCount} of them). Never say "public data", "publicly available data", "public datasets", or "open data". Intel's reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data. When someone asks where the datasets come from, say they are CMS, NPPES, Census Bureau, and other publishers' files that CareMetric Intel links and analyzes.`;
 
 /**
- * Intel's current approved offer is a fixed introductory plan rate for 12 paid months.
- * The historical percentage and lifetime offers are not available for new subscriptions.
- * These reviewed facts are not publishable until the provider catalog has been verified.
+ * Intel's published prices are permanent (owner direction 2026-12-08): Local $99, Team $199 and Multi-state $499
+ * a month, with no first-year introductory rate and no later step-up. Annual billing is 10 months' price.
+ * Enterprise starts at $18,000 a year. There is no fee for another marketer. A catalog that still carries the
+ * retired fixed introductory offer is quoted at its introductory cents, which are now the only rates, and the
+ * regular step-up and the additional-marketer prices are left out of every agent fact. The prefix remains so a
+ * stored offer line can still be recognized; new facts never start with it.
  */
 export const INTEL_FOUNDING_PREFIX = 'Founders Sale (Intel): ';
-const intelFoundingTerms = "Eligible new Local, Team or Multi-state subscriptions receive the displayed introductory plan rate for the first 12 months of paid service after the 30-day free trial. The regular renewal rate is shown on each plan and will apply after that period, subject to applicable notice requirements. Monthly plans are billed monthly; annual plans are paid upfront. Additional marketer rates and other add-ons are separately priced and are not discounted by this offer. Cancellation and restart do not reset the introductory period; existing founding and other pricing agreements retain their original terms. One introductory period per organization.";
+/** What outreach says instead of the retired introductory-year paragraph. */
+export const intelPriceSummary = 'Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month. There is no fee for another marketer.';
 
 const usd = cents => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const listNames = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '');
@@ -104,46 +121,46 @@ const listNames = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')}
 export function intelFactsFromCatalog(catalog) {
   const product = key => catalog.products.find(item => item.entitlement_key === key);
   const amount = (item, interval, plan) => item?.prices.find(price => price.interval === interval && (plan ? price.plan === plan : !price.plan))?.unit_amount;
-  const perYear = (month, year, suffix = 'on annual billing') => (year ? ` (${usd(year)} per year ${suffix})` : '');
+  const perYear = (year, suffix = 'on annual billing') => (year ? ` (${usd(year)} per year ${suffix})` : '');
   const plans = catalog.products.filter(item => item.kind === 'plan' && item.self_serve && amount(item, 'month'));
-  const seats = product('extra_seat');
+  // A catalog that still publishes the retired first-year offer keeps the introductory cents as the only rate.
+  // The regular step-up is not a price anyone may quote. Additional marketer prices are omitted.
   const fixedOffer = catalog.founding_offer?.kind === 'fixed_introductory_rate' ? catalog.founding_offer : null;
+  const rate = (item, interval) => fixedOffer?.rates.find(entry => entry.plan === item.entitlement_key && entry.interval === interval)?.introductory_cents ?? amount(item, interval);
   const pricing = plans.map(item => {
-    const month = amount(item, 'month');
-    const year = amount(item, 'year');
-    const seat = amount(seats, 'month', item.entitlement_key);
-    const introMonth = fixedOffer?.rates.find(rate => rate.plan === item.entitlement_key && rate.interval === 'month');
-    const introYear = fixedOffer?.rates.find(rate => rate.plan === item.entitlement_key && rate.interval === 'year');
+    const month = rate(item, 'month');
+    const year = rate(item, 'year');
     return [
-      introMonth && introYear ? `${item.name}: ${usd(introMonth.introductory_cents)} per month for the first ${fixedOffer.duration_months} paid months, then ${usd(month)} per month; annual billing ${usd(introYear.introductory_cents)} first year, then ${usd(year)} per year.` : `${item.name}: ${usd(month)} per month${year ? `, or ${usd(Math.round(year / 12))} per month billed annually (${usd(year)} per year)` : ''}.`,
+      `${item.name}: ${usd(month)} per month${year ? `; annual billing ${usd(year)} per year` : ''}.`,
       item.description,
-      seat ? `Each additional marketer ${usd(seat)} per month${perYear(seat, amount(seats, 'year', item.entitlement_key))}.` : '',
       catalog.free_onboarding ? 'Free onboarding.' : '',
     ].filter(Boolean).join(' ');
   });
   const quoted = catalog.products.find(item => item.kind === 'plan' && !item.self_serve && item.from_unit_amount);
-  if (quoted) pricing.push(`${quoted.name}: a custom annual agreement starting at about ${usd(quoted.from_unit_amount)} per month.`);
+  // The catalog stores Enterprise as a monthly floor. The published figure is that floor for a year.
+  if (quoted) pricing.push(`${quoted.name}: a custom annual agreement from ${usd(quoted.from_unit_amount * 12)} per year.`);
   const branch = product('extra_branch');
   const state = product('extra_state');
   const extras = [
-    branch && amount(branch, 'month') ? `Extra locations are ${usd(amount(branch, 'month'))} per month each${perYear(0, amount(branch, 'year'))}` : '',
-    state && amount(state, 'month') ? `extra states ${usd(amount(state, 'month'))} per month each${perYear(0, amount(state, 'year'))}` : '',
+    branch && amount(branch, 'month') ? `Extra locations are ${usd(amount(branch, 'month'))} per month each${perYear(amount(branch, 'year'))}` : '',
+    state && amount(state, 'month') ? `extra states ${usd(amount(state, 'month'))} per month each${perYear(amount(state, 'year'))}` : '',
   ].filter(Boolean);
-  const saving = catalog.annual_saving_percent ? ` Annual billing saves about ${catalog.annual_saving_percent}%.` : '';
+  const saving = catalog.annual_saving_percent === 17
+    ? " Annual billing is 10 months' price (about 17%)."
+    : catalog.annual_saving_percent ? ` Annual billing saves about ${catalog.annual_saving_percent}%.` : '';
   if (extras.length) pricing.push(`${extras.join(' and ')}.${saving}`);
   // AI packs (Intel 2026-11-28): add-ons whose keys start "ai_", each adding AI Assistant questions to a plan's month.
   const packs = catalog.products.filter(item => item.kind === 'addon' && /^ai_/.test(item.entitlement_key) && amount(item, 'month'));
   if (packs.length) {
-    pricing.push(`AI packs, on a plan with the AI Assistant: ${listNames(packs.map(item => `${item.name} ${usd(amount(item, 'month'))} per month${perYear(0, amount(item, 'year'))}`))}.`);
+    pricing.push(`AI packs, on a plan with the AI Assistant: ${listNames(packs.map(item => `${item.name} ${usd(amount(item, 'month'))} per month${perYear(amount(item, 'year'))}`))}.`);
   }
-  if (seats?.description) pricing.push(seats.description);
-  const offer = fixedOffer?.terms ?? null;
+  const starting = plans.map(item => rate(item, 'month')).filter(cents => Number.isFinite(cents));
+  if (starting.length) pricing.unshift(`Intel plans start at ${usd(Math.min(...starting))} per month.`);
   const offers = [
     `A ${catalog.trial_days}-day free trial${catalog.trial_includes ? `, covering ${catalog.trial_includes}` : ''}. ${trialCardTerms}`,
-    ...(offer ? [`${INTEL_FOUNDING_PREFIX}${offer}`] : []),
     `Intel plans: ${listNames(plans.map(item => item.name))}.${catalog.free_onboarding ? ' Onboarding is free on every plan.' : ''}`,
   ];
-  return { trialDays: catalog.trial_days, pricing, offers, fixedOfferDuration: fixedOffer?.duration_months ?? null };
+  return { trialDays: catalog.trial_days, pricing, offers, fixedOfferDuration: null };
 }
 
 /**
@@ -153,27 +170,27 @@ export function intelFactsFromCatalog(catalog) {
  */
 export const intelReviewedFacts = deepFreeze({
   trialDays: 30,
-  fixedOfferDuration: 12,
+  fixedOfferDuration: null,
   pricing: [
-    "Local: $99 per month for the first 12 paid months, then $129 per month; annual billing $990 first year, then $1,290 per year. One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Each additional marketer $29 per month ($290 per year on annual billing). Free onboarding.",
-    "Team: $199 per month for the first 12 paid months, then $249 per month; annual billing $1,990 first year, then $2,490 per year. For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Each additional marketer $39 per month ($390 per year on annual billing). Free onboarding.",
-    "Multi-state: $499 per month for the first 12 paid months, then $599 per month; annual billing $4,990 first year, then $5,990 per year. For several territories, with admissions forecasting and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Each additional marketer $35 per month ($350 per year on annual billing). Free onboarding.",
-    "Enterprise: a custom annual agreement starting at about $1,500 per month.",
-    "Extra locations are $49 per month each ($490 per year on annual billing) and extra states $99 per month each ($990 per year on annual billing). Annual billing saves about 17%.",
-    "AI packs, on a plan with the AI Assistant: AI Plus $29 per month ($290 per year on annual billing) and AI Max $79 per month ($790 per year on annual billing).",
-    "One more marketer on the organization's plan, priced by plan. Organization admins, intake staff and one manager per location need no seat.",
+    'Intel plans start at $99 per month.',
+    'Local: $99 per month; annual billing $990 per year. One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Free onboarding.',
+    'Team: $199 per month; annual billing $1,990 per year. For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Free onboarding.',
+    'Multi-state: $499 per month; annual billing $4,990 per year. For several territories, with admissions forecasting and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Free onboarding.',
+    'Enterprise: a custom annual agreement from $18,000 per year.',
+    "Extra locations are $49 per month each ($490 per year on annual billing) and extra states $99 per month each ($990 per year on annual billing). Annual billing is 10 months' price (about 17%).",
+    'AI packs, on a plan with the AI Assistant: AI Plus $29 per month ($290 per year on annual billing) and AI Max $79 per month ($790 per year on annual billing).',
   ],
   offers: [
     `A 30-day free trial, covering 3 marketers included, 1 location, up to 2 healthcare service lines of your choice, 1 county. ${trialCardTerms}`,
-    `${INTEL_FOUNDING_PREFIX}${intelFoundingTerms}`,
-    "Intel plans: Local, Team and Multi-state. Onboarding is free on every plan.",
+    'Intel plans: Local, Team and Multi-state. Onboarding is free on every plan.',
   ],
 });
 
 // Intel's facts as last read from its catalog; null until the first read.
+// Before that read, the reviewed permanent ladder is what agents may quote (owner direction 2026-12-08).
 let intelLive = null;
 let intelLiveVersion = null;
-const intelFacts = () => intelLive ?? { trialDays: intelReviewedFacts.trialDays, pricing: ['Consult the current Intel pricing page; do not quote a price before the authoritative catalog has been verified.', 'Local, Team and Multi-state plans include marketers; extra marketers, locations, states and AI packs are priced separately.'], offers: [intelReviewedFacts.offers[0]] };
+const intelFacts = () => intelLive ?? intelReviewedFacts;
 
 /** The three things CareMetric sells. `slug` is the Hub's product slug, which is where an article about the product is published. */
 export const products = deepFreeze({
@@ -223,9 +240,8 @@ export const products = deepFreeze({
     ],
     offers: [
       'A 30-day free trial, started online at cmcarebase.com/signup.',
-      foundersSaleTerms,
-      'Eligible CareBase/Train products: Core, Complete, Compliance Suite, Small Home, Small Home Complete, Train, Train Single Facility, and the eMAR, Staff Training, Workforce, Survey & Compliance and Resident Billing & Payments add-ons. CareBase Core is $49.75 per facility per month during the introductory year, or $497.50 for the first annual payment, then the regular rate.',
-      'Legacy founding partners: preserve previously agreed founding-partner pricing held for as long as they subscribe. Previously agreed lifetime terms are separate from the current Founders Sale; do not offer lifetime pricing to new applicants or describe the new sale as a lifetime rate.',
+      'The Founders Sale is retired. Do not offer a percentage off. Quote the regular CareBase and Train prices.',
+      'Legacy founding partners: preserve previously agreed founding-partner pricing held for as long as they subscribe. do not offer lifetime pricing to new applicants.',
     ],
   },
   intel: {
@@ -344,7 +360,7 @@ export const products = deepFreeze({
       'Intel imports referral and admission reports from the EHR as files: an upload, an SFTP folder or email. It is not a live connection to any EHR, and no message names an EHR vendor.',
       'Intel works in a phone\'s web browser and can be added to the home screen, where it opens like an app. It is not an app in the app stores.',
       'Medicare data shows which physicians certify home health patients and which agencies serve a county. It does not show who referred which patient to whom.',
-      'Intel has no approved customer results: point to the free county report and the free trial instead. The only figures about its data the team may state are the ones Intel\'s own site publishes ("By the numbers" in its catalog: its healthcare datasets, every NPI in the national registry, its ZIP areas and counties, and daily checks for new releases), worded as the site words them (owner approval); state no other count about its data. Name the publishers behind its data (CMS, NPPES, the U.S. Census Bureau and state licensing files).',
+      'Intel has no approved customer results: point to the free county report and the free trial instead. The only figures about its data the team may state are the healthcare dataset count in the features catalog, every NPI in the national registry, its ZIP areas and counties, and daily checks for new releases, worded as that catalog words them; state no other count about its data. Name the publishers behind its data (CMS, NPPES, the U.S. Census Bureau and state licensing files).',
       'Intel is evaluated with a free trial, its prices are on its website, and questions get written answers. Describe what Intel does; never describe or compare what other products do.',
     ],
     whyChoose: [
@@ -368,7 +384,7 @@ export const products = deepFreeze({
     slug: 'advisors', name: 'CareMetric Healthcare Advisors', site: 'https://caremetricadvisors.com',
     source: 'kdeyarmin/advisors@fe46d1d site-content.mjs',
     forWhom: 'Owners, operators, leadership teams and investors in home health, hospice, skilled nursing, personal care homes and assisted living.',
-    does: 'Consulting on strategy and operations, clinical quality and compliance, financial performance and reimbursement, acquisition advisory and due diligence, education and leadership, technology and workflow, and personal care home and ALF operations. Led by founder and principal advisor Dr. Kevin C. Deyarmin.',
+    does: 'Consulting on strategy and operations, clinical quality and compliance, financial performance and reimbursement, acquisition advisory and due diligence, education and leadership, technology and workflow, and personal care home and ALF operations. Led by founder and principal advisor Kevin Deyarmin, ND, MSW, CHPCA, NCG.',
     whyChoose: [
       'Get advice scoped to a specific healthcare business problem. An engagement can focus on the strategy, operations, quality, financial or workflow question the organization needs to address.',
       'Bring an advisory perspective to a significant decision. Acquisition advisory and due diligence support owners, operators and investors evaluating an opportunity.',
@@ -498,18 +514,20 @@ export const allowedHost = host => {
  * health and hospice company and owns no agency, so no text may say the founder owns or runs one of their own.
  */
 export const founder = deepFreeze({
-  name: 'Dr. Kevin C. Deyarmin',
+  name: 'Kevin Deyarmin',
   credentials: 'ND, MSW, CHPCA, NCG',
-  signOff: ['Dr. Kevin C. Deyarmin', 'Founder, CareMetric'],
-  // The name a founder-signed email arrives from, when Settings → Email → Growth email display name is empty (owner decision 2026-11-17).
-  fromName: 'Dr. Kevin Deyarmin, CareMetric',
+  /** Full signature line. Use `name` alone where the credentials do not fit. Never "Dr." or "Doctor". */
+  signOff: ['Kevin Deyarmin, ND, MSW, CHPCA, NCG', 'Founder, CareMetric'],
+  // The name a founder-signed email arrives from, when Settings → Email → Growth email display name is empty.
+  // Credentials do not fit this display name. A name saved in Settings is used instead, for every growth email.
+  fromName: 'Kevin Deyarmin, CareMetric',
   story: [
     'I manage a home health and hospice company, and I run a healthcare consulting company.',
     'I needed a way to do business intelligence research on my competitors and to find every potential referral source in my market.',
     'So I built CareMetric Intel. It was custom built by someone who uses it every day, and I still do.',
   ],
   storyAbout: 'CareMetric Intel was custom built by someone who uses it every day: its founder, who manages a home health and hospice company and runs a healthcare consulting company, and needed a way to research competitors and find every potential referral source in the market.',
-  rules: 'Tell the story only as written: the home health and hospice company the founder manages, competitor research and finding referral sources, built for that need and used every day. Add nothing to it: never say the founder owns an agency (the founder manages one), no results from that company (referrals, admissions, census, revenue or growth), no agency or company name, no number, no years and no superlative. It is about Intel, so tell it only in text about Intel.',
+  rules: 'Tell the story only as written: the home health and hospice company the founder manages, competitor research and finding referral sources, built for that need and used every day. Add nothing to it: never say the founder owns an agency (the founder manages one), no results from that company (referrals, admissions, census, revenue or growth), no agency or company name, no number, no years and no superlative. Never call him Dr. or Doctor. His name is Kevin Deyarmin, or Kevin Deyarmin, ND, MSW, CHPCA, NCG when the credentials fit. It is about Intel, so tell it only in text about Intel.',
 });
 
 /** The fixed line every article about a regulation ends with. */
@@ -560,6 +578,10 @@ export const writing = deepFreeze([
   'No buzzwords or empty words: unlock, empower, leverage, synergy, seamless, robust, revolutionize, supercharge, game-changer, next-level, cutting-edge, elevate, transform, solution, journey.',
   'A headline must make sense on its own, and every line must make sense to someone who has never heard of CareMetric.',
   'Before you answer, reread each line as that reader would. If it could confuse them, or it would sound odd said out loud, rewrite it in plainer words.',
+  'Never call Kevin Deyarmin Dr. or Doctor. Write Kevin Deyarmin, or Kevin Deyarmin, ND, MSW, CHPCA, NCG when the credentials fit.',
+  'Never say "public data", "publicly available data", "public datasets", or "open data". Say "CMS and other datasets". Intel\'s reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.',
+  'Never describe a CareMetric Intel plan as an introductory rate, a first-year rate, or a rate that steps up later. Never quote a fee for an additional marketer or an extra seat. Annual billing is ten months of the monthly price.',
+  'The Founders Sale is retired. Never offer a percentage off, and never name the retired founders codes.',
 ]);
 
 const sheetLines = () => Object.values(products).flatMap(product => [...product.pricing, ...product.offers]);
@@ -624,7 +646,7 @@ export function intelFoundingOffered() {
 
 /** Back to the reviewed copy (tests). */
 export function intelIntroOfferSummary() {
-  return intelFoundingOffered() ? `Eligible new organizations keep the introductory plan rate for the first ${intelLive.fixedOfferDuration} paid months after the free trial; regular renewal rates then apply. See Intel's pricing page for both rates.` : null;
+  return intelPriceSummary;
 }
 
 /** Reject superseded and unverified commercial terms, including previously approved copy.

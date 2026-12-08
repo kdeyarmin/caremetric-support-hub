@@ -116,16 +116,16 @@ describe('bulk email messages', () => {
       return JSON.parse(fetchImpl.mock.calls.at(-1)[1].body).from;
     };
     // A founder-signed growth email (growth/worker.mjs) names its sender; nothing else does.
-    expect(await name({}, 'Dr. Kevin Deyarmin, CareMetric')).toEqual({ email: 'hello@go.caremetric.ai', name: 'Dr. Kevin Deyarmin, CareMetric' });
-    expect(await name({}, '  Dr. Kevin Deyarmin, CareMetric  ')).toEqual({ email: 'hello@go.caremetric.ai', name: 'Dr. Kevin Deyarmin, CareMetric' });
+    expect(await name({}, 'Kevin Deyarmin, CareMetric')).toEqual({ email: 'hello@go.caremetric.ai', name: 'Kevin Deyarmin, CareMetric' });
+    expect(await name({}, '  Kevin Deyarmin, CareMetric  ')).toEqual({ email: 'hello@go.caremetric.ai', name: 'Kevin Deyarmin, CareMetric' });
     expect((await name({})).name).toBe('CareMetric');
     expect((await name({ fromName: () => 'CareMetric Intel' })).name).toBe('CareMetric Intel');
     // Locked: the owner saved a display name (Settings → Email), read on each send, so it wins.
     let locked = true;
-    expect((await name({ fromName: () => 'CareMetric Sales', fromNameLocked: () => locked }, 'Dr. Kevin Deyarmin, CareMetric')).name).toBe('CareMetric Sales');
-    expect((await name({ fromName: 'CareMetric Sales', fromNameLocked: true }, 'Dr. Kevin Deyarmin, CareMetric')).name).toBe('CareMetric Sales');
+    expect((await name({ fromName: () => 'CareMetric Sales', fromNameLocked: () => locked }, 'Kevin Deyarmin, CareMetric')).name).toBe('CareMetric Sales');
+    expect((await name({ fromName: 'CareMetric Sales', fromNameLocked: true }, 'Kevin Deyarmin, CareMetric')).name).toBe('CareMetric Sales');
     locked = false;
-    expect((await name({ fromName: () => 'CareMetric', fromNameLocked: () => locked }, 'Dr. Kevin Deyarmin, CareMetric')).name).toBe('Dr. Kevin Deyarmin, CareMetric');
+    expect((await name({ fromName: () => 'CareMetric', fromNameLocked: () => locked }, 'Kevin Deyarmin, CareMetric')).name).toBe('Kevin Deyarmin, CareMetric');
     // Not a usable display name: quotes, angle brackets, a line break, too long, blank or not text.
     for (const bad of ['Kevin "K" Deyarmin', 'Kevin <founder@caremetric.ai>', 'Kevin\r\nBcc: x@example.org', 'x'.repeat(65), '   ', '', null, 7])
       expect((await name({}, bad)).name, String(bad)).toBe('CareMetric');

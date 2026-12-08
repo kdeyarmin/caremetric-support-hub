@@ -38,7 +38,7 @@ it('tells the writer which touch it is writing, the playbook angle for it and th
  expect(input.links.map(link=>link.url)).not.toContain('https://www.caremetricintel.com/');
  expect(request.system[0].text).toContain('CareMetric fact sheet');
  expect(request.system[0].text).toContain('sales playbook');
- expect(request.promptVersion).toBe('growth.29');
+ expect(request.promptVersion).toBe('growth.30');
  // No booking page is ever offered to the writer (no personal demos with anyone, owner decision 2026-11-09).
  expect(input.bookingUrl).toBeUndefined();
  expect(input.links.map(link=>link.url)).not.toContain(opportunity.policy.booking_url);
@@ -169,9 +169,9 @@ it('lets a message state the numbers its own product\'s catalog states, and give
  // Intel: the site's own figures about its data ("By the numbers") and a feature's number, in a sentence about Intel or in the first person.
  // The catalog's figure, without the catalog's word "public": a prospect email names the data's source, never calls it public
  // (owner direction 2026-11-17).
- expect(intel('Intel draws on 150+ healthcare datasets, linked by county and ZIP.')).toBeNull();
- expect(intel('I built Intel on more than 150 healthcare datasets.')).toBeNull();
- expect(intel('Intel draws on 150+ public healthcare datasets, linked by county and ZIP.')).toBe('public_data');
+ expect(intel('Intel draws on 261 healthcare datasets, linked by county and ZIP.')).toBeNull();
+ expect(intel('I built Intel on more than 261 healthcare datasets.')).toBeNull();
+ expect(intel('Intel draws on 261 public healthcare datasets, linked by county and ZIP.')).toBe('public_data');
  expect(intel('Our data covers 33,000+ ZIP areas and 3,200+ counties.')).toBeNull();
  expect(intel('Intel lists the accounts that go 45 days without a visit.')).toBeNull();
  // CareBase: the requirements its own site states, such as a personal care home's 12 annual training hours and an ALF's 16.
@@ -182,13 +182,13 @@ it('lets a message state the numbers its own product\'s catalog states, and give
  expect(intel('Intel covers your 12 counties.')).toBe('claim');
  expect(carebase('CareBase tracks 20 hours of training a year.')).toBe('claim');
  // Each product's catalog is its own: neither message may state the other product's numbers.
- expect(carebase('CareBase draws on 150+ public healthcare datasets.')).toBe('claim');
+ expect(carebase('CareBase draws on 261 healthcare datasets.')).toBe('claim');
  expect(intel('Intel tracks the 16 annual hours each direct care worker needs.')).toBe('claim');
  // The writer gets the message's own product's catalog as its own cached block after the instructions, and no other.
  expect(growthSystem).toContain('one the product\'s catalog states');
  const model={configured:true,run:vi.fn(async()=>({outcome:'completed',output:{subject:'Your first setup step',body:'Where are you in setup?',citations:[],needsHuman:false}}))};
  const customer={kind:'onboarding',action:'Agree the goal',success:'First value'};
- for (const [product,heading,phrase,other] of [['caremetric-intel',/^CareMetric Intel features and data/,'150+ healthcare datasets',/^CareMetric CareBase capabilities/m],
+ for (const [product,heading,phrase,other] of [['caremetric-intel',/^CareMetric Intel features and data/,'261 healthcare datasets',/^CareMetric CareBase capabilities/m],
    ['carebase',/^CareMetric CareBase capabilities/,'12 hours of training a year',/^CareMetric Intel features and data/m]]) {
   model.run.mockClear();
   await draftMessage({opportunity:{...opportunity,product,stage:'trial',owner_agent:'account_manager'},work:customer,task:{},model});
@@ -212,7 +212,7 @@ it('repairs a draft once, telling the writer what to fix, and reports why one wa
  const draft=await draftMessage({opportunity,work,task:{},model,onReject:code=>reasons.push(code)});
  expect(draft).toMatchObject({modelGenerated:true,body:'How do you track training hours today?'});
  const repair=model.run.mock.calls[1][1];
- expect(repair.promptVersion).toBe('growth.29-r');
+ expect(repair.promptVersion).toBe('growth.30-r');
  expect(repair.system[0].text).toBe(growthSystem);
  expect(JSON.parse(repair.user)).toMatchObject({previousDraft:{body:'A seamless way to train staff.'},fix:expect.stringMatching(/plain words/)});
  expect(reasons).toEqual([]);
@@ -265,7 +265,7 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  expect(request.system[1].text).toMatch(/^CareMetric CareBase capabilities/);
  expect(request.system[2].text).toContain('memo 3');
  expect(request.system[2].text).toContain('Too long');
- expect(request.promptVersion).toBe('growth.29-m3');
+ expect(request.promptVersion).toBe('growth.30-m3');
  expect(draft.memoVersion).toBe(3);
  // A customer's message and an unusable memo are written without it.
  model.run.mockClear();
@@ -275,7 +275,7 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  expect(customer?.memoVersion).toBeUndefined();
  model.run.mockClear();
  await draftMessage({opportunity,work,task:{},model,memo:{version:'3',memo:'x'}});
- expect(model.run.mock.calls[0][1].promptVersion).toBe('growth.29');
+ expect(model.run.mock.calls[0][1].promptVersion).toBe('growth.30');
 });
 
 it('records the applied report length without changing angle, subject or ordinary length treatments', async () => {
@@ -316,9 +316,9 @@ const firstEmail=async(o,{offered=report,output=firstDraft,critic=false,views=fa
 };
 const wordsIn=text=>text.replace(/https?:\/\/\S+/g,' ').split(/\s+/).filter(word=>/[A-Za-z0-9]/.test(word)).length;
 
-it('bumps the writer to growth.29 and the reader to critic.9, with a weakness code from a fixed list and a scale a good email can reach',()=>{
+it('bumps the writer to growth.30 and the reader to critic.9, with a weakness code from a fixed list and a scale a good email can reach',()=>{
  expect(criticMaxTokens).toBe(4000);
- expect(growthPromptVersion).toBe('growth.29');
+ expect(growthPromptVersion).toBe('growth.30');
  expect(criticPromptVersion).toBe('critic.9');
  expect(criticWeaknesses).toEqual(['none','generic_opening','about_sender','too_long','too_many_asks','unclear_ask','wrong_problem','no_reason_now','reads_as_template']);
  expect(criticSchema.required).toEqual(['specific','relevant','clearAsk','wouldReply','weakness','weakestSentence']);
@@ -394,7 +394,7 @@ it('adds the trial, the sale and one allowed fact only when those settings are o
  loadFixedIntelFacts();
  const loud=await draftMessage({opportunity:intel,work,task:{},report,brief,offers:{oneFact:true,oneOffer:true,bookingUrl:'https://cal.example/kevin'}});
  expect(loud.body).toContain('Medicare\'s quality of patient care rating for this agency is 4.5 stars.');
- expect(loud.body).toContain('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
+ expect(loud.body).toContain('Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month.');
  expect(loud.body).not.toContain('https://cal.example/kevin');
  expect(loud.body.indexOf('4.5 stars')).toBeLessThan(loud.body.indexOf(letterStory));
  // A letter is never read back as a designed campaign: it is sent as the founder's letter.
@@ -616,7 +616,7 @@ it('offers the trial in an agency\'s second email and leaves the report with it 
  for(const plan of [viewedTouchAngle,unviewedTouchAngle,reviewFollowupAngle]) {
   // The writer writes the opening; the founder's letter adds more of what Intel does, the trial, introductory pricing and the report's link.
   expect(plan).toMatch(/You write only the opening of this email/);
-  expect(plan).toMatch(/Below your words the email adds, as your own letter: one or two more things CareMetric Intel does for this kind of organization, the 30-day free trial's link, verified introductory pricing when available, and the report's link\./);
+  expect(plan).toMatch(/Below your words the email adds, as your own letter: one or two more things CareMetric Intel does for this kind of organization, the 30-day free trial's link, the published plan prices, and the report's link\./);
   expect(plan).toMatch(/No link in your words, and nothing about the credit card or billing\./);
  }
  expect(viewedTouchAngle).toMatch(/^Second outreach step for an agency with a market report\. Do not say or hint that you know whether anyone received or opened it\./);
@@ -668,10 +668,12 @@ it('names where Intel\'s data comes from without calling it public, in every pro
  expect(about('caremetric-intel','County Intelligence draws on public Medicare data. Where are you in setup?',false)).toBe('claim');
  expect(about('caremetric-intel','County Intelligence draws on Medicare data. Where are you in setup?',false)).toBeNull();
  // The writer is told the rule, and never to call the data proprietary; no plan or fallback for a prospect email uses the word.
- expect(growthSystem).toContain('leave out the word "public"');
- expect(growthSystem).toContain('Never call the data proprietary, exclusive or licensed either.');
+ expect(growthSystem).toContain('Never say "public data"');
+ expect(growthSystem).toContain('built with proprietary formulas');
  for(const plan of [reportTouchAngle,reviewTouchAngle,viewedTouchAngle,unviewedTouchAngle,reviewFollowupAngle,reportCloseAngle]) expect(plan).not.toMatch(/\bpublic/i);
- expect(problemHints.public_data).toContain('"Medicare data", not "public Medicare data"');
+ expect(problemHints.public_data).toContain('not "public data"');
+ expect(about('caremetric-intel',`The rankings are built with proprietary formulas.${ask}`)).toBeNull();
+ expect(about('caremetric-intel',`It draws on open data.${ask}`)).toBe('public_data');
  // An email written under the old instructions is withdrawn when its turn to send comes: prospect email only.
  const waiting={product:'caremetric-intel',subject:'Your county market report',body:'I put together a free market report for your agency from public Medicare data.'};
  expect(outdatedWords({...waiting,purpose:'marketing'})).toBe('public_data');

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { APP_CATALOG_CONTRACT, FOR_PLAN_KEY, REVIEWED_PRICE_MOVES, REVIEWED_RENAMES, deterministicKey, migrationFor, parseAppCatalog, planCatalogSync, reviewedMove } from './app-catalog-sync.mjs';
+import { APP_CATALOG_CONTRACT, FOR_PLAN_KEY, REVIEWED_PRICE_MOVES, REVIEWED_RENAMES, catalogForSync, deterministicKey, migrationFor, parseAppCatalog, planCatalogSync, reviewedMove } from './app-catalog-sync.mjs';
 import { auditName, billingAuditProblem, platformBilling } from './billing.mjs';
 import { FOUNDERS_FOLLOW_APPS, followFoundersReplacements, foundersAmounts, foundersFollowProducts, foundersPrice } from './founders-sale.mjs';
 import { intelFactsFromCatalog, intelReviewedFacts, products as facts, resetAppCatalogFacts } from './agents/content/facts.mjs';
@@ -116,7 +116,7 @@ describe('planning the Stripe changes', () => {
   };
 
   it('changes nothing when Stripe already matches, plans and add-ons alike', () => {
-    expect(plan()).toEqual({ productCreates: [], creates: [], changes: [], descriptions: [], renames: [], names: [], held: [], missing: [], skipped: [], unchanged: 6 + ADDON_PRICES });
+    expect(plan()).toEqual({ productCreates: [], creates: [], changes: [], descriptions: [], renames: [], names: [], held: [], missing: [], skipped: [], archives: [], unchanged: 6 + ADDON_PRICES });
   });
 
   it('gives each plan and add-on product the catalog\'s description, and never touches a name, a unit label or a price', () => {
@@ -225,17 +225,40 @@ describe('planning the Stripe changes', () => {
     const current = parseAppCatalog(CURRENT, 'caremetric-intel');
     for (const move of REVIEWED_PRICE_MOVES['caremetric-intel']) {
       const product = current.products.find(item => item.entitlement_key === move.entitlement_key);
+      if (move.entitlement_key === 'extra_seat') {
+        expect(product, JSON.stringify(move)).toBeUndefined();
+        continue;
+      }
       expect(product?.prices.find(price => price.interval === move.interval && (price.plan ?? '') === (move.plan ?? ''))?.unit_amount, JSON.stringify(move)).toBe(move.unit_amount);
     }
   });
 
   it('reads the founding offer and the AI packs Intel publishes now', () => {
     const current = parseAppCatalog(CURRENT, 'caremetric-intel');
-    expect(current.founding_offer).toMatchObject({ kind: 'price_lock', plans: ['starter', 'growth', 'pro'] });
-    expect(current.founding_offer.terms).toMatch(/never|does not apply/);
+    expect(current.founding_offer).toBeNull();
+    expect(current.products.some(item => item.entitlement_key === 'extra_seat')).toBe(false);
     expect(current.products.filter(item => /^ai_/.test(item.entitlement_key)).map(item => [item.entitlement_key, item.kind, item.unit_label]))
       .toEqual([['ai_plus', 'addon', 'aiplus'], ['ai_max', 'addon', 'aimax']]);
     expect(parseAppCatalog(FIXTURE, 'caremetric-intel').founding_offer).toBeNull();
+    const withoutOffer = structuredClone(CURRENT);
+    delete withoutOffer.founding_offer;
+    expect(parseAppCatalog(withoutOffer, 'caremetric-intel').founding_offer).toBeNull();
+    const introduced = catalogForSync(parseAppCatalog(intelCatalog({}, body => {
+      body.trial = { ...(body.trial ?? {}), days: body.trial_days, card_required_to_start: false };
+      body.founding_offer = { kind: 'fixed_introductory_rate', plans: ['starter', 'growth', 'pro'], terms: 'First 12 paid months.', duration_months: 12, starts_at: 'first_paid_service', one_per_organization: true, includes_addons: false,
+        rates: ['starter', 'growth', 'pro'].flatMap(plan => ['month', 'year'].map(interval => ({ plan, interval, regular_cents: body.products.find(item => item.entitlement_key === plan).prices.find(price => price.interval === interval).unit_amount, introductory_cents: { starter: 9900, growth: 19900, pro: 49900 }[plan] * (interval === 'year' ? 10 : 1) }))) };
+      return body;
+    }), 'caremetric-intel'));
+    expect(introduced.founding_offer).toBeNull();
+    expect(introduced.products.find(item => item.entitlement_key === 'starter').prices.find(price => price.interval === 'month').unit_amount).toBe(9900);
+    const stepUp = plan({ 'starter.month': 9900, 'starter.year': 99000, 'growth.month': 19900, 'growth.year': 199000, 'pro.month': 49900, 'pro.year': 499000 });
+    expect(stepUp.held.filter(item => ['starter', 'growth', 'pro'].includes(item.entitlement_key))).toEqual([]);
+    expect(stepUp.changes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ entitlement_key: 'starter', interval: 'month', from: 34900, unit_amount: 9900, migrate: 'no_proration', reviewed: true }),
+      expect.objectContaining({ entitlement_key: 'growth', interval: 'month', from: 89900, unit_amount: 19900, migrate: 'no_proration', reviewed: true }),
+      expect.objectContaining({ entitlement_key: 'pro', interval: 'month', from: 199900, unit_amount: 49900, migrate: 'no_proration', reviewed: true }),
+      expect.objectContaining({ entitlement_key: 'starter', interval: 'year', unit_amount: 99000, migrate: 'no_proration' }),
+    ]));
   });
 
   // Stripe as Intel's products were named before the plans were renamed: the plans by hand, the seats by this sync.
@@ -255,10 +278,8 @@ describe('planning the Stripe changes', () => {
       ['starter', '', 'CareMetric Intel Starter', 'CareMetric Intel Local'],
       ['growth', '', 'CareMetric Intel Growth', 'CareMetric Intel Team'],
       ['pro', '', 'CareMetric Intel Pro', 'CareMetric Intel Multi-state'],
-      ['extra_seat', 'starter', 'Extra seat (Starter)', 'Additional marketer (Local)'],
-      ['extra_seat', 'growth', 'Extra seat (Growth)', 'Additional marketer (Team)'],
-      ['extra_seat', 'pro', 'Extra seat (Pro)', 'Additional marketer (Multi-state)'],
     ]);
+    expect(result.archives.map(step => step.entitlement_key)).toEqual(Array(6).fill('extra_seat'));
     expect(result.renames.find(step => step.entitlement_key === 'growth').product).toBe(STRIPE_PLANS.growth.product);
     expect(result.names).toEqual([]);
     // The catalog that still called the plans Starter, Growth and Pro renames nothing.
@@ -268,11 +289,15 @@ describe('planning the Stripe changes', () => {
     byHand.products.find(product => product.id === STRIPE_PLANS.growth.product).name = 'Intel Growth (custom)';
     byHand.products.find(product => product.id === STRIPE_PLANS.starter.product).name = 'CareMetric Intel Local';
     const handled = planCatalogSync(current, byHand.products, byHand.prices);
-    expect(handled.renames.map(step => step.entitlement_key)).toEqual(['pro', 'extra_seat', 'extra_seat', 'extra_seat']);
+    expect(handled.renames.map(step => step.entitlement_key)).toEqual(['pro']);
     expect(handled.names).toEqual([{ entitlement_key: 'growth', product: STRIPE_PLANS.growth.product, name: 'Intel Growth (custom)', catalog_name: 'Team' }]);
     // Every reviewed rename names a plan or add-on Intel's current catalog sells under that name.
     for (const entry of REVIEWED_RENAMES['caremetric-intel']) {
       const item = current.products.find(product => product.entitlement_key === entry.entitlement_key);
+      if (entry.entitlement_key === 'extra_seat') {
+        expect(item, JSON.stringify(entry)).toBeUndefined();
+        continue;
+      }
       expect(item?.name, JSON.stringify(entry)).toBe(entry.catalog_name);
       if (entry.plan) expect(item.prices.some(price => price.plan === entry.plan), JSON.stringify(entry)).toBe(true);
     }
@@ -296,9 +321,8 @@ describe('the Founders Sale after a price change', () => {
   it('keeps the offer on a price that replaces a verified Intel price, at its own amount', () => {
     const old = { ...replacement(STRIPE_PLANS.starter.month[0], undefined, 34900), active: false, metadata: { app: 'caremetric-intel' } };
     expect(foundersPrice('price_new')).toBeUndefined();
-    expect(followFoundersReplacements([old, replacement('price_new', STRIPE_PLANS.starter.month[0], 39900)])).toBe(1);
-    expect(foundersPrice('price_new')).toEqual({ app: 'caremetric-intel', product: STRIPE_PLANS.starter.product, kind: 'plan', amount: 39900 });
-    expect(foundersAmounts([{ price: 'price_new', quantity: 1 }])).toMatchObject({ standard_recurring_subtotal: 39900, recurring_subtotal: 9975 });
+    expect(followFoundersReplacements([old, replacement('price_new', STRIPE_PLANS.starter.month[0], 39900)])).toBe(0);
+    expect(foundersPrice('price_new')).toBeUndefined();
     // Grandfathered subscribers keep the verified price and its offer.
     expect(foundersPrice(STRIPE_PLANS.starter.month[0])).toMatchObject({ amount: 34900 });
   });
@@ -311,8 +335,8 @@ describe('the Founders Sale after a price change', () => {
       replacement('price_moved', STRIPE_PLANS.starter.month[0], 39900, { product: 'prod_other' }),
       replacement('price_unrelated', 'price_nowhere', 39900),
     ]);
-    expect(foundersPrice('price_third')).toMatchObject({ app: 'caremetric-intel', amount: 39900 });
-    expect(foundersPrice('price_second')).toMatchObject({ amount: 37900 });
+    expect(foundersPrice('price_third')).toBeUndefined();
+    expect(foundersPrice('price_second')).toBeUndefined();
     for (const id of ['price_contract', 'price_moved', 'price_unrelated']) expect(foundersPrice(id), id).toBeUndefined();
     // Each refresh replaces what was followed before.
     followFoundersReplacements([]);
@@ -324,8 +348,8 @@ describe('the Founders Sale after a price change', () => {
     expect(foundersFollowProducts()).toEqual(expect.arrayContaining([TRAIN.product, ...Object.values(STRIPE_PLANS).map(plan => plan.product)]));
     expect(foundersFollowProducts(['caremetric-intel'])).not.toContain(TRAIN.product);
     expect(followFoundersReplacements([carebasePrice('price_train_new', TRAIN.month, 12900),
-      carebasePrice('price_train_contract', TRAIN.month, 9900, { metadata: { app: 'carebase', hub_replaces: TRAIN.month, hub_tenant_id: '11111111-1111-4111-8111-111111111111' } })])).toBe(1);
-    expect(foundersPrice('price_train_new')).toEqual({ app: 'carebase', product: TRAIN.product, kind: 'plan', amount: 12900 });
+      carebasePrice('price_train_contract', TRAIN.month, 9900, { metadata: { app: 'carebase', hub_replaces: TRAIN.month, hub_tenant_id: '11111111-1111-4111-8111-111111111111' } })])).toBe(0);
+    expect(foundersPrice('price_train_new')).toBeUndefined();
     expect(foundersPrice('price_train_contract')).toBeUndefined();
     // An application left off the list keeps only its verified prices.
     followFoundersReplacements([carebasePrice('price_train_new', TRAIN.month, 12900)], ['caremetric-intel']);
@@ -468,9 +492,10 @@ describe('syncing Stripe from Intel\'s catalog', () => {
     expect(t.posts.some(post => post.path.startsWith('/v1/subscriptions'))).toBe(false);
     expect(t.audits.map(entry => entry.action)).toEqual(['billing.price.change', 'billing.catalog.sync', 'billing.catalog.facts_stale']);
     expect(t.audits[1].metadata).toMatchObject({ source: 'app_catalog', entitlement: 'starter', interval: 'month', price_from: STRIPE_PLANS.starter.month[0], unit_amount_to: 39900 });
-    expect(foundersPrice('price_new_1')).toMatchObject({ app: 'caremetric-intel', kind: 'plan', amount: 39900 });
+    expect(foundersPrice('price_new_1')).toBeUndefined();
     // The AI team quotes $399 at once; docs/GTM_FACTS.md, whose reviewed copy states other prices, is flagged for review.
-    expect(facts.intel.pricing[0]).toMatch(/^Starter: \$399 per month/);
+    expect(facts.intel.pricing.find(line => line.startsWith('Starter:'))).toMatch(/^Starter: \$399 per month/);
+    expect(facts.intel.pricing[0]).toMatch(/^Intel plans start at \$399 per month/);
     expect(result.facts_stale).toEqual(expect.arrayContaining(['$399']));
     expect(t.log.warn).toHaveBeenCalledWith(expect.stringMatching(/GTM_FACTS\.md .* do not state .*\$399/));
   });
@@ -651,17 +676,16 @@ describe('syncing Stripe from Intel\'s catalog', () => {
     const t = harness(stripe());
     await run(t);
     const renames = t.posts.filter(post => post.path.startsWith('/v1/products/') && post.form.has('name'));
-    expect(renames.map(post => [...post.form.keys()].join())).toEqual(Array(6).fill('name'));
+    expect(renames.map(post => [...post.form.keys()].join())).toEqual(Array(3).fill('name'));
     expect(t.stripe.products.find(product => product.id === STRIPE_PLANS.pro.product).name).toBe('CareMetric Intel Multi-state');
-    expect(t.stripe.products.filter(product => product.metadata.entitlement === 'extra_seat').map(product => product.name).sort())
-      .toEqual(['Additional marketer (Local)', 'Additional marketer (Multi-state)', 'Additional marketer (Team)']);
+    const archivedSeats = t.posts.filter(post => post.path.startsWith('/v1/prices/price_extra_seat') && post.form.get('active') === 'false');
+    expect(archivedSeats).toHaveLength(6);
     const growth = renames.find(post => post.path === `/v1/products/${STRIPE_PLANS.growth.product}`);
     expect(growth.key).toBe(`hub-catalog-rename-${deterministicKey('caremetric-intel', STRIPE_PLANS.growth.product, 'CareMetric Intel Growth', 'CareMetric Intel Team')}`);
     const audited = t.audits.filter(entry => entry.action === 'billing.catalog.rename');
-    expect(audited).toHaveLength(6);
+    expect(audited).toHaveLength(3);
     expect(audited.find(entry => entry.metadata.product === STRIPE_PLANS.growth.product).metadata).toEqual({
       source: 'app_catalog', version: CURRENT.version, entitlement: 'growth', product: STRIPE_PLANS.growth.product, from: 'CareMetric-Intel-Growth', to: 'CareMetric-Intel-Team' });
-    expect(audited.find(entry => entry.metadata.plan === 'starter').metadata).toMatchObject({ from: 'Extra-seat-Starter', to: 'Additional-marketer-Local' });
     expect(t.log.warn).not.toHaveBeenCalledWith(expect.stringMatching(/could not be renamed/));
     expect(t.log.warn).not.toHaveBeenCalledWith(expect.stringMatching(/rename it on the Billing page/));
     // The next run finds them renamed; a retried first run sends the same requests.
@@ -715,15 +739,15 @@ describe('syncing Stripe from Intel\'s catalog', () => {
     const result = await t.billing.syncAppCatalog('caremetric-intel', { fetchCatalog: async () => ({ ok: false, status: 404, json: async () => ({}) }) });
     expect(result).toEqual({ ok: false, app: 'caremetric-intel', reason: 'catalog_unreadable' });
     expect(t.posts).toEqual([]);
-    expect(facts.intel.pricing.join(' ')).toContain('do not quote a price');
+    expect(facts.intel.pricing.join(' ')).toContain('Local: $99 per month');
   });
 
   it('refreshes the followed Founders prices on its own', async () => {
     const t = harness(stripeObjects({ addons: true }));
     t.stripe.prices.push({ id: 'price_starter_later', object: 'price', active: true, product: STRIPE_PLANS.starter.product, currency: 'usd', unit_amount: 37900,
       type: 'recurring', recurring: { interval: 'month', interval_count: 1 }, metadata: { app: 'caremetric-intel', hub_replaces: STRIPE_PLANS.starter.month[0] }, livemode: false });
-    expect(await t.billing.refreshFounders()).toBe(1);
-    expect(foundersPrice('price_starter_later')).toMatchObject({ app: 'caremetric-intel', amount: 37900 });
+    expect(await t.billing.refreshFounders()).toBe(0);
+    expect(foundersPrice('price_starter_later')).toBeUndefined();
   });
 });
 

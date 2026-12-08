@@ -193,7 +193,7 @@ describe('assisted living and personal care homes in a state launch', () => {
 });
 
 describe('a state launch, from the owner\'s choice to Launch', () => {
-  it('names the Founders discounts only while Intel\'s catalog publishes them (owner, 2026-12-05)', async () => {
+  it('names the permanent starting price in every launch sequence', async () => {
     for (const offered of [true, false]) {
       const { store, instantly, run } = setup({ foundersOffered: () => offered });
       store.queue('OH');
@@ -201,7 +201,7 @@ describe('a state launch, from the owner\'s choice to Launch', () => {
       expect(instantly.created.length).toBeGreaterThan(0);
       for (const campaign of instantly.created) {
         const text = JSON.stringify(campaign.sequences);
-        expect(text.includes('Founders discounts'), `${campaign.name}, offered ${offered}`).toBe(offered);
+        expect(text.includes('Plans start at $99 a month.'), campaign.name).toBe(true);
         expect(text).not.toMatch(/buildings? get discounts/);
       }
     }
