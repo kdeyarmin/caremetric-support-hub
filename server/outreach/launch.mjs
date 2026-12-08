@@ -33,7 +33,7 @@ import { intelFoundingOffered } from '../agents/content/facts.mjs';
 import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
-import { hunterMisses } from './supersearch.mjs';
+import { businessKey, hunterMisses } from './supersearch.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
 import { campaignStatusWords, defaultWarmupDays, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
@@ -254,6 +254,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     };
     if (!hunter?.configured) return done({ warnings: [...new Set([...(progress.warnings ?? []), 'hunter'])] });
     let lookups = await lookupsLeft();
+    // The LinkedIn companies Instantly already found someone at in this launch, kept across runs and passes: another home of one is not
+    // looked up, since the campaign keeps one person per business.
+    const businesses = new Set((Array.isArray(progress.instantlyBusinesses) ? progress.instantlyBusinesses : []).filter(key => typeof key === 'string'));
     const started = now();
     while (now() - started < runBudgetMs) {
       signal?.throwIfAborted();
@@ -299,13 +302,15 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         let paused = null;
         if (found.status === 'not_found' && hunterMisses.includes(found.note) && lookups > 0) {
           try {
-            const more = await peopleSearch.find(target, { state: launch.state, signal });
+            const { business, ...more } = await peopleSearch.find(target, { state: launch.state, signal, taken: name => businesses.has(businessKey(name)) });
             lookups -= more.lookups ?? 0;
             progress.instantlyLookups = (progress.instantlyLookups ?? 0) + (more.lookups ?? 0);
             if (more.status === 'found') {
               progress.instantlyFound = (progress.instantlyFound ?? 0) + 1;
               progress.passInstantlyFound = (progress.passInstantlyFound ?? 0) + 1;
+              if (businessKey(business)) { businesses.add(businessKey(business)); progress.instantlyBusinesses = [...businesses]; }
             }
+            if (more.note === 'instantly_same_business') progress.instantlySameBusiness = (progress.instantlySameBusiness ?? 0) + 1;
             found = { ...more, searches: found.searches };
           } catch (error) {
             if (signal?.aborted) throw error;

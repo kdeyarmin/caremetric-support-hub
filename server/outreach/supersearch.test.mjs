@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { choosePeople, companyFits, companyQueries, hunterMisses, instantlyPeople, locationTown, ownRank, searchFilters } from './supersearch.mjs';
+import { businessKey, choosePeople, companyFits, companyQueries, hunterMisses, instantlyPeople, locationTown, ownRank, searchFilters } from './supersearch.mjs';
 import { instantlyClient } from './instantly.mjs';
 
 // Pennsylvania's assisted living homes Hunter could not place (December 8, 2026), as the launch holds them.
@@ -82,7 +82,8 @@ describe('the adapter the launch uses', () => {
     const people = instantlyPeople({ instantly, site });
     expect(people.configured).toBe(true);
     expect(await people.find(pottsville, { state: 'PA' })).toEqual({ status: 'found', domain: 'providenceplace.org', email: 'pdoe@providenceplace.org',
-      personName: 'Pat Doe', firstName: 'Pat', lastName: 'Doe', title: 'Executive Director', source: 'instantly_search', lookups: 1 });
+      personName: 'Pat Doe', firstName: 'Pat', lastName: 'Doe', title: 'Executive Director', source: 'instantly_search',
+      business: 'Providence Place Senior Living', lookups: 1 });
     expect(instantly.lookupEmail.mock.calls[0][0]).toEqual({ name: ['Pat Doe'], company_name: { include: ['Providence Place Senior Living'] },
       locations: [{ state: 'Pennsylvania', country: 'United States' }] });
     expect(site.confirm).toHaveBeenCalledWith('providenceplace.org', expect.objectContaining({ state: 'PA' }), expect.objectContaining({ corporate: true }));
@@ -103,6 +104,16 @@ describe('the adapter the launch uses', () => {
     expect(await instantlyPeople({ instantly }).find(pottsville, { state: 'PA' })).toEqual({ status: 'not_found', note: 'instantly_none', lookups: 0 });
     expect(instantly.lookupEmail).not.toHaveBeenCalled();
     expect(instantlyPeople({ instantly: { configured: true } }).configured).toBe(false);
+  });
+
+  it('asks for no address at a business the launch already found someone at', async () => {
+    const instantly = client({ email: 'pdoe@providenceplace.org', verified: true });
+    const taken = vi.fn(name => businessKey(name) === 'providence place senior living');
+    expect(await instantlyPeople({ instantly }).find(pottsville, { state: 'PA', taken }))
+      .toEqual({ status: 'not_found', note: 'instantly_same_business', lookups: 0 });
+    expect(taken).toHaveBeenCalledWith('Providence Place Senior Living');
+    expect(instantly.lookupEmail).not.toHaveBeenCalled();
+    expect(businessKey('Providence Place  Senior-Living')).toBe('providence place senior living');
   });
 
   it('names the notes Hunter leaves on a facility it could not place', () => {
