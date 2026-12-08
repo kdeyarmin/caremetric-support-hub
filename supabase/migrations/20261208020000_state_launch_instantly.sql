@@ -146,8 +146,8 @@ begin
   if not exists (select 1 from private.hub_settings where key = 'outreach.instantly_lookups_per_month' and kind = 'number') then
     raise exception 'The monthly Instantly lookup setting is missing' using errcode = '55000';
   end if;
-  if position('instantly_search' in (select pg_get_constraintdef(c.oid) from pg_constraint c
-      where c.conrelid = 'private.state_launch_targets'::regclass and c.conname = 'state_launch_targets_email_source_check')) is distinct from true then
+  if coalesce((select position('instantly_search' in pg_get_constraintdef(c.oid)) from pg_constraint c
+      where c.conrelid = 'private.state_launch_targets'::regclass and c.conname = 'state_launch_targets_email_source_check'), 0) = 0 then
     raise exception 'A person found through Instantly must be storable' using errcode = '55000';
   end if;
   foreach fn in array array['private.state_launch_instantly_used()', 'private.state_launch_return_misses(uuid)', 'private.state_launch_save(uuid,jsonb)',
