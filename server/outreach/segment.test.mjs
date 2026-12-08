@@ -11,7 +11,7 @@ const counties = [{ county_fips: '39153', county_name: 'Summit County', state: '
 const byCcn = rows => Object.fromEntries(rows.map(row => [row.ccn, row]));
 const licensed = (key, extra = {}) => ({ key: `license:OH|assisted_living|${key}`, market: 'assisted_living', source: 'state_licensing', name: `HOME ${key}`,
   operator: null, chain_id: null, category: 'Residential care facility', city: 'Akron', state: 'OH', zip: '44301', county_fips: '39153', phone: null,
-  ccn: null, license_number: key, source_issues: [], as_of: '2026-11-19', use: 'permitted', ...extra });
+  ccn: null, license_number: key, source_issues: [], as_of: '2026-11-19', use: 'permitted', beds: 60, ...extra });
 
 describe('which campaign each facility belongs in', () => {
   it('reads CMS\'s nursing home rows', () => {
@@ -78,9 +78,9 @@ describe('which campaign each facility belongs in', () => {
   });
 
   // Owner, 2026-12-06: "this software is designed for home health, hospice, nursing homes, personal care and assisted living", and for
-  // email "You can do assisted living", not personal care homes for now.
+  // email "You can do assisted living"; 2026-12-08: "Also do personal care homes".
   // Owner, 2026-12-07: "no home health or hospice agencies in Cambria county should get an email. everybody else can".
-  it('sorts assisted living homes: his home county in, one email per operator, only homes Intel may give, no personal care homes', () => {
+  it('sorts assisted living and personal care homes: his home county in, one email per operator, only homes Intel may give, each kind in its campaign', () => {
     const rows = launchTargets({ counties, residentialHomes: [
       licensed('1001'),
       licensed('1002', { market: 'personal_care', key: 'license:OH|personal_care_home|1002' }),
@@ -91,15 +91,41 @@ describe('which campaign each facility belongs in', () => {
       licensed('5001', { market: 'adult_day' }),
     ] });
     const by = Object.fromEntries(rows.map(row => [row.name, row]));
-    expect(rows).toHaveLength(4);
-    expect(by['Home 1001']).toMatchObject({ setting: 'assisted_living', segment: 'residential', county: 'Summit', countyFips: '39153', hold: null, chainSize: null });
-    expect(by['Home 1002']).toBeUndefined();
+    expect(rows).toHaveLength(5);
+    expect(by['Home 1001']).toMatchObject({ setting: 'assisted_living', segment: 'residential', county: 'Summit', countyFips: '39153', hold: null, chainSize: null, size: 60 });
+    expect(by['Home 1002']).toMatchObject({ setting: 'personal_care', segment: 'personal_care', hold: null, size: 60 });
     expect(by['Sunrise Of Akron']).toMatchObject({ hold: null, chainName: 'Sunrise Senior Living, LLC', chainSize: 2 });
     expect(by['Sunrise Of Canton']).toMatchObject({ hold: 'same_operator', chainSize: 2 });
     expect(by['Home 3001']).toMatchObject({ hold: null, segment: 'residential', county: 'Cambria', countyFips: '42021' });
     // A licensed home's id is never a six-character CMS number, and the same key always gives the same id.
     for (const row of rows) expect(row.ccn).toMatch(/^L[0-9A-Z]{9}$/);
     expect(residentialId('license:OH|assisted_living|1001')).toBe(by['Home 1001'].ccn);
-    expect(new Set(rows.map(row => row.ccn)).size).toBe(4);
+    expect(new Set(rows.map(row => row.ccn)).size).toBe(5);
+  });
+
+  // Owner, 2026-12-08: "Don't search any assisted living/personal care under 40 beds".
+  it('leaves out a home under the fewest beds, or with no bed count, and writes to its operator through a home that is looked up', () => {
+    const homes = [
+      licensed('1001', { beds: 39 }),
+      licensed('1002', { beds: 40 }),
+      licensed('1003', { beds: null }),
+      licensed('1004', { beds: 0 }),
+      // The operator's first home by name is small: its email goes with the larger one.
+      licensed('2001', { operator: 'Maple Group LLC', name: 'A MAPLE COTTAGE', beds: 10 }),
+      licensed('2002', { operator: 'Maple Group LLC', name: 'B MAPLE MANOR', beds: 80 }),
+    ];
+    const by = Object.fromEntries(launchTargets({ counties, residentialHomes: homes }).map(row => [row.name, row]));
+    expect(by['Home 1001']).toMatchObject({ hold: 'too_few_beds', size: 39 });
+    expect(by['Home 1002']).toMatchObject({ hold: null, size: 40 });
+    expect(by['Home 1003']).toMatchObject({ hold: 'beds_unknown', size: null });
+    expect(by['Home 1004']).toMatchObject({ hold: 'beds_unknown', size: null });
+    expect(by['A Maple Cottage']).toMatchObject({ hold: 'too_few_beds' });
+    expect(by['B Maple Manor']).toMatchObject({ hold: null, chainName: 'Maple Group LLC', chainSize: 2 });
+    // 0 looks every home up; another number moves the line.
+    const every = Object.fromEntries(launchTargets({ counties, residentialHomes: homes, residentialMinBeds: 0 }).map(row => [row.name, row]));
+    expect(Object.values(every).filter(row => row.hold === 'too_few_beds' || row.hold === 'beds_unknown')).toEqual([]);
+    const fifty = Object.fromEntries(launchTargets({ counties, residentialHomes: homes, residentialMinBeds: 50 }).map(row => [row.name, row]));
+    expect(fifty['Home 1002']).toMatchObject({ hold: 'too_few_beds' });
+    expect(fifty['B Maple Manor']).toMatchObject({ hold: null });
   });
 });

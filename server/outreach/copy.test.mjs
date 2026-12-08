@@ -20,7 +20,7 @@ describe('the owner\'s cold email copy', () => {
   it('names the state only in its links', () => {
     const oh = launchSequences('OH'); const pa = launchSequences('PA');
     expect(utmCampaigns('OH')).toEqual({ agency: 'oh-starter', snf: 'oh-snf', local: 'oh-snf-local', chain: 'oh-chain', regional: 'oh-regional',
-      residential: 'oh-assisted-living' });
+      residential: 'oh-assisted-living', personal_care: 'oh-personal-care' });
     for (const segment of segments) {
       expect(all(oh[segment]).replaceAll(`utm_campaign=${utmCampaigns('OH')[segment]}`, `utm_campaign=${utmCampaigns('PA')[segment]}`)).toBe(all(pa[segment]));
     }
@@ -42,10 +42,10 @@ describe('the owner\'s cold email copy', () => {
     }
     expect(all(oh.local)).not.toContain('Dr. Kevin');
     expect(all(oh.local)).toContain('We may already know each other.');
-    for (const segment of ['agency', 'snf', 'chain', 'regional', 'residential']) expect(all(oh[segment]), segment).toContain('Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG');
+    for (const segment of ['agency', 'snf', 'chain', 'regional', 'residential', 'personal_care']) expect(all(oh[segment]), segment).toContain('Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG');
   });
 
-  it('writes to assisted living as assisted living, never as agencies or nursing homes, and never to personal care homes (owner, 2026-12-06)', () => {
+  it('writes to assisted living as assisted living, never as agencies or nursing homes (owner, 2026-12-06)', () => {
     const text = all(launchSequences('OH').residential);
     expect(segments).toContain('residential');
     expect(text).toContain("I'm opening it up to assisted living");
@@ -54,6 +54,18 @@ describe('the owner\'s cold email copy', () => {
     expect(text).not.toMatch(/star rating/i);
     expect(text).not.toMatch(/liaison|census/i);
     expect(campaignName('OH', 'residential', 'Ohio')).toBe('Ohio – Assisted living');
+  });
+
+  it('writes to personal care homes as personal care homes, in a campaign of their own (owner, 2026-12-08: "Also do personal care homes")', () => {
+    const text = all(launchSequences('OH').personal_care);
+    expect(segments).toContain('personal_care');
+    expect(text).toContain("I'm opening it up to personal care homes");
+    expect(text).toContain('I also operate a personal care home');
+    expect(text).toContain('utm_campaign=oh-personal-care');
+    expect(text).not.toMatch(/assisted living communit|apartment/i);
+    expect(text).not.toMatch(/star rating/i);
+    expect(text).not.toMatch(/liaison|census/i);
+    expect(campaignName('OH', 'personal_care', 'Ohio')).toBe('Ohio – Personal care homes');
   });
 
   it('says only what Intel does, and keeps the first email short', () => {

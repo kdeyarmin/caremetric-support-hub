@@ -13,12 +13,14 @@
  * - in Cambria County (the owner's home county, where his own agencies compete), a national chain, or run by a government: left out;
  * - two agencies of the same name (a home health agency and its hospice) are one business: the second is left out;
  * - every other one: the owners email (home health and hospice).
- * Assisted living homes (Intel's company directory; owner, 2026-12-06: "this software is designed for home health, hospice, nursing
- * homes, personal care and assisted living. Make sure marketing to all entities", and for email "You can do assisted living", not
- * personal care homes for now). Cambria County's homes get it too: only its home health agencies and hospices are left out (owner,
- * 2026-12-07: "no home health or hospice agencies in Cambria county should get an email. everybody else can"):
+ * Assisted living and personal care homes (Intel's company directory; owner, 2026-12-06: "this software is designed for home health,
+ * hospice, nursing homes, personal care and assisted living. Make sure marketing to all entities", for email "You can do assisted living",
+ * then 2026-12-08: "Also do personal care homes"). Cambria County's homes get it too: only its home health agencies and hospices are left
+ * out (owner, 2026-12-07: "no home health or hospice agencies in Cambria county should get an email. everybody else can"):
+ * - fewer licensed beds than Settings → Customer growth → "Fewest beds for a home to be looked up" (40; owner, 2026-12-08: "Don't search
+ *   any assisted living/personal care under 40 beds"), or no bed count from the state: left out;
  * - two or more homes of one operator: one email, to the operator first, its other homes left out;
- * - every other home: the assisted living email.
+ * - every other home: the assisted living email, or the personal care home email.
  */
 import { createHash } from 'node:crypto';
 import { displayName, ownAgencies, rosterClosed, searchName } from '../growth/roster.mjs';
@@ -28,6 +30,8 @@ import { displayName, ownAgencies, rosterClosed, searchName } from '../growth/ro
  * owner's batches); its nursing homes and assisted living homes are.
  */
 export const homeCounty = '42021';
+/** The fewest licensed beds a home needs to be looked up (owner, 2026-12-08: "Don't search any assisted living/personal care under 40 beds"). */
+export const defaultResidentialMinBeds = 40;
 /** The owner's local counties by default: Cambria and the seven around it, whose nursing homes refer to him and know him. */
 export const defaultLocalCounties = Object.freeze(['42021', '42033', '42027', '42013', '42009', '42111', '42129', '42063']);
 export const chainMinimum = 20;
@@ -57,7 +61,7 @@ const government = ownership => /\bgovernment\b/i.test(String(ownership ?? ''));
  * size, chainId, chainName, chainSize, segment, hold }. `hold` names why a facility is left out; null for one to look a person up for.
  */
 export function launchTargets({ nursingHomes = [], agencies = [], residentialHomes = [], counties = [], localCounties = defaultLocalCounties,
-  now = new Date() } = {}) {
+  residentialMinBeds = defaultResidentialMinBeds, now = new Date() } = {}) {
   const index = countyIndex(counties);
   const local = new Set(localCounties ?? []);
   const rows = [];
@@ -104,17 +108,21 @@ export function launchTargets({ nursingHomes = [], agencies = [], residentialHom
     rows.push(row);
   }
 
-  // Assisted living homes (Intel's company directory, only the records its source's terms let us use).
-  rows.push(...residentialTargets({ homes: residentialHomes, index }));
+  // Assisted living and personal care homes (Intel's company directory, only the records its source's terms let us use).
+  rows.push(...residentialTargets({ homes: residentialHomes, index, minBeds: residentialMinBeds }));
   return rows;
 }
 
 /**
  * The state-licensed homes a launch writes to, by Intel's directory market (its assisted_living market holds assisted living and memory
- * care). Assisted living only (owner, 2026-12-06: "We aren't sending emails to pch's right now", then "You can do assisted living"):
- * personal care homes are added here once he says so.
+ * care, its personal_care market personal care and domiciliary care homes) and the campaign each goes in. Assisted living first (owner,
+ * 2026-12-06: "We aren't sending emails to pch's right now", then "You can do assisted living"), personal care homes since 2026-12-08
+ * ("Also do personal care homes"), in a campaign of their own so a state that already had its assisted living campaign gets theirs.
  */
-export const residentialMarkets = Object.freeze({ assisted_living: 'assisted_living' });
+export const residentialMarkets = Object.freeze({ assisted_living: 'residential', personal_care: 'personal_care' });
+
+/** A home's licensed beds as Intel sends them (`beds`), or null: Intel leaves it out where the state publishes no bed count. */
+const bedsOf = item => (Number.isInteger(item?.beds) && item.beds > 0 ? item.beds : null);
 
 /**
  * A licensed home's launch id: the launch keys every facility by a CMS number, and a licensed home has none, so its Intel directory key
@@ -130,13 +138,18 @@ export function residentialId(key) {
 const operatorKey = name => searchName(String(name ?? '').replace(/\b(inc|llc|l\.l\.c|corp|corporation|co|company|ltd|lp|llp|pc)\b\.?/gi, ' '));
 
 /**
- * Assisted living homes as launch rows, by the rules the nursing homes and agencies follow:
+ * Assisted living and personal care homes as launch rows, by the rules the nursing homes and agencies follow:
  * - Cambria County's homes included: only its home health agencies and hospices are left out (owner, 2026-12-07);
- * - two or more homes of one operator (the licensee the state names): one email, written to the operator first, the other homes left out;
+ * - fewer licensed beds than `minBeds` (too_few_beds), or no bed count (beds_unknown): left out, so Hunter's searches go to homes large
+ *   enough to have someone to find (0 looks every home up); `size` is the home's licensed beds;
+ * - two or more homes of one operator (the licensee the state names): one email, written to the operator first, the other homes left out,
+ *   the operator's email going with one of its homes that is looked up;
  * - every other home: the assisted living email.
  * Intel leaves out a family-home program, a home whose name its source withheld and any state whose list may not be used this way.
  */
-export function residentialTargets({ homes = [], index = countyIndex([]) } = {}) {
+export function residentialTargets({ homes = [], index = countyIndex([]), minBeds = defaultResidentialMinBeds } = {}) {
+  const fewest = Number.isInteger(minBeds) && minBeds >= 0 ? minBeds : defaultResidentialMinBeds;
+  const tooSmall = item => (fewest === 0 ? null : bedsOf(item) === null ? 'beds_unknown' : bedsOf(item) < fewest ? 'too_few_beds' : null);
   const items = (homes ?? []).filter(item => item?.key && item.use === 'permitted' && residentialMarkets[item.market])
     .map(item => ({ ...item, name: displayName(String(item.name ?? '').trim()) })).filter(item => item.name)
     .sort((a, b) => a.name.localeCompare(b.name) || String(a.key).localeCompare(String(b.key)));
@@ -154,10 +167,10 @@ export function residentialTargets({ homes = [], index = countyIndex([]) } = {})
     const operator = item.operator ? operatorKey(item.operator) : '';
     const size = operator ? byOperator.get(operator) ?? 1 : 1;
     const row = { ccn: id, setting: item.market, name: item.name, city: item.city ?? null, zip: item.zip ?? null, county: index.name(fips),
-      countyFips: fips, ownership: null, size: null, chainId: size >= 2 ? `operator:${operator}`.slice(0, 40) : null,
+      countyFips: fips, ownership: null, size: bedsOf(item), chainId: size >= 2 ? `operator:${operator}`.slice(0, 40) : null,
       chainName: size >= 2 ? displayName(String(item.operator).trim()).slice(0, 300) : null, chainSize: size >= 2 ? size : null,
-      segment: 'residential', hold: null };
-    if (size >= 2) {
+      segment: residentialMarkets[item.market], hold: tooSmall(item) };
+    if (size >= 2 && !row.hold) {
       if (represented.has(operator)) row.hold = 'same_operator';
       else represented.add(operator);
     }
