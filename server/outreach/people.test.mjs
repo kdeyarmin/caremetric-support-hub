@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { acceptedEmail, choosePerson, corporateRank, domainFits, facilityRank, foreignHost, findPerson, hunterSearch, launchSiteCheck, npiOfficials, pageNamesFacility, properName, hunterPlace, siteFits, webSite } from './people.mjs';
+import { acceptedEmail, buildingRank, buildingSite, choosePerson, corporateRank, domainFits, facilityRank, foreignHost, findPerson, hunterSearch, launchSiteCheck, npiOfficials, pageNamesFacility, properName, hunterPlace, siteFits, webSite } from './people.mjs';
 
 const entry = (value, position, extra = {}) => {
   const [first, last] = value.split('@')[0].split('.');
@@ -262,6 +262,26 @@ describe('the facility\'s website by a web search', () => {
     expect(spent.search).not.toHaveBeenCalled();
   });
 
+  it('looks up the administrator the facility\'s own pages name when Hunter lists nobody there, then the NPI registry\'s name', async () => {
+    const team = people => ({ confirm: vi.fn(async () => 'confirmed'), identify: vi.fn(async () => 'confirmed'), team: vi.fn(async () => ({ people, addresses: [] })) });
+    const site = team([{ name: 'Lee Ward', title: 'Activities Coordinator' }, { name: 'Dana Lee', title: 'Executive Director' }, { name: 'Sam Ortiz', title: 'Administrator' }]);
+    const h = hunter({ person: { 'Sam Ortiz': { result: 'found', email: 'sortiz@brookstoneliving.com', charged: 1 } } });
+    expect(await findPerson(target, { hunter: h, site, research: research([brookstone]), state: 'NC' }))
+      .toMatchObject({ status: 'found', email: 'sortiz@brookstoneliving.com', personName: 'Sam Ortiz', title: 'Administrator', source: 'hunter_finder', web: true });
+    expect(site.team).toHaveBeenCalledWith('brookstoneliving.com', expect.anything());
+    // Hunter has no address for the site's name: the NPI registry's official is the second and last try.
+    const npi = { official: vi.fn(async () => ({ name: 'Pat Kim', title: 'Owner' })) };
+    const second = hunter({ person: { 'Pat Kim': { result: 'found', email: 'pat@brookstoneliving.com', charged: 1 } } });
+    expect(await findPerson(target, { hunter: second, npi, site: team([{ name: 'Sam Ortiz', title: 'Administrator' }]), research: research([brookstone]), state: 'NC' }))
+      .toMatchObject({ status: 'found', email: 'pat@brookstoneliving.com', personName: 'Pat Kim' });
+    expect(second.person.mock.calls.map(([call]) => call.name)).toEqual(['Sam Ortiz', 'Pat Kim']);
+    // The same person named on the site and by the registry is looked up once.
+    const once = hunter();
+    await findPerson(target, { hunter: once, npi: { official: async () => ({ name: 'SAM ORTIZ', title: 'Administrator' }) }, site: team([{ name: 'Sam Ortiz', title: 'Administrator' }]),
+      research: research([brookstone]), state: 'NC' });
+    expect(once.person).toHaveBeenCalledTimes(1);
+  });
+
   it('reads a website the search found through the contact finder, which must name the facility', async () => {
     const finder = html => ({ find: vi.fn(async (domain, { judge }) => {
       const judged = judge(html);
@@ -272,6 +292,69 @@ describe('the facility\'s website by a web search', () => {
     expect(await launchSiteCheck(finder(page('Assisted living in Pembroke, NC 28372'))).identify('brookstoneliving.com', own)).toBe('unconfirmed');
     // The same page passes the check of a domain Hunter gave, which needs only the care and the place.
     expect(await launchSiteCheck(finder(page('Assisted living in Pembroke, NC 28372'))).confirm('brookstoneliving.com', own)).toBe('confirmed');
+    // The people its pages name come from the contact finder's team read; a finder without one names nobody.
+    const reader = { find: vi.fn(), team: vi.fn(async () => ({ people: [{ name: 'Sam Ortiz', title: 'Administrator' }], addresses: [] })) };
+    expect(await launchSiteCheck(reader).team('brookstoneliving.com')).toMatchObject({ people: [{ name: 'Sam Ortiz' }] });
+    expect(await launchSiteCheck({ find: vi.fn() }).team('brookstoneliving.com')).toEqual({ people: [], addresses: [] });
+  });
+});
+
+// Owner, December 8, 2026: "yes chain and group", to emailing each chain or group building's administrator beside the head office.
+describe('a chain\'s or group\'s building', () => {
+  const building = { name: 'Life Care Center Of Raleigh', setting: 'nursing_home', segment: 'snf', city: 'Raleigh', zip: '27610',
+    chainName: 'Life Care Centers Of America', chainSize: 200 };
+  const hunter = ({ company = {}, domain = {}, person = {} } = {}) => ({ configured: true,
+    company: vi.fn(async ({ name }) => company[name] ?? { result: 'not_found', charged: 0 }),
+    domain: vi.fn(async ({ domain: host }) => domain[host] ?? { result: 'found', domain: host, emails: [], charged: 0 }),
+    person: vi.fn(async ({ name }) => person[name] ?? { result: 'not_found', charged: 0 }) });
+  const chainAnswer = { result: 'found', domain: 'lcca.com', organization: 'Life Care Centers of America', charged: 1, place: { country: 'US', state: 'NC' },
+    emails: [entry('beecher.hunter@lcca.com', 'President'), entry('ann.admin@lcca.com', 'Administrator')] };
+
+  it('is written to its administrator or executive director, never an owner or chief executive', () => {
+    expect(buildingRank('Administrator')).toBe(2);
+    expect(buildingRank('Executive Director')).toBe(3);
+    expect(Number.isFinite(buildingRank('Director of Admissions'))).toBe(true);
+    for (const title of ['Owner', 'CEO', 'President', 'IT Manager']) expect(buildingRank(title)).toBe(Infinity);
+    expect(choosePerson([entry('jo.ceo@raleighcare.com', 'CEO'), entry('al.adm@raleighcare.com', 'Administrator')], { domain: 'raleighcare.com', building: true }))
+      .toMatchObject({ email: 'al.adm@raleighcare.com' });
+  });
+
+  it('tells the building\'s own website from its chain\'s', () => {
+    expect(buildingSite(building, 'lifecareraleigh.com')).toBe(true);
+    expect(buildingSite(building, 'lifecarecenters.com')).toBe(false);
+    expect(buildingSite(building, 'lcca.com', 'Life Care Centers of America')).toBe(false);
+    expect(buildingSite(building, 'lcr-nc.com', 'Life Care Center of Raleigh')).toBe(true);
+    expect(buildingSite(building, 'raleigh.lifecarecenters.com')).toBe(false);
+    expect(buildingSite({ name: 'Piedmont Crossing', chainName: 'EveryAge' }, 'piedmontcrossing.org')).toBe(true);
+    expect(buildingSite({ name: 'EveryAge', chainName: 'EveryAge' }, 'everyage.org')).toBe(false);
+  });
+
+  it('on the chain\'s own domain, looks up only the name the NPI registry lists for the building', async () => {
+    const npi = { official: vi.fn(async () => ({ name: 'Dee Lopez', title: 'Administrator' })) };
+    const h = hunter({ company: { [building.name]: { ...chainAnswer, domain: 'lifecarecenters.com' } },
+      person: { 'Dee Lopez': { result: 'found', email: 'dee_lopez@lifecarecenters.com', charged: 1 } } });
+    expect(await findPerson(building, { hunter: h, npi, state: 'NC' }))
+      .toMatchObject({ status: 'found', email: 'dee_lopez@lifecarecenters.com', title: 'Administrator', source: 'hunter_finder' });
+    expect(npi.official).toHaveBeenCalledWith(expect.objectContaining({ name: building.name, zip: '27610' }));
+    // Nobody listed for the building: the chain's administrator of some other building is not taken.
+    expect(await findPerson(building, { hunter: hunter({ company: { [building.name]: { ...chainAnswer, domain: 'lifecarecenters.com' } } }), state: 'NC' }))
+      .toMatchObject({ status: 'not_found', note: 'no_person' });
+  });
+
+  it('never takes a name from the chain\'s own pages for a building', async () => {
+    const site = { confirm: vi.fn(async () => 'confirmed'), team: vi.fn(async () => ({ people: [{ name: 'Ann Admin', title: 'Administrator' }], addresses: [] })) };
+    const h = hunter({ company: { [building.name]: { ...chainAnswer, domain: 'lifecarecenters.com', emails: [] } } });
+    expect(await findPerson(building, { hunter: h, site, state: 'NC' })).toMatchObject({ status: 'not_found', note: 'no_person' });
+    expect(site.team).not.toHaveBeenCalled();
+    expect(h.person).not.toHaveBeenCalled();
+  });
+
+  it('on its own domain, takes its administrator, and the chain\'s head office is unchanged', async () => {
+    const own = hunter({ company: { [building.name]: { result: 'found', domain: 'lifecareraleigh.com', organization: 'Life Care Center of Raleigh', charged: 1,
+      place: { country: 'US', state: 'NC' }, emails: [entry('beecher.hunter@lifecareraleigh.com', 'President'), entry('ann.admin@lifecareraleigh.com', 'Administrator')] } } });
+    expect(await findPerson(building, { hunter: own, state: 'NC' })).toMatchObject({ status: 'found', email: 'ann.admin@lifecareraleigh.com' });
+    const head = hunter({ company: { 'Life Care Centers Of America': chainAnswer } });
+    expect(await findPerson({ ...building, segment: 'chain' }, { hunter: head, state: 'NC' })).toMatchObject({ status: 'found', email: 'beecher.hunter@lcca.com' });
   });
 });
 
@@ -297,6 +380,7 @@ describe('Hunter\'s and the NPI registry\'s requests', () => {
     const [url, init] = fetchImpl.mock.calls[0];
     expect(String(url)).toContain('domain=valley.org');
     expect(String(url)).not.toContain('company=');
+    expect(String(url)).not.toContain('seniority');
     expect(String(url)).not.toContain('secret-key');
     expect(init.headers['x-api-key']).toBe('secret-key');
     expect(await hunterSearch({ apiKey: 'k', fetchImpl: async () => json({ data: { emails: [] } }) }).domain({ domain: 'valley.org' })).toMatchObject({ result: 'found', charged: 0 });

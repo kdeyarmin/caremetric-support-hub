@@ -65,6 +65,16 @@ describe('who is written to', () => {
     expect(choosePeople(pottsville, [people[2]])).toBeNull();
   });
 
+  // Owner, 2026-12-08: "yes chain and group": a chain's other building is written to its own administrator, never the chain's leaders.
+  it('writes to a chain\'s building\'s own administrator in its town, and to nobody else', () => {
+    const building = { name: 'Providence Place Of Pottsville', setting: 'nursing_home', city: 'Pottsville', segment: 'snf', chainName: 'Providence Place Senior Living', chainSize: 6 };
+    expect(choosePeople(building, people)).toMatchObject({ fullName: 'Pat Doe', level: 'facility' });
+    expect(choosePeople(building, [people[1]])).toBeNull();
+    const owner = { fullName: 'Kim Moe', title: 'Owner and CEO', location: 'Pottsville, Pennsylvania, United States', companyName: 'Providence Place Senior Living' };
+    expect(choosePeople(building, [owner])).toBeNull();
+    expect(choosePeople({ ...building, segment: 'snf', chainName: null, chainSize: null }, [owner])).toMatchObject({ fullName: 'Kim Moe' });
+  });
+
   it('never takes a head office\'s vice president for the facility\'s own', () => {
     expect(ownRank('Vice President of Operations')).toBe(Infinity);
     expect(Number.isFinite(ownRank('Executive Director'))).toBe(true);

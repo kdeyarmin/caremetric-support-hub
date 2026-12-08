@@ -37,7 +37,7 @@ import { businessKey, hunterMisses } from './supersearch.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
 import { campaignStatusWords, defaultWarmupDays, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
-import { defaultLocalCounties, defaultResidentialMinBeds, launchTargets, residentialMarkets } from './segment.mjs';
+import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchTargets, residentialMarkets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { outreachReplies } from './replies.mjs';
 
@@ -315,13 +315,15 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         let paused = null;
         if (found.status === 'not_found' && hunterMisses.includes(found.note) && lookups > 0) {
           try {
-            const { business, ...more } = await peopleSearch.find(target, { state: launch.state, signal, taken: name => businesses.has(businessKey(name)) });
+            // A chain's or group's building is looked up whoever else was found at its chain: it is written to its own administrator.
+            const building = chainBuilding(target);
+            const { business, ...more } = await peopleSearch.find(target, { state: launch.state, signal, taken: name => !building && businesses.has(businessKey(name)) });
             lookups -= more.lookups ?? 0;
             progress.instantlyLookups = (progress.instantlyLookups ?? 0) + (more.lookups ?? 0);
             if (more.status === 'found') {
               progress.instantlyFound = (progress.instantlyFound ?? 0) + 1;
               progress.passInstantlyFound = (progress.passInstantlyFound ?? 0) + 1;
-              if (businessKey(business)) { businesses.add(businessKey(business)); progress.instantlyBusinesses = [...businesses]; }
+              if (!building && businessKey(business)) { businesses.add(businessKey(business)); progress.instantlyBusinesses = [...businesses]; }
             }
             if (more.note === 'instantly_same_business') progress.instantlySameBusiness = (progress.instantlySameBusiness ?? 0) + 1;
             found = { ...more, searches: found.searches };
@@ -404,7 +406,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       if (person.blocked) { skip(person, person.blocked); continue; }
       if (emails.has(person.email)) { skip(person, 'same_person'); continue; }
       const domain = person.email.split('@')[1];
-      if (!free.test(domain) && domains.has(domain)) { skip(person, 'same_business'); continue; }
+      // One person per business, except a chain's or group's buildings: each building's administrator is written to, on the chain's
+      // domain too (owner, 2026-12-08: "yes chain and group"); the same person twice is still left out above.
+      if (!free.test(domain) && domains.has(domain) && !chainBuilding(person)) { skip(person, 'same_business'); continue; }
       emails.add(person.email); domains.add(domain);
       if (!bySegment.has(person.segment)) bySegment.set(person.segment, []);
       bySegment.get(person.segment).push(person);

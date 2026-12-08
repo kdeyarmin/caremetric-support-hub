@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countyIndex, countyWord, launchTargets, residentialId } from './segment.mjs';
+import { chainBuilding, countyIndex, countyWord, launchTargets, residentialId } from './segment.mjs';
 import { nursingHomeRow } from './cms.mjs';
 
 const home = (ccn, extra = {}) => ({ ccn, setting: 'nursing_home', name: `Home ${ccn}`, city: 'Akron', zip: '44301', county: 'Summit', ownership: 'For profit - Corporation',
@@ -47,10 +47,16 @@ describe('which campaign each facility belongs in', () => {
     expect(rows['360002']).toMatchObject({ hold: 'government' });
     // The chain's largest building outside the owner's local counties represents it.
     expect(rows['360004']).toMatchObject({ segment: 'chain', hold: null, chainName: 'Big Chain', countyFips: '39153', county: 'Summit' });
-    expect(rows['360003']).toMatchObject({ segment: 'chain', hold: 'same_chain' });
     expect(rows['360005']).toMatchObject({ segment: 'regional', hold: null });
-    expect(rows['360006']).toMatchObject({ segment: 'regional', hold: 'same_group' });
+    // Owner, 2026-12-08: "yes chain and group": the other buildings are written to their own administrator, in the skilled nursing campaign.
+    expect(rows['360003']).toMatchObject({ segment: 'snf', hold: null, chainName: 'Big Chain', chainSize: 40 });
+    expect(rows['360006']).toMatchObject({ segment: 'snf', hold: null, chainName: 'Small Group', chainSize: 3 });
     expect(rows['360007']).toMatchObject({ segment: 'snf', hold: null, size: 100 });
+    expect(['360003', '360006'].every(ccn => chainBuilding(rows[ccn]))).toBe(true);
+    expect(['360004', '360005', '360007', '390001'].some(ccn => chainBuilding(rows[ccn]))).toBe(false);
+    // A building named with its chain but told apart from it in no other way (no chain size) is one too; a single-building "chain" is not.
+    expect(chainBuilding({ segment: 'snf', chainName: 'Big Chain' })).toBe(true);
+    expect(chainBuilding({ segment: 'snf', chainName: 'Solo', chainSize: 1 })).toBe(false);
     // A building in a local county gets the local email, whatever chain runs it.
     expect(rows['390001']).toMatchObject({ segment: 'local', hold: null, countyFips: '42013' });
   });

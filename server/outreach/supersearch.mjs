@@ -16,7 +16,8 @@
  */
 import { distinctiveWords, searchName, stateNames } from '../growth/roster.mjs';
 import { firstNameOf } from '../growth/sequence-batches.mjs';
-import { corporateRank, facilityRank, foreignHost, properName } from './people.mjs';
+import { buildingRank, corporateRank, facilityRank, foreignHost, properName } from './people.mjs';
+import { chainBuilding } from './segment.mjs';
 
 const words = text => String(text ?? '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
 const singular = word => (word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word);
@@ -92,13 +93,18 @@ export function ownRank(title) {
 
 /**
  * The person to write to, or null: at an operator of two or more homes (and at a chain's or group's facility) the operator's leaders
- * first, then the facility's own; elsewhere the facility's own first. A facility's own works in its town with a facility title.
+ * first, then the facility's own; elsewhere the facility's own first. A facility's own works in its town with a facility title. A
+ * chain's or group's other building (segment.mjs chainBuilding) has its own only: its administrator or executive director in its town,
+ * never the chain's leaders, whom the chain's own email reaches.
  */
 export function choosePeople(target, people) {
   const town = words(target?.city).join(' ');
+  const building = chainBuilding(target);
   const fitting = (people ?? []).filter(person => companyFits(target, person.companyName));
-  const own = town ? fitting.filter(person => locationTown(person.location) === town).map(person => ({ ...person, level: 'facility', rank: ownRank(person.title) }))
+  const rankOwn = title => (building ? Math.max(ownRank(title), buildingRank(title)) : ownRank(title));
+  const own = town ? fitting.filter(person => locationTown(person.location) === town).map(person => ({ ...person, level: 'facility', rank: rankOwn(person.title) }))
     .filter(person => Number.isFinite(person.rank)).sort((a, b) => a.rank - b.rank) : [];
+  if (building) return own[0] ?? null;
   const leaders = fitting.map(person => ({ ...person, level: 'corporate', rank: corporateRank(person.title) })).filter(person => Number.isFinite(person.rank))
     .sort((a, b) => a.rank - b.rank);
   const corporate = target?.segment === 'chain' || target?.segment === 'regional' || Number(target?.chainSize) >= 2;

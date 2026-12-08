@@ -962,3 +962,28 @@ describe('the facility\'s website by a web search where Hunter gives none', () =
     expect(peopleSearch.find).toHaveBeenCalledTimes(1);
   });
 });
+
+// Owner, 2026-12-08: "yes chain and group", to emailing each chain or group building's administrator beside the head office.
+describe('a chain\'s or group\'s buildings in the campaigns', () => {
+  it('keeps each building\'s administrator, on the chain\'s domain too, and one person per business elsewhere', async () => {
+    const { store, instantly, run } = setup();
+    const id = store.queue('OH');
+    Object.assign(store.launches.get(id), { status: 'building', stage: 'campaigns' });
+    const add = (ccn, email, extra = {}) => store.targets.push({ id: `t${store.targets.length + 1}`, launchId: id, ccn, setting: 'nursing_home', name: `Home ${ccn}`,
+      city: 'Akron', county: 'Summit', countyFips: '39153', segment: 'snf', status: 'found', email, domain: email.split('@')[1], personName: 'Ann Bee',
+      firstName: 'Ann', lastName: 'Bee', title: 'Administrator', chainName: null, size: 100, ...extra });
+    add('360010', 'lee.vance@arcadiacare.com', { segment: 'chain', chainName: 'Arcadia Care', title: 'VP of Business Development' });
+    add('360011', 'ann.one@arcadiacare.com', { chainName: 'Arcadia Care' });
+    add('360012', 'bo.two@arcadiacare.com', { chainName: 'Arcadia Care' });
+    add('360013', 'lee.vance@arcadiacare.com', { chainName: 'Arcadia Care' });
+    add('360014', 'cy.three@valleycare.org');
+    add('360015', 'di.four@valleycare.org');
+    await run();
+    const added = instantly.leads.flatMap(batch => batch.leads.map(lead => lead.email));
+    expect(added).toEqual(expect.arrayContaining(['lee.vance@arcadiacare.com', 'ann.one@arcadiacare.com', 'bo.two@arcadiacare.com', 'cy.three@valleycare.org']));
+    expect(added.filter(email => email === 'lee.vance@arcadiacare.com')).toHaveLength(1);
+    expect(added).not.toContain('di.four@valleycare.org');
+    expect(store.targets.find(t => t.ccn === '360013')).toMatchObject({ status: 'skipped', note: 'same_person' });
+    expect(store.targets.find(t => t.ccn === '360015')).toMatchObject({ status: 'skipped', note: 'same_business' });
+  });
+});

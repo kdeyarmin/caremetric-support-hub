@@ -5,9 +5,11 @@
  * Nursing homes (CMS):
  * - in a hospital, or run by a government: left out (they buy through their hospital or the state);
  * - in the owner's local counties (Settings → Customer growth → Your local counties): the local email, signed without "Dr.";
- * - a chain of 20 or more facilities: one corporate email for the chain (chains), sent to its leadership, and its other buildings left out;
- * - a group of 2 to 19 facilities: one email to the group's leadership (regional groups), its other buildings left out;
- * - every other nursing home: the administrator email (skilled nursing).
+ * - a chain of 20 or more facilities: one corporate email for the chain (chains), sent to its leadership;
+ * - a group of 2 to 19 facilities: one email to the group's leadership (regional groups);
+ * - the other buildings of a chain or group, and every other nursing home: the administrator email (skilled nursing). A chain's or
+ *   group's building is written to its own administrator, never its head office again (owner, 2026-12-08: "yes chain and group", to
+ *   emailing each building's administrator as well as the head office; `chainBuilding`).
  * Home health agencies and hospices (Intel's feed):
  * - closed, or the owner's own: not listed;
  * - in Cambria County (the owner's home county, where his own agencies compete), a national chain, or run by a government: left out;
@@ -53,6 +55,13 @@ export function countyIndex(counties) {
   return { fips: name => byName.get(countyKey(name)) ?? null, name: fips => byFips.get(fips) ?? null };
 }
 
+/**
+ * Whether a launch facility is a chain's or group's building written to as a nursing home of its own (segment snf with its chain named):
+ * its person is the building's administrator or executive director, never the chain's leadership, which its own email reaches
+ * (people.mjs findPerson, supersearch.mjs choosePeople), and its address may share the chain's domain (launch.mjs campaigns).
+ */
+export const chainBuilding = target => target?.segment === 'snf' && String(target?.chainName ?? '').trim() !== '' && !(Number(target?.chainSize) < 2);
+
 // CMS writes "Government - County", "Government - State" and the like for both kinds of provider.
 const government = ownership => /\bgovernment\b/i.test(String(ownership ?? ''));
 
@@ -80,10 +89,10 @@ export function launchTargets({ nursingHomes = [], agencies = [], residentialHom
     if (home.inHospital) row.hold = 'hospital_based';
     else if (government(home.ownership)) row.hold = 'government';
     else if (home.countyFips && local.has(home.countyFips)) row.segment = 'local';
-    else if (group) {
+    else if (group && !represented.has(home.chainId)) {
+      // The chain's or group's largest building carries its head office's email; the others stay skilled nursing (`chainBuilding`).
       row.segment = group;
-      if (represented.has(home.chainId)) row.hold = group === 'chain' ? 'same_chain' : 'same_group';
-      else represented.add(home.chainId);
+      represented.add(home.chainId);
     }
     rows.push(row);
   }
