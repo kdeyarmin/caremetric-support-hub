@@ -178,3 +178,25 @@ it('matches displayed paused, started and draft campaign statuses instead of onl
   }
   expect(calls.map(call=>call.operation)).toEqual(['launches']);
 });
+
+// Owner, 2026-12-08: "is there a way to find more email addresses?", then "Ok" to Instantly's people search.
+it('offers "Find people with Instantly" on a launched state with facilities not found, while no other state is open', async () => {
+  const launched = { ...pa, status: 'launched', launchedAt: '2026-12-08T01:49:01Z', counts: { added: 1, not_found: 56 },
+    campaigns: { residential: { id: 'f2845b2e-27da-4783-9444-2d084a856245', name: 'Pennsylvania – Assisted living', leads: 1, started: true, live: live(1, 'Active') } } };
+  const calls = api({ launches: entry({ launches: [launched], services: { ...services, people: true } }), launchLookUp: { id: pa.id, status: 'building' } });
+  render(<StateLaunchesPanel revision={0} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Find people with Instantly' }));
+  await waitFor(() => expect(calls.find(c => c.operation === 'launchLookUp')?.data).toEqual({ id: pa.id }));
+  expect(await screen.findByText(/Each address found uses an Instantly credit/)).toBeTruthy();
+  cleanup();
+  // Off, or with another state open, there is no button.
+  api({ launches: entry({ launches: [launched] }) });
+  render(<StateLaunchesPanel revision={0} />);
+  await screen.findByRole('region', { name: 'Campaigns' });
+  expect(screen.queryByRole('button', { name: 'Find people with Instantly' })).toBeNull();
+  cleanup();
+  api({ launches: entry({ launches: [launched, { ...pa, id: '00000000-0000-4000-8000-000000000002', state: 'TX', status: 'building', counts: {}, campaigns: {} }], services: { ...services, people: true } }) });
+  render(<StateLaunchesPanel revision={0} />);
+  await screen.findByRole('region', { name: 'Campaigns' });
+  expect(screen.queryByRole('button', { name: 'Find people with Instantly' })).toBeNull();
+});

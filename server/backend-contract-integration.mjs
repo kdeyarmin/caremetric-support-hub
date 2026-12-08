@@ -128,6 +128,7 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.growth-audience.v1','20261205150100_growth_audience_contract.sql'],
   ['platform.agents.intel-paid-release-close.v1','20261205160000_intel_paid_release_closed_outside.sql'],
   ['platform.agents.strategist-instantly.v1','20261206120100_strategist_instantly_contract.sql'],
+  ['platform.agents.state-launch-instantly.v1','20261208020000_state_launch_instantly.sql'],
 ].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8').then(sql=>
   feature==='platform.agents.intel-industry-sync.v1'?sql.slice(sql.indexOf('-- Only advertise the additive contract'))
   :feature==='platform.agents.intel-paid-video-ledger.v1'?sql.slice(sql.indexOf('-- Advertise only the ledger capability'))
@@ -137,7 +138,8 @@ const marketingConnectionContracts=await Promise.all([
   :feature==='platform.agents.creative-legacy-recheck.v1'?sql.slice(sql.indexOf('-- Advertise the bounded legacy creative recheck capability'))
   :feature==='platform.agents.creative-legacy-recheck.v2'?sql.slice(sql.indexOf('-- Advertise the corrected layout-context review capability'))
   :feature==='platform.agents.intel-paid-campaign-retry.v1'?sql.slice(sql.indexOf('-- Advertise the reviewed campaign retry'))
-  :feature==='platform.agents.intel-paid-release-close.v1'?sql.slice(sql.indexOf('-- Advertise the reviewed release closure')):sql)})));
+  :feature==='platform.agents.intel-paid-release-close.v1'?sql.slice(sql.indexOf('-- Advertise the reviewed release closure'))
+  :feature==='platform.agents.state-launch-instantly.v1'?sql.slice(sql.indexOf('-- Declares platform.agents.state-launch-instantly.v1')):sql)})));
 // The owner's 2026-11-15 hand-over (20261115200000_autonomy_handover.sql) lifted two refusals the founder post and paid ads gates read
 // when they were declared: any automatic approval of those kinds, and any autonomy step naming a founder post. Their replays run against
 // that earlier state, restored only inside the rolled-back replay below; the hand-over migration (idempotent) is applied again before
