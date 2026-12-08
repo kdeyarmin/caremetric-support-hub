@@ -107,7 +107,7 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
 
    It stops when every facility is looked up or the state's Hunter searches are used.
 3. **Building the campaigns.** It checks every person again against the do-not-contact list, keeping one person per address and
-   one per business domain. It then creates one draft campaign per segment in Instantly, with your copy word for word and the
+   one per business domain (a chain's or group's buildings may share its domain). It then creates one draft campaign per segment in Instantly, with your copy word for word and the
    people as leads. You get an email saying the state is ready, with the count in each campaign.
 4. **Launch.** Click **Launch** on the state, and the next run starts each campaign in Instantly. Emails go out on weekdays from
    8:00 to 16:00 in the state's time zone, ten minutes apart, at most **Most emails a day from each Instantly mailbox** per
@@ -126,6 +126,7 @@ These are the rules Pennsylvania was built with (`server/outreach/segment.mjs`).
 | Nursing home in **Your local counties** (default: Cambria and the seven around it) | Local nursing homes (signed without "Dr.") |
 | Nursing home in a chain of 20 or more buildings | Chains – corporate: one email to the chain's head office (its largest building's administrator when the head office has nobody to write to) |
 | Nursing home in a group of 2 to 19 buildings | Regional groups – leadership: one email to the group |
+| Each other building of a chain or group | Skilled nursing administrators: to the building's own administrator or executive director (owner, December 8, 2026: "yes chain and group") |
 | Any other nursing home | Skilled nursing administrators |
 | Home health agency or hospice | Home health & hospice owners |
 | Assisted living home | Assisted living: one email per operator of two or more homes, to the operator first |
@@ -135,7 +136,6 @@ These are left out:
 
 - a nursing home in a hospital;
 - any facility run by a government;
-- the other buildings of a chain or group;
 - a home health agency or hospice in Cambria County, your home county (its nursing homes and assisted living homes are written to);
 - a national home health or hospice chain (Bayada, Amedisys, Gentiva and the like);
 - the second agency of a business with two (a home health agency and its hospice);
@@ -205,8 +205,10 @@ This is `server/outreach/people.mjs`.
      marketing or business development.
    - At a head office: the officer for marketing, sales, business development or admissions first, then operations, then the
      CEO.
-4. **Email Finder fallback.** When the domain is right but nobody there decides, one Email Finder search is tried for a name CMS
-   lists: an agency's individual owner, or the official the NPI registry lists for the facility.
+4. **Email Finder fallback.** When the domain is right but nobody there decides, Email Finder searches are tried for up to two
+   names, best first: an agency's individual owner CMS lists, the person the business's own pages name with a title that decides
+   (its team, about or contact page: the administrator, executive director, owner …; since December 8, 2026), and the official the
+   NPI registry lists for the facility.
 5. **The website by a web search.** Where Hunter, asked by name, gives no domain that is the facility's own, the Hub searches the web
    for its website (owner, December 8, 2026: "I could google it and get more than 50 contacts that I need"; Hunter had given no
    website for any of North Carolina's 175 misses, and a web search found it for most of 20 tried by hand). The search is the
@@ -217,7 +219,15 @@ This is `server/outreach/people.mjs`.
    that names no other state. Hunter's Domain Search is then asked by that domain, and steps 3 and 4 follow on it. A website with
    nobody who decides is noted "Nobody who decides found"; no website leaves Hunter's note. The launch counts both
    (`webSites`, `webFound`). A web search costs no Hunter search; the Domain Search costs one only when Hunter returns an address.
-6. **Checking the address.** An address is kept only if all of these hold:
+6. **A chain's or group's other buildings.** Since December 8, 2026 (owner: "yes chain and group") each building beside the head office
+   is written to its own administrator or executive director, never an owner or chief executive, whom the chain's own email reaches.
+   On the building's own website (its domain carries a word of its name that is not the chain's, such as its town) Hunter's people
+   are chosen as usual. On the chain's domain Hunter lists people from anywhere in the chain, so only the name the NPI registry lists
+   for the building is looked up with the Email Finder. Instantly's people search takes only someone in the building's town with a
+   facility title, and looks a building up even when it already found someone at its chain. In the campaigns a building's person may
+   share the chain's domain; the same person twice is still left out. Before then, the other buildings were left out ("Its chain's
+   head office gets the email").
+7. **Checking the address.** An address is kept only if all of these hold:
    - it is on the business's own domain;
    - Hunter's check calls it valid with a score of 80 or more, or, on a domain that accepts every address, Hunter saw it
      published with a score of 90 or more.
