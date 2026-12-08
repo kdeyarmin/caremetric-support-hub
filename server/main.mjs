@@ -196,7 +196,7 @@ const growth=growthService({store:growthStore(pool),research,sites:hunterCompany
     // Instantly's people search for the facilities Hunter could not place (owner, 2026-12-08), at most this many lookups a month.
     peopleSearch:instantlyPeople({instantly,site:launchSite}),instantlyLookups:setting('outreach.instantly_lookups_per_month'),
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
-    hunterPerLaunch:setting('outreach.hunter_per_launch'),residentialMinBeds:setting('outreach.residential_min_beds'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),nextStates:setting('outreach.next_states'),autoNext:setting('outreach.auto_next_state'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin,
+    hunterPerLaunch:setting('outreach.hunter_per_launch'),residentialMinBeds:setting('outreach.residential_min_beds'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),nextStates:setting('outreach.next_states'),autoNext:setting('outreach.auto_next_state'),websitePass:setting('outreach.website_pass'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin,
     // Signs each lead's link to its county's report on Intel (outreach/county-link.mjs): the feed's shared secret.
     reportSecret:intelFeedSecret??''}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),

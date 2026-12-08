@@ -115,7 +115,7 @@ describe('looking one facility\'s person up', () => {
     const site = verdict => ({ confirm: vi.fn(async () => verdict) });
     for (const [verdict, note] of [['unconfirmed', 'site_unconfirmed'], ['unreadable', 'site_unreadable']]) {
       const check = site(verdict);
-      expect(await findPerson(target, { hunter: hunter({ company: answer }), site: check, state: 'OH' })).toMatchObject({ status: 'not_found', note, searches: 1 });
+      expect(await findPerson(target, { hunter: hunter({ company: answer }), site: check, state: 'OH' })).toMatchObject({ status: 'not_found', note, searches: 0 });
       expect(check.confirm).toHaveBeenCalledWith('heritagehomehealth.com', expect.objectContaining({ name: 'Heritage Home Health', state: 'OH' }), expect.objectContaining({ corporate: false }));
     }
     expect(await findPerson(target, { hunter: hunter({ company: answer }), site: site('confirmed'), state: 'OH' })).toMatchObject({ status: 'found' });
@@ -235,7 +235,7 @@ describe('the facility\'s website by a web search', () => {
 
     // A website with nobody who decides on it; no website (Hunter's note stays).
     expect(await findPerson(target, { hunter: hunter(), site: identify('confirmed'), research: research([brookstone]), state: 'NC' }))
-      .toEqual({ status: 'not_found', note: 'no_person', searches: 0, web: true });
+      .toEqual({ status: 'not_found', note: 'no_person', domain: 'brookstoneliving.com', searches: 0, web: true });
     expect(await findPerson(target, { hunter: hunter(), site: identify('unconfirmed'), research: research([brookstone]), state: 'NC' }))
       .toEqual({ status: 'not_found', note: 'no_domain', searches: 0 });
   });
@@ -251,15 +251,41 @@ describe('the facility\'s website by a web search', () => {
     const wrong = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } },
       domain: { 'brookstoneliving.com': { result: 'found', domain: 'brookstoneliving.com', charged: 1, emails: [entry('dana.lee@brookstoneliving.com', 'Executive Director')] } } });
     expect(await findPerson(target, { hunter: wrong, site: identify('confirmed'), research: research([brookstone]), state: 'NC' }))
-      .toMatchObject({ status: 'found', email: 'dana.lee@brookstoneliving.com', searches: 2, web: true });
-    // No search left for Hunter's domain search: the web is not searched.
+      .toMatchObject({ status: 'found', email: 'dana.lee@brookstoneliving.com', searches: 1, web: true });
+    // The wrong company does not spend the cap, so the web search still runs.
     const spent = research([brookstone]);
-    let left = 1;
     const once = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } } });
-    expect(await findPerson(target, { hunter: once, site: identify('confirmed'), research: spent, state: 'NC', budget: () => left }))
-      .toMatchObject({ status: 'not_found', note: 'domain_mismatch' });
-    left = 0;
-    expect(spent.search).not.toHaveBeenCalled();
+    expect(await findPerson(target, { hunter: once, site: identify('confirmed'), research: spent, state: 'NC', budget: () => 1 }))
+      .toMatchObject({ status: 'not_found', note: 'no_person', web: true });
+    expect(spent.search).toHaveBeenCalled();
+    const blocked = research([brookstone]);
+    expect(await findPerson(target, { hunter: once, site: identify('confirmed'), research: blocked, state: 'NC', budget: () => 0 }))
+      .toEqual({ status: 'not_found', note: 'search_limit', searches: 0 });
+    expect(blocked.search).not.toHaveBeenCalled();
+  });
+
+  it('on a website pass searches the web first and asks Hunter only about that domain', async () => {
+    const h = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } },
+      domain: { 'brookstoneliving.com': { result: 'found', domain: 'brookstoneliving.com', charged: 1, emails: [entry('dana.lee@brookstoneliving.com', 'Executive Director')] } } });
+    const search = research([brookstone]);
+    expect(await findPerson({ ...target, note: 'website_pass' }, { hunter: h, site: identify('confirmed'), research: search, state: 'NC', webFirst: true }))
+      .toMatchObject({ status: 'found', email: 'dana.lee@brookstoneliving.com', searches: 1, web: true });
+    expect(h.company).not.toHaveBeenCalled();
+    const again = research([brookstone]);
+    const saved = hunter({ domain: { 'brookstoneliving.com': { result: 'found', domain: 'brookstoneliving.com', charged: 1, emails: [entry('dana.lee@brookstoneliving.com', 'Executive Director')] } } });
+    expect(await findPerson({ ...target, note: 'site_found', domain: 'brookstoneliving.com' }, { hunter: saved, site: identify('confirmed'), research: again, state: 'NC', webFirst: true }))
+      .toMatchObject({ status: 'found', email: 'dana.lee@brookstoneliving.com', searches: 1 });
+    expect(again.search).not.toHaveBeenCalled();
+    const capped = hunter({ domain: { 'brookstoneliving.com': { result: 'found', charged: 1, emails: [entry('dana.lee@brookstoneliving.com', 'Executive Director')] } } });
+    expect(await findPerson({ ...target, note: 'website_pass' }, { hunter: capped, site: identify('confirmed'), research: research([brookstone]), state: 'NC', webFirst: true, budget: () => 0 }))
+      .toMatchObject({ status: 'not_found', note: 'site_found', domain: 'brookstoneliving.com', searches: 0, web: true });
+    expect(capped.domain).not.toHaveBeenCalled();
+    // No website, and Hunter searches still left: the company-name search is not asked. That is what already failed, and a wrong business spends the cap.
+    const none = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } } });
+    expect(await findPerson({ ...target, note: 'website_pass' }, { hunter: none, site: identify('confirmed'), research: research([]), state: 'NC', webFirst: true, budget: () => 400 }))
+      .toEqual({ status: 'not_found', note: 'no_domain', searches: 0 });
+    expect(none.company).not.toHaveBeenCalled();
+    expect(none.domain).not.toHaveBeenCalled();
   });
 
   it('looks up the administrator the facility\'s own pages name when Hunter lists nobody there, then the NPI registry\'s name', async () => {

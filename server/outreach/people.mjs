@@ -24,8 +24,9 @@
  *    listed for the building itself (step 4).
  *
  * An address is kept only on the business's own domain, called valid by Hunter's check with a score of 80 or more, or, for a domain that
- * accepts every address, published somewhere Hunter saw with a score of 90 or more. Never a guessed address. The key goes in a header,
- * never a URL, a log, an error or a result.
+ * accepts every address, published somewhere Hunter saw with a score of 90 or more. Never a guessed address. A company-name search that
+ * returns another business does not spend the state's Hunter cap. On the website pass (`webFirst`), the web search comes first and Hunter
+ * is asked only about a domain a page confirmed. The key goes in a header, never a URL, a log, an error or a result.
  */
 import { live } from '../live.mjs';
 import { nameParts } from '../growth/mailbox.mjs';
@@ -381,7 +382,7 @@ export async function webSite(target, { research, site, state, tried = new Set()
  * `owners`: the agency's CMS owners (Intel's agency_facts); `npi`: npiOfficials(); `research`: the web search (growth/research.mjs);
  * `budget()`: the searches the launch may still use.
  */
-export async function findPerson(target, { hunter, npi = null, site = null, research = null, owners = [], state, budget = () => Infinity, signal } = {}) {
+export async function findPerson(target, { hunter, npi = null, site = null, research = null, owners = [], state, budget = () => Infinity, signal, webFirst = false } = {}) {
   let searches = 0;
   const stop = answer => {
     if (answer.result === 'refused') throw Object.assign(new Error('Hunter refused the key'), { code: 'hunter_refused' });
@@ -432,11 +433,37 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
   let note = 'no_domain';
   // The domains Hunter gave whose own pages did not show the facility: the web search does not read them again.
   const tried = new Set();
+  // Hunter's people on a domain already known to be the facility's. A cap with nothing left keeps the domain (`site_found`) and spends no search.
+  const peopleOn = async (domain, { fromWeb = false } = {}) => {
+    const web = fromWeb ? { web: true } : {};
+    if (budget() - searches < 1) return { status: 'not_found', note: 'site_found', domain, searches, ...web };
+    if (typeof hunter.domain === 'function' && !chainDomain(domain)) {
+      const answer = await hunter.domain({ domain, signal });
+      stop(answer); searches += answer.charged ?? 0;
+      const person = answer.result === 'found' ? choosePerson(answer.emails, { domain, corporate: false, building }) : null;
+      if (person) return { ...found(domain, person, 'hunter_domain', searches), ...web };
+    }
+    const named = await byName(domain, { ownPages: !chainDomain(domain) });
+    if (named) return { ...named, ...web };
+    return { status: 'not_found', note: 'no_person', domain, searches, ...web };
+  };
+  // The website pass (and a facility whose website was saved once the cap was spent): the web search first, then Hunter only on that
+  // domain. A chain's or group's head office stays on the company-name search; its pages are not one building's.
+  let webTried = false;
+  if (webFirst && target.segment !== 'chain' && target.segment !== 'regional') {
+    const known = target.note === 'site_found' ? String(target.domain ?? '').trim().toLowerCase() : '';
+    if (known && budget() - searches < 1) return { status: 'not_found', note: 'site_found', domain: known, searches: 0 };
+    const domain = known || await webSite(target, { research, site, state, tried, signal });
+    webTried = !known;
+    if (domain) return peopleOn(domain, { fromWeb: !known });
+    // No website of this facility's own. A company-name search is what already failed, and a hit on another business spends the cap.
+    return { status: 'not_found', note: 'no_domain', searches: 0 };
+  }
   for (const attempt of attempts) {
     if (budget() - searches < 1) return { status: 'not_found', note: 'search_limit', searches };
     signal?.throwIfAborted();
     const answer = await hunter.company({ name: attempt.name, signal });
-    stop(answer); searches += answer.charged ?? 0;
+    stop(answer);
     if (answer.result !== 'found') continue;
     if (!domainFits(attempt.name, answer.domain, answer.organization)) { note = 'domain_mismatch'; continue; }
     // A chain's head office may be anywhere; a facility's own business is in its state.
@@ -448,6 +475,8 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
       const checked = await site.confirm(answer.domain, { ...target, state }, { corporate: attempt.corporate, signal });
       if (checked !== 'confirmed') { if (!attempt.corporate) tried.add(answer.domain); note = checked === 'unreadable' ? 'site_unreadable' : 'site_unconfirmed'; continue; }
     }
+    // A domain that is not this facility's does not spend the state's Hunter cap. Hunter may still have billed the search.
+    searches += answer.charged ?? 0;
     const person = chainDomain(answer.domain, answer.organization) ? null : choosePerson(answer.emails, { domain: answer.domain, corporate: attempt.corporate, building });
     if (person) return found(answer.domain, person, 'hunter_domain', searches);
     note = 'no_person';
@@ -456,20 +485,10 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
     if (named) return named;
   }
   // Hunter, asked by name, gave no domain of the facility's own: its website by a web search, then Hunter's people on that domain. A
-  // website with nobody who decides leaves "no_person"; no website leaves Hunter's note, as before.
-  if (noOwnDomain.includes(note) && typeof hunter.domain === 'function' && budget() - searches >= 1) {
+  // website with nobody who decides leaves "no_person"; no website leaves Hunter's note, as before. The website pass already searched.
+  if (!webTried && noOwnDomain.includes(note) && typeof hunter.domain === 'function' && budget() - searches >= 1) {
     const domain = await webSite(target, { research, site, state, tried, signal });
-    if (domain) {
-      if (!chainDomain(domain)) {
-        const answer = await hunter.domain({ domain, signal });
-        stop(answer); searches += answer.charged ?? 0;
-        const person = answer.result === 'found' ? choosePerson(answer.emails, { domain, corporate: false, building }) : null;
-        if (person) return { ...found(domain, person, 'hunter_domain', searches), web: true };
-      }
-      const named = await byName(domain, { ownPages: !chainDomain(domain) });
-      if (named) return { ...named, web: true };
-      return { status: 'not_found', note: 'no_person', searches, web: true };
-    }
+    if (domain) return peopleOn(domain, { fromWeb: true });
   }
   return { status: 'not_found', note, searches };
 }
