@@ -23,6 +23,10 @@ export function stateLaunchStore(pool) {
     usedDomains: id => server('private.state_launch_used_domains', [id]),
     // The campaigns earlier launches of the same state built (20261207020000_state_launch_assisted_living.sql): a state chosen again
     // gathers only the kinds of organization none of them reached. Before that migration, none.
+    // Instantly's people search (20261208020000_state_launch_instantly.sql): the lookups this month, and the facilities Hunter missed that
+    // could not be asked about this time put back as they were. Before that migration, none (the people search stays off).
+    instantlyUsed: () => server('private.state_launch_instantly_used').catch(error => (error?.code === '42883' ? null : Promise.reject(error))),
+    returnMisses: id => server('private.state_launch_return_misses', [id]).catch(error => (error?.code === '42883' ? 0 : Promise.reject(error))),
     covered: id => server('private.state_launch_covered', [id]).catch(error => (error?.code === '42883' ? [] : Promise.reject(error))),
     // The next state on its own (20261207010000_state_launch_next_states.sql; launch.mjs autoQueue): the listed states in order, and those
     // Intel verified.
@@ -40,6 +44,7 @@ export function stateLaunchStore(pool) {
     request: (token, state) => owner(token, 'hub.state_launch_request', [state]),
     approve: (token, id) => owner(token, 'hub.state_launch_approve', [id]),
     more: (token, id) => owner(token, 'hub.state_launch_more', [id]),
+    lookUp: (token, id) => owner(token, 'hub.state_launch_instantly', [id]),
     cancel: (token, id) => owner(token, 'hub.state_launch_cancel', [id]),
     campaign: (token, id, campaign, action) => owner(token, 'hub.state_launch_campaign', [id, campaign, action]),
   };

@@ -24,7 +24,9 @@ const noteWords: Record<string, string> = {
   domain_elsewhere: 'The website Hunter found was a business of the same name in another state',
   site_unconfirmed: 'The website Hunter found does not show this facility\'s state and care', site_unreadable: 'The website Hunter found could not be read to confirm it',
   wrong_business: 'Taken out: its website was a different business\'s',
-  no_person: 'Nobody who decides found', search_limit: 'Not looked up: the state\'s Hunter searches ran out', do_not_contact: 'On the do-not-contact list',
+  no_person: 'Nobody who decides found', instantly_none: 'Not found in Instantly\'s people search either',
+  instantly_no_email: 'Instantly found someone who decides, but no checked work address',
+  instantly_unconfirmed: 'The address Instantly found is at a website that does not show this facility\'s state and care', search_limit: 'Not looked up: the state\'s Hunter searches ran out', do_not_contact: 'On the do-not-contact list',
   suppressed: 'On the suppression list', in_sequence: 'In one of your own sequences', growth_contacted: 'The Marketing Manager emailed it in the last 90 days',
   same_person: 'The same person as another facility', same_business: 'The same business as another facility', already_in_instantly: 'Already in Instantly',
 };
@@ -153,6 +155,8 @@ function Campaigns({ entry, busy, act, onFacilities, open, search }: { entry: En
   const names = new Map(entry.states.map(x => [x.code, x.name]));
   const current = entry.launches.filter(l => ['queued', 'building', 'ready', 'launching', 'launched'].includes(l.status) && campaignMatches(l, names, search));
   const board = new Map(entry.board.map(row => [row.code, row]));
+  // One state at a time: a launched state is looked up again only while no other is open.
+  const openOther = (l: Launch) => entry.launches.some(x => x.id !== l.id && ['queued', 'building', 'ready', 'launching'].includes(x.status));
   function launch(l: Launch) {
     const name = names.get(l.state) ?? l.state;
     const row = board.get(l.state);
@@ -186,6 +190,8 @@ function Campaigns({ entry, busy, act, onFacilities, open, search }: { entry: En
         <p>
           {l.status === 'ready' && campaigns.length > 0 && <button className="button button-primary" disabled={busy} onClick={() => launch(l)}>Launch {name}</button>}
           {l.status === 'ready' && pendingLeft && <button className="button" disabled={busy} onClick={() => void act('launchMore', { id: l.id }, `Looking for more people in ${name}.`)}>Find more people</button>}
+          {entry.services.people && ['ready', 'launched'].includes(l.status) && (l.counts.not_found ?? 0) > 0 && !openOther(l) && <button className="button" disabled={busy}
+            onClick={() => void act('launchLookUp', { id: l.id }, `Looking up ${name}'s facilities Hunter missed in Instantly. Each address found uses an Instantly credit.`)}>Find people with Instantly</button>}
           {['queued', 'building', 'ready'].includes(l.status) && <button className="button" disabled={busy} onClick={() => void act('launchCancel', { id: l.id }, `${name} cancelled. Campaigns already made stay in Instantly as drafts.`)}>Cancel</button>}
           <button className="button" onClick={() => onFacilities(l.id)}>{open === l.id ? 'Hide facilities' : 'Facilities'}</button>
         </p>

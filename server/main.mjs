@@ -38,6 +38,7 @@ import { stateLaunches } from './outreach/launch.mjs';
 import { stateLaunchStore } from './outreach/store.mjs';
 import { hunterSearch, launchSiteCheck, npiOfficials } from './outreach/people.mjs';
 import { instantlyClient } from './outreach/instantly.mjs';
+import { instantlyPeople } from './outreach/supersearch.mjs';
 import { instantlyOptOuts, optOutEveryMs, optOutStore } from './outreach/optouts.mjs';
 import { bounceGuardEveryMs, instantlyBounceGuard } from './outreach/guard.mjs';
 import { communicationsWaiting, waitingEveryMs, waitingStore } from './communications-waiting.mjs';
@@ -142,6 +143,8 @@ const people={mode:setting('growth.enrichment_provider'),registry:npiRegistry(),
 // minutes while Settings → Customer growth → "Tell Instantly about opt-outs" is on (server/outreach/optouts.mjs), whether or not the AI
 // team runs; the owner is told, through the AI team's notifier, about an entry Instantly refuses three times.
 const instantly=instantlyClient({apiKey:process.env.INSTANTLY_API_KEY});
+// The facility website check shared by Hunter's and Instantly's people (outreach/people.mjs launchSiteCheck).
+const launchSite=launchSiteCheck(growthContactFinder());
 let tellOwner=null;
 const optOuts=instantlyOptOuts({store:optOutStore(pool),instantly,features,enabled:setting('outreach.instantly_optouts'),
   notify:message=>tellOwner?tellOwner(message):Promise.resolve()});
@@ -187,7 +190,9 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   // the Marketing Manager builds its Instantly campaigns. INSTANTLY_API_KEY and HUNTER_API_KEY are the secrets it needs; Instantly's
   // webhook key is made from HUB_GROWTH_SIGNING_KEY.
   launches:stateLaunches({store:stateLaunchStore(pool),feed:intelFeedReader({features,enabled:true,key:intelFeedSecret}),
-    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),site:launchSiteCheck(growthContactFinder()),instantly,optOuts,features,
+    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),site:launchSite,instantly,optOuts,features,
+    // Instantly's people search for the facilities Hunter could not place (owner, 2026-12-08), at most this many lookups a month.
+    peopleSearch:instantlyPeople({instantly,site:launchSite}),instantlyLookups:setting('outreach.instantly_lookups_per_month'),
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
     hunterPerLaunch:setting('outreach.hunter_per_launch'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),nextStates:setting('outreach.next_states'),autoNext:setting('outreach.auto_next_state'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),

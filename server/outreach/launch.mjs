@@ -33,6 +33,7 @@ import { intelFoundingOffered } from '../agents/content/facts.mjs';
 import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
+import { hunterMisses } from './supersearch.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
 import { campaignStatusWords, defaultWarmupDays, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
@@ -45,7 +46,11 @@ export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
 const outreachGuardsFeature = 'platform.agents.outreach-guards.v1';
 /** Pausing and resuming a launched state's campaigns from the Hub (20261128220000_state_launch_controls.sql). */
 export const stateLaunchControlsFeature = 'platform.agents.state-launch-controls.v1';
+/** Instantly's people search for the facilities Hunter could not place (20261208020000_state_launch_instantly.sql; supersearch.mjs). */
+export const stateLaunchInstantlyFeature = 'platform.agents.state-launch-instantly.v1';
 export const defaultHunterPerLaunch = 400;
+/** Settings → Customer growth → Most Instantly email lookups a month: a lookup is an Instantly credit when it finds an address. */
+export const defaultInstantlyLookups = 300;
 export const defaultDailyLimit = 30;
 /** Instantly events the Hub subscribes to (webhook.mjs reads each). */
 export const webhookEvents = Object.freeze(['reply_received', 'lead_unsubscribed', 'lead_not_interested', 'email_bounced', 'lead_interested']);
@@ -61,8 +66,8 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 export const segmentSettings = Object.freeze({ agency: ['home_health', 'hospice'], snf: ['nursing_home'], local: ['nursing_home'], chain: ['nursing_home'],
   regional: ['nursing_home'], residential: ['personal_care', 'assisted_living'] });
 
-export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, instantly = null, features = null, senders = [], dailyLimit = defaultDailyLimit,
-  localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
+export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, instantly = null, peopleSearch = null, features = null, senders = [],
+  dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
@@ -87,7 +92,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
 
   function readiness() {
     return { declared: declared(), instantly: instantly?.configured === true, hunter: hunter?.configured === true, feed: feed?.configured === true,
-      senders: list(senders).length, webhook: Boolean(webhookKey && hookUrl()), subscribed };
+      senders: list(senders).length, webhook: Boolean(webhookKey && hookUrl()), subscribed,
+      people: people() };
+  }
+  function people() {
+    return declared() && has(stateLaunchInstantlyFeature) && peopleSearch?.configured === true && typeof store?.instantlyUsed === 'function'
+      && number(instantlyLookups, defaultInstantlyLookups, 0, 5000) > 0;
   }
 
   // Instantly's webhooks for every campaign of the workspace (Pennsylvania's built by hand included): one per event the Hub reads.
@@ -224,50 +234,116 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     return { gathered: rows.length };
   }
 
+  /** The Instantly lookups still allowed this month (Settings → Customer growth → Most Instantly email lookups a month), or 0 when it is off. */
+  async function lookupsLeft() {
+    if (!people()) return 0;
+    const used = await store.instantlyUsed();
+    return Number.isInteger(used) ? Math.max(0, number(instantlyLookups, defaultInstantlyLookups, 0, 5000) - used) : 0;
+  }
+
   async function contacts(launch, { signal, task }) {
     const progress = { hunterSearches: 0, passSearches: 0, looked: 0, found: 0, notFound: 0, warnings: [], ...launch.progress };
     const cap = number(hunterPerLaunch, defaultHunterPerLaunch, 0, 5000);
     const budget = () => cap - (progress.passSearches ?? 0);
-    const done = async extra => { await store.save(launch.id, { stage: 'campaigns', progress: { ...progress, ...extra } }); return { looked: progress.looked }; };
+    const done = async extra => {
+      // A facility Hunter had already missed and that Instantly could not be asked about this time goes back as it was ("Find people with
+      // Instantly" asks again next month).
+      if (typeof store.returnMisses === 'function' && has(stateLaunchInstantlyFeature)) await store.returnMisses(launch.id);
+      await store.save(launch.id, { stage: 'campaigns', progress: { ...progress, ...extra } });
+      return { looked: progress.looked };
+    };
     if (!hunter?.configured) return done({ warnings: [...new Set([...(progress.warnings ?? []), 'hunter'])] });
+    let lookups = await lookupsLeft();
     const started = now();
     while (now() - started < runBudgetMs) {
       signal?.throwIfAborted();
-      if (budget() < 1) return done({ stoppedAt: 'search_limit' });
       const pending = await store.pending(launch.id, pendingPerRound);
       if (!Array.isArray(pending) || !pending.length) return done({});
+      // "Find people with Instantly" (hub.state_launch_instantly) puts back the facilities Hunter missed, with Hunter's note: those go to
+      // Instantly alone, or back as they were once no lookup is left.
+      const missed = target => hunterMisses.includes(target.note);
+      if (lookups < 1 && pending.every(missed)) return done({ stoppedAt: 'lookup_limit' });
+      if (budget() < 1 && !pending.some(missed)) return done({ stoppedAt: 'search_limit' });
       // The agencies' CMS owners (Intel's agency_facts), only to name a person when Hunter finds nobody who decides.
       const owners = new Map();
-      const ccns = pending.filter(target => target.setting === 'home_health' || target.setting === 'hospice').map(target => target.ccn);
+      const ccns = pending.filter(target => !missed(target) && (target.setting === 'home_health' || target.setting === 'hospice')).map(target => target.ccn);
       if (ccns.length && feed?.configured && typeof feed.agencyFacts === 'function') {
         try { for (const agency of (await feed.agencyFacts({ ccns: ccns.slice(0, 25), signal })).agencies ?? []) owners.set(agency.ccn, agency.owners ?? []); }
         catch (error) { if (signal?.aborted) throw error; }
       }
+      let handled = 0;
       for (const target of pending) {
         if (now() - started >= runBudgetMs) break;
-        if (budget() < 1) return done({ stoppedAt: 'search_limit' });
+        const again = missed(target);
         let found;
-        try {
-          found = await findPerson(target, { hunter, npi, site, owners: owners.get(target.ccn) ?? [], state: launch.state, budget, signal });
-        } catch (error) {
-          if (error?.code === 'hunter_limited') { await store.save(launch.id, { progress }); return { looked: progress.looked, waiting: 'hunter_rate' }; }
-          if (error?.code === 'hunter_refused') {
-            await tell({ severity: 'warning', attention: 'now', subject: `Hunter refused the ${stateNames[launch.state]} launch`,
-              body: 'Hunter refused the API key (HUNTER_API_KEY in Railway), or its searches ran out. The launch goes on with the people found so far; once Hunter is topped up, open State launches and choose "Find more people".',
-              dedupeKey: `state-launch:hunter-refused:${launch.id}` }, task);
-            return done({ stoppedAt: 'hunter_refused' });
+        if (again) {
+          if (lookups < 1) continue;
+          found = { status: 'not_found', note: target.note, searches: 0 };
+        } else {
+          if (budget() < 1) continue;
+          try {
+            found = await findPerson(target, { hunter, npi, site, owners: owners.get(target.ccn) ?? [], state: launch.state, budget, signal });
+          } catch (error) {
+            if (error?.code === 'hunter_limited') { await store.save(launch.id, { progress }); return { looked: progress.looked, waiting: 'hunter_rate' }; }
+            if (error?.code === 'hunter_refused') {
+              await tell({ severity: 'warning', attention: 'now', subject: `Hunter refused the ${stateNames[launch.state]} launch`,
+                body: 'Hunter refused the API key (HUNTER_API_KEY in Railway), or its searches ran out. The launch goes on with the people found so far; once Hunter is topped up, open State launches and choose "Find more people".',
+                dedupeKey: `state-launch:hunter-refused:${launch.id}` }, task);
+              return done({ stoppedAt: 'hunter_refused' });
+            }
+            throw error;
           }
-          throw error;
+          if (found.status === 'not_found' && found.note === 'search_limit' && !found.searches) return done({ stoppedAt: 'search_limit' });
         }
-        if (found.status === 'not_found' && found.note === 'search_limit' && !found.searches) return done({ stoppedAt: 'search_limit' });
+        // Where Hunter could not place the facility, Instantly's people search may know its operator's people (supersearch.mjs).
+        let paused = null;
+        if (found.status === 'not_found' && hunterMisses.includes(found.note) && lookups > 0) {
+          try {
+            const more = await peopleSearch.find(target, { state: launch.state, signal });
+            lookups -= more.lookups ?? 0;
+            progress.instantlyLookups = (progress.instantlyLookups ?? 0) + (more.lookups ?? 0);
+            if (more.status === 'found') {
+              progress.instantlyFound = (progress.instantlyFound ?? 0) + 1;
+              progress.passInstantlyFound = (progress.passInstantlyFound ?? 0) + 1;
+            }
+            found = { ...more, searches: found.searches };
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            const code = String(error?.code ?? 'failed').slice(0, 60);
+            if (code === 'instantly_plan' || code === 'instantly_refused') {
+              // Out of credits or refused: the rest go on with Hunter alone, and the owner is told once.
+              await tell({ severity: 'warning', attention: 'now', subject: `Instantly's people search stopped for ${stateNames[launch.state]}`,
+                body: code === 'instantly_plan'
+                  ? 'Instantly has no credits left for its people search. The launch goes on with the people Hunter found. Add credits in Instantly, then choose "Find people with Instantly" on State launches.'
+                  : 'Instantly refused the people search (INSTANTLY_API_KEY in Railway needs all scopes). The launch goes on with the people Hunter found.',
+                dedupeKey: `state-launch:people-stopped:${launch.id}:${code}` }, task);
+              lookups = 0;
+              if (again) continue;
+            } else if (code === 'instantly_limited' || code === 'instantly_unavailable') {
+              // Slowed down or unreachable: the next run goes on, and a facility Hunter missed before stays to look up.
+              paused = code;
+              if (again) { await store.save(launch.id, { progress: { ...progress, lastError: code } }); return { looked: progress.looked, waiting: code }; }
+            } else {
+              // Instantly refused this one facility's search or answered something else: it is not asked about again.
+              found = { status: 'not_found', note: 'instantly_none', searches: found.searches };
+              progress.lastError = code;
+            }
+          }
+        }
         progress.hunterSearches = (progress.hunterSearches ?? 0) + found.searches;
         progress.passSearches = (progress.passSearches ?? 0) + found.searches;
-        progress.looked = (progress.looked ?? 0) + 1;
+        // A facility looked up again counts once: its earlier "not found" gives way to this answer.
+        if (again) progress.notFound = Math.max(0, (progress.notFound ?? 0) - 1);
+        else progress.looked = (progress.looked ?? 0) + 1;
         progress[found.status === 'found' ? 'found' : 'notFound'] = (progress[found.status === 'found' ? 'found' : 'notFound'] ?? 0) + 1;
         await store.targetSave(target.id, found);
+        handled += 1;
+        if (paused) { await store.save(launch.id, { progress: { ...progress, lastError: paused } }); return { looked: progress.looked, waiting: paused }; }
         await sleep(paceMs);
       }
       await store.save(launch.id, { progress });
+      // Nothing in this round could be looked up (no Hunter search and no Instantly lookup left for any of them).
+      if (!handled && now() - started < runBudgetMs) return done({ stoppedAt: lookups < 1 ? 'lookup_limit' : 'search_limit' });
     }
     return { looked: progress.looked };
   }
@@ -287,6 +363,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       return { waiting: missing };
     }
     const people = await store.leads(launch.id);
+    // The people already in the campaigns, before this pass adds any (the campaigns' entries are changed in place below).
+    const leadsBefore = Object.values(launch.campaigns ?? {}).reduce((sum, c) => sum + (Number(c?.leads) || 0), 0);
     const skips = new Map();
     const skip = (person, reason) => { if (!skips.has(reason)) skips.set(reason, []); skips.get(reason).push(person.id); };
     const emails = new Set(); const domains = new Set(); const bySegment = new Map();
@@ -349,7 +427,17 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       notFound: progress.notFound ?? 0, found: progress.found ?? 0, hunterSearches: progress.hunterSearches ?? 0,
       pendingLeft: Array.isArray(left) && left.length > 0, remainingInPlan: remaining, planFull,
     };
-    await store.save(launch.id, { status: 'ready', stage: 'done', summary, campaigns: made, progress: { ...progress, waiting: null } });
+    // A launched state looked up again ("Find people with Instantly"): the people found join its campaigns, which are already sending, and it
+    // stays launched; a campaign made now for a kind it did not have waits for the owner's Launch click.
+    const sending = summary.campaigns.length > 0 && summary.campaigns.every(c => c.started === true);
+    await store.save(launch.id, { status: sending ? 'launched' : 'ready', stage: 'done', summary, campaigns: made, progress: { ...progress, waiting: null } });
+    if (sending) {
+      const added = Math.max(0, summary.leads - leadsBefore);
+      await tell({ severity: 'info', attention: 'update', subject: `${stateNames[state]}: ${added} more people from Instantly`,
+        body: `Instantly's people search looked up the ${stateNames[state]} facilities Hunter could not place: ${progress.passInstantlyFound ?? 0} found. ${added} of them were added to the campaigns already sending (${summary.campaigns.map(c => c.name).join('; ')}).`,
+        dedupeKey: `state-launch:more:${launch.id}:${summary.leads}` }, task);
+      return { ready: summary.leads, added };
+    }
     const lines = summary.campaigns.map(c => `- ${c.name}: ${c.leads} people`);
     await tell({ severity: 'info', attention: summary.leads ? 'decision' : 'update',
       subject: summary.leads ? `${stateNames[state]} is ready to launch (${summary.leads} people)` : `${stateNames[state]}: nobody to email yet`,
@@ -567,6 +655,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     request: (token, state) => { if (!isState(state)) throw fail('Choose a state by its two-letter code', 'state'); return store.request(token, state); },
     approve: (token, id) => store.approve(token, id),
     more: (token, id) => store.more(token, id),
+    // "Find people with Instantly": the facilities Hunter could not place, looked up again in Instantly's people search.
+    lookUp: (token, id) => { if (!people()) throw fail('Instantly\'s people search is off: apply its migration, set INSTANTLY_API_KEY and a monthly limit above 0.', 'not_declared'); return store.lookUp(token, id); },
     cancel: (token, id) => store.cancel(token, id),
   };
 }

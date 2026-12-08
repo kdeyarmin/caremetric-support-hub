@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { launchExecutors, launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, webhookEvents } from './launch.mjs';
+import { launchExecutors, launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, stateLaunchInstantlyFeature, webhookEvents } from './launch.mjs';
+import { hunterMisses } from './supersearch.mjs';
 import { webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { repliesFeature } from './replies.mjs';
 
@@ -43,6 +44,17 @@ function memoryStore({ blocked = new Set() } = {}) {
     reportClaim: async tid => { const t = targets.find(x => x.id === tid); if (t.reportSentAt) return false; t.reportSentAt = 'now'; return true; },
     reportRelease: async tid => { const t = targets.find(x => x.id === tid); const had = Boolean(t?.reportSentAt); if (t) t.reportSentAt = null; return had; },
     usedDomains: async id => [...new Set(targets.filter(t => t.launchId === id && t.status === 'added' && t.email).map(t => t.email.split('@')[1]))],
+    // Instantly's people search, as 20261208020000_state_launch_instantly.sql defines it.
+    used: 0,
+    async instantlyUsed() { return this.used; },
+    returnMisses: async id => { let n = 0; for (const t of targets) if (t.launchId === id && t.status === 'pending' && hunterMisses.includes(t.note)) { t.status = 'not_found'; n += 1; } return n; },
+    lookUp: async (token, id) => {
+      const l = launches.get(id);
+      if (!['ready', 'launched'].includes(l.status)) throw Object.assign(new Error('Only a ready or launched state can look for more people; refresh it'), { code: '40001' });
+      for (const t of targets) if (t.launchId === id && t.status === 'not_found' && hunterMisses.includes(t.note)) t.status = 'pending';
+      Object.assign(l, { status: 'building', stage: 'contacts', progress: { ...l.progress, passSearches: 0, passInstantlyFound: 0 } });
+      return { id, status: 'building' };
+    },
   };
 }
 
@@ -696,5 +708,134 @@ describe('an automatically approved answer to an Instantly reply', () => {
     expect(store.actionTrusted).toHaveBeenCalledWith('a7', 2);
     // The owner's own approval needs no check.
     expect(await launchExecutors({ launches: launchesWith(replyExecutor) })['outreach.reply']({ ...answer, autoApproved: false })).toEqual({ sent: true });
+  });
+});
+
+// Owner, 2026-12-08: "is there a way to find more email addresses? 10-20% is way too small of a sample", then "Ok" to Instantly's people
+// search with a monthly limit.
+describe('Instantly\'s people search for the facilities Hunter could not place', () => {
+  // Hunter knows Arcadia Care and Valley Hospice, not Maple Grove.
+  const hunterWithout = () => ({ configured: true, person: vi.fn(async () => ({ result: 'not_found', charged: 0 })),
+    company: vi.fn(async ({ name }) => (name === 'Maple Grove Nursing' ? { result: 'not_found', charged: 0 } : directory[name] ?? { result: 'not_found', charged: 0 })) });
+  const ann = { status: 'found', domain: 'maplegrovesenior.org', email: 'ann.lee@maplegrovesenior.org', personName: 'Ann Lee', firstName: 'Ann', lastName: 'Lee',
+    title: 'Administrator', source: 'instantly_search', lookups: 1 };
+  function build({ lookups = 300, used = 0, declared = true, find } = {}) {
+    const store = memoryStore();
+    store.used = used;
+    const instantly = instantlyFake();
+    const hunterFake = hunterWithout();
+    const peopleSearch = { configured: true, find: vi.fn(find ?? (async target => (target.ccn === '365002' ? ann : { status: 'not_found', note: 'instantly_none', lookups: 0 }))) };
+    const features = new Set([stateLaunchesFeature, ...(declared ? [stateLaunchInstantlyFeature] : [])]);
+    const launches = stateLaunches({ store, feed, hunter: hunterFake, instantly, peopleSearch, instantlyLookups: lookups, features, senders: ['kevin@getcaremetricintel.com'],
+      signingKey, publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0 });
+    const notifier = notifierFake();
+    const handlers = launchHandlers({ launches, notifier });
+    const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    return { store, instantly, hunter: hunterFake, peopleSearch, launches, notifier, run };
+  }
+  const maple = store => store.targets.find(t => t.ccn === '365002');
+
+  it('asks Instantly about a facility Hunter missed during a build, and its person joins the campaigns', async () => {
+    const { store, instantly, peopleSearch, launches, run } = build();
+    const id = store.queue('OH');
+    await run(); await run();
+    expect(peopleSearch.find).toHaveBeenCalledTimes(1);
+    expect(peopleSearch.find.mock.calls[0][0]).toMatchObject({ name: 'Maple Grove Nursing' });
+    expect(maple(store)).toMatchObject({ status: 'found', email: 'ann.lee@maplegrovesenior.org', source: 'instantly_search' });
+    expect(store.launches.get(id).progress).toMatchObject({ found: 3, notFound: 0, instantlyLookups: 1, instantlyFound: 1 });
+    await run();
+    expect(instantly.leads.flatMap(batch => batch.leads.map(lead => lead.email))).toContain('ann.lee@maplegrovesenior.org');
+    expect(launches.readiness().people).toBe(true);
+  });
+
+  it('asks Instantly nothing once the month\'s lookups are used, or before its migration', async () => {
+    for (const options of [{ lookups: 5, used: 5 }, { declared: false }, { lookups: 0 }]) {
+      const { store, peopleSearch, launches, run } = build(options);
+      store.queue('OH');
+      await run(); await run();
+      expect(peopleSearch.find).not.toHaveBeenCalled();
+      expect(maple(store)).toMatchObject({ status: 'not_found', note: 'no_domain' });
+      expect(launches.readiness().people).toBe(options.lookups !== 0 && options.declared !== false);
+    }
+  });
+
+  it('looks a launched state\'s Hunter misses up in Instantly without spending Hunter searches, and keeps it sending', async () => {
+    const { store, instantly, hunter: hunterFake, peopleSearch, launches, notifier, run } = build({ used: 300 });
+    const id = store.queue('OH');
+    await run(); await run(); await run();
+    store.launches.get(id).status = 'launching';
+    await run();
+    expect(store.launches.get(id).status).toBe('launched');
+    expect(maple(store)).toMatchObject({ status: 'not_found', note: 'no_domain' });
+    // The nursing homes' campaign is already sending (made by hand here, as Pennsylvania's were).
+    store.launches.get(id).campaigns.snf = { id: campaignIds[2], name: 'Ohio – Nursing homes', leads: 0, started: true };
+    store.used = 0;
+    const searched = hunterFake.company.mock.calls.length;
+    expect(await launches.lookUp('owner-token', id)).toEqual({ id, status: 'building' });
+    await run();
+    expect(hunterFake.company.mock.calls.length).toBe(searched);
+    expect(peopleSearch.find).toHaveBeenCalledTimes(1);
+    expect(store.launches.get(id).progress).toMatchObject({ looked: 3, found: 3, notFound: 0, passInstantlyFound: 1 });
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', added: 1 });
+    expect(instantly.created).toHaveLength(2);
+    expect(instantly.leads.at(-1)).toMatchObject({ id: campaignIds[2] });
+    expect(store.launches.get(id).status).toBe('launched');
+    expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Ohio: 1 more people from Instantly', attention: 'update' });
+    expect(instantly.activated).toHaveLength(2);
+  });
+
+  it('leaves a new kind of campaign for the owner\'s Launch click', async () => {
+    const { store, instantly, launches, run } = build({ used: 300 });
+    const id = store.queue('OH');
+    await run(); await run(); await run();
+    store.launches.get(id).status = 'launching';
+    await run();
+    store.used = 0;
+    await launches.lookUp('owner-token', id);
+    await run(); await run();
+    expect(instantly.created).toHaveLength(3);
+    expect(instantly.leads.at(-1)).toMatchObject({ id: campaignIds[2] });
+    expect(store.launches.get(id).status).toBe('ready');
+    expect(instantly.activated).toHaveLength(2);
+  });
+
+  it('puts the facilities it could not ask about back as Hunter left them once the month\'s lookups run out', async () => {
+    // Each answer here asked Instantly for an address.
+    const { store, peopleSearch, launches, run } = build({ lookups: 1, used: 1, find: async () => ({ status: 'not_found', note: 'instantly_no_email', lookups: 1 }) });
+    const id = store.queue('OH');
+    await run(); await run(); await run();
+    // Valley Hospice was missed too, in this telling.
+    Object.assign(store.targets.find(t => t.ccn === '367001'), { status: 'not_found', note: 'no_person' });
+    store.used = 0;
+    await launches.lookUp('owner-token', id);
+    await run();
+    expect(peopleSearch.find).toHaveBeenCalledTimes(1);
+    expect(store.launches.get(id)).toMatchObject({ stage: 'campaigns', progress: { stoppedAt: 'lookup_limit' } });
+    const notes = store.targets.filter(t => t.status === 'not_found').map(t => t.note).sort();
+    expect(notes).toHaveLength(2);
+    expect(notes).toContain('instantly_no_email');
+    expect(hunterMisses).toContain(notes.find(note => note !== 'instantly_no_email'));
+  });
+
+  it('waits when Instantly is slow, and tells the owner once when it is out of credits', async () => {
+    const slow = build({ used: 300, find: async () => { throw Object.assign(new Error('slow'), { code: 'instantly_limited' }); } });
+    const id = slow.store.queue('OH');
+    await slow.run(); await slow.run(); await slow.run();
+    slow.store.used = 0;
+    await slow.launches.lookUp('owner-token', id);
+    expect((await slow.run()).result).toMatchObject({ waiting: 'instantly_limited' });
+    expect(maple(slow.store).status).toBe('pending');
+    expect(slow.store.launches.get(id).status).toBe('building');
+
+    const spent = build({ find: async () => { throw Object.assign(new Error('no credits'), { code: 'instantly_plan' }); } });
+    spent.store.queue('OH');
+    await spent.run(); await spent.run();
+    expect(maple(spent.store)).toMatchObject({ status: 'not_found', note: 'no_domain' });
+    expect(spent.notifier.sent.filter(m => m.subject === 'Instantly\'s people search stopped for Ohio')).toHaveLength(1);
+  });
+
+  it('refuses "Find people with Instantly" while the people search is off', async () => {
+    const { launches } = build({ declared: false });
+    expect(() => launches.lookUp('owner-token', 'x')).toThrow(/people search is off/);
   });
 });

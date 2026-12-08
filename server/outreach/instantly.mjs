@@ -164,6 +164,55 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
       const item = Array.isArray(answer?.items) ? answer.items.find(lead => String(lead?.email ?? '').toLowerCase() === String(email).toLowerCase()) : null;
       return item ?? null;
     },
+    /**
+     * Instantly's people search (SuperSearch), for state launches (supersearch.mjs): the people matching `filters` (Instantly's own
+     * search_filters shape), at most 50, as [{ fullName, firstName, lastName, title, location, companyName }]. A preview: no credit is used
+     * and no lead is made.
+     */
+    async searchPeople(filters, { signal } = {}) {
+      const answer = await call('POST', '/supersearch-enrichment/preview-leads-from-supersearch', { search_filters: filters, skip_owned_leads: false }, { signal });
+      const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+      return (Array.isArray(answer?.leads) ? answer.leads : []).slice(0, 50).map(lead => ({
+        fullName: text(lead?.fullName, 200) || [text(lead?.firstName, 60), text(lead?.lastName, 100)].filter(Boolean).join(' '),
+        firstName: text(lead?.firstName, 60), lastName: text(lead?.lastName, 100), title: text(lead?.jobTitle, 200),
+        location: text(lead?.location, 200), companyName: text(lead?.companyName, 200) })).filter(lead => lead.fullName && lead.companyName);
+    },
+    /**
+     * One person's work email from Instantly's people search: the person `filters` name is imported into a lead list of its own with
+     * Instantly's work email lookup (which checks the address; an address is a credit, a person without one is not imported), read back,
+     * then the lead and its list are deleted, so the campaign can take the person later (leads are added with skip_if_in_workspace).
+     * Answers { email, verified, title, companyName } or null when Instantly found no address within `waitMs`.
+     */
+    async lookupEmail(filters, { label = 'Hub people lookup', waitMs = 45_000, pollMs = 3_000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+      now = () => Date.now(), signal } = {}) {
+      const name = String(label).replace(/\s+/g, ' ').trim().slice(0, 100) || 'Hub people lookup';
+      const started = await call('POST', '/supersearch-enrichment/enrich-leads-from-supersearch', { search_filters: filters, limit: 1, work_email_enrichment: true,
+        skip_rows_without_email: true, auto_update: false, list_name: name, search_name: name }, { signal });
+      const list = String(started?.resource_id ?? '');
+      if (!/^[0-9a-f-]{36}$/.test(list)) throw Object.assign(new Error('Instantly gave no lead list'), { code: 'instantly_invalid' });
+      const from = now();
+      let leads = [];
+      try {
+        for (;;) {
+          signal?.throwIfAborted();
+          const answer = await call('POST', '/leads/list', { list_id: list, limit: 5 }, { signal });
+          leads = Array.isArray(answer?.items) ? answer.items : [];
+          if (leads.some(lead => lead?.email)) break;
+          const state = await call('GET', `/supersearch-enrichment/${list}`, undefined, { signal });
+          // Done with nobody: Instantly matched no one, or finished without an address (given a moment to start).
+          if (state?.has_no_leads === true || (state?.in_progress === false && now() - from >= 15_000)) break;
+          if (now() - from >= waitMs) break;
+          await sleep(pollMs);
+        }
+      } finally {
+        for (const lead of leads) if (/^[0-9a-f-]{36}$/.test(String(lead?.id ?? ''))) await call('DELETE', `/leads/${lead.id}`, undefined, { signal }).catch(() => {});
+        await call('DELETE', `/lead-lists/${list}`, undefined, { signal }).catch(() => {});
+      }
+      const lead = leads.find(item => item?.email);
+      if (!lead) return null;
+      return { email: String(lead.email).trim().toLowerCase().slice(0, 320), verified: Number(lead.verification_status) === 1,
+        title: typeof lead.job_title === 'string' ? lead.job_title.slice(0, 200) : '', companyName: typeof lead.company_name === 'string' ? lead.company_name.slice(0, 200) : '' };
+    },
     /** Answers an email in its thread from the mailbox it reached (`replyTo` is the email's Instantly id). */
     reply: ({ eaccount, replyTo, subject, text, html, signal } = {}) => call('POST', '/emails/reply',
       { eaccount, reply_to_uuid: replyTo, subject, body: { text, html } }, { signal }),

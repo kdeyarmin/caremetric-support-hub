@@ -56,7 +56,8 @@ is easy to run campaigns, run new states, a checker that tells me what states ar
    Finished), people, contacted, sent, people who replied, bounced and unsubscribed. **Launch** starts a built state. While a mailbox is
    still warming, or Intel has not verified the state, Launch tells you so and asks before going ahead. Once a state is sending, each
    campaign has **Pause** and **Resume**: the Hub records your choice and asks Instantly at once. A draft is never started here: Launch
-   starts a state. **Find more people**, **Cancel** and **Facilities** are where they were.
+   starts a state. **Find more people**, **Cancel** and **Facilities** are where they were. **Find people with Instantly** looks up the
+   facilities Hunter missed ([Instantly's people search](#instantlys-people-search)).
 3. **State checker.** Every state, in one table:
 
    | Column | What it says |
@@ -209,6 +210,36 @@ first, then smaller facilities.
 When the searches run out, the launch is still built from the people found. Choose **Find more people** once Hunter is topped
 up. It looks up the rest and adds them to the same campaigns. On November 28, Hunter had about 800 searches left until it resets, and a
 large state has 2,000 facilities or more. A big state needs more searches than that, or a larger Hunter plan.
+
+### Instantly's people search
+
+Hunter is asked by a facility's name, and it places few assisted living homes and small facilities. On December 8, 2026 Pennsylvania's
+assisted living build found one person for 57 homes, and Hunter gave no website for about four of five of Florida's. So where Hunter
+places no one ("No website of its own found", "Nobody who decides found", or a website that was not the facility's), the Hub asks
+Instantly's people search (`server/outreach/supersearch.mjs`; owner, December 8, 2026):
+
+1. **Who works there.** The people of the business named like the facility: its operator's name, its own name, and the part of its name
+   before " of " or " at " ("Providence Place Of Pottsville" asks for "Providence Place"), in its state, with a title that decides. A
+   person counts only when the business's name is the facility's own: every word that tells the business apart is in the facility's
+   name, and two such words unless the facility has only one ("Rosecrest"). "Providence" alone, or a different operator of the same
+   town, does not count.
+2. **Who to write to.** At a chain, a group or an operator of two or more homes, the operator's leaders first (chief executive,
+   operations, marketing …); elsewhere the facility's own first: someone in its town with a facility title (executive director,
+   administrator …). A head office's vice president who lives in town is not the facility's own.
+3. **Their work address.** Instantly looks up that person's work address and checks it. An address it did not find valid, at a free
+   mail service, abroad, or at a website that does not show a care provider, is not used. The lookup list Instantly makes is deleted
+   once read.
+
+A lookup that finds an address uses one Instantly credit. **Most Instantly email lookups a month** (default 300, from the 1st, Eastern
+time) caps them; 0 turns the people search off. A facility Hunter misses during a build goes to Instantly at once, while lookups are
+left.
+
+**Find people with Instantly**, on a ready or launched state with facilities not found, looks up the facilities Hunter could not place
+in a build that came before the people search, without spending Hunter searches again. A launched state is built again (one state at a
+time: no other may be open), the people found join its campaigns, which are already sending, and it is launched again on its own. A
+campaign made for a kind of organization it did not have waits for your Launch click. When the month's lookups run out, the facilities
+not yet asked about go back to "Not found" and the button asks about them next month. A facility Instantly also could not place is
+marked so ("Not found in Instantly's people search either") and is not asked about again.
 
 ## Replies and opt-outs
 
