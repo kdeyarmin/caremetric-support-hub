@@ -70,7 +70,7 @@ const fail = (message, code) => Object.assign(new Error(message), { code });
 export const segmentSettings = Object.freeze({ agency: ['home_health', 'hospice'], snf: ['nursing_home'], local: ['nursing_home'], chain: ['nursing_home'],
   regional: ['nursing_home'], residential: ['assisted_living'], personal_care: ['personal_care'] });
 
-export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, instantly = null, peopleSearch = null, features = null, senders = [],
+export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, research = null, instantly = null, peopleSearch = null, features = null, senders = [],
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true }) {
@@ -293,7 +293,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         } else {
           if (budget() < 1) continue;
           try {
-            found = await findPerson(target, { hunter, npi, site, owners: owners.get(target.ccn) ?? [], state: launch.state, budget, signal });
+            found = await findPerson(target, { hunter, npi, site, research, owners: owners.get(target.ccn) ?? [], state: launch.state, budget, signal });
           } catch (error) {
             if (error?.code === 'hunter_limited') { await store.save(launch.id, { progress }); return { looked: progress.looked, waiting: 'hunter_rate' }; }
             if (error?.code === 'hunter_refused') {
@@ -306,6 +306,11 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
           }
           if (found.status === 'not_found' && found.note === 'search_limit' && !found.searches) return done({ stoppedAt: 'search_limit' });
         }
+        // A facility Instantly already answered for (put back to be looked up again with the web search): Instantly is not asked again,
+        // and its answer stays the facility's note when nothing more is found.
+        const instantlyAnswered = typeof target.note === 'string' && target.note.startsWith('instantly_');
+        const viaWeb = found.web === true;
+        if (instantlyAnswered && found.status === 'not_found' && hunterMisses.includes(found.note)) found = { ...found, note: target.note };
         // Where Hunter could not place the facility, Instantly's people search may know its operator's people (supersearch.mjs).
         let paused = null;
         if (found.status === 'not_found' && hunterMisses.includes(found.note) && lookups > 0) {
@@ -349,11 +354,17 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         }
         progress.hunterSearches = (progress.hunterSearches ?? 0) + found.searches;
         progress.passSearches = (progress.passSearches ?? 0) + found.searches;
+        // The facilities whose website the web search found, and the people found there (by Hunter, or by Instantly after it).
+        const { web, ...result } = found;
+        if (viaWeb) {
+          progress.webSites = (progress.webSites ?? 0) + 1;
+          if (result.status === 'found') progress.webFound = (progress.webFound ?? 0) + 1;
+        }
         // A facility looked up again counts once: its earlier "not found" gives way to this answer.
         if (again) progress.notFound = Math.max(0, (progress.notFound ?? 0) - 1);
         else progress.looked = (progress.looked ?? 0) + 1;
         progress[found.status === 'found' ? 'found' : 'notFound'] = (progress[found.status === 'found' ? 'found' : 'notFound'] ?? 0) + 1;
-        await store.targetSave(target.id, found);
+        await store.targetSave(target.id, result);
         handled += 1;
         if (paused) { await store.save(launch.id, { progress: { ...progress, lastError: paused } }); return { looked: progress.looked, waiting: paused }; }
         await sleep(paceMs);

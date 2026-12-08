@@ -909,3 +909,56 @@ describe('Instantly\'s people search for the facilities Hunter could not place',
     expect(() => launches.lookUp('owner-token', 'x')).toThrow(/people search is off/);
   });
 });
+
+// Owner, December 8, 2026: "There's something wrong with the tools or process. I could google it and get more than 50 contacts that I
+// need". Hunter, asked by name, gave no website for any of North Carolina's 175 misses.
+describe('the facility\'s website by a web search where Hunter gives none', () => {
+  const site = { confirm: vi.fn(async () => 'confirmed'), identify: vi.fn(async () => 'confirmed') };
+  const ann = person('ann.adams@maplegrove-akron.org', 'Administrator');
+  const hunterByDomain = () => ({ configured: true, person: vi.fn(async () => ({ result: 'not_found', charged: 0 })),
+    company: vi.fn(async ({ name }) => (name === 'Maple Grove Nursing' ? { result: 'not_found', charged: 0 } : directory[name] ?? { result: 'not_found', charged: 0 })),
+    domain: vi.fn(async ({ domain }) => (domain === 'maplegrove-akron.org' ? { result: 'found', domain, emails: [ann], charged: 1 } : { result: 'found', domain, emails: [], charged: 0 })) });
+  const research = rows => ({ configured: true, search: vi.fn(async () => rows) });
+  const mapleSite = { domain: 'maplegrove-akron.org', url: 'https://maplegrove-akron.org/', name: 'Maple Grove Nursing | Akron', claim: 'Skilled nursing and rehab in Akron, Ohio.' };
+  function build({ rows = [mapleSite] } = {}) {
+    const store = memoryStore();
+    const instantly = instantlyFake();
+    const hunterFake = hunterByDomain();
+    const search = research(rows);
+    const peopleSearch = { configured: true, find: vi.fn(async () => ({ status: 'not_found', note: 'instantly_none', lookups: 1 })) };
+    const launches = stateLaunches({ store, feed, hunter: hunterFake, site, research: search, instantly, peopleSearch, instantlyLookups: 300,
+      features: new Set([stateLaunchesFeature, stateLaunchInstantlyFeature]), senders: ['kevin@getcaremetricintel.com'], signingKey,
+      publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0 });
+    const run = () => launchHandlers({ launches, notifier: notifierFake() })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    return { store, instantly, hunter: hunterFake, search, peopleSearch, run };
+  }
+  const maple = store => store.targets.find(t => t.ccn === '365002');
+
+  it('finds the website, asks Hunter for its people, and the person joins the campaigns', async () => {
+    const { store, instantly, hunter: hunterFake, search, peopleSearch, run } = build();
+    const id = store.queue('OH');
+    await run(); await run();
+    expect(search.search).toHaveBeenCalledWith('caremetric-intel', expect.objectContaining({ query: 'maple grove nursing Akron OH' }));
+    expect(hunterFake.domain).toHaveBeenCalledWith(expect.objectContaining({ domain: 'maplegrove-akron.org' }));
+    expect(maple(store)).toMatchObject({ status: 'found', domain: 'maplegrove-akron.org', email: 'ann.adams@maplegrove-akron.org', source: 'hunter_domain' });
+    expect(maple(store)).not.toHaveProperty('web');
+    expect(peopleSearch.find).not.toHaveBeenCalled();
+    expect(store.launches.get(id).progress).toMatchObject({ found: 3, notFound: 0, webSites: 1, webFound: 1 });
+    await run();
+    expect(instantly.leads.flatMap(batch => batch.leads.map(lead => lead.email))).toContain('ann.adams@maplegrove-akron.org');
+  });
+
+  it('looks a facility Instantly already answered for up again on the web, and does not ask Instantly again', async () => {
+    const { store, peopleSearch, run } = build({ rows: [] });
+    const id = store.queue('OH');
+    await run(); await run();
+    expect(maple(store)).toMatchObject({ status: 'not_found', note: 'instantly_none' });
+    expect(peopleSearch.find).toHaveBeenCalledTimes(1);
+    // Put back to be looked up with the web search: still no website, so Instantly's answer stays and Instantly is not asked again.
+    Object.assign(maple(store), { status: 'pending' });
+    Object.assign(store.launches.get(id), { status: 'building', stage: 'contacts' });
+    await run();
+    expect(maple(store)).toMatchObject({ status: 'not_found', note: 'instantly_none' });
+    expect(peopleSearch.find).toHaveBeenCalledTimes(1);
+  });
+});

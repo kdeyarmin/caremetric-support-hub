@@ -14,6 +14,10 @@
  * 4. When the domain is known but nobody there decides, one Email Finder search for a name CMS lists: an individual owner of an agency
  *    (Intel's agency_facts) or the authorized official the NPI registry lists for the facility. A credit only when Hunter finds an address.
  * 5. A chain or group whose head office has nobody to write to falls back to its largest building's administrator, as five chains did.
+ * 6. Where Hunter, asked by name, gave no domain that is the facility's own, a web search finds its website (`webSite`; owner, December 8,
+ *    2026: "I could google it and get more than 50 contacts"): the result that carries its name (growth/roster.mjs chooseSite), kept only
+ *    when one of its pages names the facility, its kind of care and its state or town (`pageNamesFacility`). Hunter's Domain Search is
+ *    then asked by that domain, and steps 3 and 4 follow on it.
  *
  * An address is kept only on the business's own domain, called valid by Hunter's check with a score of 80 or more, or, for a domain that
  * accepts every address, published somewhere Hunter saw with a score of 90 or more. Never a guessed address. The key goes in a header,
@@ -24,7 +28,7 @@ import { nameParts } from '../growth/mailbox.mjs';
 import { ownerRank } from '../growth/people.mjs';
 import { titleRank } from '../growth/team.mjs';
 import { operatorHost } from '../growth/playbook.mjs';
-import { distinctiveWords, pageWords, searchName, stateNames, statesNamed } from '../growth/roster.mjs';
+import { chooseSite, distinctiveWords, pageWords, resolutionQuery, searchName, stateNames, statesNamed } from '../growth/roster.mjs';
 import { firstNameOf, hostedSite } from '../growth/sequence-batches.mjs';
 import { userAgent } from './cms.mjs';
 
@@ -117,6 +121,23 @@ export function siteFits(target, html, { corporate = false } = {}) {
   return town !== '' && page.includes(` ${town} `) && ![...named].some(code => code !== own);
 }
 
+// A state launch's kinds of care as the roster's website search words them (growth/roster.mjs settingWords).
+const searchSettings = Object.freeze({ home_health: 'home_health', hospice: 'hospice', nursing_home: 'skilled_nursing', assisted_living: 'assisted_living',
+  personal_care: 'personal_care' });
+
+/**
+ * Whether one page of a website a web search found is the facility's own: it carries two in three of the words that tell the facility
+ * apart, and fits as a Hunter domain must (`siteFits`: the kind of care, and the facility's state, or its town on a page that names no
+ * other state). Stricter than `siteFits`, because the search, unlike Hunter, may answer any business's page.
+ */
+export function pageNamesFacility(target, html) {
+  const distinct = distinctiveWords(target?.name, searchSettings[target?.setting] ?? null);
+  if (!distinct.length) return false;
+  const page = pageWords(html);
+  if (distinct.filter(word => page.includes(` ${word} `)).length / distinct.length < 0.67) return false;
+  return siteFits(target, html);
+}
+
 /**
  * The check of the domain Hunter named on the business's own pages, through the contact finder (growth/contacts.mjs: robots.txt
  * honoured, private addresses refused, redirects kept on the domain): 'confirmed' once a page fits (`siteFits`), 'unreadable' when
@@ -124,12 +145,15 @@ export function siteFits(target, html, { corporate = false } = {}) {
  */
 export function launchSiteCheck(finder) {
   if (!finder || typeof finder.find !== 'function') return null;
+  const check = async (domain, judge, signal) => {
+    const read = await finder.find(domain, { signal, judge: html => (judge(html) ? 'fits' : null) });
+    if (read?.judged) return 'confirmed';
+    return read?.reason === 'unreachable' || read?.reason === 'robots' ? 'unreadable' : 'unconfirmed';
+  };
   return {
-    async confirm(domain, target, { corporate = false, signal } = {}) {
-      const read = await finder.find(domain, { signal, judge: html => (siteFits(target, html, { corporate }) ? 'fits' : null) });
-      if (read?.judged) return 'confirmed';
-      return read?.reason === 'unreachable' || read?.reason === 'robots' ? 'unreadable' : 'unconfirmed';
-    },
+    confirm: (domain, target, { corporate = false, signal } = {}) => check(domain, html => siteFits(target, html, { corporate }), signal),
+    /** The same read for a website a web search found: a page must name the facility as well (`pageNamesFacility`). */
+    identify: (domain, target, { signal } = {}) => check(domain, html => pageNamesFacility(target, html), signal),
   };
 }
 
@@ -193,7 +217,8 @@ async function getJson(fetchImpl, url, headers, signal) {
 }
 
 /**
- * Hunter, for a state launch: `company({ name })` is the Domain Search by company name and `person({ name, domain })` the Email Finder.
+ * Hunter, for a state launch: `company({ name })` is the Domain Search by company name, `domain({ domain })` the same search by a domain,
+ * and `person({ name, domain })` the Email Finder.
  * Each answers { result: 'found' | 'not_found' | 'refused' | 'limited' | 'error', charged } with the domain and people, or the address.
  */
 export function hunterSearch({ apiKey = '', fetchImpl = globalThis.fetch } = {}) {
@@ -217,6 +242,21 @@ export function hunterSearch({ apiKey = '', fetchImpl = globalThis.fetch } = {})
       if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(domain)) return { result: 'not_found', charged: emails.length ? 1 : 0 };
       return { result: 'found', domain, organization: String(body?.data?.organization ?? '').slice(0, 200) || null, place: hunterPlace(body?.data),
         emails, charged: emails.length ? 1 : 0 };
+    },
+    /** The Domain Search by the business's domain (a website the web search found), with the same people as `company`. */
+    async domain({ domain, signal } = {}) {
+      const host = String(domain ?? '').trim().toLowerCase().replace(/^www\./, '');
+      if (!key()) return { result: 'refused', charged: 0 };
+      if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || host.length > 253) return { result: 'not_found', charged: 0 };
+      const url = new URL(domainEndpoint);
+      url.searchParams.set('domain', host);
+      url.searchParams.set('limit', '10');
+      url.searchParams.set('type', 'personal');
+      url.searchParams.set('seniority', 'senior,executive');
+      const { status, body } = await getJson(fetchImpl, url, { 'x-api-key': key() }, signal);
+      if (!body) return { result: failed(status), charged: 0 };
+      const emails = Array.isArray(body?.data?.emails) ? body.data.emails : [];
+      return { result: 'found', domain: host, emails, charged: emails.length ? 1 : 0 };
     },
     async person({ name, domain, signal } = {}) {
       if (!key()) return { result: 'refused', charged: 0 };
@@ -277,21 +317,66 @@ const found = (domain, person, source, searches) => {
     title: person.title || null, source, searches };
 };
 
+// Hunter's notes on a facility it gave no domain of its own for: a web search may find the website (`webSite`).
+const noOwnDomain = Object.freeze(['no_domain', 'domain_mismatch', 'domain_elsewhere', 'site_unconfirmed', 'site_unreadable']);
+
+/**
+ * The facility's own website by a web search (growth/research.mjs, Brave): its name, town and state, and its kind of care when the name
+ * does not say it (roster.mjs resolutionQuery). The result that carries its name and clearly beats any other (roster.mjs chooseSite), an
+ * operator's own site in the United States (never a directory, a page builder or a website abroad) that Hunter did not already give, is
+ * kept only once one of its pages names the facility where it is (`site.identify`). The domain, or null. Nothing of a page is kept.
+ */
+export async function webSite(target, { research, site, state, tried = new Set(), signal } = {}) {
+  const setting = searchSettings[target?.setting];
+  if (!setting || !research?.configured || typeof site?.identify !== 'function') return null;
+  const subject = { name: target.name, city: target.city ?? null, state, setting };
+  let rows;
+  try { rows = await research.search('caremetric-intel', { query: resolutionQuery(subject), count: 10, signal }); }
+  catch (error) { if (signal?.aborted) throw error; return null; }
+  const choice = chooseSite(subject, rows);
+  const host = String(choice?.domain ?? '').toLowerCase().replace(/^www\./, '');
+  if (!host || tried.has(host) || hostedSite(host) || foreignHost(host)) return null;
+  let checked;
+  try { checked = await site.identify(host, { ...target, state }, { signal }); }
+  catch (error) { if (signal?.aborted) throw error; return null; }
+  return checked === 'confirmed' ? host : null;
+}
+
 /**
  * Looks one facility's person up: { status: 'found', domain, email, personName, firstName, lastName, title, source, searches } or
- * { status: 'not_found', note, searches }. Throws { code: 'hunter_refused' | 'hunter_limited' } when Hunter refuses the key or the rate.
- * `owners`: the agency's CMS owners (Intel's agency_facts); `npi`: npiOfficials(); `budget()`: the searches the launch may still use.
+ * { status: 'not_found', note, searches }; `web: true` when the domain came from the web search. Throws { code: 'hunter_refused' |
+ * 'hunter_limited' } when Hunter refuses the key or the rate.
+ * `owners`: the agency's CMS owners (Intel's agency_facts); `npi`: npiOfficials(); `research`: the web search (growth/research.mjs);
+ * `budget()`: the searches the launch may still use.
  */
-export async function findPerson(target, { hunter, npi = null, site = null, owners = [], state, budget = () => Infinity, signal } = {}) {
+export async function findPerson(target, { hunter, npi = null, site = null, research = null, owners = [], state, budget = () => Infinity, signal } = {}) {
   let searches = 0;
   const stop = answer => {
     if (answer.result === 'refused') throw Object.assign(new Error('Hunter refused the key'), { code: 'hunter_refused' });
     if (answer.result === 'limited') throw Object.assign(new Error('Hunter asked to slow down'), { code: 'hunter_limited', retryable: true });
   };
+  // One name CMS lists, looked up by name on the facility's own domain.
+  const byName = async domain => {
+    const named = (owners ?? []).filter(owner => owner?.kind === 'individual' && nameParts(owner.name) && ownerRank(owner.role) <= 2)
+      .sort((a, b) => ownerRank(a.role) - ownerRank(b.role)).map(owner => ({ name: owner.name, title: owner.role || 'Owner' }));
+    if (!named.length && npi) {
+      try {
+        const official = await npi.official({ name: target.name, state, zip: target.zip, city: target.city, signal });
+        if (official) named.push(official);
+      } catch (error) { if (signal?.aborted) throw error; }
+    }
+    const candidate = named[0];
+    if (!candidate || budget() - searches < 1) return null;
+    const lookup = await hunter.person({ name: candidate.name, domain, signal });
+    stop(lookup); searches += lookup.charged ?? 0;
+    return lookup.result === 'found' ? found(domain, { ...candidate, email: lookup.email }, 'hunter_finder', searches) : null;
+  };
   // A chain or group's head office, and an operator of two or more personal care or assisted living homes, are written to first.
   const corporate = target.segment === 'chain' || target.segment === 'regional' || ((target.segment === 'residential' || target.segment === 'personal_care') && Number(target.chainSize) >= 2);
   const attempts = corporate && target.chainName ? [{ name: target.chainName, corporate: true }, { name: target.name, corporate: false }] : [{ name: target.name, corporate: false }];
   let note = 'no_domain';
+  // The domains Hunter gave whose own pages did not show the facility: the web search does not read them again.
+  const tried = new Set();
   for (const attempt of attempts) {
     if (budget() - searches < 1) return { status: 'not_found', note: 'search_limit', searches };
     signal?.throwIfAborted();
@@ -306,26 +391,27 @@ export async function findPerson(target, { hunter, npi = null, site = null, owne
     const placed = !attempt.corporate && answer.place?.state && answer.place.state === String(state ?? '').toUpperCase();
     if (site && !placed) {
       const checked = await site.confirm(answer.domain, { ...target, state }, { corporate: attempt.corporate, signal });
-      if (checked !== 'confirmed') { note = checked === 'unreadable' ? 'site_unreadable' : 'site_unconfirmed'; continue; }
+      if (checked !== 'confirmed') { if (!attempt.corporate) tried.add(answer.domain); note = checked === 'unreadable' ? 'site_unreadable' : 'site_unconfirmed'; continue; }
     }
     const person = choosePerson(answer.emails, { domain: answer.domain, corporate: attempt.corporate });
     if (person) return found(answer.domain, person, 'hunter_domain', searches);
     note = 'no_person';
     if (attempt.corporate) continue;
-    // One name CMS lists, looked up by name on the domain Hunter confirmed.
-    const named = (owners ?? []).filter(owner => owner?.kind === 'individual' && nameParts(owner.name) && ownerRank(owner.role) <= 2)
-      .sort((a, b) => ownerRank(a.role) - ownerRank(b.role)).map(owner => ({ name: owner.name, title: owner.role || 'Owner' }));
-    if (!named.length && npi) {
-      try {
-        const official = await npi.official({ name: target.name, state, zip: target.zip, city: target.city, signal });
-        if (official) named.push(official);
-      } catch (error) { if (signal?.aborted) throw error; }
-    }
-    const candidate = named[0];
-    if (candidate && budget() - searches >= 1) {
-      const lookup = await hunter.person({ name: candidate.name, domain: answer.domain, signal });
-      stop(lookup); searches += lookup.charged ?? 0;
-      if (lookup.result === 'found') return found(answer.domain, { ...candidate, email: lookup.email }, 'hunter_finder', searches);
+    const named = await byName(answer.domain);
+    if (named) return named;
+  }
+  // Hunter, asked by name, gave no domain of the facility's own: its website by a web search, then Hunter's people on that domain. A
+  // website with nobody who decides leaves "no_person"; no website leaves Hunter's note, as before.
+  if (noOwnDomain.includes(note) && typeof hunter.domain === 'function' && budget() - searches >= 1) {
+    const domain = await webSite(target, { research, site, state, tried, signal });
+    if (domain) {
+      const answer = await hunter.domain({ domain, signal });
+      stop(answer); searches += answer.charged ?? 0;
+      const person = answer.result === 'found' ? choosePerson(answer.emails, { domain, corporate: false }) : null;
+      if (person) return { ...found(domain, person, 'hunter_domain', searches), web: true };
+      const named = await byName(domain);
+      if (named) return { ...named, web: true };
+      return { status: 'not_found', note: 'no_person', searches, web: true };
     }
   }
   return { status: 'not_found', note, searches };

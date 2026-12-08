@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { acceptedEmail, choosePerson, corporateRank, domainFits, facilityRank, foreignHost, findPerson, hunterSearch, launchSiteCheck, npiOfficials, properName, hunterPlace, siteFits } from './people.mjs';
+import { acceptedEmail, choosePerson, corporateRank, domainFits, facilityRank, foreignHost, findPerson, hunterSearch, launchSiteCheck, npiOfficials, pageNamesFacility, properName, hunterPlace, siteFits, webSite } from './people.mjs';
 
 const entry = (value, position, extra = {}) => {
   const [first, last] = value.split('@')[0].split('.');
@@ -176,6 +176,105 @@ describe('looking one facility\'s person up', () => {
   });
 });
 
+// December 8, 2026: Hunter gave no website for any of North Carolina's 175 facilities it missed, and a web search for 20 of them found the
+// website of most ("I could google it and get more than 50 contacts that I need").
+describe('the facility\'s website by a web search', () => {
+  const page = text => `<html><body><h1>${text}</h1></body></html>`;
+  const target = { name: 'Brookstone Living Of Pembroke', setting: 'assisted_living', segment: 'residential', city: 'Pembroke', zip: '28372' };
+  const row = (domain, title, claim) => ({ domain, url: `https://${domain}/`, name: title, claim });
+  const brookstone = row('brookstoneliving.com', 'Brookstone Living of Pembroke | Assisted Living', 'Assisted living in Pembroke, North Carolina.');
+  const research = rows => ({ configured: true, search: vi.fn(async () => rows) });
+  const identify = verdict => ({ confirm: vi.fn(async () => 'unconfirmed'), identify: vi.fn(async () => verdict) });
+  const hunter = ({ company = {}, domain = {}, person = {} } = {}) => ({ configured: true,
+    company: vi.fn(async ({ name }) => company[name] ?? { result: 'not_found', charged: 0 }),
+    domain: vi.fn(async ({ domain: host }) => domain[host] ?? { result: 'found', domain: host, emails: [], charged: 0 }),
+    person: vi.fn(async ({ name }) => person[name] ?? { result: 'not_found', charged: 0 }) });
+
+  it('takes a page as the facility\'s only when it names the facility, its care and its place', () => {
+    const own = { ...target, state: 'NC' };
+    expect(pageNamesFacility(own, page('Brookstone Living of Pembroke, assisted living, Pembroke, NC 28372'))).toBe(true);
+    expect(pageNamesFacility(own, page('Brookstone Living of Pembroke, assisted living in North Carolina'))).toBe(true);
+    // Most of the words that tell it apart: "Brookstone" alone is half of them.
+    expect(pageNamesFacility(own, page('Brookstone Living, assisted living in North Carolina'))).toBe(false);
+    // Another business's page of the same care and place, and a same-named home elsewhere, are not.
+    expect(pageNamesFacility(own, page('Pembroke Senior Living, assisted living, Pembroke, NC 28372'))).toBe(false);
+    expect(pageNamesFacility(own, page('Brookstone Living, assisted living, Columbus, OH 43004'))).toBe(false);
+    expect(pageNamesFacility(own, page('Brookstone Living investment partners, Pembroke, NC'))).toBe(false);
+    expect(pageNamesFacility({ ...own, name: 'Valley Nursing Center', setting: 'nursing_home' }, page('Valley Nursing Center, skilled nursing and rehab, Raleigh, NC 27601'))).toBe(true);
+  });
+
+  it('chooses the search result that carries the facility\'s name and keeps it once its pages name the facility', async () => {
+    const search = research([brookstone, row('caring.com', 'Brookstone Living reviews', 'Reviews of Brookstone Living in Pembroke, NC.')]);
+    const site = identify('confirmed');
+    expect(await webSite(target, { research: search, site, state: 'NC' })).toBe('brookstoneliving.com');
+    expect(search.search).toHaveBeenCalledWith('caremetric-intel', expect.objectContaining({ query: expect.stringContaining('Pembroke NC') }));
+    expect(site.identify).toHaveBeenCalledWith('brookstoneliving.com', expect.objectContaining({ name: target.name, state: 'NC' }), expect.anything());
+    expect(await webSite(target, { research: search, site: identify('unconfirmed'), state: 'NC' })).toBeNull();
+    // A domain Hunter already gave and its pages refused, a website abroad, no clear winner, a failed search or no search: none.
+    const unread = identify('confirmed');
+    expect(await webSite(target, { research: search, site: unread, state: 'NC', tried: new Set(['brookstoneliving.com']) })).toBeNull();
+    expect(unread.identify).not.toHaveBeenCalled();
+    expect(await webSite(target, { research: research([row('brookstoneliving.co.uk', 'Brookstone Living of Pembroke', 'Assisted living in Pembroke.')]), site: identify('confirmed'), state: 'NC' })).toBeNull();
+    expect(await webSite(target, { research: research([brookstone, row('brookstonelivingnc.com', 'Brookstone Living of Pembroke | Assisted Living', 'Assisted living in Pembroke, North Carolina.')]), site: identify('confirmed'), state: 'NC' })).toBeNull();
+    expect(await webSite(target, { research: { configured: true, search: async () => { throw Object.assign(new Error('x'), { code: 'research_unavailable' }); } }, site: identify('confirmed'), state: 'NC' })).toBeNull();
+    expect(await webSite(target, { research: { configured: false, search: vi.fn() }, site: identify('confirmed'), state: 'NC' })).toBeNull();
+    expect(await webSite({ ...target, setting: 'dialysis' }, { research: search, site: identify('confirmed'), state: 'NC' })).toBeNull();
+  });
+
+  it('asks Hunter by the website\'s domain where Hunter, asked by name, gave none, then a name CMS or the NPI registry lists', async () => {
+    const h = hunter({ domain: { 'brookstoneliving.com': { result: 'found', domain: 'brookstoneliving.com', charged: 1,
+      emails: [entry('dana.lee@brookstoneliving.com', 'Executive Director')] } } });
+    expect(await findPerson(target, { hunter: h, site: identify('confirmed'), research: research([brookstone]), state: 'NC' }))
+      .toMatchObject({ status: 'found', domain: 'brookstoneliving.com', email: 'dana.lee@brookstoneliving.com', source: 'hunter_domain', searches: 1, web: true });
+    expect(h.domain).toHaveBeenCalledWith(expect.objectContaining({ domain: 'brookstoneliving.com' }));
+
+    const npi = { official: vi.fn(async () => ({ name: 'Sam Ortiz', title: 'Administrator' })) };
+    const named = hunter({ person: { 'Sam Ortiz': { result: 'found', email: 'sam@brookstoneliving.com', charged: 1 } } });
+    expect(await findPerson(target, { hunter: named, npi, site: identify('confirmed'), research: research([brookstone]), state: 'NC' }))
+      .toMatchObject({ status: 'found', email: 'sam@brookstoneliving.com', title: 'Administrator', source: 'hunter_finder', searches: 1, web: true });
+
+    // A website with nobody who decides on it; no website (Hunter's note stays).
+    expect(await findPerson(target, { hunter: hunter(), site: identify('confirmed'), research: research([brookstone]), state: 'NC' }))
+      .toEqual({ status: 'not_found', note: 'no_person', searches: 0, web: true });
+    expect(await findPerson(target, { hunter: hunter(), site: identify('unconfirmed'), research: research([brookstone]), state: 'NC' }))
+      .toEqual({ status: 'not_found', note: 'no_domain', searches: 0 });
+  });
+
+  it('searches the web only where Hunter gave no domain of the facility\'s own, and never past the state\'s searches', async () => {
+    // Hunter's domain is the facility's but nobody there decides: the web search would find the same business.
+    const search = research([brookstone]);
+    const own = hunter({ company: { [target.name]: { result: 'found', domain: 'brookstoneliving.com', organization: 'Brookstone Living', charged: 1,
+      place: { country: 'US', state: 'NC' }, emails: [entry('kim.it@brookstoneliving.com', 'IT Manager')] } } });
+    expect(await findPerson(target, { hunter: own, site: identify('confirmed'), research: search, state: 'NC' })).toMatchObject({ status: 'not_found', note: 'no_person' });
+    expect(search.search).not.toHaveBeenCalled();
+    // Hunter's domain was another business's: the web search finds the facility's own.
+    const wrong = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } },
+      domain: { 'brookstoneliving.com': { result: 'found', domain: 'brookstoneliving.com', charged: 1, emails: [entry('dana.lee@brookstoneliving.com', 'Executive Director')] } } });
+    expect(await findPerson(target, { hunter: wrong, site: identify('confirmed'), research: research([brookstone]), state: 'NC' }))
+      .toMatchObject({ status: 'found', email: 'dana.lee@brookstoneliving.com', searches: 2, web: true });
+    // No search left for Hunter's domain search: the web is not searched.
+    const spent = research([brookstone]);
+    let left = 1;
+    const once = hunter({ company: { [target.name]: { result: 'found', domain: 'acme.com', organization: 'Acme', charged: 1, emails: [entry('a.b@acme.com', 'Owner')] } } });
+    expect(await findPerson(target, { hunter: once, site: identify('confirmed'), research: spent, state: 'NC', budget: () => left }))
+      .toMatchObject({ status: 'not_found', note: 'domain_mismatch' });
+    left = 0;
+    expect(spent.search).not.toHaveBeenCalled();
+  });
+
+  it('reads a website the search found through the contact finder, which must name the facility', async () => {
+    const finder = html => ({ find: vi.fn(async (domain, { judge }) => {
+      const judged = judge(html);
+      return judged ? { email: null, reason: 'none', judged } : { email: null, reason: 'none' };
+    }) });
+    const own = { ...target, state: 'NC' };
+    expect(await launchSiteCheck(finder(page('Brookstone Living of Pembroke, assisted living, Pembroke, NC 28372'))).identify('brookstoneliving.com', own)).toBe('confirmed');
+    expect(await launchSiteCheck(finder(page('Assisted living in Pembroke, NC 28372'))).identify('brookstoneliving.com', own)).toBe('unconfirmed');
+    // The same page passes the check of a domain Hunter gave, which needs only the care and the place.
+    expect(await launchSiteCheck(finder(page('Assisted living in Pembroke, NC 28372'))).confirm('brookstoneliving.com', own)).toBe('confirmed');
+  });
+});
+
 describe('Hunter\'s and the NPI registry\'s requests', () => {
   it('sends the key in a header, never the URL, and counts a search only when Hunter returns an address', async () => {
     const fetchImpl = vi.fn(async () => json({ data: { domain: 'valley.org', organization: 'Valley', emails: [entry('a.b@valley.org', 'Owner')] } }));
@@ -189,6 +288,22 @@ describe('Hunter\'s and the NPI registry\'s requests', () => {
     expect(empty).toMatchObject({ result: 'found', charged: 0 });
     expect(await hunterSearch({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 401, body: null }) }).company({ name: 'Valley' })).toMatchObject({ result: 'refused' });
     expect(await hunterSearch({ apiKey: '' }).company({ name: 'Valley' })).toMatchObject({ result: 'refused' });
+  });
+
+  it('asks the Domain Search by a domain the same way, and never for a malformed one', async () => {
+    const fetchImpl = vi.fn(async () => json({ data: { domain: 'valley.org', emails: [entry('a.b@valley.org', 'Owner')] } }));
+    const answer = await hunterSearch({ apiKey: 'secret-key', fetchImpl }).domain({ domain: 'www.Valley.org' });
+    expect(answer).toMatchObject({ result: 'found', domain: 'valley.org', charged: 1 });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(String(url)).toContain('domain=valley.org');
+    expect(String(url)).not.toContain('company=');
+    expect(String(url)).not.toContain('secret-key');
+    expect(init.headers['x-api-key']).toBe('secret-key');
+    expect(await hunterSearch({ apiKey: 'k', fetchImpl: async () => json({ data: { emails: [] } }) }).domain({ domain: 'valley.org' })).toMatchObject({ result: 'found', charged: 0 });
+    const none = vi.fn();
+    expect(await hunterSearch({ apiKey: 'k', fetchImpl: none }).domain({ domain: 'not a domain' })).toEqual({ result: 'not_found', charged: 0 });
+    expect(none).not.toHaveBeenCalled();
+    expect(await hunterSearch({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 429, body: null }) }).domain({ domain: 'valley.org' })).toMatchObject({ result: 'limited' });
   });
 
   it('keeps the Email Finder\'s address only when checked', async () => {

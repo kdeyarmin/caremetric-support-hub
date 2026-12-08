@@ -207,16 +207,29 @@ This is `server/outreach/people.mjs`.
      CEO.
 4. **Email Finder fallback.** When the domain is right but nobody there decides, one Email Finder search is tried for a name CMS
    lists: an agency's individual owner, or the official the NPI registry lists for the facility.
-5. **Checking the address.** An address is kept only if all of these hold:
+5. **The website by a web search.** Where Hunter, asked by name, gives no domain that is the facility's own, the Hub searches the web
+   for its website (owner, December 8, 2026: "I could google it and get more than 50 contacts that I need"; Hunter had given no
+   website for any of North Carolina's 175 misses, and a web search found it for most of 20 tried by hand). The search is the
+   facility's name, town and state, and its kind of care when the name doesn't say it (the same search as the roster's,
+   `HUB_GROWTH_SEARCH_API_KEY`). The result must carry the facility's name and clearly beat every other result. It must be an
+   operator's own site in the United States, never a directory, a page builder or a site abroad. It is kept only once one of its
+   own pages names the facility (most of the words that tell it apart), its kind of care, and its state, or its town on a page
+   that names no other state. Hunter's Domain Search is then asked by that domain, and steps 3 and 4 follow on it. A website with
+   nobody who decides is noted "Nobody who decides found"; no website leaves Hunter's note. The launch counts both
+   (`webSites`, `webFound`). A web search costs no Hunter search; the Domain Search costs one only when Hunter returns an address.
+6. **Checking the address.** An address is kept only if all of these hold:
    - it is on the business's own domain;
    - Hunter's check calls it valid with a score of 80 or more, or, on a domain that accepts every address, Hunter saw it
      published with a score of 90 or more.
 
    An address is never guessed.
 
-Hunter charges a search credit only when it returns an address. A facility usually costs one search, two at most, and a chain
+Hunter charges a search credit only when it returns an address. A facility usually costs one search, three at most (with the web search), and a chain
 up to four. **Most Hunter searches for one state** (default 400) caps a launch. Chains, groups and your local nursing homes come
 first, then smaller facilities.
+
+A facility Instantly's people search already answered for (below) can be put back to be looked up again with the web search: it
+is not asked about in Instantly again, and keeps Instantly's note when nothing more is found.
 
 When the searches run out, the launch is still built from the people found. Choose **Find more people** once Hunter is topped
 up. It looks up the rest and adds them to the same campaigns. On November 28, Hunter had about 800 searches left until it resets, and a

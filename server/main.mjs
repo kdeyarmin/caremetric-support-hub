@@ -145,6 +145,8 @@ const people={mode:setting('growth.enrichment_provider'),registry:npiRegistry(),
 const instantly=instantlyClient({apiKey:process.env.INSTANTLY_API_KEY});
 // The facility website check shared by Hunter's and Instantly's people (outreach/people.mjs launchSiteCheck).
 const launchSite=launchSiteCheck(growthContactFinder());
+// The web search (HUB_GROWTH_SEARCH_API_KEY): the roster's website search, and a state launch's when Hunter gives no website (outreach/people.mjs webSite).
+const research=growthResearch({apiKey:process.env.HUB_GROWTH_SEARCH_API_KEY});
 let tellOwner=null;
 const optOuts=instantlyOptOuts({store:optOutStore(pool),instantly,features,enabled:setting('outreach.instantly_optouts'),
   notify:message=>tellOwner?tellOwner(message):Promise.resolve()});
@@ -157,7 +159,7 @@ const audience={feed:intelFeedReader({features,enabled:setting('growth.audience'
 // Prospect research, account briefs and the Monday live writing evaluation only serve the Hub's own cold email: each runs only while its own
 // switch and Settings → Customer growth → Hub cold email to prospects are both on (owner decision 2026-12-06: Instantly sends cold email).
 const coldAnd=key=>{const own=setting(key),cold=setting('growth.hub_cold_email');return ()=>live(own)===true&&live(cold)===true;};
-const growth=growthService({store:growthStore(pool),research:growthResearch({apiKey:process.env.HUB_GROWTH_SEARCH_API_KEY}),sites:hunterCompanyFinder({apiKey:process.env.HUNTER_API_KEY}),contacts:growthContactFinder(),roster,audience,people,
+const growth=growthService({store:growthStore(pool),research,sites:hunterCompanyFinder({apiKey:process.env.HUNTER_API_KEY}),contacts:growthContactFinder(),roster,audience,people,
   // Deeper research with web tools (Settings → Customer growth → Research prospects with web search).
   deepResearch:{enabled:coldAnd('growth.deep_research'),perDay:setting('growth.deep_research_per_day'),cents:setting('growth.deep_research_cents')},
   // The weekly "what is working" memo, used in drafts once the owner approves it (Settings → Customer growth → Write from what is working).
@@ -190,7 +192,7 @@ const growth=growthService({store:growthStore(pool),research:growthResearch({api
   // the Marketing Manager builds its Instantly campaigns. INSTANTLY_API_KEY and HUNTER_API_KEY are the secrets it needs; Instantly's
   // webhook key is made from HUB_GROWTH_SIGNING_KEY.
   launches:stateLaunches({store:stateLaunchStore(pool),feed:intelFeedReader({features,enabled:true,key:intelFeedSecret}),
-    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),site:launchSite,instantly,optOuts,features,
+    hunter:hunterSearch({apiKey:process.env.HUNTER_API_KEY}),npi:npiOfficials(),site:launchSite,research,instantly,optOuts,features,
     // Instantly's people search for the facilities Hunter could not place (owner, 2026-12-08), at most this many lookups a month.
     peopleSearch:instantlyPeople({instantly,site:launchSite}),instantlyLookups:setting('outreach.instantly_lookups_per_month'),
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
