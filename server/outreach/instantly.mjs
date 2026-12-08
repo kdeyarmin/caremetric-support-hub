@@ -29,7 +29,7 @@ export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezo
 export function leadFor(person, { state } = {}) {
   return {
     email: person.email, first_name: person.firstName ?? '', last_name: person.lastName ?? '',
-    company_name: person.segment === 'chain' || person.segment === 'regional' || (person.segment === 'residential' && person.chainName)
+    company_name: person.segment === 'chain' || person.segment === 'regional' || ((person.segment === 'residential' || person.segment === 'personal_care') && person.chainName)
       ? (person.chainName ?? person.name) : person.name,
     website: person.domain ? `https://${person.domain}` : undefined,
     // A licensed home's launch id is not a CMS number, so it is not passed on as one.

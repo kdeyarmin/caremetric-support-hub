@@ -10,7 +10,7 @@ type Launch = Entry['launches'][number];
 
 const segmentWords: Record<string, string> = {
   agency: 'Home health & hospice owners', snf: 'Skilled nursing administrators', local: 'Local nursing homes', chain: 'Chains – corporate',
-  regional: 'Regional groups – leadership', residential: 'Assisted living',
+  regional: 'Regional groups – leadership', residential: 'Assisted living', personal_care: 'Personal care homes',
 };
 const settingWords: Record<string, string> = {
   nursing_home: 'Nursing home', home_health: 'Home health', hospice: 'Hospice', personal_care: 'Personal care home', assisted_living: 'Assisted living',
@@ -19,6 +19,9 @@ const settingWords: Record<string, string> = {
 const noteWords: Record<string, string> = {
   hospital_based: 'In a hospital', government: 'Run by a government', same_chain: 'Its chain\'s head office gets the email',
   same_group: 'Its group\'s leadership gets the email', same_operator: 'Its operator gets one email, for all its homes',
+  too_few_beds: 'Fewer licensed beds than Settings → Customer growth → Fewest beds for a home to be looked up',
+  beds_unknown: 'The state publishes no bed count for it', under_forty_beds: 'Fewer than 40 licensed beds',
+  hunter_low_yield: 'Not looked up: Hunter finds almost no one at these in this state',
   home_area: 'In Cambria County, your home county', national_chain: 'A national chain',
   same_name: 'The same business as another agency', no_domain: 'No website of its own found', domain_mismatch: 'The website Hunter found was another business\'s',
   domain_elsewhere: 'The website Hunter found was a business of the same name in another state',

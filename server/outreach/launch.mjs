@@ -37,7 +37,7 @@ import { businessKey, hunterMisses } from './supersearch.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
 import { campaignStatusWords, defaultWarmupDays, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
-import { defaultLocalCounties, launchTargets, residentialMarkets } from './segment.mjs';
+import { defaultLocalCounties, defaultResidentialMinBeds, launchTargets, residentialMarkets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { outreachReplies } from './replies.mjs';
 
@@ -62,12 +62,16 @@ const number = (value, fallback, min, max) => { const n = Number(live(value)); r
 const list = value => (Array.isArray(live(value)) ? live(value).filter(item => typeof item === 'string' && item.trim()).map(item => item.trim()) : []);
 const tally = (rows, key) => rows.reduce((counts, row) => { const k = key(row); if (k) counts[k] = (counts[k] ?? 0) + 1; return counts; }, {});
 const fail = (message, code) => Object.assign(new Error(message), { code });
-/** The kinds of organization each campaign reaches: a later launch of a state leaves out the kinds an earlier one built a campaign for. */
+/**
+ * The kinds of organization each campaign reaches: a later launch of a state leaves out the kinds an earlier one built a campaign for. The
+ * assisted living campaign (residential) never held personal care homes, which have a campaign of their own since 2026-12-08, so a state
+ * that already has its assisted living campaign is chosen again for them.
+ */
 export const segmentSettings = Object.freeze({ agency: ['home_health', 'hospice'], snf: ['nursing_home'], local: ['nursing_home'], chain: ['nursing_home'],
-  regional: ['nursing_home'], residential: ['personal_care', 'assisted_living'] });
+  regional: ['nursing_home'], residential: ['assisted_living'], personal_care: ['personal_care'] });
 
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, instantly = null, peopleSearch = null, features = null, senders = [],
-  dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
+  dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
@@ -195,7 +199,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         cursor = answer.next_cursor;
         if (!cursor) break;
       }
-      // Assisted living homes from Intel's company directory: only the homes whose state's list may be used this way.
+      // Assisted living and personal care homes from Intel's company directory: only the homes whose state's list may be used this way.
       for (const market of Object.keys(residentialMarkets)) {
         if (!wants(market) || typeof feed.companyDirectory !== 'function') continue;
         let next = null;
@@ -214,7 +218,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       }
     } else warnings.push('feed');
     const rows = launchTargets({ nursingHomes: homes, agencies: agencies.filter(item => wants(item.setting === 'hospice' ? 'hospice' : 'home_health')),
-      residentialHomes, counties, localCounties: list(localCounties).length ? list(localCounties) : defaultLocalCounties });
+      residentialHomes, counties, localCounties: list(localCounties).length ? list(localCounties) : defaultLocalCounties,
+      residentialMinBeds: number(residentialMinBeds, defaultResidentialMinBeds, 0, 500) });
     for (let at = 0; at < rows.length; at += 1000) await store.addTargets(launch.id, rows.slice(at, at + 1000));
     const progress = { ...launch.progress, warnings, gathered: tally(rows, row => row.setting), held: tally(rows.filter(row => row.hold), row => row.hold),
       segments: tally(rows.filter(row => !row.hold), row => row.segment), covered: [...covered], residential,
@@ -222,8 +227,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     await store.save(launch.id, { stage: 'contacts', progress });
     const withheld = Object.values(residential).reduce((sum, item) => sum + item.withheld, 0);
     if (!residentialHomes.length && withheld) {
-      await tell({ severity: 'info', attention: 'update', subject: `${stateNames[state]}: assisted living homes left out`,
-        body: `Intel holds ${withheld} assisted living homes for ${stateNames[state]}, but none can be emailed from this launch: Intel lets a state's licensing list be used this way only where the state's terms allow it, and ${stateNames[state]}'s terms do not say so yet. The other kinds go ahead.`,
+      await tell({ severity: 'info', attention: 'update', subject: `${stateNames[state]}: assisted living and personal care homes left out`,
+        body: `Intel holds ${withheld} assisted living and personal care homes for ${stateNames[state]}, but none can be emailed from this launch: Intel lets a state's licensing list be used this way only where the state's terms allow it, and ${stateNames[state]}'s terms do not say so yet. The other kinds go ahead.`,
         dedupeKey: `state-launch:residential-withheld:${launch.id}` }, task);
     }
     if (warnings.includes('feed')) {

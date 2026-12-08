@@ -118,8 +118,8 @@ function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 4
 
 // Owner, 2026-12-06: "this software is designed for home health, hospice, nursing homes, personal care and assisted living. Make sure
 // marketing to all entities - not just home health and hospice", then "We aren't sending emails to pch's right now" and "You can do
-// assisted living".
-describe('assisted living homes in a state launch', () => {
+// assisted living"; 2026-12-08: "Also do personal care homes".
+describe('assisted living and personal care homes in a state launch', () => {
   const home = (key, market, name, extra = {}) => ({ key: `license:OH|${market}|${key}`, market, source: 'state_licensing', name, operator: null,
     chain_id: null, category: market, city: 'Akron', state: 'OH', zip: '44301', county_fips: '39153', phone: null, ccn: null, license_number: key,
     source_issues: [], as_of: '2026-11-19', use: 'permitted', ...extra });
@@ -136,22 +136,40 @@ describe('assisted living homes in a state launch', () => {
     return { store, notifier, run };
   };
 
-  it('gathers the state\'s assisted living homes beside its nursing homes and agencies, in their own campaign, and no personal care homes', async () => {
-    const feedWith = directoryFeed({ personal_care: [home('P1', 'personal_care', 'MAPLE RIDGE PERSONAL CARE')],
-      assisted_living: [home('A1', 'assisted_living', 'BROOK HOLLOW ASSISTED LIVING'), home('A2', 'assisted_living', 'ELSEWHERE', { state: 'PA' })] });
+  // Owner, 2026-12-08: "Don't search any assisted living/personal care under 40 beds", then "Also do personal care homes".
+  it('gathers the state\'s assisted living and personal care homes beside its nursing homes and agencies, each in its own campaign', async () => {
+    const feedWith = directoryFeed({ personal_care: [home('P1', 'personal_care', 'MAPLE RIDGE PERSONAL CARE', { beds: 64 }),
+      home('P2', 'personal_care', 'LITTLE OAK HOME', { beds: 12 })],
+    assisted_living: [home('A1', 'assisted_living', 'BROOK HOLLOW ASSISTED LIVING', { beds: 90 }), home('A2', 'assisted_living', 'ELSEWHERE', { state: 'PA' }),
+      home('A3', 'assisted_living', 'QUIET PINES', { beds: null })] });
     const { store, run } = build({ feedWith });
     store.queue('OH');
-    expect((await run()).result).toMatchObject({ stage: 'gather', gathered: 6 });
+    expect((await run()).result).toMatchObject({ stage: 'gather', gathered: 9 });
     expect(feedWith.companyDirectory).toHaveBeenCalledWith(expect.objectContaining({ market: 'assisted_living', states: ['OH'] }));
-    expect(feedWith.companyDirectory).not.toHaveBeenCalledWith(expect.objectContaining({ market: 'personal_care' }));
-    const homes = store.targets.filter(t => t.segment === 'residential');
-    expect(homes.map(t => [t.name, t.setting])).toEqual([['Brook Hollow Assisted Living', 'assisted_living']]);
+    expect(feedWith.companyDirectory).toHaveBeenCalledWith(expect.objectContaining({ market: 'personal_care', states: ['OH'] }));
+    const homes = store.targets.filter(t => t.segment === 'residential' || t.segment === 'personal_care');
+    expect(homes.map(t => [t.name, t.setting, t.segment, t.size, t.hold ?? null])).toEqual([
+      ['Brook Hollow Assisted Living', 'assisted_living', 'residential', 90, null],
+      ['Little Oak Home', 'personal_care', 'personal_care', 12, 'too_few_beds'],
+      ['Maple Ridge Personal Care', 'personal_care', 'personal_care', 64, null],
+      ['Quiet Pines', 'assisted_living', 'residential', null, 'beds_unknown'],
+    ]);
     for (const t of homes) expect(t.ccn).toMatch(/^L[0-9A-Z]{9}$/);
-    expect([...store.launches.values()][0].progress.gathered).toMatchObject({ nursing_home: 3, home_health: 1, hospice: 1, assisted_living: 1 });
+    expect([...store.launches.values()][0].progress.gathered).toMatchObject({ nursing_home: 3, home_health: 1, hospice: 1, assisted_living: 2, personal_care: 2 });
+  });
+
+  it('chosen again after its assisted living campaign, a state gathers its personal care homes alone', async () => {
+    const feedWith = directoryFeed({ personal_care: [home('P1', 'personal_care', 'MAPLE RIDGE PERSONAL CARE', { beds: 64 })],
+      assisted_living: [home('A1', 'assisted_living', 'BROOK HOLLOW ASSISTED LIVING', { beds: 90 })] });
+    const { store, run } = build({ feedWith, covered: ['agency', 'snf', 'local', 'chain', 'regional', 'residential'] });
+    store.queue('OH');
+    await run();
+    expect(feedWith.companyDirectory).not.toHaveBeenCalledWith(expect.objectContaining({ market: 'assisted_living' }));
+    expect(store.targets.map(t => [t.setting, t.segment])).toEqual([['personal_care', 'personal_care']]);
   });
 
   it('chosen again, a state gathers only the kinds of organization no earlier launch of it reached', async () => {
-    const feedWith = directoryFeed({ assisted_living: [home('A1', 'assisted_living', 'BROOK HOLLOW ASSISTED LIVING')] });
+    const feedWith = directoryFeed({ assisted_living: [home('A1', 'assisted_living', 'BROOK HOLLOW ASSISTED LIVING', { beds: 90 })] });
     const { roster } = feedWith;
     const { store, run } = build({ feedWith, covered: ['agency', 'snf', 'local', 'chain', 'regional'] });
     store.queue('OH');
@@ -166,8 +184,9 @@ describe('assisted living homes in a state launch', () => {
     const { store, notifier, run } = build({ feedWith });
     store.queue('OH');
     expect((await run()).result).toMatchObject({ stage: 'gather', gathered: 5 });
-    const notice = notifier.sent.find(message => /assisted living homes left out/.test(message.subject));
-    expect(notice.body).toContain('812 assisted living homes');
+    const notice = notifier.sent.find(message => /assisted living and personal care homes left out/.test(message.subject));
+    // Both markets' homes are held back (the fake answers each market with the same summary).
+    expect(notice.body).toContain('1624 assisted living and personal care homes');
   });
 });
 
