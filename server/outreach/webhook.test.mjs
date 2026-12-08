@@ -96,7 +96,7 @@ describe('Instantly', () => {
   it('fills the copy\'s variables from each person', () => {
     expect(leadFor({ email: 'jane@valley.org', firstName: 'Jane', lastName: 'Doe', name: 'Valley Hospice', segment: 'agency', county: 'Summit', setting: 'hospice',
       ccn: '361001', title: 'Owner', domain: 'valley.org' }, { state: 'OH' })).toEqual({ email: 'jane@valley.org', first_name: 'Jane', last_name: 'Doe', company_name: 'Valley Hospice',
-      website: 'https://valley.org', custom_variables: { county: 'Summit', state: 'OH', setting: 'hospice', ccn: '361001', title: 'Owner', facility: 'Valley Hospice' } });
+      website: 'https://valley.org', custom_variables: { county: 'Summit', state: 'OH', setting: 'hospice', ccn: '361001', title: 'Owner', facility: 'Valley Hospice', report_path: '' } });
     expect(leadFor({ email: 'lee@arcadia.com', name: 'Edith Lane', chainName: 'Arcadia Care', segment: 'chain' }).company_name).toBe('Arcadia Care');
   });
 

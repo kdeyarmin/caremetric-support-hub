@@ -103,13 +103,15 @@ const fetchFor = (calls = [], { reportOk = true, reportTimeout = false } = {}) =
 });
 const notifierFake = () => ({ sent: [], send: vi.fn(async function (message) { this.sent.push(message); return { delivery: 'sent' }; }) });
 
-function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false, foundersOffered = () => true } = {}) {
+function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false, foundersOffered = () => true,
+  reportSecret = 'x'.repeat(32) } = {}) {
   const store = memoryStore({ blocked });
   const instantly = instantlyFake();
   const calls = [];
   const features = new Set([stateLaunchesFeature, ...(guards ? ['platform.agents.outreach-guards.v1'] : [])]);
   const launches = stateLaunches({ store, feed, hunter: hunter(), instantly, features, senders, signingKey,
-    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk, reportTimeout }), sleep: async () => {}, paceMs: 0, hunterPerLaunch, foundersOffered });
+    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk, reportTimeout }), sleep: async () => {}, paceMs: 0, hunterPerLaunch, foundersOffered,
+    reportSecret });
   const notifier = notifierFake();
   const handlers = launchHandlers({ launches, notifier });
   const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
@@ -227,6 +229,13 @@ describe('a state launch, from the owner\'s choice to Launch', () => {
     expect(agencyCampaign).toMatchObject({ email_list: ['kevin@getcaremetricintel.com'], daily_limit: 30, campaign_schedule: { schedules: [{ timezone: 'America/Detroit' }] } });
     expect(JSON.stringify(agencyCampaign.sequences)).toContain('utm_campaign=oh-starter');
     expect(instantly.leads.flatMap(batch => batch.leads.map(lead => lead.email))).toEqual(['mary.smith@valleyhospice.com', 'lee.vance@arcadiacare.com']);
+    // Each lead carries its own link to its county's report, signed for the facility's county (county-link.mjs; owner, 2026-12-08).
+    for (const lead of instantly.leads.flatMap(batch => batch.leads)) {
+      const target = store.targets.find(t => t.email === lead.email);
+      expect(target?.countyFips, lead.email).toMatch(/^\d{5}$/);
+      expect(lead.custom_variables.report_path, lead.email).toMatch(/^\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{22}$/);
+      expect(JSON.parse(Buffer.from(lead.custom_variables.report_path.slice(1).split('.')[0], 'base64url').toString()).f, lead.email).toBe(target.countyFips);
+    }
     // The do-not-contact list wins over a person Hunter found.
     expect(store.targets.find(t => t.ccn === '365002')).toMatchObject({ status: 'skipped', note: 'do_not_contact' });
     expect(store.launches.get(id)).toMatchObject({ status: 'ready', summary: { leads: 2, skipped: { do_not_contact: 1 }, pendingLeft: false } });

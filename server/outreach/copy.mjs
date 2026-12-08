@@ -6,7 +6,8 @@
  *
  * The owner's rules for this copy: his own voice and story; his signature, with "Dr." for everyone but his local nursing homes, who know
  * him; never a telephone number (his cell phone is never used on anything); the trial is 30 days free with no credit card; discounts are
- * never given as a number ("Founders discounts"). Instantly fills {{firstName}}, {{county}} and {{companyName}} from each lead.
+ * never given as a number ("Founders discounts"). Instantly fills {{firstName}}, {{county}}, {{companyName}} and {{report_path}} (the lead's
+ * own part of its county report link, county-link.mjs) from each lead.
  *
  * Rewritten for quality on 2026-12-05 at the owner's request ("high quality, professional, how the software helps their organization"):
  * the first email is about half as long, each email names concrete results (the physicians who certify the most home health, the hospitals
@@ -65,7 +66,11 @@ const psSingle = utm => `P.S. Prefer to look around yourself? Intel is free for 
   + 'no credit card required. New accounts also get Founders discounts.';
 const trialSingle = utm => `You can also try Intel free for 30 days at ${link(utm, 'e2-trial')}, no credit card required. `
   + 'New accounts also get Founders discounts.';
-const REPORT_AGAIN = 'The free {{county}} County report is still yours if you want it. Just reply "yes."';
+// The reader's county report is one click away beside "reply yes" (owner, 2026-12-08: "add a link to the email to their county report in
+// addition to replying yes ... so they can at least click on it if they don't want to send an email"). The address is fixed here and
+// {{report_path}} is each lead's own part (county-link.mjs): its county's PDF on Intel, or the free report form when a lead has none.
+const REPORT_LINK = text => `<a href="https://www.caremetricintel.com/county-report{{report_path}}">${text}</a>`;
+const REPORT_AGAIN = `The free {{county}} County report is still yours if you want it. Just reply "yes" or ${REPORT_LINK('open it here')}.`;
 const LAST = 'Last note from me.';
 const QUESTION = "Or reply here with any question and I'll answer it.";
 const PRIVATE_SNF = 'Your data stays private. No other facility or agency, mine included, can see it.';
@@ -74,7 +79,7 @@ const PRIVATE_CORP = 'Your data stays private. No other company, mine included, 
 // patients use each kind of care beside the state, and the largest providers of each kind (ten of each, never "every").
 const REPORT_SNF = 'It shows the hospitals residents use most, the county\'s Medicare use compared with the state, and its largest nursing homes, home health agencies and hospices.';
 const REPORT_AGENCY = 'It shows the hospitals residents use most, the county\'s use of home health and hospice compared with the state, and its largest agencies, hospices and nursing homes.';
-const OFFER = 'Just reply "yes" and I\'ll send it.';
+const OFFER = `Just reply "yes" and I'll send it, or ${REPORT_LINK('open it here')}.`;
 // Field work without reports: the spoken debrief proposes the visit note, and calls, referrals and expenses land in one place.
 const NO_REPORTS = (who) => `Your ${who} log a visit by simply saying what happened, and you see every call, referral and expense without asking anyone for a report.`;
 // The outcomes packet: a one-page PDF for a hospital or facility (Intel's Referral scorecard).

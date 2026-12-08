@@ -31,6 +31,7 @@ import { live } from '../live.mjs';
 import { nursingHomes } from './cms.mjs';
 import { intelFoundingOffered } from '../agents/content/facts.mjs';
 import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
+import { countyReportPath } from './county-link.mjs';
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
 import { findPerson } from './people.mjs';
 import { businessKey, hunterMisses } from './supersearch.mjs';
@@ -73,7 +74,8 @@ export const segmentSettings = Object.freeze({ agency: ['home_health', 'hospice'
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, research = null, instantly = null, peopleSearch = null, features = null, senders = [],
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
-  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true }) {
+  warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = intelFoundingOffered, nextStates = [], autoNext = true,
+  reportSecret = '' }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -438,7 +440,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       for (let at = 0; at < leads.length; at += leadsPerRequest) {
         const chunk = leads.slice(at, at + leadsPerRequest);
         let answer;
-        try { answer = await instantly.addLeads(made[segment].id, chunk.map(person => leadFor(person, { state })), { signal }); }
+        // Each lead's link to its county's report (county-link.mjs), signed when the lead is added: the emails link it beside "reply yes".
+        const reportPath = person => countyReportPath({ countyFips: person.countyFips, state, secret: String(live(reportSecret) ?? ''), now: now() });
+        try { answer = await instantly.addLeads(made[segment].id, chunk.map(person => leadFor(person, { state, reportPath: reportPath(person) })), { signal }); }
         catch (error) { if (error?.code === 'instantly_plan') { planFull = true; break; } throw error; }
         remaining = answer.remaining ?? remaining;
         const created = answer.created ? new Set(answer.created) : null;

@@ -114,6 +114,14 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
    mailbox. Each lead gets three emails, on days 1, 4 and 9 of its sequence; one that falls on a weekend goes out the next weekday.
    A lead stops at its first reply.
 
+The first and second emails offer the free county report two ways: reply "yes", or click **open it here** (your request on December
+8, 2026: "so they can at least click on it if they don't want to send an email"). The link opens the lead's own county's report as a
+PDF on Intel, with no form to fill in; it is signed for that county when the lead is added and works for 150 days
+(`server/outreach/county-link.mjs`, Intel's docs/HUB_MARKETING_FEED.md "County report links"). It names the county only, never the
+person, so a click is not reported back and sends no lead the way a "yes" does. A lead with no county (or added while Intel's feed is
+not set up) gets the free report form instead, with its state and county already chosen where known. Campaigns built before December
+8, 2026, and Pennsylvania's built by hand, keep their old copy.
+
 A large state takes a few hours to build. **Cancel** stops a launch before it sends. Campaigns it already made stay in Instantly
 as drafts.
 

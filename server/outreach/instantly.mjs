@@ -25,8 +25,11 @@ export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezo
   };
 }
 
-/** A facility's person as an Instantly lead: the names and variables the copy fills ({{firstName}}, {{county}}, {{companyName}}). */
-export function leadFor(person, { state } = {}) {
+/**
+ * A facility's person as an Instantly lead: the names and variables the copy fills ({{firstName}}, {{county}}, {{companyName}}, and
+ * {{report_path}}, the lead's own part of its county report link: county-link.mjs).
+ */
+export function leadFor(person, { state, reportPath = '' } = {}) {
   return {
     email: person.email, first_name: person.firstName ?? '', last_name: person.lastName ?? '',
     company_name: person.segment === 'chain' || person.segment === 'regional' || ((person.segment === 'residential' || person.segment === 'personal_care') && person.chainName)
@@ -34,7 +37,8 @@ export function leadFor(person, { state } = {}) {
     website: person.domain ? `https://${person.domain}` : undefined,
     // A licensed home's launch id is not a CMS number, so it is not passed on as one.
     custom_variables: { county: person.county ?? '', state: state ?? '', setting: person.setting,
-      ccn: /^[0-9A-Z]{6}$/.test(person.ccn ?? '') ? person.ccn : '', title: person.title ?? '', facility: person.name },
+      ccn: /^[0-9A-Z]{6}$/.test(person.ccn ?? '') ? person.ccn : '', title: person.title ?? '', facility: person.name,
+      report_path: typeof reportPath === 'string' ? reportPath : '' },
   };
 }
 
