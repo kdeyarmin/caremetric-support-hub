@@ -112,7 +112,10 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
 4. **Launch.** Click **Launch** on the state, and the next run starts each campaign in Instantly. Emails go out on weekdays from
    8:00 to 16:00 in the state's time zone, ten minutes apart, at most **Most emails a day from each Instantly mailbox** per
    mailbox. Each lead gets three emails, on days 1, 4 and 9 of its sequence; one that falls on a weekend goes out the next weekday.
-   A lead stops at its first reply.
+   A lead stops at its first reply. **Track opens in Instantly campaigns** is on: a campaign records when an email is opened. The
+   count on State launches is approximate, because Apple Mail and spam filters can open mail on their own. Links are not tracked.
+   The Marketing Manager sets this on campaigns it creates and on the ones already built, Pennsylvania's included, and again when
+   you change the setting. Nothing else on those campaigns is changed. Off: they stop recording opens.
 
 The first and second emails offer the free county report two ways: reply "yes", or click **open it here** (your request on December
 8, 2026: "so they can at least click on it if they don't want to send an email"). The link opens the lead's own county's report as a
@@ -239,7 +242,7 @@ The checks that follow still decide whether a domain and a person are the facili
    that names no other state. On December 8, 2026 Hunter had given no website for any of North Carolina's 175 misses, and a web
    search found it for most of 20 tried by hand. A website with nobody who decides is noted "Nobody who decides found". The launch
    counts both (`webSites`, `webFound`). A web search costs no Hunter credit.
-6. **The website pass.** For a facility the company-name search could not place, and for a chain building an earlier gather left out, the web search comes first (Brave). Hunter is asked only about a domain a page of that site confirmed, and only up to **Most Hunter searches for one state**. A company-name search that returns another business does not spend that number. When nothing else is open, and **Look up websites for facilities already gathered** is on, the Marketing Manager starts this for the oldest launched state that still has such facilities. People it finds join the campaigns already sending. A website found after the Hunter number is used waits. Raise that number one step, and only while bounces stay under **Pause cold email at this bounce rate**, then choose **Look up websites** again.
+6. **The website pass.** For a facility the company-name search could not place, for one whose website named nobody who decides, and for a chain building an earlier gather left out, the web search comes first (Brave). Hunter is asked only about a domain a page of that site confirmed, and only up to **Most Hunter searches for one state**. A company-name search that returns another business does not spend that number. When nothing else is open, and **Look up websites for facilities already gathered** is on, the Marketing Manager starts this for the oldest launched state that still has such facilities. People it finds join the campaigns already sending. A website found after the Hunter number is used waits. Raise that number one step, and only while bounces stay under **Pause cold email at this bounce rate**, then choose **Look up websites** again.
 7. **A chain's or group's other buildings.** Since December 8, 2026 (owner: "yes chain and group") each building beside the head office
    is written to its own administrator or executive director, never an owner or chief executive, whom the chain's own email reaches.
    On the building's own website (its domain carries a word of its name that is not the chain's, such as its town) Hunter's people

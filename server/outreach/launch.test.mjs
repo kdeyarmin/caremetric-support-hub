@@ -1052,3 +1052,29 @@ describe('the website pass over facilities already gathered', () => {
     expect(research.search).toHaveBeenCalled();
   });
 });
+
+describe('open tracking on campaigns the Hub already built', () => {
+  it('turns it on where it is off, leaves a campaign that already matches, and does not patch again until the setting changes', async () => {
+    const off = '01a22025-ddd5-70e2-97ec-decc9bca9484';
+    const on = '01a22041-dcaa-750b-a51e-3c80d6742fbf';
+    const store = memoryStore();
+    store.campaignIds = async () => [{ id: off, name: 'PA home health' }, { id: on, name: 'PA chains' }];
+    const instantly = { configured: true,
+      campaign: vi.fn(async id => ({ open_tracking: id === on })),
+      setOpenTracking: vi.fn(async () => ({})),
+      webhooks: async () => [], createWebhook: async () => {}, unibox: async () => ({ items: [] }) };
+    const log = vi.fn();
+    let track = true;
+    const launches = stateLaunches({ store, instantly, features: new Set([stateLaunchesFeature]), openTracking: () => track, log, sleep: async () => {}, paceMs: 0 });
+    const run = () => launchHandlers({ launches, notifier: notifierFake() })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    expect((await run()).result.openTracking.updated).toEqual(['PA home health']);
+    expect(instantly.setOpenTracking).toHaveBeenCalledTimes(1);
+    expect(instantly.setOpenTracking).toHaveBeenCalledWith(off, true, expect.anything());
+    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ event: 'instantly_open_tracking', campaign: off, name: 'PA home health', open_tracking: true });
+    await run();
+    expect(instantly.setOpenTracking).toHaveBeenCalledTimes(1);
+    track = false;
+    expect((await run()).result.openTracking.updated).toEqual(['PA chains']);
+    expect(instantly.setOpenTracking).toHaveBeenLastCalledWith(on, false, expect.anything());
+  });
+});

@@ -15,12 +15,13 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
  * A draft campaign as Pennsylvania's were set up by hand: the owner's sequence, his Instantly mailboxes, weekdays 8:00 to 16:00 in the
  * state's time zone, ten minutes between emails, at most `dailyLimit` a day from each mailbox, stopping for a lead who replies (an
- * automatic reply does not stop it), no open or link tracking.
+ * automatic reply does not stop it). Open tracking follows Settings → Customer growth → Track opens in Instantly campaigns
+ * (`openTracking`, on unless passed false). Link tracking stays off. `text_only` stays false.
  */
-export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezone = 'America/Detroit' }) {
+export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezone = 'America/Detroit', openTracking = true }) {
   return {
     name: String(name).slice(0, 200), sequences, email_list: senders, daily_limit: dailyLimit, email_gap: 10,
-    stop_on_reply: true, stop_on_auto_reply: false, open_tracking: false, link_tracking: false, text_only: false,
+    stop_on_reply: true, stop_on_auto_reply: false, open_tracking: openTracking === true, link_tracking: false, text_only: false,
     campaign_schedule: { schedules: [{ name: 'Weekdays', timing: { from: '08:00', to: '16:00' },
       days: { 0: false, 1: true, 2: true, 3: true, 4: true, 5: true, 6: false }, timezone }] },
   };
@@ -107,8 +108,10 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     pause: (campaignId, { signal } = {}) => call('POST', `/campaigns/${campaignId}/pause`, {}, { signal }),
     /**
      * Every campaign's figures in the workspace (GET /campaigns/analytics with no id): { [campaignId]: { status, leads, contacted, sent,
-     * replies, autoReplies, bounced, unsubscribed, completed } }. Replies count people (Instantly's unique replies), not messages.
-     * `since` and `until` (YYYY-MM-DD) count only the emails of those days (the bounce guard's last seven days, guard.mjs).
+     * replies, autoReplies, bounced, unsubscribed, completed, opens, openRate } }. Replies count people (Instantly's unique replies),
+     * not messages. `opens` is Instantly's open_count (leads who opened at least one email); `openRate` is that count divided by emails
+     * sent, or null. An open is approximate: Apple Mail and spam filters can open mail on their own. `since` and `until` (YYYY-MM-DD)
+     * count only the emails of those days (the bounce guard's last seven days, guard.mjs).
      */
     async analytics({ signal, since = null, until = null } = {}) {
       const day = value => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
@@ -116,11 +119,16 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
       const answer = await call('GET', `/campaigns/analytics${range ? `?${range}` : ''}`, undefined, { signal });
       const rows = Array.isArray(answer) ? answer : Array.isArray(answer?.result) ? answer.result : Array.isArray(answer?.items) ? answer.items : [];
       const n = value => (Number.isFinite(Number(value)) ? Number(value) : 0);
-      return Object.fromEntries(rows.filter(row => /^[0-9a-f-]{36}$/.test(String(row?.campaign_id ?? ''))).map(row => [row.campaign_id, {
-        status: Number.isFinite(Number(row.campaign_status)) ? Number(row.campaign_status) : null, leads: n(row.leads_count), contacted: n(row.contacted_count),
-        sent: n(row.emails_sent_count), replies: n(row.reply_count_unique ?? row.reply_count), autoReplies: n(row.reply_count_automatic_unique),
-        bounced: n(row.bounced_count), unsubscribed: n(row.unsubscribed_count), completed: n(row.completed_count),
-        name: typeof row.campaign_name === 'string' ? row.campaign_name.slice(0, 200) : '' }]));
+      return Object.fromEntries(rows.filter(row => /^[0-9a-f-]{36}$/.test(String(row?.campaign_id ?? ''))).map(row => {
+        const sent = n(row.emails_sent_count);
+        const opens = Number.isFinite(Number(row.open_count)) ? Number(row.open_count) : null;
+        return [row.campaign_id, {
+          status: Number.isFinite(Number(row.campaign_status)) ? Number(row.campaign_status) : null, leads: n(row.leads_count), contacted: n(row.contacted_count),
+          sent, replies: n(row.reply_count_unique ?? row.reply_count), autoReplies: n(row.reply_count_automatic_unique),
+          bounced: n(row.bounced_count), unsubscribed: n(row.unsubscribed_count), completed: n(row.completed_count),
+          opens, openRate: opens != null && sent > 0 ? Math.round(opens / sent * 1000) / 10 : null,
+          name: typeof row.campaign_name === 'string' ? row.campaign_name.slice(0, 200) : '' }];
+      }));
     },
     /**
      * The sending mailboxes' warm-up: [{ email, status, warmupStartedAt, dailyLimit, health }]. `health` is Instantly's warm-up health
@@ -188,6 +196,14 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
         throw Object.assign(new Error('Not a campaign\'s sequences'), { code: 'instantly_invalid' });
       }
       return call('PATCH', `/campaigns/${campaignId}`, { sequences }, { signal });
+    },
+    /**
+     * Sets only whether the campaign records opens (PATCH /campaigns/{id} with open_tracking alone). Link tracking, the copy and the
+     * schedule are not sent, so Instantly leaves them as they are.
+     */
+    async setOpenTracking(campaignId, open, { signal } = {}) {
+      if (!uuid.test(String(campaignId ?? ''))) throw Object.assign(new Error('Not a campaign id'), { code: 'instantly_invalid' });
+      return call('PATCH', `/campaigns/${campaignId}`, { open_tracking: open === true }, { signal });
     },
     /** One page of a campaign's leads (POST /leads/list), each with its variables in `payload`: { items, next }. */
     async campaignLeads(campaignId, { after = null, limit = 100, signal } = {}) {

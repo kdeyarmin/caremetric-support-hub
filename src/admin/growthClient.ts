@@ -87,7 +87,7 @@ export const sequenceSchema=z.object({id,name:z.string(),template:z.string(),cam
 export const sequencePrepareSchema=z.object({saved:z.object({id,version:z.number()}).nullable(),problems:z.array(z.object({row:z.number().nullable(),ref:z.string().nullable(),agency:z.string().nullable(),reason:z.string()}))});
 
 // State launches (docs/STATE_LAUNCHES.md; 20261128100000_state_launches.sql): the owner picks a state; the AI team builds it in Instantly.
-const launchLive=z.object({status:z.number().nullable(),words:z.string(),leads:count,contacted:count,sent:count,replies:count,autoReplies:count.default(0),bounced:count,unsubscribed:count,completed:count});
+const launchLive=z.object({status:z.number().nullable(),words:z.string(),leads:count,contacted:count,sent:count,replies:count,autoReplies:count.default(0),bounced:count,unsubscribed:count,completed:count,opens:z.number().nullable().default(null),openRate:z.number().nullable().default(null)});
 const launchCampaign=z.object({id:z.string(),name:z.string(),leads:z.coerce.number().default(0),started:z.boolean().optional(),live:launchLive.optional()});
 const launchMailbox=z.object({email:z.string(),ready:z.boolean(),reason:z.string().nullable(),days:z.number().nullable(),readyOn:z.string().nullable(),health:z.number().nullable(),dailyLimit:z.number().nullable()});
 const launchIntel=z.object({status:z.string(),gaps:z.array(z.string()).default([]),partial:z.string().nullable().optional(),reviewDue:z.string().nullable().optional(),
