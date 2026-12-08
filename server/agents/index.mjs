@@ -145,7 +145,8 @@ export function agentTeam({
       strategist: strategistDeclared(features) ? strategist : false, toolkit: toolkitNow, watchdogIdleDays }),
     ...strategistHandlers({ store, model: runtime, features, enabled: strategist, instantly, log }), ...builtInHandlers(shared, { publicOrigin, fetchImpl, log, communications, features, guides, customerTextToAi, autoAcknowledge, leadSecrets, lifecycle: customerEmail, marketed: marketedSource, searchConsoleSites, inboundFollowup, toolkit: toolkitNow, watchdogIdleDays, services: senderServices(sms, email),
       feed: growth?.roster?.feed ?? null, rosterStates: growth?.roster?.states ?? null, contentCountyTopics, summary: summarySettings,
-      visitors: visitorMetrics ? input => visitorMetrics.read(input) : null }), ...(typeof handlers === 'function' ? handlers({ ...shared, actions }) : handlers) };
+      visitors: visitorMetrics ? input => visitorMetrics.read(input) : null,
+      outreach: typeof growth?.launches?.picture === 'function' ? () => growth.launches.picture() : null }), ...(typeof handlers === 'function' ? handlers({ ...shared, actions }) : handlers) };
   // Settings → AI team → Tasks at once: how many tasks may run side by side.
   const scheduler = agentScheduler({ store, handlers: registry, actions, enabled, log, now, claimLimit: concurrentTasks, failures, notifier });
   const admin = agentAdmin({

@@ -47,6 +47,8 @@ export function stateLaunchStore(pool) {
     lookUp: (token, id) => owner(token, 'hub.state_launch_instantly', [id]),
     // The website pass (20261208180000_state_launch_website_pass.sql). Before that migration, nothing opens.
     websiteOpen: () => server('private.state_launch_website_open').catch(error => (error?.code === '42883' ? null : Promise.reject(error))),
+    // The end-of-day summary (20261208210000_state_launch_picture.sql). Before that migration, the summary says nothing about launches.
+    picture: () => server('private.state_launch_picture').catch(error => (error?.code === '42883' ? null : Promise.reject(error))),
     websites: (token, id) => owner(token, 'hub.state_launch_websites', [id]),
     cancel: (token, id) => owner(token, 'hub.state_launch_cancel', [id]),
     campaign: (token, id, campaign, action) => owner(token, 'hub.state_launch_campaign', [id, campaign, action]),

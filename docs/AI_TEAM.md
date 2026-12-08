@@ -408,6 +408,10 @@ through the day. Now, while **Settings → AI team → One end-of-day summary** 
   missing sources and incomplete lifecycle/visitor coverage say unavailable, never zero. Trial forms are not confirmed accounts, and
   paid customers require a first confirmed positive invoice payment, not a subscription status or renewal. No visitor-to-trial rate is
   inferred. This uses the existing analytics connection and scorecard aggregates; the summary time and one-email schedule are unchanged.
+- **State launches** are in the same email. The team keeps building and sending. The email asks you only when a state is ready for
+  your Launch click, when a launch stopped, or when people already in a campaign are bouncing at or over **Pause cold email at this
+  bounce rate** (then do not raise **Most Hunter searches for one state** until Instantly's own bounce rate is under that line).
+  Each sending or building state also shows Hunter credits spent and how many addresses came from the facilities' own sites.
 - **Every message the team sends you says how much of your attention it needs** (`attention` in `server/agents/notify.mjs`):
   - *Right away, always:* an urgent customer message (also texted), a lead still unanswered after hours, something only you can
     fix (a product down and back up, Meta or LinkedIn refusing the team, the model key refused, cold email paused by the bounce
