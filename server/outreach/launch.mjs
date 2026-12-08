@@ -254,6 +254,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     };
     if (!hunter?.configured) return done({ warnings: [...new Set([...(progress.warnings ?? []), 'hunter'])] });
     let lookups = await lookupsLeft();
+    // Instantly hides the people it finds in this state (instantly_redacted): the facilities keep Hunter's notes for a later pass.
+    let hidden = false;
+    const lookupStop = () => (hidden ? 'people_hidden' : 'lookup_limit');
     // The LinkedIn companies Instantly already found someone at in this launch, kept across runs and passes: another home of one is not
     // looked up, since the campaign keeps one person per business.
     const businesses = new Set((Array.isArray(progress.instantlyBusinesses) ? progress.instantlyBusinesses : []).filter(key => typeof key === 'string'));
@@ -265,7 +268,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       // "Find people with Instantly" (hub.state_launch_instantly) puts back the facilities Hunter missed, with Hunter's note: those go to
       // Instantly alone, or back as they were once no lookup is left.
       const missed = target => hunterMisses.includes(target.note);
-      if (lookups < 1 && pending.every(missed)) return done({ stoppedAt: 'lookup_limit' });
+      if (lookups < 1 && pending.every(missed)) return done({ stoppedAt: lookupStop() });
       if (budget() < 1 && !pending.some(missed)) return done({ stoppedAt: 'search_limit' });
       // The agencies' CMS owners (Intel's agency_facts), only to name a person when Hunter finds nobody who decides.
       const owners = new Map();
@@ -315,14 +318,18 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
           } catch (error) {
             if (signal?.aborted) throw error;
             const code = String(error?.code ?? 'failed').slice(0, 60);
-            if (code === 'instantly_plan' || code === 'instantly_refused') {
-              // Out of credits or refused: the rest go on with Hunter alone, and the owner is told once.
+            if (code === 'instantly_plan' || code === 'instantly_refused' || code === 'instantly_redacted') {
+              // Out of credits, refused, or hiding this state's people: the rest go on with Hunter alone, and the owner is told once. A facility
+              // Hunter missed keeps Hunter's note, so a later "Find people with Instantly" can ask about it.
               await tell({ severity: 'warning', attention: 'now', subject: `Instantly's people search stopped for ${stateNames[launch.state]}`,
                 body: code === 'instantly_plan'
                   ? 'Instantly has no credits left for its people search. The launch goes on with the people Hunter found. Add credits in Instantly, then choose "Find people with Instantly" on State launches.'
-                  : 'Instantly refused the people search (INSTANTLY_API_KEY in Railway needs all scopes). The launch goes on with the people Hunter found.',
+                  : code === 'instantly_redacted'
+                    ? `Instantly's people search finds people in ${stateNames[launch.state]} but hides them all, so it cannot be used there. It shows people in some states, such as Pennsylvania, and hid everyone in Florida, Texas, Ohio and California on December 8. The launch goes on with the people Hunter found, and no facility was marked as missed by Instantly. Once Instantly shows them, choose "Find people with Instantly" on State launches.`
+                    : 'Instantly refused the people search (INSTANTLY_API_KEY in Railway needs all scopes). The launch goes on with the people Hunter found.',
                 dedupeKey: `state-launch:people-stopped:${launch.id}:${code}` }, task);
               lookups = 0;
+              if (code === 'instantly_redacted') hidden = true;
               if (again) continue;
             } else if (code === 'instantly_limited' || code === 'instantly_unavailable') {
               // Slowed down or unreachable: the next run goes on, and a facility Hunter missed before stays to look up.
@@ -348,7 +355,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       }
       await store.save(launch.id, { progress });
       // Nothing in this round could be looked up (no Hunter search and no Instantly lookup left for any of them).
-      if (!handled && now() - started < runBudgetMs) return done({ stoppedAt: lookups < 1 ? 'lookup_limit' : 'search_limit' });
+      if (!handled && now() - started < runBudgetMs) return done({ stoppedAt: lookups < 1 ? lookupStop() : 'search_limit' });
     }
     return { looked: progress.looked };
   }

@@ -234,6 +234,12 @@ Instantly's people search (`server/outreach/supersearch.mjs`; owner, December 8,
    no lookup. Pennsylvania's re-run on December 8 spent 4 of its 20 lookups on more people at Providence Place Senior Living, whom
    the campaign then dropped, and about 300 of Florida's homes share a name with another of its homes.
 
+**States Instantly hides.** On December 8, 2026 Instantly's people search showed the people it found in Pennsylvania, North Carolina
+and Georgia, and hid everyone in Florida, Texas, Ohio and California (its preview answers how many it found and shows none, and a paid
+lookup in Florida imported no one). Where it hides a state's people, the Hub stops asking for that state, tells you once, and leaves
+each facility as Hunter left it, so a later **Find people with Instantly** can ask again. Florida's first re-run had marked 235 homes
+"Not found in Instantly's people search either" from those hidden answers; they were put back as Hunter left them.
+
 A lookup that finds an address uses one Instantly credit. **Most Instantly email lookups a month** (default 300, from the 1st, Eastern
 time) caps them; 0 turns the people search off. A facility Hunter misses during a build goes to Instantly at once, while lookups are
 left.

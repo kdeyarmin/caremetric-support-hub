@@ -172,10 +172,18 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     async searchPeople(filters, { signal } = {}) {
       const answer = await call('POST', '/supersearch-enrichment/preview-leads-from-supersearch', { search_filters: filters, skip_owned_leads: false }, { signal });
       const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
-      return (Array.isArray(answer?.leads) ? answer.leads : []).slice(0, 50).map(lead => ({
+      const leads = (Array.isArray(answer?.leads) ? answer.leads : []).slice(0, 50).map(lead => ({
         fullName: text(lead?.fullName, 200) || [text(lead?.firstName, 60), text(lead?.lastName, 100)].filter(Boolean).join(' '),
         firstName: text(lead?.firstName, 60), lastName: text(lead?.lastName, 100), title: text(lead?.jobTitle, 200),
         location: text(lead?.location, 200), companyName: text(lead?.companyName, 200) })).filter(lead => lead.fullName && lead.companyName);
+      // Instantly found people but shows none of them: on December 8, 2026 its preview hid everyone in Florida, Texas, Ohio and California
+      // (number_of_redacted_results) while it showed Pennsylvania's, North Carolina's and Georgia's, and a paid lookup in Florida
+      // imported no one. That is not "nobody there".
+      const hidden = Number(answer?.number_of_redacted_results);
+      if (!leads.length && Number.isFinite(hidden) && hidden > 0) {
+        throw Object.assign(new Error(`Instantly's people search hides the ${hidden} people it found`), { code: 'instantly_redacted', retryable: false });
+      }
+      return leads;
     },
     /**
      * One person's work email from Instantly's people search: the person `filters` name is imported into a lead list of its own with
