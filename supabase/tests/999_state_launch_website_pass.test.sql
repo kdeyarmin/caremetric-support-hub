@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(10);
 
 -- The website pass (20261208180000_state_launch_website_pass.sql).
 select is((select kind from private.hub_settings where key = 'outreach.website_pass'), 'flag', 'The website pass is a flag setting');
@@ -25,12 +25,18 @@ insert into private.state_launch_targets (launch_id, ccn, setting, name, segment
   ('09990018-0000-4000-8000-0000000000aa', '450001', 'nursing_home', 'Life Care Center', 'chain', 'Life Care', 30, 'held', 'same_chain'),
   ('09990018-0000-4000-8000-0000000000aa', '450002', 'home_health', 'Valley Home Health', 'agency', null, null, 'not_found', 'no_domain'),
   ('09990018-0000-4000-8000-0000000000aa', '450003', 'home_health', 'Kept Agency', 'agency', null, null, 'added', null),
+  ('09990018-0000-4000-8000-0000000000aa', '450004', 'home_health', 'No Title Home Health', 'agency', null, null, 'not_found', 'no_person'),
+  ('09990018-0000-4000-8000-0000000000aa', '450005', 'home_health', 'Low Yield Agency', 'agency', null, null, 'held', 'hunter_low_yield'),
   ('09990018-0000-4000-8000-0000000000bb', '100001', 'assisted_living', 'Quiet Pines', 'residential', null, null, 'not_found', 'no_domain');
 
 select is((private.state_launch_website_open() ->> 'state'), 'TX', 'The oldest launched state is opened');
 select is((select segment || '/' || note from private.state_launch_targets where ccn = '450001'), 'snf/website_pass',
   'A chain building left out is looked up as its own nursing home');
 select is((select status from private.state_launch_targets where ccn = '450003'), 'added', 'A person already in a campaign stays');
+select is((select status || '/' || note from private.state_launch_targets where ccn = '450004'), 'pending/website_pass',
+  'A facility whose website named nobody who decides is looked up again');
+select is((select status || '/' || note from private.state_launch_targets where ccn = '450005'), 'held/hunter_low_yield',
+  'A state where Hunter finds almost no one stays held');
 select is(private.state_launch_website_open(), null, 'Nothing else opens while that state is being built');
 
 update private.state_launches set status = 'launched', stage = 'done' where id = '09990018-0000-4000-8000-0000000000aa';
