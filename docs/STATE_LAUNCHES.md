@@ -119,8 +119,13 @@ The first and second emails offer the free county report two ways: reply "yes", 
 PDF on Intel, with no form to fill in; it is signed for that county when the lead is added and works for 150 days
 (`server/outreach/county-link.mjs`, Intel's docs/HUB_MARKETING_FEED.md "County report links"). It names the county only, never the
 person, so a click is not reported back and sends no lead the way a "yes" does. A lead with no county (or added while Intel's feed is
-not set up) gets the free report form instead, with its state and county already chosen where known. Campaigns built before December
-8, 2026, and Pennsylvania's built by hand, keep their old copy.
+not set up) gets the free report form instead, with its state and county already chosen where known.
+
+Campaigns built before December 8, 2026 get the link too (you answered "yes" the same day; `server/outreach/report-links.mjs`). Each
+run of the state launch task gives a few of their leads their own link, and once every lead of a campaign has one, the campaign's first
+and second emails take the link: the two "reply yes" sentences become today's, and nothing else in the campaign changes. Emails already
+sent are not changed; a lead's next email carries the link. A finished campaign is left, and so are Pennsylvania's five built by hand,
+whose copy is your own and whose leads the Hub has no county for.
 
 A large state takes a few hours to build. **Cancel** stops a launch before it sends. Campaigns it already made stay in Instantly
 as drafts.

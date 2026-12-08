@@ -10,6 +10,7 @@ const timeoutMs = 30_000;
 const maxBytes = 2_000_000;
 /** Instantly takes at most 1,000 leads in one request. */
 export const leadsPerRequest = 500;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * A draft campaign as Pennsylvania's were set up by hand: the owner's sequence, his Instantly mailboxes, weekdays 8:00 to 16:00 in the
@@ -154,6 +155,58 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     },
     /** The campaign's status in Instantly: 0 draft, 1 active, 2 paused, 3 completed (or another number Instantly adds). */
     async campaignStatus(campaignId, { signal } = {}) { const campaign = await call('GET', `/campaigns/${campaignId}`, undefined, { signal }); return Number(campaign?.status); },
+    /**
+     * Every campaign of the workspace with its copy, for the report link on campaigns built before it (report-links.mjs): [{ id, name,
+     * status, sequences }], 100 a page, at most ten pages.
+     */
+    async campaigns({ signal } = {}) {
+      const found = [];
+      let cursor = null;
+      for (let page = 0; page < 10; page += 1) {
+        const answer = await call('GET', `/campaigns?limit=100${cursor ? `&starting_after=${encodeURIComponent(cursor)}` : ''}`, undefined, { signal });
+        for (const item of Array.isArray(answer?.items) ? answer.items : []) {
+          if (!uuid.test(String(item?.id ?? ''))) continue;
+          found.push({ id: item.id, name: typeof item.name === 'string' ? item.name.slice(0, 200) : '', status: Number(item.status),
+            sequences: Array.isArray(item.sequences) ? item.sequences : [] });
+        }
+        cursor = typeof answer?.next_starting_after === 'string' && answer.next_starting_after ? answer.next_starting_after : null;
+        if (!cursor) break;
+      }
+      return found;
+    },
+    /** One campaign as Instantly has it (GET /campaigns/{id}), its sequences whole. */
+    async campaign(campaignId, { signal } = {}) {
+      if (!uuid.test(String(campaignId ?? ''))) throw Object.assign(new Error('Not a campaign id'), { code: 'instantly_invalid' });
+      return call('GET', `/campaigns/${campaignId}`, undefined, { signal });
+    },
+    /**
+     * Replaces a campaign's sequences (PATCH /campaigns/{id}), the rest of the campaign left as it is. The sequences are sent as Instantly
+     * gave them (report-links.mjs changes only the text of a step), so a step keeps its delay and its units.
+     */
+    async updateSequences(campaignId, sequences, { signal } = {}) {
+      if (!uuid.test(String(campaignId ?? '')) || !Array.isArray(sequences) || !sequences.length) {
+        throw Object.assign(new Error('Not a campaign\'s sequences'), { code: 'instantly_invalid' });
+      }
+      return call('PATCH', `/campaigns/${campaignId}`, { sequences }, { signal });
+    },
+    /** One page of a campaign's leads (POST /leads/list), each with its variables in `payload`: { items, next }. */
+    async campaignLeads(campaignId, { after = null, limit = 100, signal } = {}) {
+      if (!uuid.test(String(campaignId ?? ''))) throw Object.assign(new Error('Not a campaign id'), { code: 'instantly_invalid' });
+      const answer = await call('POST', '/leads/list', { campaign: campaignId, limit: Math.min(100, Math.max(1, limit)), ...(after ? { starting_after: after } : {}) },
+        { signal });
+      return { items: Array.isArray(answer?.items) ? answer.items : [],
+        next: typeof answer?.next_starting_after === 'string' && answer.next_starting_after ? answer.next_starting_after : null };
+    },
+    /**
+     * Sets a lead's custom variables (PATCH /leads/{id}). Every one of its variables is sent, not only the one that changes, so the lead
+     * keeps them whether Instantly merges what it is sent or replaces the lot.
+     */
+    async updateLeadVariables(leadId, variables, { signal } = {}) {
+      if (!uuid.test(String(leadId ?? '')) || !variables || typeof variables !== 'object' || Array.isArray(variables)) {
+        throw Object.assign(new Error('Not a lead\'s variables'), { code: 'instantly_invalid' });
+      }
+      return call('PATCH', `/leads/${leadId}`, { custom_variables: variables }, { signal });
+    },
     async webhooks({ signal } = {}) { const answer = await call('GET', '/webhooks?limit=100', undefined, { signal }); return Array.isArray(answer?.items) ? answer.items : []; },
     createWebhook: (body, { signal } = {}) => call('POST', '/webhooks', body, { signal }),
     /** A lead's emails in one campaign, oldest first (replies.mjs reads the thread): at most 100, whole bodies. */

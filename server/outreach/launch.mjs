@@ -41,6 +41,7 @@ import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from 
 import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchTargets, residentialMarkets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { outreachReplies } from './replies.mjs';
+import { reportLinkBackfill } from './report-links.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
 // The outreach guards (20261129110000_outreach_guards.sql), read where the launch needs them.
@@ -103,6 +104,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   let subscribeFailures = 0;
   // The Sales Executive answers the replies while "Answer Instantly replies with the AI team" is on (replies.mjs).
   const replies = outreachReplies({ instantly, store, feed, features, enabled: aiReplies, fetchImpl });
+  // The county report link for the campaigns built before it (report-links.mjs; owner, 2026-12-08: "yes"), a little each run.
+  const reportLinks = reportLinkBackfill({ instantly, store, secret: reportSecret, now });
 
   const tell = (message, task = null) => (notifier ? notifier.send({ agentKey: task?.agentKey ?? 'marketing_manager', taskId: task?.id ?? null, ...message })
     .catch(() => {}) : Promise.resolve());
@@ -534,7 +537,10 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     }
     let replies = null;
     try { replies = await watchReplies(signal, task); } catch (error) { if (signal?.aborted) throw error; replies = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
-    const seen = { ...(replies ? { replies } : {}), ...(subscribeError ? { subscribeError } : {}) };
+    // A step of the report link for the campaigns built before it; one that fails is tried again on the next run.
+    let links = null;
+    try { links = await reportLinks.run({ signal }); } catch (error) { if (signal?.aborted) throw error; links = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
+    const seen = { ...(replies ? { replies } : {}), ...(links ? { reportLinks: links } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {
       let queued = null;
