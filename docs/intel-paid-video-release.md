@@ -55,6 +55,8 @@ The owner's retry on December 5 stopped with `Reason: linkedin_video_inventory_c
 - **What it stops.** Afterwards no step of the release moves again: a trigger refuses any change to its status or input. The campaign retry is refused before LinkedIn is asked anything, and the page offers nothing more.
 - **What stays as it was.** Nothing is sent to LinkedIn. The refused step's result, checkpoints and history are unchanged. The single December allocation stays reserved, so no second December flight can be created.
 
+Ordinary LinkedIn marketing resumed on December 8, 2026. The monthly plan proposes normal campaigns again, including in December, and an action that still carries the closed flight's Pennsylvania executive audience is refused before anything is sent. Founder posts that are published through the API send their link as a card. Leads from the Intel ad account are reported only to Settings → Paid ads → Intel LinkedIn conversion rule id.
+
 ### Native Videos API authorization
 
 The account preflight requires exactly one matching row from `adAccountUsers?q=authenticatedUser`, a valid authenticated member URN and a campaign-capable role on sponsored account `561614589`. Account metadata must positively associate that account with organization `147049306`. Current token scopes, status and account readiness remain required. This preflight reports account access only; it does not claim a Page authorization result.

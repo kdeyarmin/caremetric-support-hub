@@ -4,12 +4,20 @@ import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaign
 
 const fixture = async name => JSON.parse(await readFile(new URL(`./fixtures/pa-${name}.json`, import.meta.url), 'utf8'));
 const all = sequences => JSON.stringify(sequences);
+// The county report link beside "reply yes" (owner, 2026-12-08), as the copy writes it.
+const reportLink = '<a href="https://www.caremetricintel.com/county-report{{report_path}}">open it here</a>';
+// The copy as it was before the link: Pennsylvania's hand-built campaigns, whose leads have no report_path, keep it.
+const withoutReportLink = sequences => JSON.parse(all(sequences)
+  .replaceAll(`and I'll send it, or ${reportLink.replaceAll('"', '\\"')}.`, "and I'll send it.")
+  .replaceAll(`Just reply \\"yes\\" or ${reportLink.replaceAll('"', '\\"')}.`, 'Just reply \\"yes.\\"'));
 
 describe('the owner\'s cold email copy', () => {
   // The chain and regional campaigns lost their multi-building discount sentences on 2026-12-05 (no such discount exists), and the
   // five sequences were rewritten for quality the same day at the owner's request; the Instantly campaigns were changed to match.
-  it('is, for Pennsylvania, word for word the campaigns built by hand on 2026-11-28', async () => {
-    const pa = launchSequences('PA');
+  // Since 2026-12-08 the first and second emails also link the county report beside "reply yes"; that link is the only difference.
+  it('is, for Pennsylvania, word for word the campaigns built by hand on 2026-11-28, but for the county report link', async () => {
+    const pa = withoutReportLink(launchSequences('PA'));
+    expect(all(pa)).not.toContain('county-report');
     expect(pa.agency).toEqual(await fixture('hh'));
     expect(pa.snf).toEqual(await fixture('snf'));
     expect(pa.local).toEqual(await fixture('snf_local'));
@@ -79,7 +87,8 @@ describe('the owner\'s cold email copy', () => {
       expect(text, segment).not.toMatch(/share changes/);
       expect(text, segment).not.toContain('millions of records');
       expect(text, segment).toContain('Just reply \\"yes\\"');
-      expect(words(sequences[segment][0].steps[0].variants[0].body), segment).toBeLessThanOrEqual(segment === 'local' ? 220 : 185);
+      // The county report link (2026-12-08) added four words to every first email: "or open it here".
+      expect(words(sequences[segment][0].steps[0].variants[0].body), segment).toBeLessThanOrEqual(segment === 'local' ? 224 : 189);
     }
   });
 
@@ -135,7 +144,7 @@ describe('the owner\'s cold email copy', () => {
       const sequences = launchSequences('OH', { founders });
       for (const segment of segments) {
         sequences[segment][0].steps.forEach((step, i) => {
-          const html = step.variants[0].body;
+          const html = step.variants[0].body.replaceAll(reportLink, '');
           const tagged = [...html.matchAll(/<a href="https:\/\/www\.caremetricintel\.com\/login\?signup=true&amp;utm_source=cold-email&amp;utm_medium=email&amp;utm_campaign=([a-z-]+)&amp;utm_content=(e\d)-[a-z]+">caremetricintel\.com<\/a>/g)];
           expect(html.replace(/<a [^>]*>caremetricintel\.com<\/a>/g, ''), `${segment} email ${i + 1}`).not.toContain('caremetricintel.com');
           for (const [, campaign, email] of tagged) {
@@ -144,6 +153,26 @@ describe('the owner\'s cold email copy', () => {
           }
           expect(tagged.length, `${segment} email ${i + 1}`).toBe((html.match(/<a /g) ?? []).length);
         });
+      }
+    }
+  });
+
+  // Owner, 2026-12-08: "add a link to the email to their county report in addition to replying yes ... so they can at least click on it
+  // if they don't want to send an email".
+  it('links the county report beside "reply yes" in the first and second emails, from a fixed address and the lead\'s own part', () => {
+    for (const founders of [true, false]) {
+      const sequences = launchSequences('OH', { founders });
+      for (const segment of segments) {
+        const [first, second, third] = sequences[segment][0].steps.map(step => step.variants[0].body);
+        expect(first.split(reportLink).length - 1, segment).toBe(1);
+        expect(first, segment).toContain(`Just reply "yes" and I'll send it, or ${reportLink}.`);
+        expect(second.split(reportLink).length - 1, segment).toBe(1);
+        expect(second, segment).toContain(`Just reply "yes" or ${reportLink}.`);
+        expect(third, segment).not.toContain('county-report');
+        // The only variable inside a link is the lead's report_path, after a fixed address: an empty one still opens the report form.
+        for (const html of [first, second, third]) {
+          for (const [, href] of html.matchAll(/<a href="([^"]+)"/g)) expect(href.replace('https://www.caremetricintel.com/county-report{{report_path}}', ''), segment).not.toContain('{{');
+        }
       }
     }
   });

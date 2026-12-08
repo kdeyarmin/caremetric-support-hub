@@ -44,6 +44,13 @@ export const linkedinPaidIdentity = value => {
 };
 export const intelExecutiveMarketingAudience = 'pa-healthcare-executive-marketing-v1';
 const facetUrn = name => `urn:li:adTargetingFacet:${name}`;
+/** The ordinary prospecting audience: roster locations (or the United States), English, Hospitals and Health Care, manager and above. */
+const prospectingCriteria = locations => ({ include: { and: [
+  { or: { [facetUrn('locations')]: locations } },
+  { or: { [facetUrn('interfaceLocales')]: ['urn:li:locale:en_US'] } },
+  { or: { [facetUrn('industries')]: ['urn:li:industry:14'] } },
+  { or: { [facetUrn('seniorities')]: ['urn:li:seniority:5', 'urn:li:seniority:6', 'urn:li:seniority:7', 'urn:li:seniority:8', 'urn:li:seniority:9', 'urn:li:seniority:10'] } },
+] } });
 // Compare the exact AND/OR structure, independent of provider ordering. Reject extra clauses/facets or exclusions.
 function canonicalTargeting(criteria) {
   if (!criteria || Object.keys(criteria).some(k => !['include', 'exclude'].includes(k)) || Object.keys(criteria.include ?? {}).length !== 1 || !Array.isArray(criteria.include?.and)) return null;
@@ -977,16 +984,28 @@ export function linkedinClient({
     /** The founder's member URN, from the OpenID userinfo the token's own profile answers (read once). */
     member: ({ signal, fresh } = {}) => memberOf(signal, fresh),
 
-    /** A text post on the founder's own profile, published only after the owner approved its exact words. */
-    async publishMemberPost({ message }, { signal } = {}) {
+    /**
+     * A post on the founder's own profile, published only after the owner approved its exact words. LinkedIn does not build a link
+     * preview for a post made through its API, so a link is an article card (its image uploaded as the founder's own thumbnail).
+     */
+    async publishMemberPost({ message, link = null, linkTitle = null, imageUrl = null }, { signal } = {}) {
       const author = await memberOf(signal);
+      if (link !== null) {
+        let destination;
+        try { destination = new URL(link); } catch { throw failure('linkedin_invalid_request'); }
+        if (destination.protocol !== 'https:' || destination.username || destination.password) throw failure('linkedin_invalid_request');
+      }
+      const image = imageUrl ? await uploadImage(imageUrl, memberAuth, signal, author) : null;
+      const content = link ? { article: { source: link, title: String(linkTitle ?? 'CareMetric').slice(0, 200), ...(image ? { thumbnail: image } : {}) } }
+        : image ? { media: { id: image } } : null;
       const result = await call('POST', 'posts', { signal, auth: memberAuth, body: {
         author, commentary: littleText(message), visibility: 'PUBLIC',
         distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },
         lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: false,
+        ...(content ? { content } : {}),
       } });
       if (!linkedinPost(result.id)) throw failure('linkedin_unconfirmed');
-      return { id: result.id };
+      return { id: result.id, image: Boolean(image) };
     },
 
     /** A reply nested under the comment: posted on the comment, naming what the comment is on and the comment as its parent. */
@@ -1141,12 +1160,7 @@ export function linkedinClient({
       if (audience !== null && audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
       const narrow = audience === intelExecutiveMarketingAudience;
       const locations = narrow ? null : (states.length ? await geoUrns(states, signal) : ['urn:li:geo:103644278']);
-      const targetingCriteria = narrow ? await intelAudienceCriteria(states, signal) : { include: { and: [
-        { or: { [facetUrn('locations')]: locations } },
-        { or: { [facetUrn('interfaceLocales')]: ['urn:li:locale:en_US'] } },
-        { or: { [facetUrn('industries')]: ['urn:li:industry:14'] } },
-        { or: { [facetUrn('seniorities')]: ['urn:li:seniority:5', 'urn:li:seniority:6', 'urn:li:seniority:7', 'urn:li:seniority:8', 'urn:li:seniority:9', 'urn:li:seniority:10'] } },
-      ] } };
+      const targetingCriteria = narrow ? await intelAudienceCriteria(states, signal) : prospectingCriteria(locations);
       if (narrow) await countIntelAudience(targetingCriteria, signal);
       const runSchedule = end === null ? { start } : { start, end };
       const group = await call('POST', `adAccounts/${account}/adCampaignGroups`, { signal, auth: adsAuth, body: {
@@ -1159,8 +1173,7 @@ export function linkedinClient({
         account: accountUrn, campaignGroup: `urn:li:sponsoredCampaignGroup:${groupId}`, associatedEntity: paidOrg,
         name: name.slice(0, 100), status: 'DRAFT', type: 'SPONSORED_UPDATES',
         objectiveType: 'WEBSITE_VISIT', format: 'STANDARD_UPDATE', costType: 'CPM', optimizationTargetType: 'MAX_CLICK', politicalIntent, dailyBudget: { amount, currencyCode: currency },
-        locale: { country: 'US', language: 'en' }, offsiteDeliveryEnabled: false, runSchedule,
-        ...(narrow ? { audienceExpansionEnabled: false } : {}), targetingCriteria,
+        locale: { country: 'US', language: 'en' }, audienceExpansionEnabled: false, offsiteDeliveryEnabled: false, runSchedule, targetingCriteria,
       } });
       const id = bareId(campaign.id, /^urn:li:sponsoredCampaign:/);
       if (!id) throw failure('linkedin_unconfirmed');
@@ -1463,8 +1476,15 @@ export function linkedinClient({
       if (!numeric(String(campaignGroupId ?? '')) || !numeric(String(id ?? ''))) throw failure('linkedin_invalid_request');
       if (expectedPaidIdentity !== null && (!dedicated || expectedPaidIdentity !== paidIdentity)) throw failure('linkedin_identity_changed');
       if (dedicated && !(await client.adAccountStatus({ signal })).ready) throw failure('linkedin_account_not_ready');
-      // Dedicated Intel campaigns must never bypass the narrow format and audience readback by omitting audience.
-      if (dedicated && audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
+      // The closed December video flight is the only campaign that uses the Pennsylvania executive audience. An ordinary Intel
+      // campaign is a static update for the roster audience; omitting that audience must not start a video campaign instead.
+      if (dedicated && audience !== intelExecutiveMarketingAudience) {
+        if (audience !== null) throw failure('linkedin_audience_unresolved');
+        const locations = states.length ? await geoUrns(states, signal) : ['urn:li:geo:103644278'];
+        const expected = canonicalTargeting(prospectingCriteria(locations));
+        const saved = await get(`adAccounts/${account}/adCampaigns/${id}`, '', { signal, auth: adsAuth });
+        if (!expected || String(saved?.id ?? '') !== String(id) || saved.account !== accountUrn || saved.campaignGroup !== `urn:li:sponsoredCampaignGroup:${campaignGroupId}` || saved.associatedEntity !== paidOrg || saved.status !== 'DRAFT' || saved.format !== 'STANDARD_UPDATE' || saved.audienceExpansionEnabled !== false || saved.offsiteDeliveryEnabled !== false || canonicalTargeting(saved.targetingCriteria) !== expected) throw failure('linkedin_audience_changed');
+      }
       if (audience !== null) {
         if (audience !== intelExecutiveMarketingAudience) throw failure('linkedin_audience_unresolved');
         const expected = canonicalTargeting(await intelAudienceCriteria(states, signal));

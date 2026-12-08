@@ -1,0 +1,51 @@
+/**
+ * A state launch lead's link to its county's free report on Intel (owner request, 2026-12-08: "add a link to the email to their county
+ * report in addition to replying yes ... so they can at least click on it if they don't want to send an email"). The first and second
+ * emails link the report beside "reply yes", so one click opens the PDF.
+ *
+ * The emails' links are written `https://www.caremetricintel.com/county-report{{report_path}}`: the address is fixed in the copy and
+ * each lead's own part is its Instantly variable `report_path` (instantly.mjs `leadFor`), so a lead without one still gets a working
+ * link, to the free report form. With Intel's feed secret, the part is `/<token>`, which opens that county's PDF
+ * (Intel `GET /county-report/<token>`, `server/routes/countyReportLink.ts`); without it, `?state=XX&county=FIPS` opens the form with the
+ * county already chosen.
+ *
+ * The token is Intel's format (Intel `server/lib/countyReportToken.ts`, `docs/HUB_MARKETING_FEED.md` "County report links"):
+ * base64url(JSON claims) "." base64url(first 16 bytes of HMAC-SHA256(key, base64url(JSON claims))), where key is
+ * HMAC-SHA256(HUB_INTEL_FEED_SECRET, "caremetric.county-report.v1"). Claims: { v: 1, f: county FIPS, e: expiry in Unix seconds }. It
+ * names the county only, never the reader: no address travels in a link. A test pins the same vector as Intel's.
+ */
+import { createHmac } from 'node:crypto';
+
+export const countyReportKeyLabel = 'caremetric.county-report.v1';
+/** The address the emails link, before each lead's own part. */
+export const countyReportBase = 'https://www.caremetricintel.com/county-report';
+/** How long a link lives: a prospect reads a cold email weeks later. Intel accepts up to 180 days. */
+export const countyLinkDays = 150;
+
+const b64 = value => Buffer.from(value).toString('base64url');
+const fipsPattern = /^\d{5}$/;
+
+/** The token for one county, signed with `secret`. Throws on claims Intel would refuse. */
+export function countyReportToken({ countyFips, expires }, secret) {
+  if (typeof secret !== 'string' || secret.length < 32) throw new TypeError('A county report link needs the marketing feed secret (32 characters or more).');
+  if (!fipsPattern.test(String(countyFips ?? ''))) throw new TypeError('A county report link names a five-digit county code.');
+  if (!Number.isSafeInteger(expires) || expires <= 0) throw new TypeError('A county report link needs an expiry.');
+  const body = b64(JSON.stringify({ v: 1, f: countyFips, e: expires }));
+  const key = createHmac('sha256', secret).update(countyReportKeyLabel).digest();
+  return `${body}.${b64(createHmac('sha256', key).update(body).digest().subarray(0, 16))}`;
+}
+
+/**
+ * A lead's own part of the link (its `report_path`): `/<token>` for its county with the secret, else the form's `?state=..&county=..`
+ * (or `?state=..`, or nothing) so the form opens on what is known.
+ */
+export function countyReportPath({ countyFips, state, secret, now = Date.now() } = {}) {
+  const fips = fipsPattern.test(String(countyFips ?? '')) ? countyFips : null;
+  const key = typeof secret === 'string' ? secret.trim() : '';
+  if (fips && key.length >= 32) {
+    return `/${countyReportToken({ countyFips: fips, expires: Math.floor(now / 1000) + countyLinkDays * 86_400 }, key)}`;
+  }
+  const code = /^[A-Z]{2}$/.test(String(state ?? '')) ? state : null;
+  if (!code) return '';
+  return fips ? `?state=${code}&county=${fips}` : `?state=${code}`;
+}

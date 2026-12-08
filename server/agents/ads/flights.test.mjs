@@ -163,26 +163,33 @@ describe('the monthly plan with flights on', () => {
   });
 });
 
-describe('December-only LinkedIn test', () => {
-  const clock = () => new Date('2026-12-01T14:20:00Z');
-  const options = { values: { 'ads.monthly_budget_cents': 10000, 'growth.roster_states': ['PA'], 'ads.linkedin_intel_identity': '561614589:147049306' }, clock, reach: true, handover: true, status: 'auto_approved', googleConfigured: true };
+describe('LinkedIn marketing after the closed December video flight', () => {
+  const tuesday = () => new Date('2026-12-01T14:20:00Z');
+  const monday = () => new Date('2026-12-07T14:20:00Z');
+  const options = { values: { 'ads.monthly_budget_cents': 10000, 'growth.roster_states': ['PA'], 'ads.linkedin_intel_identity': '561614589:147049306' }, clock: monday, reach: true, handover: true, status: 'auto_approved', googleConfigured: true };
   const make = (extra = {}) => {
     const h = setup({ ...options, ...extra });
-    h.linkedin.advertisingReadiness = vi.fn(async () => ({ ready: true, inventory: { clear: true }, account: { ready: true, organizationMatches: true, accountId: '561614589', organizationId: '147049306' } }));
+    h.linkedin.advertisingReadiness = vi.fn(async () => ({ ready: true, inventory: { clear: false }, account: { ready: true, organizationMatches: true, accountId: '561614589', organizationId: '147049306' } }));
     h.creative.approved.mockImplementation(async ({ platform }) => [asset(platform)]);
     return h;
   };
-  it('holds the December flight even when static creative, targeting, budget and readiness were previously approved', async () => {
+  it('waits for Monday, then plans an ordinary LinkedIn flight without the closed video audience', async () => {
+    const held = make({ clock: tuesday });
+    const waiting = await held.handlers['ads.plan'](task({ agent: trusted }), { now: tuesday });
+    expect(waiting.result.skipped).toBe('not_monday');
+    expect(held.store.proposeAction).not.toHaveBeenCalled();
     const h = make();
-    const result = await h.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
-    expect(result.result).toMatchObject({ skipped: 'december_linkedin_video_required', linkedinReadiness: { ready: true } });
-    expect(h.store.proposeAction).not.toHaveBeenCalled();
-    expect(h.store.adsLaunchReserve).not.toHaveBeenCalled();
+    const result = await h.handlers['ads.plan'](task({ agent: trusted }), { now: monday });
+    const [only, ...rest] = h.store.proposeAction.mock.calls.map(([item]) => item);
+    expect(rest).toEqual([]);
+    expect(only.targetId).toBe('linkedin:caremetric-intel:2026-12');
+    expect(only.input).toMatchObject({ platform: 'linkedin', dailyBudgetCents: 1000, flightDays: 10, linkedinPaidIdentity: '561614589:147049306' });
+    expect(only.input.linkedinAudience).toBeUndefined();
+    expect(only.preview).toContain('manager level or above');
+    expect(result.result.linkedinReadiness.ready).toBe(true);
     expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
-    expect(h.meta.createCampaign).not.toHaveBeenCalled();
-    expect(h.googleClient.createSearchCampaign).not.toHaveBeenCalled();
   });
-  it('blocks an already automatically approved December static proposal before reservation or provider writes', async () => {
+  it('refuses the closed video audience before any provider write', async () => {
     const h = make();
     const input = { product: 'caremetric-intel', platform: 'linkedin', name: 'Test', dailyBudgetCents: 1000, flightDays: 10,
       linkedinPaidIdentity: '561614589:147049306', linkedinAudience: 'pa-healthcare-executive-marketing-v1',
@@ -192,39 +199,24 @@ describe('December-only LinkedIn test', () => {
     expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
     expect(h.linkedin.startCampaign).not.toHaveBeenCalled();
   });
-  it('never falls back when readiness, inventory, approval, creative or history blocks the flight', async () => {
-    for (const extra of [{}, { history: [{ status: 'failed', flight: true }] }, { handover: false }]) {
-      const h = make(extra);
-      if (!extra.history && extra.handover !== false) h.linkedin.advertisingReadiness.mockResolvedValue({ ready: true, inventory: { clear: false } });
-      await h.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
-      expect(h.store.proposeAction).not.toHaveBeenCalled();
-    }
-    const missing = make();
-    missing.creative.approved.mockResolvedValue([]);
-    await missing.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
-    expect(missing.store.proposeAction).not.toHaveBeenCalled();
-  });
-  it('never uses a legacy or mismatched paid account for December', async () => {
-    const missing = make({ values: { ...options.values, 'ads.linkedin_intel_identity': '' } });
-    await missing.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
-    expect(missing.store.proposeAction).not.toHaveBeenCalled();
+  it('plans the ordinary flight even when the ad account is not empty, and skips a mismatched Intel account', async () => {
+    const h = make();
+    await h.handlers['ads.plan'](task({ agent: trusted }), { now: monday });
+    expect(h.store.proposeAction.mock.calls.map(([item]) => item.targetId)).toEqual(['linkedin:caremetric-intel:2026-12']);
     const wrong = make();
     wrong.linkedin.advertisingReadiness.mockResolvedValue({ ready: true, inventory: { clear: true }, account: { ready: true, organizationMatches: true, accountId: '559389115', organizationId: '111034576' } });
-    await wrong.handlers['ads.plan'](task({ agent: trusted }), { now: clock });
-    expect(wrong.store.proposeAction).not.toHaveBeenCalled();
+    const skipped = await wrong.handlers['ads.plan'](task({ agent: trusted }), { now: monday });
+    expect(skipped.result.skipped.linkedin_identity_not_verified).toBe(1);
+    expect(wrong.store.proposeAction.mock.calls.map(([item]) => item.targetId)).not.toContain('linkedin:caremetric-intel:2026-12');
     expect(adsConfig({}, settingsOf({ 'ads.linkedin_intel_identity': '561614589:147049306', 'ads.linkedin_conversion_id': '123456' })).linkedinConversionId).toBe('');
+    expect(adsConfig({}, settingsOf({ 'ads.linkedin_intel_identity': '561614589:147049306', 'ads.linkedin_conversion_id': '123456', 'ads.linkedin_intel_conversion_id': '654321' })).linkedinConversionId).toBe('654321');
   });
-  it('refuses stale Meta and Google actions and manual LinkedIn drafts at execution', async () => {
+  it('creates an ordinary December draft and does not require the account to be empty', async () => {
     const h = make();
-    const input = { product: 'caremetric-intel', name: 'Test', dailyBudgetCents: 1000, flightDays: 10 };
-    await expect(h.executors['social.campaign_create']({ id: 'stale', autoApproved: true, targetId: 'linkedin:caremetric-intel:2026-12', input: { ...input, platform: 'linkedin', linkedinPaidIdentity: '561614589:147049306', firstAd: {} } })).rejects.toMatchObject({ code: 'december_linkedin_preflight' });
-    expect(h.store.adsLaunchReserve).not.toHaveBeenCalled();
-    await expect(h.executors['social.campaign_create']({ id: 'm', autoApproved: true, targetId: 'meta:caremetric-intel:2026-12', input: { ...input, platform: 'meta' } })).rejects.toMatchObject({ code: 'december_linkedin_preflight' });
-    await expect(h.executors['social.google_campaign']({ id: 'g', autoApproved: true, input })).rejects.toMatchObject({ code: 'budget_changed' });
-    await expect(h.executors['social.campaign_create']({ id: 'l', input: { ...input, platform: 'linkedin' } })).rejects.toMatchObject({ code: 'december_linkedin_preflight' });
-    expect(h.meta.createCampaign).not.toHaveBeenCalled();
-    expect(h.googleClient.createSearchCampaign).not.toHaveBeenCalled();
-    expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
+    const input = { product: 'caremetric-intel', platform: 'linkedin', name: 'Test', dailyBudgetCents: 1000, flightDays: 10, linkedinPaidIdentity: '561614589:147049306' };
+    expect(await h.executors['social.campaign_create']({ id: 'l', targetId: 'linkedin:caremetric-intel:2026-12', input })).toEqual({ created: true, campaignGroupId: '701', campaignId: '702' });
+    expect(h.linkedin.createCampaign).toHaveBeenCalledTimes(1);
+    expect(h.linkedin.advertisingReadiness).toHaveBeenCalled();
   });
 });
 

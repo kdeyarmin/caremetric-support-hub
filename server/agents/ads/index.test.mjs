@@ -102,12 +102,12 @@ describe('approving a new campaign', () => {
     await expect(lowered.executors['social.campaign_create']({ id: 'a1', input: linkedinCampaign })).rejects.toMatchObject({ code: 'budget_changed' });
   });
 
-  it('refuses legacy campaign creation during the separate December flight even when November fixtures would pass', async () => {
+  it('creates an ordinary December campaign and refuses the closed video flight', async () => {
     const h = setup({ now: () => new Date('2026-12-01T06:00:00Z'), googleConfigured: true });
-    await expect(h.executors['social.campaign_create']({ id: 'legacy', input: linkedinCampaign })).rejects.toMatchObject({code:'december_linkedin_preflight'});
-    await expect(h.executors['social.google_campaign']({ id: 'legacy-google', input: {product:'caremetric-intel',name:'Intel search',dailyBudgetCents:3000,finalUrl:'https://www.caremetricintel.com/county-report',plan:googlePlan} })).rejects.toMatchObject({code:'budget_changed'});
-    expect(h.linkedin.createCampaign).not.toHaveBeenCalled();
-    expect(h.googleClient.createSearchCampaign).not.toHaveBeenCalled();
+    expect(await h.executors['social.campaign_create']({ id: 'legacy', input: linkedinCampaign })).toEqual({ created: true, campaignGroupId: '3', campaignId: '4' });
+    await expect(h.executors['social.campaign_create']({ id: 'video', input: { ...linkedinCampaign, linkedinAudience: 'pa-healthcare-executive-marketing-v1' } })).rejects.toMatchObject({ code: 'december_linkedin_video_required' });
+    expect(await h.executors['social.google_campaign']({ id: 'legacy-google', input: { product: 'caremetric-intel', name: 'Intel search', dailyBudgetCents: 3000, finalUrl: 'https://www.caremetricintel.com/county-report', plan: googlePlan } })).toEqual({ created: true, campaign: 'customers/1/campaigns/5' });
+    expect(h.linkedin.createCampaign).toHaveBeenCalledTimes(1);
   });
 
   it('emails a Google search campaign as an import file until the API is set up, and creates it paused once it is', async () => {

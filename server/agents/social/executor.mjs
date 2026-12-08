@@ -189,9 +189,11 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       if (!li.configured?.member || typeof li.publishMemberPost !== 'function') throw failure('linkedin_not_configured');
       const due = Date.parse(input.scheduledFor ?? '');
       if (Number.isFinite(due) && due - now().getTime() > 2 * 60_000) throw deferred();
-      const extraLinks = [...(String(input.message ?? '').match(/https:\/\/[^\s]+/g) ?? []), ...intelArticleDestinations(input)];
+      const extraLinks = [...(input.link ? [input.link] : []), ...(String(input.message ?? '').match(/https:\/\/[^\s]+/g) ?? []), ...intelArticleDestinations(input)];
       const checked = checkSocialText(input.message, { surface: 'linkedin', product: input.product ?? null, extraLinks });
       if (!checked.ok || checked.text !== input.message) throw checkFailure('post', checked);
+      if (input.link && (!/^https:\/\//.test(input.link) || !checkSocialText(`Start here: ${input.link}`, { surface: 'facebook', product: input.product ?? null, extraLinks }).ok)) throw failure('post_check_link');
+      if (input.imageUrl && !/^https:\/\//.test(input.imageUrl)) throw failure('invalid_post');
       // Paused, moved off Act or "Keep approving" since it was approved: it no longer goes out on its own.
       if (execution.autoApproved === true && !(typeof store?.actionTrusted === 'function' && await store.actionTrusted(execution.id, execution.execution ?? null) === true)) {
         throw failure('approval_required');
@@ -199,7 +201,7 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
       await currentArticle(input);
       let published;
       try {
-        published = await careful(execution, () => li.publishMemberPost({ message: input.message }));
+        published = await careful(execution, () => li.publishMemberPost({ message: input.message, ...(input.link ? { link: input.link, linkTitle: input.linkLabel ?? null } : {}), ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}) }));
       } catch (error) {
         // Review 2026-11-20: the founder posts of November 17 and 19 failed with linkedin_token_invalid and nobody was told. The personal
         // "Share on LinkedIn" token has no renewal (LinkedIn's member tokens last 60 days), so a refused one is the owner's to replace:
@@ -207,10 +209,11 @@ export function socialExecutors({ meta, linkedin = null, settings = {}, notifier
         if (settings.reach === true && ['linkedin_token_invalid', 'linkedin_permission'].includes(error?.code) && notifier) {
           // LinkedIn's own reason, when it gave one we know (linkedin.mjs memberRefusal; December 2, 2026).
           const reason = memberRefusal(error);
+          const text = input.link && !input.message.includes(input.link) ? `${input.message}\n\n${input.link}` : input.message;
           const why = `LinkedIn refused your personal LinkedIn token (${error.code.replaceAll('_', ' ')}) when this approved post for your profile was due, so here it is to paste yourself.${reason ? ` ${reason}` : ''} LinkedIn's personal tokens last 60 days: make a new one and save it on the LinkedIn connection card (Settings → Social media), and the next posts for your profile go out at their time slots again.`;
           try {
             await notifier.send({ severity: 'warning', subject: 'A post for your LinkedIn profile to paste: LinkedIn refused your personal token', body: why,
-              blocks: [{ type: 'paragraph', text: why }, { type: 'paragraph', text: 'Paste this on your LinkedIn profile:' }, { type: 'message', text: input.message }],
+              blocks: [{ type: 'paragraph', text: why }, { type: 'paragraph', text: 'Paste this on your LinkedIn profile:' }, { type: 'message', text }],
               dedupeKey: `social:linkedin:founder-paste:${execution.id}`, agentKey: execution.agentKey, taskId: execution.taskId, attention: 'now' });
             ownerTold(error);
           } catch { log(JSON.stringify({ event: 'hub_social_founder_paste_unsent', action_id: execution.id })); }

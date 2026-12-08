@@ -345,9 +345,11 @@ export const settingsCatalog = Object.freeze([
   { key: 'ads.meta_pixel_id', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{5,30}$/),
     label: 'Meta Pixel (dataset) id', help: 'Where leads from Meta ads are reported, when reporting leads is on.' },
   { key: 'ads.linkedin_intel_identity', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[1-9]\d{0,29}:[1-9]\d{0,29}$/),
-    label: 'Intel LinkedIn ad account and Company Page', help: 'Enter the Intel ad account id, a colon, and the Intel Company Page id. This selects Intel only for LinkedIn paid campaigns, leaving organic publishing unchanged. The provider must confirm the account belongs to the Page. The old conversion rule is not used while this is set; clear this setting to restore the old paid connection.' },
+    label: 'Intel LinkedIn ad account and Company Page', help: 'Enter the Intel ad account id, a colon, and the Intel Company Page id. This selects Intel only for LinkedIn paid campaigns, leaving organic publishing unchanged. The provider must confirm the account belongs to the Page. Leads are reported to Intel LinkedIn conversion rule id, not the other account\'s rule. Clear this setting to use the other paid connection.' },
   { key: 'ads.linkedin_conversion_id', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{3,30}$/),
-    label: 'LinkedIn conversion rule id', help: 'The conversion in Campaign Manager that leads from LinkedIn ads are reported to (its token needs the rw_conversions permission).' },
+    label: 'LinkedIn conversion rule id', help: 'The conversion in Campaign Manager that leads from LinkedIn ads are reported to when Intel LinkedIn ad account and Company Page is empty (its token needs the rw_conversions permission).' },
+  { key: 'ads.linkedin_intel_conversion_id', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{3,30}$/),
+    label: 'Intel LinkedIn conversion rule id', help: 'The conversion in the Intel LinkedIn ad account that leads from its ads are reported to, while Intel LinkedIn ad account and Company Page is set. The advertising token needs the rw_conversions permission. Empty: those leads are not reported.' },
   { key: 'ads.google_conversion_action', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{1,20}$/),
     label: 'Google Ads conversion action id', help: 'Where leads from Google search ads are reported: a conversion action that imports conversions from clicks (Google Ads → Goals → Conversions → New → Import → API or uploads → Track conversions from clicks). Its id is the number after ctId= in its page\'s address. Only the click ID and time are sent, by Google\'s Data Manager API: enable it in the Hub service account\'s Cloud project.' },
   { key: 'ads.server_conversions', group: 'ads', kind: 'flag', input: 'toggle', default: false, env: null,
@@ -365,9 +367,9 @@ export const settingsCatalog = Object.freeze([
   // Empty is the default ($8.00); 0 is the owner's explicit "no limit", since an emptied setting reads as its default (review 2026-12-02).
   { key: 'ads.google_max_cpc_cents', group: 'ads', kind: 'number', input: 'cents', default: 800, min: 0, max: 100000, env: null, valid: wholeNumber(0, 100000),
     label: 'Most to pay for one click', help: 'The most a new Google search campaign may pay for one click (Maximize clicks, with this as its limit). Empty: $8.00. 0: no limit, so Google may bid any amount.' },
-  // Owner decision 2026-12-05: Google search only within the monthly budget; LinkedIn waits for its conversion tracking and Meta runs no campaign.
-  { key: 'ads.platforms', group: 'ads', kind: 'list', input: 'lines', default: ['google'], env: null, valid: listOf(value => adPlatformNames.includes(value), 3),
-    label: 'Platforms to advertise on', help: 'One per line: google, linkedin, meta. The month\'s new campaigns are planned only on these, in the order LinkedIn, Meta, Google search. Default: google. Campaigns already running are not changed.' },
+  // Google and LinkedIn (2026-12-08). Meta stays off until it is added here. A saved list is left as the owner set it, except a list that was only google, which returns to this default.
+  { key: 'ads.platforms', group: 'ads', kind: 'list', input: 'lines', default: ['google', 'linkedin'], env: null, valid: listOf(value => adPlatformNames.includes(value), 3),
+    label: 'Platforms to advertise on', help: 'One per line: google, linkedin, meta. The month\'s new campaigns are planned only on these, in the order LinkedIn, Meta, Google search. Default: google and linkedin. Campaigns already running are not changed.' },
   { key: 'ads.google_call_button', group: 'ads', kind: 'flag', input: 'toggle', default: true, env: null,
     label: 'Call button on search ads', help: 'Adds the product\'s published phone number (Intel: (877) 521-2890) as a call button on new Google search campaigns, beside their sitelinks and callouts. Google reviews the number before it shows.' },
   { key: 'social.image_urls', group: 'social', kind: 'list', input: 'lines', default: [], env: 'HUB_SOCIAL_IMAGE_URLS', fromEnv: fromList, valid: listOf(isHttps),
