@@ -110,4 +110,4 @@ export const launchListSchema=z.object({enabled:z.boolean(),
  board:z.array(launchBoardRowSchema).default([])});
 export const launchDetailSchema=z.array(z.object({id,ccn:z.string(),setting:z.string(),name:z.string(),city:z.string().nullable(),county:z.string().nullable(),
  segment:z.string(),status:z.string(),note:z.string().nullable(),chainName:z.string().nullable(),personName:z.string().nullable(),title:z.string().nullable(),
- email:z.string().nullable(),domain:z.string().nullable()}));
+ email:z.string().nullable(),domain:z.string().nullable(),emailSource:z.string().nullable().default(null),searches:z.number().nullable().default(null)}));

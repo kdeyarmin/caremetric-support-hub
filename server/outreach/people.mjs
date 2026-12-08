@@ -2,35 +2,31 @@
  * The person a state launch writes to at each facility, and that person's checked work address, as Pennsylvania's were found by hand
  * (docs/STATE_LAUNCHES.md, "Finding the people"):
  *
- * 1. Hunter's Domain Search, asked by the facility's name (a chain's or group's name for its corporate email), answers the business's own
- *    domain and up to ten senior people on it with their addresses. One search credit, and none when Hunter has no address.
- * 2. The domain must be the business's own: an operator's host (never a directory, a page builder, a government site or a website abroad) that carries
- *    most of the facility's distinctive name, or that Hunter files under a name that does.
- *    Unless Hunter places it in the facility's own state, one of the business's own pages must also name the kind of care and
- *    the facility's state or town (`siteFits`; a head office's, only the care).
- * 3. The person: at a facility, the owner, the CEO or president, the administrator, the executive director, or the director of
- *    admissions, marketing or business development; at a chain or group's head office, the officer for marketing, sales, business
- *    development or admissions first, then operations, then the CEO or president.
- * 4. When the domain is known but nobody there decides, Email Finder searches for up to two names: an individual owner of an agency
- *    (Intel's agency_facts), the person the business's own pages name with a title that decides, or the authorized official the NPI
- *    registry lists for the facility. A credit only when Hunter finds an address.
- * 5. A chain or group whose head office has nobody to write to falls back to its largest building's administrator, as five chains did.
- * 6. Where Hunter, asked by name, gave no domain that is the facility's own, a web search finds its website (`webSite`; owner, December 8,
- *    2026: "I could google it and get more than 50 contacts"): the result that carries its name (growth/roster.mjs chooseSite), kept only
- *    when one of its pages names the facility, its kind of care and its state or town (`pageNamesFacility`). Hunter's Domain Search is
- *    then asked by that domain, and steps 3 and 4 follow on it.
- * 7. A chain's or group's other buildings (segment.mjs chainBuilding; owner, December 8, 2026: "yes chain and group") are written to
- *    their own administrator or executive director, never the chain's owner or chief executive; on the chain's own domain, only a name
- *    listed for the building itself (step 4).
+ * Free sources first, and Hunter only when they find no one (owner, December 8, 2026: spend as few Hunter credits as possible):
  *
- * An address is kept only on the business's own domain, called valid by Hunter's check with a score of 80 or more, or, for a domain that
- * accepts every address, published somewhere Hunter saw with a score of 90 or more. Never a guessed address. A company-name search that
- * returns another business does not spend the state's Hunter cap. On the website pass (`webFirst`), the web search comes first and Hunter
- * is asked only about a domain a page confirmed. The key goes in a header, never a URL, a log, an error or a result.
+ * 1. The facility's own website, for free: a web search (`webSite`; Brave), kept only when a page names the facility, its care and its
+ *    place (`pageNamesFacility`). Hunter's Domain Search by company name runs only when that search cannot place a site. A chain's or
+ *    group's head office stays on the company-name search: its page is not one building's.
+ * 2. The confirmed site's contact, team and about pages. A named person with a title that decides, whose address those pages publish on
+ *    that domain, is kept with no Hunter call (`site_published`). Never info@ or another role address. A domain that accepts every address
+ *    still keeps a published address; Hunter's own accept-all result is kept only when Hunter saw it published, at a score of 90 or more.
+ * 3. Names gathered for free: CMS individual owners, the license administrator or a person licensee, the team page, and the NPI
+ *    authorized official. Hunter's Email Finder then looks up at most two of those names on the confirmed domain. A miss is free.
+ * 4. Hunter's Domain Search, only when 1–3 found no one, and only within the state's Hunter searches. On a site found for free this is
+ *    the search by domain. On a site the company-name search just returned, those addresses are already in hand, so they are used instead
+ *    of a second search. A credit only when Hunter returns an address. A company-name hit on another business does not spend the cap.
+ * 5. A chain or group whose head office has nobody to write to falls back to its largest building's administrator, as five chains did.
+ * 6. A chain's or group's other buildings (segment.mjs chainBuilding) are written to their own administrator or executive director, never
+ *    the chain's owner or chief executive. On the chain's own domain, only a name listed for the building itself.
+ *
+ * An address is kept only on the business's own domain. Hunter's is kept when its check calls it valid with a score of 80 or more, or,
+ * for a domain that accepts every address, when it was published somewhere Hunter saw with a score of 90 or more. Never a guessed address.
+ * The key goes in a header, never a URL, a log, an error or a result.
  */
 import { live } from '../live.mjs';
+import { roleLocalParts } from '../growth/contacts.mjs';
 import { nameParts } from '../growth/mailbox.mjs';
-import { ownerRank } from '../growth/people.mjs';
+import { ownerRank, publishedAddress } from '../growth/people.mjs';
 import { titleRank } from '../growth/team.mjs';
 import { operatorHost } from '../growth/playbook.mjs';
 import { chooseSite, distinctiveWords, pageWords, resolutionQuery, searchName, stateNames, statesNamed } from '../growth/roster.mjs';
@@ -388,22 +384,42 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
     if (answer.result === 'refused') throw Object.assign(new Error('Hunter refused the key'), { code: 'hunter_refused' });
     if (answer.result === 'limited') throw Object.assign(new Error('Hunter asked to slow down'), { code: 'hunter_limited', retryable: true });
   };
-  // The names looked up on the facility's own domain with the Email Finder, at most two, best first: an individual owner CMS lists, the
-  // person the business's own pages name with a title that decides (December 8, 2026: of 20 North Carolina facilities searched by hand,
-  // most addresses came from a name on the facility's own site or a state list; Hunter listed nobody on most of their sites), and the
-  // official the NPI registry lists for the facility. On a chain's own domain (`ownPages` false) its pages name the chain's people, so
-  // a building there takes the NPI registry's name alone.
-  const byName = async (domain, { ownPages = true } = {}) => {
+  // A chain's or group's building is written to its own administrator. On the chain's own domain Hunter lists the chain's people, not
+  // which building each works at, so there only a name listed for the building itself is looked up.
+  const building = chainBuilding(target);
+  const chainDomain = (domain, organization = null) => building && !buildingSite(target, domain, organization);
+  // A chain or group's head office, and an operator of two or more personal care or assisted living homes, are written to first.
+  const corporateTarget = target.segment === 'chain' || target.segment === 'regional' || ((target.segment === 'residential' || target.segment === 'personal_care') && Number(target.chainSize) >= 2);
+  const attempts = corporateTarget && target.chainName ? [{ name: target.chainName, corporate: true }, { name: target.name, corporate: false }] : [{ name: target.name, corporate: false }];
+  const titleOf = corporate => (corporate ? corporateRank : building ? buildingRank : facilityRank);
+  const readTeam = async domain => {
+    if (typeof site?.team !== 'function') return null;
+    try { return await site.team(domain, { signal }); }
+    catch (error) { if (signal?.aborted) throw error; return null; }
+  };
+  // A named person with a title that decides, whose address the site publishes on its own domain. Role addresses (info@) are not a person.
+  const publishedPerson = (domain, page, { corporate = false } = {}) => {
+    if (!page) return null;
+    const rank = titleOf(corporate);
+    const people = (page.people ?? []).map(person => ({ name: String(person?.name ?? '').trim(), title: String(person?.title ?? '').trim().slice(0, 200), rank: rank(person?.title) }))
+      .filter(person => nameParts(person.name) && Number.isFinite(person.rank)).sort((a, b) => a.rank - b.rank);
+    const addresses = (page.addresses ?? []).filter(address => !roleLocalParts.includes(String(address?.email ?? '').split('@')[0]));
+    const match = publishedAddress(addresses, people, domain);
+    return match?.email ? { name: match.person.name, title: match.person.title, email: match.email } : null;
+  };
+  // The names looked up with the Email Finder, at most two, best first: an individual owner CMS lists (or the license administrator or a
+  // person licensee, passed in the same way), the person the business's own pages name with a title that decides, and the official the
+  // NPI registry lists. `listed` is the team page already read, so it is not read again. On a chain's own domain its pages name the
+  // chain's people, so a building there takes the NPI registry's name alone.
+  const byName = async (domain, { ownPages = true, listed = null, corporate = false } = {}) => {
     const named = (owners ?? []).filter(owner => owner?.kind === 'individual' && nameParts(owner.name) && ownerRank(owner.role) <= 2)
       .sort((a, b) => ownerRank(a.role) - ownerRank(b.role)).map(owner => ({ name: owner.name, title: owner.role || 'Owner' }));
-    if (ownPages && typeof site?.team === 'function') {
-      try {
-        const rank = building ? buildingRank : facilityRank;
-        const listed = ((await site.team(domain, { signal }))?.people ?? [])
-          .map(person => ({ name: String(person?.name ?? '').trim(), title: String(person?.title ?? '').trim().slice(0, 200), rank: rank(person?.title) }))
-          .filter(person => nameParts(person.name) && Number.isFinite(person.rank)).sort((a, b) => a.rank - b.rank);
-        if (listed[0]) named.push({ name: listed[0].name, title: listed[0].title });
-      } catch (error) { if (signal?.aborted) throw error; }
+    const people = listed ?? (ownPages ? (await readTeam(domain))?.people : null);
+    if (people) {
+      const rank = titleOf(corporate);
+      const decided = people.map(person => ({ name: String(person?.name ?? '').trim(), title: String(person?.title ?? '').trim().slice(0, 200), rank: rank(person?.title) }))
+        .filter(person => nameParts(person.name) && Number.isFinite(person.rank)).sort((a, b) => a.rank - b.rank);
+      if (decided[0]) named.push({ name: decided[0].name, title: decided[0].title });
     }
     if (npi) {
       try {
@@ -411,53 +427,58 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
         if (official) named.push(official);
       } catch (error) { if (signal?.aborted) throw error; }
     }
-    const tried = new Set();
+    const seen = new Set();
     for (const candidate of named) {
       const key = String(candidate.name).toLowerCase().replace(/[^a-z]+/g, ' ').trim();
-      if (tried.has(key)) continue;
-      if (tried.size >= 2 || budget() - searches < 1) break;
-      tried.add(key);
+      if (seen.has(key)) continue;
+      if (seen.size >= 2 || budget() - searches < 1) break;
+      seen.add(key);
       const lookup = await hunter.person({ name: candidate.name, domain, signal });
       stop(lookup); searches += lookup.charged ?? 0;
       if (lookup.result === 'found') return found(domain, { ...candidate, email: lookup.email }, 'hunter_finder', searches);
     }
     return null;
   };
-  // A chain's or group's building is written to its own administrator. On the chain's own domain Hunter lists the chain's people, not
-  // which building each works at, so there only a name listed for the building itself is looked up (`byName`).
-  const building = chainBuilding(target);
-  const chainDomain = (domain, organization = null) => building && !buildingSite(target, domain, organization);
-  // A chain or group's head office, and an operator of two or more personal care or assisted living homes, are written to first.
-  const corporate = target.segment === 'chain' || target.segment === 'regional' || ((target.segment === 'residential' || target.segment === 'personal_care') && Number(target.chainSize) >= 2);
-  const attempts = corporate && target.chainName ? [{ name: target.chainName, corporate: true }, { name: target.name, corporate: false }] : [{ name: target.name, corporate: false }];
   let note = 'no_domain';
-  // The domains Hunter gave whose own pages did not show the facility: the web search does not read them again.
+  // The domains whose own pages did not show the facility: the web search does not read them again.
   const tried = new Set();
-  // Hunter's people on a domain already known to be the facility's. A cap with nothing left keeps the domain (`site_found`) and spends no search.
-  const peopleOn = async (domain, { fromWeb = false } = {}) => {
+  // People on a domain already known to be the facility's. A published address costs nothing. Email Finder (a miss is free) comes before
+  // a Domain Search when the site was found for free. A company-name search that already returned this domain's addresses is used as it
+  // stands: another Email Finder would spend a second credit for the same people.
+  const peopleOn = async (domain, { fromWeb = false, knownEmails = null, corporate = false, organization = null } = {}) => {
     const web = fromWeb ? { web: true } : {};
-    if (budget() - searches < 1) return { status: 'not_found', note: 'site_found', domain, searches, ...web };
-    if (typeof hunter.domain === 'function' && !chainDomain(domain)) {
-      const answer = await hunter.domain({ domain, signal });
-      stop(answer); searches += answer.charged ?? 0;
-      const person = answer.result === 'found' ? choosePerson(answer.emails, { domain, corporate: false, building }) : null;
+    const ownPages = !chainDomain(domain, organization);
+    const page = ownPages ? await readTeam(domain) : null;
+    const published = publishedPerson(domain, page, { corporate });
+    if (published) return { ...found(domain, published, 'site_published', searches), ...web };
+    const paid = Array.isArray(knownEmails);
+    if (paid && !chainDomain(domain, organization)) {
+      const person = choosePerson(knownEmails, { domain, corporate, building });
       if (person) return { ...found(domain, person, 'hunter_domain', searches), ...web };
     }
-    const named = await byName(domain, { ownPages: !chainDomain(domain) });
-    if (named) return { ...named, ...web };
+    if (budget() - searches >= 1) {
+      const named = await byName(domain, { ownPages, listed: page ? page.people ?? [] : null, corporate });
+      if (named) return { ...named, ...web };
+    } else if (!paid) return { status: 'not_found', note: 'site_found', domain, searches, ...web };
+    if (paid) return { status: 'not_found', note: 'no_person', domain, searches, ...web };
+    if (budget() - searches < 1 || typeof hunter.domain !== 'function' || chainDomain(domain, organization)) {
+      return { status: 'not_found', note: budget() - searches < 1 ? 'site_found' : 'no_person', domain, searches, ...web };
+    }
+    const answer = await hunter.domain({ domain, signal });
+    stop(answer); searches += answer.charged ?? 0;
+    const person = answer.result === 'found' ? choosePerson(answer.emails, { domain, corporate, building }) : null;
+    if (person) return { ...found(domain, person, 'hunter_domain', searches), ...web };
     return { status: 'not_found', note: 'no_person', domain, searches, ...web };
   };
-  // The website pass (and a facility whose website was saved once the cap was spent): the web search first, then Hunter only on that
-  // domain. A chain's or group's head office stays on the company-name search; its pages are not one building's.
-  let webTried = false;
-  if (webFirst && target.segment !== 'chain' && target.segment !== 'regional') {
+  // The facility's own website, before any Hunter call. A chain's or group's head office is not one building, so its company name is asked
+  // first; the web search is its fallback. A website saved once the cap was spent (`site_found`) is not searched for again.
+  const headOffice = target.segment === 'chain' || target.segment === 'regional';
+  if (!headOffice) {
     const known = target.note === 'site_found' ? String(target.domain ?? '').trim().toLowerCase() : '';
-    if (known && budget() - searches < 1) return { status: 'not_found', note: 'site_found', domain: known, searches: 0 };
     const domain = known || await webSite(target, { research, site, state, tried, signal });
-    webTried = !known;
     if (domain) return peopleOn(domain, { fromWeb: !known });
-    // No website of this facility's own. A company-name search is what already failed, and a hit on another business spends the cap.
-    return { status: 'not_found', note: 'no_domain', searches: 0 };
+    // No website, and no Hunter searches left: record that on a website pass and keep going. A first build stops, so the rest stay to look up.
+    if (budget() - searches < 1) return webFirst ? { status: 'not_found', note: 'no_domain', searches: 0 } : { status: 'not_found', note: 'search_limit', searches: 0 };
   }
   for (const attempt of attempts) {
     if (budget() - searches < 1) return { status: 'not_found', note: 'search_limit', searches };
@@ -477,18 +498,16 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
     }
     // A domain that is not this facility's does not spend the state's Hunter cap. Hunter may still have billed the search.
     searches += answer.charged ?? 0;
-    const person = chainDomain(answer.domain, answer.organization) ? null : choosePerson(answer.emails, { domain: answer.domain, corporate: attempt.corporate, building });
-    if (person) return found(answer.domain, person, 'hunter_domain', searches);
-    note = 'no_person';
+    const result = await peopleOn(answer.domain, { knownEmails: answer.emails ?? [], corporate: attempt.corporate, organization: answer.organization });
+    if (result.status === 'found') return result;
+    note = result.note === 'site_found' ? 'no_person' : result.note;
     if (attempt.corporate) continue;
-    const named = await byName(answer.domain, { ownPages: !chainDomain(answer.domain, answer.organization) });
-    if (named) return named;
+    return result;
   }
-  // Hunter, asked by name, gave no domain of the facility's own: its website by a web search, then Hunter's people on that domain. A
-  // website with nobody who decides leaves "no_person"; no website leaves Hunter's note, as before. The website pass already searched.
-  if (!webTried && noOwnDomain.includes(note) && typeof hunter.domain === 'function' && budget() - searches >= 1) {
+  // A head office the company-name search could not place: its website by a web search, then the same free-then-Hunter order.
+  if (headOffice && noOwnDomain.includes(note) && budget() - searches >= 1) {
     const domain = await webSite(target, { research, site, state, tried, signal });
-    if (domain) return peopleOn(domain, { fromWeb: true });
+    if (domain) return peopleOn(domain, { fromWeb: true, corporate: true });
   }
   return { status: 'not_found', note, searches };
 }

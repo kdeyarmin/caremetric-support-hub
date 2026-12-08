@@ -416,6 +416,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         }
         progress.hunterSearches = (progress.hunterSearches ?? 0) + found.searches;
         progress.passSearches = (progress.passSearches ?? 0) + found.searches;
+        // Where the address came from, and a credit not spent: a published address on the facility's own site (source site_published, no Hunter credit).
+        if (found.status === 'found') {
+          const counted = { site_published: 'publishedFound', hunter_finder: 'finderFound', hunter_domain: 'domainFound' }[found.source];
+          if (counted) progress[counted] = (progress[counted] ?? 0) + 1;
+          if (found.source === 'site_published' && !found.searches) progress.creditsSaved = (progress.creditsSaved ?? 0) + 1;
+        }
         // The facilities whose website the web search found, and the people found there (by Hunter, or by Instantly after it).
         const { web, ...result } = found;
         if (viaWeb) {
@@ -523,6 +529,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       leads: segments.reduce((sum, segment) => sum + (made[segment]?.leads ?? 0), 0),
       skipped: Object.fromEntries([...skips].map(([reason, ids]) => [reason, ids.length])),
       notFound: progress.notFound ?? 0, found: progress.found ?? 0, hunterSearches: progress.hunterSearches ?? 0,
+      hunterCredits: progress.hunterSearches ?? 0, creditsSaved: progress.creditsSaved ?? 0,
+      sources: { site_published: progress.publishedFound ?? 0, hunter_finder: progress.finderFound ?? 0, hunter_domain: progress.domainFound ?? 0, instantly_search: progress.instantlyFound ?? 0 },
       pendingLeft: Array.isArray(left) && left.length > 0, remainingInPlan: remaining, planFull,
     };
     // A launched state looked up again ("Find people with Instantly"): the people found join its campaigns, which are already sending, and it
@@ -543,7 +551,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     await tell({ severity: 'info', attention: summary.leads ? 'decision' : 'update',
       subject: summary.leads ? `${stateNames[state]} is ready to launch (${summary.leads} people)` : `${stateNames[state]}: nobody to email yet`,
       body: summary.leads
-        ? `The AI team built ${stateNames[state]}'s cold email in Instantly, as Pennsylvania's: ${summary.leads} people in ${summary.campaigns.length} draft campaigns, your copy word for word.\n\n${lines.join('\n')}\n\nNothing is sent until you open State launches and click Launch.${summary.pendingLeft ? ' Some facilities were not looked up: the Hunter searches for this state ran out. Choose "Find more people" when Hunter is topped up.' : ''}${planFull ? ' Instantly\'s plan is full: some people could not be added.' : ''}`
+        ? `The AI team built ${stateNames[state]}'s cold email in Instantly, as Pennsylvania's: ${summary.leads} people in ${summary.campaigns.length} draft campaigns, your copy word for word.\n\n${lines.join('\n')}\n\nHunter credits spent: ${summary.hunterCredits}.${summary.creditsSaved ? ` ${summary.creditsSaved} ${summary.creditsSaved === 1 ? 'address was on the facility\'s own site, so that credit was not spent.' : 'addresses were on the facilities\' own sites, so those credits were not spent.'}` : ''} ${summary.sources.site_published} from the site, ${summary.sources.hunter_finder} from Hunter's Email Finder, ${summary.sources.hunter_domain} from Hunter's Domain Search, ${summary.sources.instantly_search} from Instantly.\n\nNothing is sent until you open State launches and click Launch.${summary.pendingLeft ? ' Some facilities were not looked up: the Hunter searches for this state ran out. Choose "Find more people" when Hunter is topped up.' : ''}${planFull ? ' Instantly\'s plan is full: some people could not be added.' : ''}`
         : `The ${stateNames[state]} launch found nobody it may email (${summary.found} found, ${summary.notFound} not found). See State launches.`,
       dedupeKey: `state-launch:ready:${launch.id}:${summary.leads}` }, task);
     return { ready: summary.leads };
