@@ -32,7 +32,7 @@ const equal=(a,b)=>{const x=Buffer.from(String(a)),y=Buffer.from(String(b));retu
 // A failure that must not opt the contact out (a transient or undetermined bounce, a reject) needs the five-argument delivery event
 // (20261113280000_growth_soft_bounce_reporting.sql). Until its contract declares this feature such an event is not recorded, as before.
 export const growthSoftBounceFeature='platform.agents.growth-soft-bounce.v1';
-export function growthService({store,research,sites=null,contacts=null,roster=null,audience=null,people=null,deepResearch=null,learning=null,briefs=null,views=null,reports=null,priority=null,liveEvaluation=null,sequences:sequenceFactory=null,launches=null,importKey='',features,enabled=false,coldEmail=true,signingKey='',eventKeys={},webhookPublicKey='',sesEvents=null,sesEventsReady=()=>false,publicOrigin,postalAddress=''}) {
+export function growthService({store,research,sites=null,contacts=null,roster=null,audience=null,people=null,deepResearch=null,learning=null,briefs=null,views=null,county=null,reports=null,priority=null,liveEvaluation=null,sequences:sequenceFactory=null,launches=null,importKey='',features,enabled=false,coldEmail=true,signingKey='',eventKeys={},webhookPublicKey='',sesEvents=null,sesEventsReady=()=>false,publicOrigin,postalAddress=''}) {
   // The sending switch and the footer's postal address are Hub settings; either may be a function, read on each use.
   const sending=()=>live(enabled)===true; const postal=()=>String(live(postalAddress)??'');
   // Settings → Customer growth → Hub cold email to prospects: off while Instantly sends all cold email (owner decision 2026-12-06). The
@@ -67,7 +67,7 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
     if(e?.code==='40001')throw new HttpError(409,typeof e.message==='string'&&e.message.length<=300?e.message:'This launch changed. Refresh it.');
     return safe(()=>{throw e;});}};
   return {
-    ready, store, research, sites, contacts, roster, audience, people, deepResearch, learning, briefs, views, reports, priority, liveEvaluation, sequences, launches, get enabled(){return sending();}, get coldEmail(){return cold();}, unsubscribeToken, hash, signingReady:signingKey.length>=32,
+    ready, store, research, sites, contacts, roster, audience, people, deepResearch, learning, briefs, views, county, reports, priority, liveEvaluation, sequences, launches, get enabled(){return sending();}, get coldEmail(){return cold();}, unsubscribeToken, hash, signingReady:signingKey.length>=32,
     // Configuration only: no provider request and no credential value leaves this service.
     readiness() {
       let deliveryFeedback = false;
@@ -82,6 +82,10 @@ export function growthService({store,research,sites=null,contacts=null,roster=nu
     async admin(token,input) {
       ready(); const {operation,data}=parse(z.object({operation:z.string(),data:z.record(z.string(),z.unknown()).default({})}).strict(),input);
       if(operation==='workspace') {const {offset}=parse(z.object({offset:z.number().int().min(0).default(0)}).strict(),data);return safe(async()=>({...await store.workspace(token,offset),services:{sending:sending(),signing:signingKey.length>=32,postalAddress:Boolean(postal().trim()),research:Boolean(research?.configured),roster:features?.has('platform.agents.growth-roster.v1')===true,people:features?.has('platform.agents.growth-people.v1')===true,learning:features?.has('platform.agents.growth-learning.v1')===true,addressCheck:features?.has('platform.agents.growth-address-check.v1')===true,briefs:features?.has('platform.agents.growth-brief.v1')===true,sequences:sequences?.declared?.()===true,launches:launches?.declared?.()===true}}));}
+      if(operation==='campaignAttribution') {
+        parse(z.object({}).strict(),data);
+        return safe(async()=>{try{return await store.campaignAttribution(token);}catch(e){if(e?.code==='42883')throw new HttpError(503,'Apply the campaign attribution database migration first.');throw e;}});
+      }
       if(operation==='roster') {
         // The Medicare roster's progress (Settings → Customer growth → Find prospects from the Medicare roster).
         if(!features?.has('platform.agents.growth-roster.v1'))throw new HttpError(503,'Apply the roster database migration first.');

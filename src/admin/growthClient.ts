@@ -63,6 +63,10 @@ export function importRows(csv:string):{rows:Record<string,string>[];error:strin
  return {rows:rows.map(r=>({...r,...(r.product&&!['carebase','caremetric-intel'].includes(r.product)?{product:'caremetric-intel'}:{})})),error:null};
 }
 // `timeoutMs`: preparing an owner sequence reads Intel's feed for each person, a second apart, so it may take a few minutes.
+export const campaignAttributionSchema=z.object({rows:z.array(z.object({
+ kind:z.enum(['campaign','state','total','unattributed']), campaign:z.string(), state:z.string().nullable(),
+ leads:z.number(), emailed:z.number().nullable(), opens:z.number(), trialsRef:z.number(), trialsEmail:z.number(), paid:z.number(), ambiguous:z.number(),
+}))});
 export async function growthPost<S extends z.ZodType>(operation:string,data:unknown,schema:S,signal?:AbortSignal,timeoutMs=30000):Promise<z.infer<S>> {
  if(config.demoMode)throw new Error('Customer growth is not available in the preview.');
  const response=await hubFetch('/api/admin/growth',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,data}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)]):AbortSignal.timeout(timeoutMs)});

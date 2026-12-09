@@ -20,6 +20,8 @@ export const intelFeedUrl = 'https://www.caremetricintel.com/api/hub/marketing-f
 export const intelFeedContract = 'caremetric.marketing-feed.v1';
 /** Which agency report links the Hub emailed were opened (Intel docs/HUB_MARKETING_FEED.md "Report views"), signed like the feed. */
 export const intelReportViewsUrl = 'https://www.caremetricintel.com/api/hub/report-views';
+/** Human opens of a county-report link that carries a lead reference. Absent until Intel deploys the route: a 404 is not a failure. */
+export const intelCountyReportViewsUrl = 'https://www.caremetricintel.com/api/hub/county-report-views';
 /** Which states Intel has verified, and why not for the rest (Intel docs/HUB_MARKETING_FEED.md "State readiness"). */
 export const intelStateReadinessUrl = 'https://www.caremetricintel.com/api/hub/state-readiness';
 /** The free county report for a prospect who said yes (Intel docs/HUB_MARKETING_FEED.md "County report"), signed like the feed. */
@@ -140,6 +142,10 @@ const readinessSchema = z.object({ contract: z.literal('caremetric.state-readine
     licensing_reviewed: z.boolean(), coverage_reviewed: z.boolean(), workflows_reviewed: z.boolean(), partial: z.string().max(500).nullable(),
     review_due: z.string().max(40).nullable(), counties: z.number().int().min(0).nullable(), homes: z.number().int().min(0),
     gaps: z.array(z.string().max(500)).max(40) })).max(60) });
+const countyViewsSchema = z.object({ contract: z.literal('caremetric.county-report-views.v1'),
+  views: z.array(z.object({ id: z.number().int().nonnegative(), ref: z.string().regex(/^[A-Za-z0-9_-]{16,40}$/),
+    county_fips: z.string().regex(/^\d{5}$/).nullable().optional(), viewed_at: z.string().max(40) })).max(500),
+  next_after_id: z.number().int().nonnegative() });
 const viewsSchema = z.object({ contract: z.literal('caremetric.report-views.v1'),
   views: z.array(z.object({ id: z.number().int().nonnegative(), ref: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/), ccn: z.string().max(10).nullable(),
     county_fips: z.string().max(5).nullable(), setting: z.string().max(10).nullable(), viewed_at: z.string().max(40) })).max(500),
@@ -169,7 +175,7 @@ async function readJson(response) {
  * Readiness makes no request.
  */
 export function intelFeedReader({ features = null, enabled = false, key = '', fetchImpl = fetch, now = Date.now, timeoutMs = 30_000, url = intelFeedUrl, viewsUrl = intelReportViewsUrl,
-  readinessUrl = intelStateReadinessUrl, countyReportUrl = intelCountyReportUrl } = {}) {
+  countyViewsUrl = intelCountyReportViewsUrl, readinessUrl = intelStateReadinessUrl, countyReportUrl = intelCountyReportUrl } = {}) {
   const readiness = () => ({ declared: features?.has?.(intelFeedFeature) === true, enabled: live(enabled) === true, signing: validKey(key) });
   const configured = () => Object.values(readiness()).every(Boolean);
   async function call(body, schema, { signal, target = url, timeout = timeoutMs } = {}) {
@@ -229,6 +235,17 @@ export function intelFeedReader({ features = null, enabled = false, key = '', fe
     agencyBrief: ({ ccn, signal } = {}) => call({ action: 'agency_brief', ccn }, briefSchema, { signal }),
     /** One page of the report opens Intel recorded after `afterId`: { views: [{ id, ref, ccn, viewed_at }], next_after_id }. */
     reportViews: ({ afterId = 0, limit = 200, signal } = {}) => call({ after_id: afterId, limit }, viewsSchema, { signal, target: viewsUrl }),
+    /**
+     * One page of county-report opens after `afterId`: { views: [{ id, ref, county_fips, viewed_at }], next_after_id }.
+     * `{ missing: true }` when Intel answers 404, so a Hub deploy before that route does not fail the read.
+     */
+    async countyReportViews({ afterId = 0, limit = 200, signal } = {}) {
+      try { return await call({ after_id: afterId, limit }, countyViewsSchema, { signal, target: countyViewsUrl }); }
+      catch (error) {
+        if (error?.code === 'feed_not_ready' && signal?.aborted !== true) return { missing: true };
+        throw error;
+      }
+    },
     /**
      * Which states Intel has verified: { checkedAt, verified, total, unreadable, states: { PA: { status, gaps, partial, reviewDue, counties,
      * homes, reviews } } }. Intel runs its 50-state audit for it (kept ten minutes there), so it may take up to a minute.

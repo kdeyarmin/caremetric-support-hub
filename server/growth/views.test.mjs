@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { intelFeedFeature, intelFeedReader, intelReportViewsUrl, routeSignature } from './intel-feed.mjs';
 import { growthReportViewsFeature, viewsHandlers } from './views.mjs';
+import { pullCountyReportViews } from './county-views.mjs';
 import { reportLinks } from './report-link.mjs';
 import { draftMessage } from './draft.mjs';
 import { unviewedTouchAngle, viewedTouchAngle } from './playbook.mjs';
@@ -46,6 +47,22 @@ describe('growth.views', () => {
     const quiet = setup({ pages: [{ views: [], next_after_id: 0 }] });
     expect((await quiet.run()).result).toEqual({ read: 0, recorded: 0, ignored: 0, firstViews: 0 });
     expect(quiet.store.reportViewsRecord).not.toHaveBeenCalled();
+  });
+
+  it('reads county-report opens on the same run, and a missing Intel route does not fail it', async () => {
+    const store = { reportViewsCursor: vi.fn(async () => '0'), reportViewsRecord: vi.fn(async () => ({ recorded: 0, ignored: 0, firstViews: [] })),
+      countyReportViewsCursor: vi.fn(async () => 0), countyReportViewsRecord: vi.fn(async () => ({ recorded: 1, ignored: 0 })),
+      outreachLinkRefsEnsure: vi.fn(async () => 0), outreachCampaignStats: vi.fn(async () => 0), outreachLinkRefCursor: vi.fn(async () => ({})), outreachLinkRefCursorSave: vi.fn() };
+    const countyView = { id: 3, ref: 'Ab3_-refValue0123456', county_fips: '42003', viewed_at: '2026-12-09T15:00:00.000Z' };
+    const feed = { configured: true, reportViews: vi.fn(async () => ({ views: [], next_after_id: 0 })), countyReportViews: vi.fn(async () => ({ views: [countyView], next_after_id: 3 })) };
+    const instantly = { configured: false };
+    const run = viewsHandlers({ growth: { store, views: { enabled: true, feed }, county: { enabled: true, feed, instantly } }, features: new Set([growthReportViewsFeature]) })['growth.views'];
+    const result = await run({ id: 't', agentKey: 'marketing_manager', agent: { autonomy: 'propose' } });
+    expect(result.result.county.views).toMatchObject({ read: 1, recorded: 1 });
+    expect(result.result.county.refs).toEqual({ skipped: 'instantly_not_configured' });
+    const missing = { configured: true, countyReportViews: vi.fn(async () => { throw Object.assign(new Error('missing'), { code: 'feed_not_ready' }); }) };
+    expect(await pullCountyReportViews({ enabled: true, feed: missing, store })).toMatchObject({ skipped: 'intel_not_deployed' });
+    expect(await pullCountyReportViews({ enabled: true, feed: { configured: true, countyReportViews: vi.fn(async () => ({ missing: true })) }, store })).toMatchObject({ skipped: 'intel_not_deployed' });
   });
 });
 
