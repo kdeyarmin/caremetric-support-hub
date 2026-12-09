@@ -443,7 +443,8 @@ where id = '<id>';` (the weekly refresh also proposes retiring tired creative).
 ## Cost
 
 Two model calls per brief: the concept and final copy on the quality tier (up to 4,000 output tokens) and the variants on the draft tier (up
-to 5,000). The seeded daily budget is $3.00; a used-up budget puts the brief off to the next Eastern day. Rendering uses no model. The
+to 5,000). The daily budget is $5.00 (seeded at $3.00; raised on December 9, 2026 after it ran out on December 5 and 7,
+`20261209150000_creative_director_budget.sql`); a used-up budget puts the brief off to the next Eastern day. Rendering uses no model. The
 image review, when on, is one draft-tier call per static image (about 1,000 to 2,800 image tokens and a short answer: about a cent),
 from the same budget. HeyGen renders are billed by HeyGen and logged in the AI usage ledger.
 

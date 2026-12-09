@@ -1293,8 +1293,9 @@ Turns marketing plans (the Social Media Manager's weekly plan, the Marketing Man
 the **Creative** screen, `/admin/creative`) into finished ad creative: images for Meta, LinkedIn, Google display and YouTube rendered with
 satori and resvg (no browser), and 6, 15, 30 and 45 to 60 second videos in 1:1, 4:5 and 9:16, drawn frame by frame and stitched with
 ffmpeg-static (or made by HeyGen when Settings → Creative → "How videos are made" says HeyGen and `HUB_HEYGEN_API_KEY` is set). It starts **paused, in
-Propose**, with a $3.00 daily budget on the quality tier (concepts and final copy) and writes variants on the draft tier
-(`20261109200000_creative_director.sql`, gate `20261109200100_creative_director_contract.sql`, feature `platform.agents.creative.v1`).
+Propose**, with a $5.00 daily budget on the quality tier (concepts and final copy) and writes variants on the draft tier
+(`20261109200000_creative_director.sql`, gate `20261109200100_creative_director_contract.sql`, feature `platform.agents.creative.v1`; the budget
+was $3.00 until `20261209150000_creative_director_budget.sql`, owner decision of December 9, 2026). Change it on the AI team page.
 Its work registers when that feature is declared and runs while **Settings → Creative → Turn on the Creative Director** is on (read on each
 run, so a change applies within a minute).
 
