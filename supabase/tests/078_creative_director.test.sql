@@ -4,7 +4,7 @@ select plan(16);
 select ok(hub.get_backend_contract() -> 'features' @> '["platform.agents.creative.v1"]'::jsonb, 'The Creative Director is declared in release metadata');
 
 select is((select jsonb_build_array(display_name, status, autonomy, model_tier, daily_budget_cents, config -> 'auto_approve_kinds') from private.agents where key = 'creative_director'),
-  '["Creative Director", "paused", "propose", "quality", 300, []]'::jsonb, 'The Creative Director starts paused, in Propose, on the quality tier, trusted with nothing');
+  '["Creative Director", "paused", "propose", "quality", 500, []]'::jsonb, 'The Creative Director starts paused, in Propose, on the quality tier, trusted with nothing');
 
 select is((select array_agg(task_kind order by task_kind) from private.agent_schedules where agent_key = 'creative_director' and not requires_session),
   array['creative.plan', 'creative.refresh', 'creative.render', 'creative.report'], 'Its plan, render, refresh and report are scheduled');
