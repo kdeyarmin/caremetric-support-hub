@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { growthPost, growthMutation, workspaceSchema, detailSchema, rosterSchema, peopleSchema, learningSchema, sendGuardSchema, briefSchema, cohortsSchema, companyListCsv, importRows } from './growthClient';
+import { growthPost, growthMutation, workspaceSchema, detailSchema, rosterSchema, peopleSchema, learningSchema, sendGuardSchema, briefSchema, cohortsSchema, companyListCsv, importRows, campaignAttributionSchema } from './growthClient';
+import { config } from '../lib/config';
 import type { GrowthOpportunity, GrowthPolicy } from './growthClient';
 import type { z } from 'zod';
 import { OwnerSequencesPanel } from './OwnerSequences';
@@ -214,6 +215,22 @@ function SendGuardPanel({revision,onSave}:{revision:number;onSave:(op:string,dat
   {data.on&&data.tripped&&<button className="button button-primary" onClick={()=>void onSave('sendGuardResume',{})}>Resume cold email</button>}</>}
  </section>;
 }
+function countCell(value: number | null) { return value == null ? '—' : String(value); }
+/** Cold email by Instantly campaign: leads, human county-report opens, trials and paid subscriptions. Read when opened. */
+function CampaignAttribution() {
+ const [open,setOpen]=useState(false),[rows,setRows]=useState<z.infer<typeof campaignAttributionSchema>['rows']|null>(null),[failure,setFailure]=useState('');
+ useEffect(()=>{if(!open||config.demoMode)return; const c=new AbortController(); void growthPost('campaignAttribution',{},campaignAttributionSchema,c.signal).then(data=>{if(!c.signal.aborted){setRows(data.rows);setFailure('');}}).catch(e=>{if(!c.signal.aborted)setFailure(e instanceof Error?e.message:'Cold email attribution could not be loaded.');}); return()=>c.abort();},[open]);
+ const ambiguous=rows?.filter(row=>row.kind==='campaign'||row.kind==='unattributed').reduce((sum,row)=>sum+row.ambiguous,0)??0;
+ return <details className="panel" onToggle={event=>setOpen((event.currentTarget as HTMLDetailsElement).open)}>
+  <summary>Cold email attribution</summary>
+  <p>CareMetric Intel campaigns. A report open is a person who opened a county report. A trial is matched by the hidden reference on the link, then by the same email address, then by the business email domain.</p>
+  {failure&&<p>{failure}</p>}{open&&!rows&&!failure&&<p role="status">Loading cold email attribution…</p>}
+  {rows&&<table><thead><tr><th>Campaign</th><th>State</th><th>Leads</th><th>Emailed</th><th>Report opens</th><th>Trials by reference</th><th>Trials by email or domain</th><th>Paid</th></tr></thead>
+   <tbody>{rows.map(row=><tr key={`${row.kind}:${row.state??''}:${row.campaign}`}><td>{row.campaign}</td><td>{row.state??''}</td><td>{row.leads}</td><td>{countCell(row.emailed)}</td><td>{row.opens}</td><td>{row.trialsRef}</td><td>{row.trialsEmail}</td><td>{row.paid}</td></tr>)}</tbody></table>}
+  {rows&&!rows.some(row=>row.kind==='campaign')&&<p>No Instantly leads have a reference yet. Turn on Settings → Customer growth → County report attribution.</p>}
+  {ambiguous>0&&<p>Domain matches are ambiguous. A domain used by more than one campaign is counted on Unattributed and is not credited to a campaign.</p>}
+ </details>;
+}
 export function Growth() {
  const [workspace,setWorkspace]=useState<{offset:number;data:z.infer<typeof workspaceSchema>}|null>(null),[offset,setOffset]=useState(0),[revision,setRevision]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false),[selected,setSelected]=useState<string|null>(null);
  const [detailEntry,setDetail]=useState<{id:string;revision:number;data:z.infer<typeof detailSchema>}|null>(null);
@@ -230,6 +247,7 @@ export function Growth() {
  return <div className="admin-workspace growth-workspace"><header className="admin-page-header"><h1>Customer growth</h1><p>Acquire, activate and retain CareBase and CareMetric Intel customers. Breathe is deferred.</p><Link to="/admin/team">Review message approvals and agent controls</Link></header>
  {error&&<p role="alert">{error}</p>}{workspaceError&&<p role="alert">{workspaceError}</p>}{!data&&!workspaceError&&<p role="status">Loading customer growth…</p>}
  <button className="button" onClick={()=>setRevision(n=>n+1)}>Refresh</button>
+ <CampaignAttribution/>
  {data&&<><section className="panel"><h2>Readiness</h2><p>Sending: {data.services.sending?'enabled':'disabled'} · Research: {data.services.research?'ready':'not configured'} · Unsubscribe signing: {data.services.signing?'ready':'not configured'} · Sender address: {data.services.postalAddress?'ready':'needed'}</p><p>Sending also requires an active agent, a reviewed policy and an eligible verified contact.</p></section>
  {data.services.launches&&<section className="panel"><h2>State launches</h2><p>Choosing the next state, checking which states are ready to release, launching them and running their Instantly campaigns are on their own page.</p><Link className="button button-primary" to="/admin/launches">Open State launches</Link></section>}
  {data.services.addressCheck&&<SendGuardPanel revision={revision} onSave={save}/>}

@@ -167,6 +167,8 @@ const growth=growthService({store:growthStore(pool),research,sites:hunterCompany
   // An account brief per agency, and first emails written from it with a reader's review (Settings → Customer growth).
   // Which agencies opened their market report, read from Intel with the feed's secret (Settings → Customer growth).
   views:{enabled:setting('growth.report_views'),feed:intelFeedReader({features,enabled:setting('growth.report_views'),key:intelFeedSecret})},
+  // County-report attribution (Settings → Customer growth → County report attribution). Reads Instantly leads and Intel's opens. Writes nothing to Instantly.
+  county:{enabled:setting('growth.county_report_views'),feed:intelFeedReader({features,enabled:setting('growth.county_report_views'),key:intelFeedSecret}),instantly},
   briefs:{enabled:coldAnd('growth.account_brief'),perDay:setting('growth.brief_per_day'),cents:setting('growth.brief_cents'),
     critic:setting('growth.draft_critic')},
   // First-email tests (Settings → Customer growth). Each stays off until the owner turns it on.

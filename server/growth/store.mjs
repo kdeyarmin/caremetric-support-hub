@@ -95,6 +95,14 @@ export function growthStore(pool) {
     // Which agencies opened their market report (20261116120000_growth_report_views.sql).
     reportViewsCursor:()=>server('private.growth_report_views_cursor'),
     reportViewsRecord:(views,next)=>server('private.growth_report_views_record',[JSON.stringify(views),next]),
+    // County-report references and opens (20261209040000_intel_campaign_attribution.sql).
+    outreachLinkRefsEnsure:leads=>server('private.outreach_link_ref_ensure',[JSON.stringify(leads)]),
+    outreachLinkRefCursor:()=>server('private.outreach_link_ref_cursor'),
+    outreachLinkRefCursorSave:(campaign,after)=>server('private.outreach_link_ref_cursor_save',[campaign,after]),
+    outreachCampaignStats:rows=>server('private.outreach_campaign_stats_save',[JSON.stringify(rows)]),
+    countyReportViewsCursor:()=>server('private.county_report_views_cursor'),
+    countyReportViewsRecord:(views,next)=>server('private.county_report_views_record',[JSON.stringify(views),next]),
+    campaignAttribution:token=>withSession(pool,token,db=>run(db,'hub.intel_campaign_attribution',[])),
     // An account brief per agency before its first email (20261116110000_growth_brief.sql).
     briefNext:daily=>server('private.growth_brief_next',[daily]),
     briefSave:(opportunity,brief)=>server('private.growth_brief_save',[opportunity,JSON.stringify(brief)]),

@@ -53,6 +53,21 @@ it('shows who received each touch: separate emails to the contact and the other 
  // A touch from before colleague emails shows as it did.
  expect(screen.getByText('An older touch · delivered')).toBeTruthy();
 });
+it('shows cold email attribution beside the pipeline', async () => {
+  const rows = { rows: [
+    { kind: 'campaign', campaign: 'PA home health', state: 'PA', leads: 10, emailed: 8, opens: 2, trialsRef: 1, trialsEmail: 1, paid: 1, ambiguous: 0 },
+    { kind: 'state', campaign: 'PA', state: 'PA', leads: 10, emailed: 8, opens: 2, trialsRef: 1, trialsEmail: 1, paid: 1, ambiguous: 0 },
+    { kind: 'unattributed', campaign: 'Unattributed', state: null, leads: 0, emailed: null, opens: 0, trialsRef: 0, trialsEmail: 3, paid: 0, ambiguous: 2 },
+  ] };
+  vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init: RequestInit) => new Response(JSON.stringify(JSON.parse(String(init.body)).operation === 'campaignAttribution' ? rows : empty))));
+  render(<MemoryRouter><Growth/></MemoryRouter>);
+  fireEvent.click(await screen.findByText('Cold email attribution'));
+  expect(await screen.findByRole('columnheader', { name: 'Trials by reference' })).toBeTruthy();
+  expect(screen.getByText('PA home health')).toBeTruthy();
+  expect(screen.getByText('Unattributed')).toBeTruthy();
+  expect(screen.getByText(/Domain matches are ambiguous/)).toBeTruthy();
+});
+
 it('shows both priority products and paused readiness without inventing a pipeline', async () => {
   vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify(empty))));
   render(<MemoryRouter><Growth/></MemoryRouter>);

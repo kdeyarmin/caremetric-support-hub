@@ -11,8 +11,10 @@
  *
  * The token is Intel's format (Intel `server/lib/countyReportToken.ts`, `docs/HUB_MARKETING_FEED.md` "County report links"):
  * base64url(JSON claims) "." base64url(first 16 bytes of HMAC-SHA256(key, base64url(JSON claims))), where key is
- * HMAC-SHA256(HUB_INTEL_FEED_SECRET, "caremetric.county-report.v1"). Claims: { v: 1, f: county FIPS, e: expiry in Unix seconds }. It
- * names the county only, never the reader: no address travels in a link. A test pins the same vector as Intel's.
+ * HMAC-SHA256(HUB_INTEL_FEED_SECRET, "caremetric.county-report.v1"). Claims: { v: 1, f: county FIPS, e: expiry in Unix seconds }.
+ * An optional `r` is that Instantly lead's hidden reference: 16 random bytes as base64url with the padding removed (22 characters),
+ * stored in outreach_link_refs and stable for the lead. No email or name is in the token. A token without `r` is unchanged, and a test
+ * pins the same vector as Intel's.
  */
 import { createHmac } from 'node:crypto';
 
@@ -24,13 +26,17 @@ export const countyLinkDays = 150;
 
 const b64 = value => Buffer.from(value).toString('base64url');
 const fipsPattern = /^\d{5}$/;
+/** The hidden reference Intel accepts on a county-report token (`r`). */
+export const countyLinkRefPattern = /^[A-Za-z0-9_-]{16,40}$/;
 
-/** The token for one county, signed with `secret`. Throws on claims Intel would refuse. */
-export function countyReportToken({ countyFips, expires }, secret) {
+/** The token for one county, signed with `secret`. Throws on claims Intel would refuse. `ref` is included only when it is passed. */
+export function countyReportToken({ countyFips, expires, ref = null }, secret) {
   if (typeof secret !== 'string' || secret.length < 32) throw new TypeError('A county report link needs the marketing feed secret (32 characters or more).');
   if (!fipsPattern.test(String(countyFips ?? ''))) throw new TypeError('A county report link names a five-digit county code.');
   if (!Number.isSafeInteger(expires) || expires <= 0) throw new TypeError('A county report link needs an expiry.');
-  const body = b64(JSON.stringify({ v: 1, f: countyFips, e: expires }));
+  if (ref != null && !countyLinkRefPattern.test(String(ref))) throw new TypeError('A county report reference is 16 to 40 letters, digits, underscores or hyphens.');
+  const claims = { v: 1, f: countyFips, e: expires, ...(ref != null ? { r: ref } : {}) };
+  const body = b64(JSON.stringify(claims));
   const key = createHmac('sha256', secret).update(countyReportKeyLabel).digest();
   return `${body}.${b64(createHmac('sha256', key).update(body).digest().subarray(0, 16))}`;
 }
@@ -39,11 +45,11 @@ export function countyReportToken({ countyFips, expires }, secret) {
  * A lead's own part of the link (its `report_path`): `/<token>` for its county with the secret, else the form's `?state=..&county=..`
  * (or `?state=..`, or nothing) so the form opens on what is known.
  */
-export function countyReportPath({ countyFips, state, secret, now = Date.now() } = {}) {
+export function countyReportPath({ countyFips, state, secret, ref = null, now = Date.now() } = {}) {
   const fips = fipsPattern.test(String(countyFips ?? '')) ? countyFips : null;
   const key = typeof secret === 'string' ? secret.trim() : '';
   if (fips && key.length >= 32) {
-    return `/${countyReportToken({ countyFips: fips, expires: Math.floor(now / 1000) + countyLinkDays * 86_400 }, key)}`;
+    return `/${countyReportToken({ countyFips: fips, expires: Math.floor(now / 1000) + countyLinkDays * 86_400, ref }, key)}`;
   }
   const code = /^[A-Z]{2}$/.test(String(state ?? '')) ? state : null;
   if (!code) return '';

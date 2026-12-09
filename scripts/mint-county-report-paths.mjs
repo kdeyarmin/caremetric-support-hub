@@ -12,7 +12,8 @@
  *   node scripts/mint-county-report-paths.mjs < leads.csv > report-paths.csv
  *
  * The CSV needs `email` and a five-digit FIPS column named `pa_fips`, `fips`, or `county_fips`.
- * `campaign` and `county` are copied through when present. Rows without an email or a five-digit FIPS
+ * `campaign` and `county` are copied through when present. A `ref` column, when present, is the lead's hidden
+ * reference (outreach_link_refs) and is signed into the token as `r`. Rows without an email or a five-digit FIPS
  * are counted on stderr and left out of the signed CSV. A list of FIPS with no email column prints
  * `fips,report_path` instead.
  */
@@ -67,12 +68,14 @@ export function readLeadRows(csvText) {
   const fipsAt = headers.findIndex(name => fipsColumns.has(name));
   const campaignAt = headers.indexOf('campaign');
   const countyAt = headers.indexOf('county');
+  const refAt = headers.indexOf('ref');
   if (fipsAt < 0) throw new Error('The CSV needs a pa_fips, fips, or county_fips column.');
   return table.slice(1).map(cells => ({
     email: emailAt >= 0 ? String(cells[emailAt] ?? '').trim() : '',
     campaign: campaignAt >= 0 ? String(cells[campaignAt] ?? '').trim() : '',
     county: countyAt >= 0 ? String(cells[countyAt] ?? '').trim() : '',
     fips: String(cells[fipsAt] ?? '').trim(),
+    ref: refAt >= 0 ? String(cells[refAt] ?? '').trim() : '',
   }));
 }
 
@@ -91,9 +94,10 @@ export function mintReportPaths(rows, { secret, now = Date.now() } = {}) {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { skipped.push({ ...row, email, reason: 'bad_email' }); continue; }
     if (!/^\d{5}$/.test(fips)) { skipped.push({ ...row, email, reason: email ? 'no_fips' : 'no_email' }); continue; }
     if (!email && rows.some(item => String(item.email ?? '').trim())) { skipped.push({ ...row, reason: 'no_email' }); continue; }
-    const reportPath = countyReportPath({ countyFips: fips, secret, now });
+    const ref = String(row.ref ?? '').trim();
+    const reportPath = countyReportPath({ countyFips: fips, secret, now, ...(ref ? { ref } : {}) });
     if (!reportPath.startsWith('/')) { skipped.push({ ...row, email, reason: 'unsigned' }); continue; }
-    signed.push({ email, campaign: row.campaign ?? '', county: row.county ?? '', fips, report_path: reportPath });
+    signed.push({ email, campaign: row.campaign ?? '', county: row.county ?? '', fips, report_path: reportPath, ...(ref ? { ref } : {}) });
   }
   return { signed, skipped };
 }
@@ -101,7 +105,8 @@ export function mintReportPaths(rows, { secret, now = Date.now() } = {}) {
 /** The CSV to upload: email, campaign, county, fips, report_path. FIPS-only input omits the empty lead columns. */
 export function reportPathCsv(signed) {
   const withEmail = signed.some(row => row.email);
-  const headers = withEmail ? ['email', 'campaign', 'county', 'fips', 'report_path'] : ['fips', 'report_path'];
+  const withRef = signed.some(row => row.ref);
+  const headers = withEmail ? ['email', 'campaign', 'county', 'fips', 'report_path', ...(withRef ? ['ref'] : [])] : ['fips', 'report_path', ...(withRef ? ['ref'] : [])];
   const lines = [headers.join(',')];
   for (const row of signed) lines.push(headers.map(name => csvCell(row[name])).join(','));
   return `${lines.join('\n')}\n`;
