@@ -13,15 +13,31 @@ export const leadsPerRequest = 500;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
+ * Which mailboxes may write to which recipients (Instantly's ESP routing, `provider_routing_rules`), as the owner's campaigns were set
+ * on December 9, 2026: a Google mailbox writes only to recipients on Google or another provider, and a mailbox that is neither Google
+ * nor Microsoft (AirMail) writes only to recipients on Microsoft. Instantly's inbox placement test of December 8, 2026 put 53 of 53
+ * emails from the Google mailboxes in Outlook's junk folder, with SPF, DKIM and DMARC passing on every one. A lead on Microsoft waits
+ * until a campaign has a mailbox that may write to it. Sent only when a campaign is created: rules changed in Instantly stay as they are.
+ */
+export function providerRouting() {
+  return [
+    { action: 'send', sender_esp: ['google'], recipient_esp: ['google', 'other'] },
+    { action: 'send', sender_esp: ['other'], recipient_esp: ['outlook'] },
+  ];
+}
+
+/**
  * A draft campaign as Pennsylvania's were set up by hand: the owner's sequence, his Instantly mailboxes, weekdays 8:00 to 16:00 in the
  * state's time zone, ten minutes between emails, at most `dailyLimit` a day from each mailbox, stopping for a lead who replies (an
  * automatic reply does not stop it). Open tracking follows Settings → Customer growth → Track opens in Instantly campaigns
- * (`openTracking`, on unless passed false). Link tracking stays off. `text_only` stays false.
+ * (`openTracking`, off unless passed true: Instantly's deliverability guide leaves open tracking and links out of a first email).
+ * Link tracking stays off. `text_only` stays false. Google mailboxes are kept off Microsoft recipients (`providerRouting`).
  */
-export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezone = 'America/Detroit', openTracking = true }) {
+export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezone = 'America/Detroit', openTracking = false }) {
   return {
     name: String(name).slice(0, 200), sequences, email_list: senders, daily_limit: dailyLimit, email_gap: 10,
     stop_on_reply: true, stop_on_auto_reply: false, open_tracking: openTracking === true, link_tracking: false, text_only: false,
+    provider_routing_rules: providerRouting(),
     campaign_schedule: { schedules: [{ name: 'Weekdays', timing: { from: '08:00', to: '16:00' },
       days: { 0: false, 1: true, 2: true, 3: true, 4: true, 5: true, 6: false }, timezone }] },
   };

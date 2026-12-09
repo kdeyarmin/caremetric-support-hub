@@ -87,7 +87,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = () => true, nextStates = [], autoNext = true, websitePass = true,
-  reportSecret = '', openTracking = true, log = line => console.info(line) }) {
+  reportSecret = '', openTracking = false, log = line => console.info(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -499,7 +499,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       if (!made[segment]?.id) {
         const name = campaignName(state, segment, stateNames[state]);
         const created = await instantly.createCampaign(campaignBody({ name, sequences: sequences[segment], senders: list(senders), dailyLimit: limit,
-          timezone: sendingZone(state), openTracking: live(openTracking) !== false }), { signal });
+          timezone: sendingZone(state), openTracking: live(openTracking) === true }), { signal });
         made[segment] = { id: created.id, name, leads: 0 };
         // Saved at once, so a run that stops here never makes a second campaign for the segment.
         await store.save(launch.id, { campaigns: made });
@@ -575,14 +575,15 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     return { launched: started.length };
   }
 
-  // Campaigns the Hub already built, Pennsylvania's drafts included: open tracking matches the setting, and nothing else is sent.
+  // Campaigns the Hub already built, Pennsylvania's drafts included: open tracking matches the setting (off unless the owner turns it
+  // on), and nothing else is sent.
   // Remembered for this process, so a tick patches a campaign only when the setting changed or the campaign is new.
   let opensApplied = null;
   const opensConfirmed = new Set();
   async function syncOpenTracking(signal) {
     if (!instantly?.configured || typeof instantly.campaign !== 'function' || typeof instantly.setOpenTracking !== 'function') return { skipped: 'not_configured' };
     if (typeof store.campaignIds !== 'function') return { skipped: 'not_declared' };
-    const wanted = live(openTracking) !== false;
+    const wanted = live(openTracking) === true;
     if (opensApplied !== null && opensApplied !== wanted) opensConfirmed.clear();
     let rows;
     try { rows = await store.campaignIds(); }

@@ -112,10 +112,15 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
 4. **Launch.** Click **Launch** on the state, and the next run starts each campaign in Instantly. Emails go out on weekdays from
    8:00 to 16:00 in the state's time zone, ten minutes apart, at most **Most emails a day from each Instantly mailbox** per
    mailbox. Each lead gets three emails, on days 1, 4 and 9 of its sequence; one that falls on a weekend goes out the next weekday.
-   A lead stops at its first reply. **Track opens in Instantly campaigns** is on: a campaign records when an email is opened. The
-   count on State launches is approximate, because Apple Mail and spam filters can open mail on their own. Links are not tracked.
-   The Marketing Manager sets this on campaigns it creates and on the ones already built, Pennsylvania's included, and again when
-   you change the setting. Nothing else on those campaigns is changed. Off: they stop recording opens.
+   A lead stops at its first reply. **Track opens in Instantly campaigns** is off unless you turn it on: the tracking image can
+   send cold email to spam, most of all at Outlook. On: a campaign records when an email is opened, and the count on State
+   launches is approximate, because Apple Mail and spam filters can open mail on their own. Links are not tracked. The Marketing
+   Manager sets this on campaigns it creates and on the ones already built, Pennsylvania's included, and again when you change the
+   setting. Nothing else on those campaigns is changed.
+   A new campaign also keeps Google mailboxes off Microsoft inboxes (Instantly's Provider Matching → ESP Routing): a Google mailbox
+   writes only to people on Google or another provider, and a mailbox that is neither Google nor Microsoft (AirMail) writes only
+   to people on Microsoft. Until a campaign has such a mailbox in **Instantly mailboxes for state launches**, its people on Microsoft wait. The Hub
+   sets these rules only when it creates a campaign; rules you change in Instantly stay as you left them.
 
 The first and second emails offer the free county report two ways: reply "yes", or click **open it here** (your request on December
 8, 2026: "so they can at least click on it if they don't want to send an email"). The link opens the lead's own county's report as a
