@@ -34,10 +34,11 @@ insert into private.outreach_link_refs (ref, instantly_lead_id, email, campaign_
   ('dddddddddddddddddddddd', 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1', 'ann@shared-attr.example', 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'OH agencies', 'OH', '39001');
 insert into private.outreach_campaign_stats (campaign_id, campaign_name, emailed) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'PA home health', 8);
+-- A county-report open the Hub recorded (not Instantly's email open tracking, which stays off). A second hit in the same hour is ignored.
 select private.county_report_views_record(jsonb_build_array(jsonb_build_object(
-  'id', 1, 'ref', 'aaaaaaaaaaaaaaaaaaaaaa', 'county_fips', '42003', 'viewed_at', '2026-12-09T15:10:00Z')), 1);
+  'id', 1, 'ref', 'aaaaaaaaaaaaaaaaaaaaaa', 'county_fips', '42003', 'viewed_at', now() - interval '2 hours')), 1);
 select private.county_report_views_record(jsonb_build_array(jsonb_build_object(
-  'id', 2, 'ref', 'aaaaaaaaaaaaaaaaaaaaaa', 'county_fips', '42003', 'viewed_at', '2026-12-09T15:20:00Z')), 2);
+  'id', 2, 'ref', 'aaaaaaaaaaaaaaaaaaaaaa', 'county_fips', '42003', 'viewed_at', now() - interval '2 hours')), 2);
 
 insert into private.leads (source, kind, external_id, occurred_at, contact_email, test, utm_term) values
   ('intel', 'trial_signup', 'attr-ref', now(), 'buyer@paid-attr.example', false, 'aaaaaaaaaaaaaaaaaaaaaa'),
