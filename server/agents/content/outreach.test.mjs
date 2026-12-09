@@ -20,7 +20,7 @@ describe('the monthly outreach drafts', () => {
 
   it('does not publish an Intel price borrowed from a different product while its offer is unverified', () => {
     const intel = outreachDraft.listings[1];
-    const result = checkOutreach({listings:[{...intel, description: intel.description + ' Intel plans start at $99 per month.'}], pitches:[]});
+    const result = checkOutreach({listings:[{...intel, description: intel.description + ' Intel Local is $88 per month.'}], pitches:[]});
     expect(result.listings).toEqual([]);
     expect(result.reasons).toContain('unlisted_price');
   });

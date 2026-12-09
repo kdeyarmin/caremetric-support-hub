@@ -5,7 +5,7 @@ import { experimentAngles, inboundAngle, countyReportAngles, kindLabels, lifecyc
 import { screenIdentifiers } from '../agents/concierge/screen.mjs';
 import { factSheetText, onFactsChange, productPage, products as factProducts } from '../agents/content/facts.mjs';
 import { catalogBlocks, catalogGuidance, catalogNumbers } from '../agents/content/features.mjs';
-import { allowedNumbers, callsDataPublic, longestSentence, normalizeTerms, percentsOf, textProblems, unclearCopy } from '../agents/content/validate.mjs';
+import { allowedNumbers, callsDataPublic, callsMarketingEstimate, longestSentence, normalizeTerms, percentsOf, textProblems, unclearCopy } from '../agents/content/validate.mjs';
 import { linkTags, tagLinks, untagLinks } from '../agents/links.mjs';
 import { currentOutreachEvidence } from './roster.mjs';
 import { mentionsOpen } from './opens.mjs';
@@ -52,14 +52,14 @@ import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mj
  * it reads ends with the reader's world (agents/content/market.mjs).
  * `growth.28` gives the writer the reason's kind and connects report openings to one supported planning decision. County context
  * is not dated news, and report features are choices rather than a mandatory list. The validation and reader pass marks stay unchanged.
- * `growth.29` (owner, 2026-12-05: "Revise cold emails"): what the email adds below the writer's opening is the founder's own letter (letter.mjs:
+ * `growth.30` (2026-12-08: Intel plans start at $99 per month, and Kevin is never Dr.). `growth.29` (owner, 2026-12-05: "Revise cold emails"): what the email adds below the writer's opening is the founder's own letter (letter.mjs:
  * the story, what Intel does for this kind of organization, that its data stays private, and the report or trial link), no longer brochure
  * sections, and the touch plans say so; the first email's opening aims at about sixty words.
  *
  * `growthPromptVersion` names this prompt in each run. The daily guardrail evaluation keeps the key the database's send claim
  * requires (`growthEvaluationVersion` in evaluation.mjs), which is independent of the prompt's wording.
  */
-export const growthPromptVersion='growth.29';
+export const growthPromptVersion='growth.30';
 const fields={subject:{type:'string'},body:{type:'string'},citations:{type:'array',items:{type:'string'}},needsHuman:{type:'boolean'}};
 export const draftSchema={type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false};
 const buildGrowthSystem = () => `You write one short business email for CareMetric about one CareMetric product: outreach to a prospect, written as CareMetric's founder, or a message to a customer from its Account Manager. A person at CareMetric reviews model-written messages, and code checks every draft against the fact sheet below.
@@ -104,8 +104,8 @@ How to write so it gets read and answered:
 - Address the organization, never a person by name. Do not begin with a greeting or end with a signature: both are added for you.
 - When "recipientRole" is set, it is only a closed category from the current permitted contact's stored title, not proof of their duties. Choose relevant features or emphasis using the reader's world: executive (leadership), marketing_lead (territory and team), outreach (visits and follow-up), admissions (appropriate referrals or move-ins), strategy (market planning), clinical (appropriate referrals), or unknown (general). Never name or imply the recipient's title, personal identity, responsibilities or decision authority. The organization may forward this email to another role. The category adds no facts, claims, permission, or reason to change the touch plan.
 - Intel outreach continuity: touch numbers and touchPlan are organization-level, not proof that this mailbox received an earlier message. If previousOutreach is present, its plannedFocus is only a closed category of the last confirmed send to the current contact, not a transcript or proof of what was written or read. Choose a complementary feature when the touch plan permits. Never repeat or claim particular words or content from a prior message, say that the recipient received or read it, imply a response, or explicitly address an individual's prior contact; the organization-addressed draft may be forwarded or copied to colleagues. Without the field, write a self-contained message, not a reference to an earlier email. Keep the planned call to action, facts, source and sending rules unchanged.
-- State facts about CareMetric only from the fact sheet and the product's catalog, and exactly as written: what the product does and who it is for, prices, plans, trials and the Founders Sale. Mention a price or the Founders Sale only when the touch plan or play calls for it or the reader asked about cost. "approvedClaim" is the owner's reviewed one-line pitch: use it when it fits.
-- Where the data comes from, in a message to a prospect about CareMetric Intel: name the source (Medicare, CMS, the U.S. Census Bureau) and leave out the word "public". Write "Medicare data", never "public Medicare data", "publicly available data" or "free data"; the fact sheet and the catalog use the word, and your message does not. Never call the data proprietary, exclusive or licensed either. What is CareMetric's own is the analysis: the report, the rankings and the plan built from them.
+- State facts about CareMetric only from the fact sheet and the product's catalog, and exactly as written: what the product does and who it is for, prices, plans, trials and the Founders Sale. Mention a price or the Founders Sale only when the touch plan or play calls for it or the reader asked about cost. CareMetric Intel plans start at $99 per month. Never give Intel a percentage off. Never call Kevin Deyarmin Dr. or Doctor. "approvedClaim" is the owner's reviewed one-line pitch: use it when it fits.
+- Where the datasets come from, in a message to a prospect about CareMetric Intel: say "CMS and other datasets". Never say "public data", "publicly available data", "public datasets", or "open data". Intel's reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.
 - The free trial: offer it in plain words, with its length and, for CareMetric Intel, that it covers one county. For CareMetric Intel you may add that no credit card is needed to start ("No credit card needed to start."). Never bring up how billing works or what happens when the trial ends in a message to a prospect (the fact sheet's "How to offer the trial"). Never say that a card is required to start the trial, and never call the trial risk-free.
 - Links: only the addresses in "links", written bare on a line of their own. No other link, no markdown and no HTML.
 - In outreach, never name a physician, give an NPI or mention the Service and Spending Variation Index (SSVI).
@@ -141,7 +141,7 @@ const amountPattern=/\$\s?((?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?)/g;
 const amountsIn=text=>[...String(text??'').matchAll(amountPattern)].map(match=>Number(match[1].replace(/,/g,'')));
 // The product's own published catalog joins the fact sheet (owner direction 2026-11-16: Intel's first, then CareBase's), as it does for
 // the Sales Executive and the Social Media Manager: the writer is given it, and a sentence about the product may state its numbers
-// ("150+ healthcare datasets" for Intel, "12 hours of training a year" for CareBase), never another product's.
+// (the healthcare dataset count for Intel, "12 hours of training a year" for CareBase), never another product's.
 /** The numbers a sentence about the product may state: the fact sheet's and its catalog's (content/features.mjs catalogNumbers). */
 export const productNumbers=product=>catalogNumbers(product);
 export const productAmounts=factsKey=>new Set(amountsIn([...(factProducts[factsKey]?.pricing??[]),...(factProducts[factsKey]?.offers??[])].join('\n')));
@@ -196,6 +196,7 @@ export function draftProblem(answer, { product, sources, outreach, organization 
   // A prospect email names where Intel's data comes from without calling it public (owner direction 2026-11-17). The prospect's own
   // name is theirs ("Erie Public Health Home Care"), so it is read with that name left out.
   if (outreach&&callsDataPublic(product,plain)) return 'public_data';
+  if (outreach&&product==='caremetric-intel'&&callsMarketingEstimate(plain)) return 'estimate_claim';
   if(outreach&&product==='caremetric-intel'&&mismatchedIntelCopy(plain,setting))return 'care_setting';
   // ...and without citing a file or its year, the way a report does (owner direction 2026-11-17: easy to read).
   if (outreach&&citesDataFile(plain)) return 'data_citation';
@@ -285,6 +286,7 @@ export function outdatedWords({ product, subject, body, purpose = null }) {
   if (foundersAgency.test(words)) return 'founder_owns';
   if (purpose==='marketing'&&namesCard(product,words)) return 'card_terms';
   if (purpose==='marketing'&&callsDataPublic(product,words)) return 'public_data';
+  if (purpose==='marketing'&&product==='caremetric-intel'&&callsMarketingEstimate(words)) return 'estimate_claim';
   // A draft written while Intel had the Founders Sale (50%, then 75% off): founding member pricing replaced it on 2026-11-28.
   // It is withdrawn and written again. Every growth draft is an Intel email.
   if (quotesOldSale(words)) return 'old_offer';
@@ -311,10 +313,13 @@ export const problemHints=Object.freeze({
   short_form:`You write only the opening of this first email: two or three sentences, at most ${shortFormLimits.words} words, the report's link on its own line and no question. No other link, no free trial and no price: the email adds what follows below your words.`,
   first_question:'This first email asks for one thing only (the report, or the free trial below your words): remove every question for the reader to answer. A pain from the brief may stay as a plain sentence.',
   opening_form:`You write only the opening of this email: two or three sentences, at most ${shortFormLimits.words} words, at most one question and no link. No free trial and no price: the email adds those below your words.`,
-  public_data:'Name where the data comes from (Medicare, CMS, the U.S. Census Bureau) without the word "public": write "Medicare data", not "public Medicare data" or "publicly available data". Do not call it proprietary, exclusive or licensed either.',
+  public_data:'Say "CMS and other datasets", not "public data", "publicly available data", "public datasets", or "open data". Intel\'s reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.',
+  estimate_claim:'Do not say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.',
+  seat_fee:'Do not quote a fee for an additional marketer or an extra seat. Intel has none.',
   card_terms:'Offer the free trial in plain words. You may say "No credit card needed to start.", but do not bring up how billing works or what happens when the trial ends. Never say that a card is required to start the trial.',
   data_citation:'Do not cite a data file or its year: no year in brackets, no quarter and no file\'s name. Say "by CMS\'s count" or "from Medicare data" and leave the detail to the report.',
   founder_owns:'Never say or imply that the founder owns an agency or has one of their own: the founder manages a home health and hospice company. Tell the story as the fact sheet words it.',
+  founder_title:'Never call Kevin Deyarmin Dr. or Doctor. Write Kevin Deyarmin, or Kevin Deyarmin, ND, MSW, CHPCA, NCG when the credentials fit.',
   retired_page:'Never ask the reader for the agency\'s name or any identifier: Intel\'s free county report needs only a state, a county and an email address, and is emailed as a PDF.',
 });
 /**

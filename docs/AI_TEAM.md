@@ -1467,12 +1467,12 @@ plan, ad copy and replies (a request about both products carries both). Each pro
 reader and why it matters, stay inside what the catalog says (plan and module labels), never present Medicare data as confirmed referrals or call Intel's data public (the fact sheet's `dataMention`, refused in code as `public_data` on every surface),
 a tool as making anyone compliant or survey-ready, or a readiness score as a prediction, never promise savings, and quote none of its
 percentages. Each agent's checks allow the numbers a catalog states for text about its own product only; a catalog vouches for no claim.
-Prompt versions (as of December 5, 2026): `content.5`, `outreach.6`, `sales.10`, `social-plan.15`, `social-ads.9`, `social-reply.7`,
+Prompt versions (as of December 5, 2026): `content.5`, `outreach.6`, `sales.11`, `social-plan.15`, `social-ads.9`, `social-reply.7`,
 `creative-concept.15`, `creative-variants.15`, `creative-vision.2`, `google-search.2`, `research.1`, `brief.4`, the growth writer's `growth.28`
 (`growth.28-r` for its one repair pass, `growth.28-c` for the rewrite its reader asks for and `growth.28-mN` when it writes with the
 owner-approved memo N; a first cold email asks for one thing and connects the supported reason to one useful planning decision,
 `server/growth/reason-now.mjs`), the first email's reader `critic.8`, `growth-fit.3`, `sales-playbook.11` and the strategist's
-`strategist.6`. Every writer's prompt also carries the fact sheet's own version (`factsVersion`, `2026-12-02.1`), which since that date
+`strategist.6`. Every writer's prompt also carries the fact sheet's own version (`factsVersion`, `2026-12-08.3`), which since that date
 ends with the reader's world ([GTM_FACTS.md](GTM_FACTS.md#the-readers-world)).
 
 **The bigger picture, the founder and plain words (owner direction 2026-11-12).** Every writer on the team reads the fact sheet, so the

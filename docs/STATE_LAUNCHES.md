@@ -130,6 +130,19 @@ and second emails take the link: the two "reply yes" sentences become today's, a
 sent are not changed; a lead's next email carries the link. A finished campaign is left, and so are Pennsylvania's five built by hand,
 whose copy is your own and whose leads the Hub has no county for.
 
+A lead that already exists in Instantly and has no `report_path` can be filled in without rebuilding the campaign. From a checkout
+of the Hub, linked to the Hub service in Railway (so `HUB_INTEL_FEED_SECRET` is injected and never typed):
+
+```
+railway run -- node scripts/mint-county-report-paths.mjs --csv leads.csv > report-paths.csv
+```
+
+The CSV needs `email` and `pa_fips` (or `fips` / `county_fips`). The output is `email,campaign,county,fips,report_path`. Put each
+`report_path` on that lead in Instantly. It starts with `/` and the email already links
+`https://www.caremetricintel.com/county-report{{report_path}}`. Rows with no email or no five-digit FIPS are counted on the
+terminal and left out. Do not pass the secret as an argument. After this release is deployed, the same command works inside the
+service image (`node scripts/mint-county-report-paths.mjs`).
+
 A large state takes a few hours to build. **Cancel** stops a launch before it sends. Campaigns it already made stay in Instantly
 as drafts.
 

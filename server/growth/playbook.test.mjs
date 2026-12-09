@@ -113,13 +113,13 @@ describe('sales playbook', () => {
     expect(touchAngle(1)).toBe(sequencePlan[0].angle);
     expect(touchAngle(9)).toBe(sequencePlan.at(-1).angle);
     expect(touchAngle(0)).toBe(sequencePlan[0].angle);
-    expect(lifecyclePlay('trial')).toMatch(/Founders Sale .*applies automatically/);
+    expect(lifecyclePlay('trial')).toMatch(/The Founders Sale is retired/);
     expect(lifecyclePlay('support')).toMatch(/No sales/);
     expect(lifecyclePlay('unknown')).toBe(lifecyclePlay('outreach'));
   });
 
   it('gives a CareMetric Intel agency three marketing emails around its market report, and asks the writer for the opening of each (owner direction 2026-11-17)', () => {
-    expect(playbookVersion).toBe('sales-playbook.12');
+    expect(playbookVersion).toBe('sales-playbook.14');
     expect(shortFormLimits).toEqual({ words: 120, questions: 1, firstQuestions: 0 });
     // Six plans, each its own job.
     const plans = [reportTouchAngle, reviewTouchAngle, viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle, reportCloseAngle];
@@ -142,7 +142,7 @@ describe('sales playbook', () => {
       expect(first).not.toMatch(/Founders Sale|risk-free|three questions|two links/);
     }
     // The second email's sections carry the Founders Sale and the trial; the third's, the report and the trial's link.
-    for (const second of [viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle]) expect(second).toMatch(/the 30-day free trial's link, verified introductory pricing when available, and the report's link/);
+    for (const second of [viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle]) expect(second).toMatch(/the 30-day free trial's link, the published plan prices, and the report's link/);
     expect(reportCloseAngle).toMatch(/^Third and last email: a short close\./);
     expect(reportCloseAngle).toMatch(/No link in your words, no new pitch and no question\./);
     // None tells the writer to call or meet, and the words each uses for the report's physicians pass the standing check (standing.mjs).

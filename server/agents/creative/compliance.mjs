@@ -48,7 +48,7 @@
 import { screenIdentifiers } from '../concierge/screen.mjs';
 import { catalogNumbers } from '../content/features.mjs';
 import { factSheetText, factsRevision, intelOfferMismatch } from '../content/facts.mjs';
-import { allowedNumbers, longestSentence, normalizeTerms, textProblems, unclearCopy } from '../content/validate.mjs';
+import { allowedNumbers, callsMarketingEstimate, longestSentence, normalizeTerms, textProblems, unclearCopy } from '../content/validate.mjs';
 import { productAmounts } from '../../growth/draft.mjs';
 import { offersMeeting, playbookFor, playbookText } from '../../growth/playbook.mjs';
 import { namesAudience } from '../content/audience.mjs';
@@ -62,7 +62,7 @@ import { textLimits, validateAsset } from './specs.mjs';
 // .5 (2026-12-02): block or note, never a warning that waits for the owner (above).
 export const complianceVersion = 'creative-compliance.5';
 export const rules = Object.freeze(['phi', 'personal_attributes', 'unsubstantiated_claim', 'government_endorsement', 'offer_mismatch', 'brand_name',
-  'banned_phrase', 'required_disclaimer', 'fact_sheet', 'plain_language', 'public_data', 'audience', 'brand_colors', 'logo_ground', 'contrast', 'text_heavy', 'images', 'brand_deviation', 'captions', 'platform']);
+  'banned_phrase', 'required_disclaimer', 'fact_sheet', 'plain_language', 'public_data', 'estimate_claim', 'audience', 'brand_colors', 'logo_ground', 'contrast', 'text_heavy', 'images', 'brand_deviation', 'captions', 'platform']);
 
 const block = (rule, message) => ({ rule, level: 'block', message });
 const note = (rule, message) => ({ rule, level: 'note', message });
@@ -132,8 +132,10 @@ const factSheetCodes = {
   trial_terms: 'says the Intel trial needs a credit card to start (it needs none; a card added before it ends keeps the plan)',
   public_data: 'calls Intel\'s data public (name the source instead: Medicare data, CMS ratings)',
   retired_offer: 'states superseded or unverified Intel introductory pricing',
+  seat_fee: 'quotes a fee for an additional marketer or an extra seat (Intel has none)',
   retired_intel_feature: 'advertises retired Intel Book balance or automated account splitting',
   founder_owns: 'says the founder owns an agency (the founder manages a home health and hospice company and owns none)',
+  founder_title: 'calls Kevin Deyarmin Dr. or Doctor',
 };
 
 /**
@@ -177,18 +179,20 @@ function offerFindings({ product, raw, text, offerCode = null }) {
   for (const code of new Set(raw.match(codeWords) ?? [])) {
     if (!liveOffers[code]) findings.push(block('offer_mismatch', `${clipped(code)} is not a live offer code.`));
   }
-  if (codeEntry.test(text)) findings.push(block('offer_mismatch', 'It asks people to enter a code, but the Founders Sale is applied automatically when paid service starts.'));
+  if (codeEntry.test(text)) findings.push(block('offer_mismatch', 'It asks people to enter a code. CareMetric does not take a sale code at checkout.'));
   if (urgency.test(text)) findings.push(block('offer_mismatch', 'It claims a deadline or limited availability the offer does not have.'));
   if (product === 'caremetric-intel' || product === 'intel') {
     if (intelOfferMismatch(text)) findings.push(block('offer_mismatch', 'Intel introductory terms must match the verified fixed-rate catalog.'));
   } else if (offerMention.test(text)) {
-    const named = offer ?? liveOffers.FOUNDERS75;
-    if (!named.products.includes(product)) findings.push(block('offer_mismatch', `The ${named.name} does not apply to this product.`));
-    for (const match of text.matchAll(/(\d{1,3})\s?%\s+off\b/gi)) {
-      if (Number(match[1]) !== named.percentOff) findings.push(block('offer_mismatch', `It says ${match[1]}% off; billing applies ${named.percentOff}%.`));
-    }
-    for (const match of text.matchAll(/\bfirst\s+(\d{1,2})\s+months\b/gi)) {
-      if (Number(match[1]) !== named.months) findings.push(block('offer_mismatch', `It says the first ${match[1]} months; billing applies the first ${named.months}.`));
+    if (!offer) findings.push(block('offer_mismatch', 'The Founders Sale is retired. Do not offer a percentage off.'));
+    else {
+      if (!offer.products.includes(product)) findings.push(block('offer_mismatch', `The ${offer.name} does not apply to this product.`));
+      for (const match of text.matchAll(/(\d{1,3})\s?%\s+off\b/gi)) {
+        if (Number(match[1]) !== offer.percentOff) findings.push(block('offer_mismatch', `It says ${match[1]}% off; billing applies ${offer.percentOff}%.`));
+      }
+      for (const match of text.matchAll(/\bfirst\s+(\d{1,2})\s+months\b/gi)) {
+        if (Number(match[1]) !== offer.months) findings.push(block('offer_mismatch', `It says the first ${match[1]} months; billing applies the first ${offer.months}.`));
+      }
     }
   }
   const book = playbookFor(product);
@@ -202,7 +206,7 @@ function offerFindings({ product, raw, text, offerCode = null }) {
 }
 
 // The fact-sheet rules a change of price, offer, trial or available feature can turn after an asset was approved.
-const termCodes = new Set(['unlisted_price', 'unlisted_number', 'trial_terms', 'retired_offer', 'retired_intel_feature']);
+const termCodes = new Set(['unlisted_price', 'unlisted_number', 'trial_terms', 'retired_offer', 'retired_intel_feature', 'founder_title']);
 
 /**
  * What an approved asset says that is no longer true of prices, offers or the trial: the asset was checked when it was made, and the
@@ -230,6 +234,9 @@ export function outdatedTerms(asset = {}) {
   const findings = offerFindings({ product: asset.product, raw, text });
   for (const code of textProblems(text, { product: book?.factsKey ?? null, numbers: numbersFor(asset.product) })) {
     if (termCodes.has(code)) findings.push(block('fact_sheet', `It ${factSheetCodes[code]}.`));
+  }
+  if ((book?.factsKey === 'intel' || asset.product === 'caremetric-intel') && callsMarketingEstimate(text)) {
+    findings.push(block('estimate_claim', 'It calls a figure an estimate. Say it is built with our proprietary formulas using CMS data.'));
   }
   return findings;
 }
@@ -309,8 +316,11 @@ export function checkCopy({ product, platform, copy = {}, offerCode = null, bran
   for (const code of textProblems(text, { product: book?.factsKey ?? null, numbers: numbersFor(product) })) {
     if (handled.has(code)) continue;
     if (code === 'personal_information') { if (!findings.some(item => item.rule === 'phi')) findings.push(block('phi', 'It appears to carry personal information.')); continue; }
-    if (code === 'public_data') { findings.push(block('public_data', 'It calls Intel\'s data public. Name the source instead: "Medicare data", "CMS and Census data" or "CMS ratings".')); continue; }
+    if (code === 'public_data') { findings.push(block('public_data', 'It calls Intel\'s data public. Name the source instead: "CMS and other datasets".')); continue; }
     findings.push(block('fact_sheet', `It ${factSheetCodes[code] ?? code.replaceAll('_', ' ')}.`));
+  }
+  if ((book?.factsKey === 'intel' || product === 'caremetric-intel') && callsMarketingEstimate(text)) {
+    findings.push(block('estimate_claim', 'It calls a figure an estimate. Say it is built with our proprietary formulas using CMS data.'));
   }
   // Easy to read and makes sense on the first pass: the same check the Social Media Manager runs on every post and ad.
   const plainWords = {

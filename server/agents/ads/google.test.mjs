@@ -293,9 +293,8 @@ describe('after the review of Intel\'s ads (2026-12-02)', () => {
   it('states no plan names or onboarding before Intel\'s catalog is confirmed', () => {
     const own = searchAssets('caremetric-intel');
     checkedLikeCopy(own);
-    expect(own.sitelinks[0]).toMatchObject({ text: 'Plans & Pricing', lines: [] });
-    expect(JSON.stringify(own)).not.toMatch(/Local|Multi-state|onboarding/i);
-    expect(own.callouts).toEqual(['30-Day Free Trial', 'No Card Needed to Start', 'CMS and Census Data', 'Built for Healthcare']);
+    expect(own.sitelinks[0]).toMatchObject({ text: 'Plans & Pricing', lines: ['Local, Team and Multi-state plans', 'Free onboarding on every plan'] });
+    expect(own.callouts).toEqual(['30-Day Free Trial', 'No Card Needed to Start', 'Free Onboarding', 'CMS and Census Data', 'Built for Healthcare']);
   });
 
   const assetsFetch = ({ assets = 'ok', links = 'ok' } = {}) => vi.fn(async (url, init) => {

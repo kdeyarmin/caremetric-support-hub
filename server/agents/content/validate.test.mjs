@@ -17,12 +17,10 @@ const withSentence = (sentence, which = fire) => ({ body: `${(which === fire ? f
 describe('an article that passes', () => {
   it('accepts the authorized temporary sale while still rejecting an unlisted discount', () => {
     const offer = 'Founders Sale applies automatically to eligible subscriptions: 75% off for the first 12 months of paid service, then standard pricing resumes. Other promotions cannot be combined.';
-    expect(reasons(withSentence(offer))).toEqual([]);
-    // CareMetric Intel has no Founders Sale since 2026-11-28 (founding member pricing replaced it): an Intel article that offers it is
-    // refused, though its 75% and 12 months are on the fact sheet as CareBase's (review of November 29, 2026, AI agents 1).
-    expect(reasons(withSentence(offer, referral), referral)).toEqual(['retired_offer']);
+    expect(reasons(withSentence(offer))).toContain('unlisted_number');
+    expect(reasons(withSentence(offer, referral), referral)).toContain('retired_offer');
     expect(textProblems('On CareMetric Intel the Founders Sale gives 75% off your first 12 months.', { product: null })).toContain('retired_offer');
-    expect(textProblems('The Founders Sale gives 75% off your first 12 months of CareBase.', { product: 'carebase' })).not.toContain('retired_offer');
+    expect(textProblems('The Founders Sale gives 75% off your first 12 months of CareBase.', { product: 'carebase' })).toContain('unlisted_number');
     expect(reasons(withSentence(offer.replace('75%', '60%')))).toContain('unlisted_number');
   });
 
@@ -156,7 +154,8 @@ describe('each check that rejects a draft', () => {
     expect(reasons(withSentence('CareBase Core is $199.00 per facility per month.'))).toEqual([]);
     expect(reasons(withSentence('A yearly plan costs $1,299.50.'))).toEqual(['unlisted_price']);
     expect(reasons(withSentence('Intel Local is $99.50 per month.', referral), referral)).toEqual(['unlisted_price']);
-    expect(reasons(withSentence('Intel Local is $99 per month.', referral), referral)).toContain('unlisted_price');
+    expect(reasons(withSentence('Intel plans start at $99 per month.', referral), referral)).not.toContain('unlisted_price');
+    expect(reasons(withSentence('Intel Local is $88 per month.', referral), referral)).toContain('unlisted_price');
     // Intel's old prices are no longer listed (repriced 2026-11-28).
     expect(reasons(withSentence('Intel Starter is $349 per month.', referral), referral)).toEqual(['unlisted_price']);
     expect(reasons(withSentence('A CareBase trial lasts 30.9 days.'))).toEqual(['unlisted_number']);
@@ -165,12 +164,12 @@ describe('each check that rejects a draft', () => {
     expect(reasons(withSentence('Hold a sleeping-hours drill every 6.5 months.'))).toEqual(['unlisted_number']);
     expect(reasons(withSentence('Hold a sleeping-hours drill every 6.0 months.'))).toEqual([]);
     expect(reasons(withSentence('Annual billing saves about 17.5% on Intel.', referral), referral)).toEqual(['unlisted_number']);
-    expect(reasons(withSentence('Annual billing saves about 17.0% on Intel.', referral), referral)).toContain('unlisted_number');
+    expect(reasons(withSentence('Annual billing saves about 17.0% on Intel.', referral), referral)).toEqual([]);
     try {
       loadFixedIntelFacts();
       expect(reasons(withSentence('Annual billing saves about 17.0% on Intel.', referral), referral)).toEqual([]);
       expect(reasons(withSentence('Annual billing saves about 17.5% on Intel.', referral), referral)).toEqual(['unlisted_number']);
-      expect(reasons(withSentence('Intel Local is $99 per month for the first 12 paid months, then $129 per month.', referral), referral)).toEqual([]);
+      expect(reasons(withSentence('Intel Local is $99 per month for the first 12 paid months, then $129 per month.', referral), referral)).toContain('retired_offer');
     } finally { resetAppCatalogFacts(); }
     // Section numbers, chapters and the topic's own numbers are not counts.
     expect(reasons(withSentence('Chapter 2600 homes and § 2800.132 residences follow the same 6 months rule, and a CareBase trial lasts 30 days.'))).toEqual([]);
@@ -206,8 +205,7 @@ describe('each check that rejects a draft', () => {
   });
 
   it('treats "150+" and "more than 150" as the same count: either one on the fact sheet or a catalog allows both, and no other count', () => {
-    // Intel's site wrote "150+ public healthcare datasets" until 2026-11-17; either wording allows the count, and copy states it without
-    // "public" (`public_data`).
+    // The plus and the words "more than" are the same number. Copy states a count without "public" (`public_data`).
     for (const source of ['150+ public healthcare datasets', 'More than 150 healthcare datasets']) {
       const numbers = allowedNumbers([source]);
       for (const sentence of ['Intel draws on 150+ healthcare datasets.', 'Intel draws on more than 150 healthcare datasets.', 'Intel draws on 150 + datasets.'])
@@ -215,15 +213,14 @@ describe('each check that rejects a draft', () => {
       expect(textProblems('Intel draws on 200+ healthcare datasets.', { product: 'intel', numbers }), source).toEqual(['unlisted_number']);
       expect(textProblems('Intel draws on 150+ public healthcare datasets.', { product: 'intel', numbers }), source).toEqual(['public_data']);
     }
-    // The owner approved the figures Intel's site publishes about its data on 2026-11-16 ("By the numbers" in its catalog): copy about
-    // Intel may state them as the site words them, or as "more than", and no other count.
+    // The features catalog's dataset count is the Intel inventory (261), not the retired 150+ line.
     const intel = catalogNumbers('intel');
-    for (const sentence of ['Intel draws on 150+ healthcare datasets.', 'Intel draws on more than 150 healthcare datasets.', 'Intel covers 33,000+ ZIP areas and 3,200+ counties.'])
+    for (const sentence of ['Intel draws on 261 healthcare datasets.', 'Intel draws on more than 261 healthcare datasets.', 'Intel covers 33,000+ ZIP areas and 3,200+ counties.'])
       expect(textProblems(sentence, { product: 'intel', numbers: intel }), sentence).toEqual([]);
-    for (const sentence of ['Intel draws on 200+ healthcare datasets.', 'Intel covers 40,000+ ZIP areas.', 'Intel covers 3,300+ counties.'])
+    for (const sentence of ['Intel draws on 150+ healthcare datasets.', 'Intel draws on 200+ healthcare datasets.', 'Intel covers 40,000+ ZIP areas.', 'Intel covers 3,300+ counties.'])
       expect(textProblems(sentence, { product: 'intel', numbers: intel }), sentence).toEqual(['unlisted_number']);
     // They are Intel's figures: copy about CareBase may state none of them.
-    expect(textProblems('CareBase draws on 150+ public healthcare datasets.', { product: 'carebase', numbers: catalogNumbers('carebase') })).toEqual(['unlisted_number']);
+    expect(textProblems('CareBase draws on 261 healthcare datasets.', { product: 'carebase', numbers: catalogNumbers('carebase') })).toEqual(['unlisted_number']);
   });
 
   it('reads a number past the country before its unit, so "3,200 U.S. counties" is checked like "3,200 counties"', () => {
@@ -322,8 +319,10 @@ describe('each check that rejects a draft', () => {
     for (const sentence of ['A resident named Pat fell during the drill.', 'Her SSN is 123-45-6789.', 'Mrs. Example led the drill.', 'Medical record number 12345678 was misplaced.']) {
       expect(reasons(withSentence(sentence)), sentence).toEqual(['personal_information']);
     }
-    // The founder named on the fact sheet may be named.
-    expect(reasons(withSentence('Dr. Kevin C. Deyarmin founded CareMetric.'))).toEqual([]);
+    // The founder named on the fact sheet may be named. He is never Dr.
+    expect(reasons(withSentence('Kevin Deyarmin, ND, MSW, CHPCA, NCG founded CareMetric.'))).toEqual([]);
+    expect(reasons(withSentence('Dr. Kevin Deyarmin founded CareMetric.'))).toEqual(['founder_title']);
+    expect(reasons(withSentence('Doctor Kevin founded CareMetric.'))).toEqual(['founder_title']);
     expect(reasons(withSentence('Email pat@example.com with questions.'))).toEqual(['contact_detail']);
     expect(reasons(withSentence('Call 555-123-4567 for help.'))).toEqual(['contact_detail']);
     expect(reasons(withSentence('Founding partners can email hello@caremetric.ai.'))).toEqual([]);
@@ -473,7 +472,7 @@ describe('naming Intel\'s data by its source on every surface', () => {
     const { checkCopy } = await import('../creative/compliance.mjs');
     const { checkSalesReply } = await import('../sales/check.mjs');
     const said = ['CareMetric Intel builds the plan from public Medicare data.', 'Intel shows publicly available CMS ratings.', 'Intel turns free data into a plan.',
-      'Intel reads public CMS data for your county.', 'Its county research draws on public sources.'];
+      'Intel reads public CMS data for your county.', 'Its county research draws on public sources.', 'Intel is built on open data.', 'Intel draws on public datasets.'];
     const plain = 'CareMetric Intel builds the plan from Medicare data.';
     for (const text of said) {
       expect(textProblems(text, { product: 'intel' }), text).toContain('public_data');
@@ -508,7 +507,9 @@ describe('naming Intel\'s data by its source on every surface', () => {
   it('tells every writer the rule on the fact sheet they read', async () => {
     const { factSheetText, dataMention } = await import('./facts.mjs');
     expect(factSheetText()).toContain(`How to name the data: ${dataMention}`);
-    expect(dataMention).toContain('Never call it public, publicly available or free data, and never proprietary, exclusive or licensed.');
+    expect(dataMention).toContain('Never say "public data", "publicly available data", "public datasets", or "open data".');
+    expect(dataMention).toContain('built with proprietary formulas');
+    expect(textProblems('Intel reports and rankings are built with proprietary formulas.', { product: 'intel' })).not.toContain('public_data');
     // Nothing on the sheet a writer may copy calls the data public.
     const intel = (await import('./facts.mjs')).products.intel;
     for (const line of [intel.does, ...intel.capabilities, ...(intel.whyChoose ?? []), ...(intel.leadWith ?? []), ...(intel.whyNow ?? []), ...(intel.boundaries ?? [])])

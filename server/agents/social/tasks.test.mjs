@@ -883,7 +883,7 @@ describe('posts for the founder\'s own profile', () => {
   const founderDraft = (day, text) => ({ platform: 'founder', product: 'caremetric-intel', pillar: 'tip', audience: 'home health agencies', day, text, linkId: '', hashtags: ['HomeHealth'] });
   const texts = ['Most home health agencies I talk to plan visits from memory. Writing down which referral sources you saw last month, and which you did not, changes the week.',
     'Building CareMetric taught me that a home health marketer needs one list for the day, not ten reports. That is what we keep trying to make simpler.',
-    'For home health teams, public Medicare data shows where people live and who serves them. It does not show who refers, so record your own referrals as they come in.'];
+    'For home health teams, CMS and other datasets show where people live and who serves them. It does not show who refers, so record your own referrals as they come in.'];
   const setup = ({ member = true, founderPosts = true, perWeek = 2, readMember = vi.fn(async () => 'urn:li:person:founder') } = {}) => {
     const model = modelReturning({ posts: texts.map((text, index) => founderDraft(index + 2, text)) });
     const linkedin = linkedinOf({ configured: { page: true, ads: true, member }, member: readMember });

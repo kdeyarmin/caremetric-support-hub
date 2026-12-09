@@ -148,13 +148,13 @@ describe('sending through SES', () => {
       return /^From: (.*)$/m.exec(sentRequest(fetchImpl).raw)[1].trim();
     };
     // A founder-signed growth email names its sender (growth/worker.mjs); its comma is quoted in the header.
-    expect(await from({}, 'Dr. Kevin Deyarmin, CareMetric')).toBe('"Dr. Kevin Deyarmin, CareMetric" <hello@go.caremetric.ai>');
+    expect(await from({}, 'Kevin Deyarmin, CareMetric')).toBe('"Kevin Deyarmin, CareMetric" <hello@go.caremetric.ai>');
     expect(await from({})).toBe('"CareMetric" <hello@go.caremetric.ai>');
     // A display name saved in Settings (locked, read on each send) wins.
     let locked = true;
-    expect(await from({ fromName: () => 'CareMetric Sales', fromNameLocked: () => locked }, 'Dr. Kevin Deyarmin, CareMetric')).toBe('"CareMetric Sales" <hello@go.caremetric.ai>');
+    expect(await from({ fromName: () => 'CareMetric Sales', fromNameLocked: () => locked }, 'Kevin Deyarmin, CareMetric')).toBe('"CareMetric Sales" <hello@go.caremetric.ai>');
     locked = false;
-    expect(await from({ fromName: () => 'CareMetric', fromNameLocked: () => locked }, 'Dr. Kevin Deyarmin, CareMetric')).toBe('"Dr. Kevin Deyarmin, CareMetric" <hello@go.caremetric.ai>');
+    expect(await from({ fromName: () => 'CareMetric', fromNameLocked: () => locked }, 'Kevin Deyarmin, CareMetric')).toBe('"Kevin Deyarmin, CareMetric" <hello@go.caremetric.ai>');
     // A name with quotes, angle brackets or a line break, one too long, a blank or something that is not text never reaches the header.
     for (const bad of ['Kevin "K" Deyarmin', 'Kevin <founder@caremetric.ai>', 'Kevin\r\nBcc: x@example.org', 'x'.repeat(65), '   ', '', null, 7])
       expect(await from({}, bad), String(bad)).toBe('"CareMetric" <hello@go.caremetric.ai>');

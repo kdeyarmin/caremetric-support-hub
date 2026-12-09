@@ -34,9 +34,9 @@ describe('instructions agree with the checks', () => {
     expect(offersRetired('CareMetric Intel has no discount: its founding member pricing (the price a subscriber starts with never goes up) may be stated only as the fact sheet words it.')).toBe(true);
     expect(offersRetired('Never promise a percentage discount, lifetime price lock, more referrals or revenue.')).toBe(false);
     // The two that did: each now sends the writer to the fact sheet's own Offers.
-    expect(salesSystem).toContain('for CareMetric Intel only the offer its own Offers list');
+    expect(salesSystem).toContain('CareMetric Intel plans start at $99 per month');
     expect(salesSystem).not.toMatch(/founding member pricing (?:for CareMetric Intel|keeps)/);
-    expect(conceptSystem).toContain('For CareMetric Intel, state an offer only when the fact sheet\'s Offers for it list one');
+    expect(conceptSystem).toContain('CareMetric Intel prices are permanent: Local $99');
     expect(conceptSystem).not.toMatch(/its founding member pricing/);
   });
 

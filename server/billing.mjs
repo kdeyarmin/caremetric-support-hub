@@ -5,10 +5,9 @@ import { billingCommandSchema, localBillingActions, entitlementRequestSchema, us
 import { customerBillingWorkspace } from '../src/billing/customerBillingProtocol.ts';
 import { stripeClient, StripeError, STRIPE_ACCOUNT_ID, verifyStripeSignature, eventTarget, retrievePaths, normalizers, withAllSubscriptionItems } from './stripe.mjs';
 import { customerBillingService } from './customer-billing.mjs';
-import { createIntelFixedIntro, fixedOfferMetadata, fixedActive, reconcileFixedIntroInvoice, confirmedTrialIntroAgreement } from './intel-fixed-intro.mjs';
-import { planFixedRollout, verifyFixedRollout, activateFixedRollout, reconcileFixedRolloutTrials } from './intel-fixed-rollout.mjs';
-import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowLoaded, foundersFollowProducts, foundersMetadata } from './founders-sale.mjs';
-import { FOR_PLAN_KEY, appCatalogSources, deterministicKey, parseAppCatalog, planCatalogSync } from './app-catalog-sync.mjs';
+import { createIntelFixedIntro, fixedOfferMetadata, reconcileFixedIntroInvoice, confirmedTrialIntroAgreement } from './intel-fixed-intro.mjs';
+import { FOUNDERS_COUPON, applyFoundersToInvoice, followFoundersReplacements, foundersEligibility, foundersFollowLoaded, foundersFollowProducts, foundersMetadata, retiredFoundersCoupon, retiredFoundersPromotion } from './founders-sale.mjs';
+import { FOR_PLAN_KEY, appCatalogSources, catalogForSync, deterministicKey, parseAppCatalog, planCatalogSync } from './app-catalog-sync.mjs';
 import { useAppCatalogFacts } from './agents/content/facts.mjs';
 import { facilityEntitlementRequest, facilityEntitlementSnapshot } from '../src/billing/facilityEntitlements.ts';
 import { selfServiceApps } from '../src/self-service/protocol.ts';
@@ -340,6 +339,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
           (price.type === 'recurring' ? recurring : fees).push({ price: item.price, quantity: item.quantity });
         }
         if (!recurring.length) throw new HttpError(400, 'Choose at least one plan or add-on with a recurring price.');
+        if (retiredFoundersCoupon(request.coupon) || retiredFoundersPromotion(request.promotion_code)) throw new HttpError(409, 'FOUNDERS75 and FOUNDERS50 are retired. INTELFOUNDING is unchanged.');
         if (request.app === 'caremetric-intel' && (request.coupon || request.promotion_code)) throw new HttpError(409, 'New Intel subscriptions use the verified fixed introductory offer; manual coupon or promotion overrides are not allowed.');
         const charge = request.collection_method === 'charge_automatically';
         const founders = !request.coupon && !request.promotion_code && await foundersEligibility(live,
@@ -426,6 +426,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       }
       case 'subscription.discount': {
         const subscription = await subscriptionFor(db, request);
+        if (request.op === 'apply' && (retiredFoundersCoupon(request.coupon) || retiredFoundersPromotion(request.promotion_code))) throw new HttpError(409, 'FOUNDERS75 and FOUNDERS50 are retired. INTELFOUNDING is unchanged.');
         if (subscription.app === 'caremetric-intel' && request.op === 'apply') throw new HttpError(409,'Intel discounts are managed by the verified pricing lifecycle, not manual promotions. Existing agreements are unchanged.');
         const keep = subscription.discounts.filter(discount => request.op === 'apply'
           || (request.coupon ? discount.coupon !== request.coupon : discount.promotion_code !== request.promotion_code));
@@ -520,6 +521,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         return done();
       }
       case 'coupon.create': {
+        if (retiredFoundersPromotion(request.name) || retiredFoundersCoupon(request.name)) throw new HttpError(409, 'FOUNDERS75 and FOUNDERS50 are retired and cannot be created again. INTELFOUNDING is unchanged.');
         const products = request.products.length ? request.products : request.app ? await lookup(db, 'app_products', request.app) : [];
         if (request.app && !products.length) throw new HttpError(400, 'That application has no active products to discount yet.');
         for (const product of request.products) {
@@ -558,6 +560,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         return done();
       }
       case 'promotion_code.create': {
+        if (retiredFoundersPromotion(request.code) || retiredFoundersCoupon(request.coupon)) throw new HttpError(409, 'FOUNDERS75 and FOUNDERS50 are retired and cannot be created again. INTELFOUNDING is unchanged.');
         const coupon = await lookup(db, 'coupon', request.coupon);
         if (!coupon?.valid) throw new HttpError(400, 'Choose a valid coupon.');
         const customer = request.tenant_id ? (await one(db, 'select private.billing_context($1) as c', [request.tenant_id])).c.stripe_customer_id : null;
@@ -578,6 +581,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       case 'promotion_code.update': {
         const code = await lookup(db, 'promotion_code', request.promotion_code);
         if (!code) throw new HttpError(404, 'That promotion code was not found. Refresh and try again.');
+        if (request.active && (retiredFoundersPromotion(request.promotion_code) || retiredFoundersPromotion(code.code))) throw new HttpError(409, 'FOUNDERS75 and FOUNDERS50 are retired and cannot be turned back on. INTELFOUNDING is unchanged.');
         await lock(db, 'promotion_code', request.promotion_code, request.expected_version);
         const updated = await live.post(`/v1/promotion_codes/${request.promotion_code}`, { active: request.active }, { idempotencyKey: idem(request) });
         await mirror(db, 'promotion_code', updated, new Date(now()), { live });
@@ -673,10 +677,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       // Stripe lists a subscription with its first ten items only; the old price may be further down.
       let subscription;
       try { subscription = await withAllSubscriptionItems(live, listed); } catch { failed++; continue; }
-      let protectedOffer;
-      try { protectedOffer = fixedActive(subscription, Math.floor(now()/1000)); } catch { failed++; continue; }
       for (const item of subscription.items.data.filter(entry => (entry.price?.id ?? entry.price) === from)) {
-        if (protectedOffer?.price === from) continue; // preserve the contracted rate and renewal identity
         try {
           await live.post(`/v1/subscription_items/${item.id}`, { price: to, quantity: item.quantity,
             proration_behavior: prorate ? 'create_prorations' : 'none' }, { idempotencyKey: keyFor(item) });
@@ -1389,22 +1390,12 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       log.warn(`The ${app} price catalog could not be read (${error?.message ?? 'unreadable'}); Stripe was left as it is.`);
       return { ok: false, app, reason: 'catalog_unreadable' };
     }
-    // Fixed introductory rates require verified enrollment, payment and expiry support.
-    // Never publish the new commercial facts or mutate Stripe regular prices in isolation.
-    // Remove this release gate only with the complete fixed-rate billing implementation and tests.
-    const fixedCatalog = catalog.founding_offer?.kind === 'fixed_introductory_rate';
-    if (app === 'caremetric-intel' && fixedIntro.enabled() && !fixedCatalog) {
-      fixedIntro.clear();
-      return {ok:false,app,version:catalog.version,reason:'fixed_introductory_catalog_required'};
-    }
-    if (fixedCatalog && !fixedIntro.enabled()) {
-      log.warn(`The ${app} fixed introductory pricing catalog is valid, but fixed-rate billing is not yet enabled; Stripe and marketing facts were left unchanged.`);
-      return { ok: false, app, version: catalog.version, reason: 'fixed_introductory_billing_not_ready' };
-    }
+    // Introductory coupons are retired. A catalog that still lists them is synced at the introductory cents,
+    // which are now the permanent prices. No cm_intel_intro coupon is created or activated.
+    fixedIntro.clear();
+    const syncCatalog = catalogForSync(catalog);
     if (catalog.trial_days) catalogTrialDays.set(app, catalog.trial_days);
-    // The AI team quotes the application's published prices from here on; the reviewed copy is the fallback.
-    // A fixed introductory catalog is not quotable until all provider prices and coupons have been verified.
-    let stale = fixedCatalog ? [] : useAppCatalogFacts(app, catalog);
+    let stale = useAppCatalogFacts(app, catalog);
     const readStripe = async () => {
       const products = (await live.list('/v1/products', {}, 1000)).filter(product => normalizers.product(product).app === app);
       const prices = [];
@@ -1412,31 +1403,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       return { products, prices };
     };
     let { products, prices } = await readStripe();
-    let trialRollout = null;
-    if (fixedCatalog) {
-      fixedIntro.clear();
-      try {
-        // A lock covers the entire six-rate activation and free-trial migration.
-        trialRollout = await transaction(pool, async db => {
-          if (!(await one(db, "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as ok", ['billing_catalog_sync:intel:fixed_introductory_release'])).ok)
-            throw new Error('Intel release synchronization already in progress.');
-          const current = await readStripe();
-          const rollout = planFixedRollout(catalog,current.products,current.prices);
-          await verifyFixedRollout(live,rollout);
-          await reconcileFixedRolloutTrials(live,rollout,{dryRun:true,nowSeconds:Math.floor(now()/1000)});
-          await activateFixedRollout(live,rollout,price=>mirror(db,'price',price,new Date(now()),{live}));
-          const result=await reconcileFixedRolloutTrials(live,rollout,{nowSeconds:Math.floor(now()/1000)},
-            sub=>mirror(db,'subscription',sub,new Date(now()),{live}));
-          await audit(db,null,'billing.intel.fixed_intro_rollout',null,await appId(db,app),{version:catalog.version,...result});
-          return result;
-        });
-        ({products,prices}=await readStripe());
-      } catch (error) {
-        log.warn('Intel introductory release held: '+error.message);
-        return {ok:false,app,version:catalog.version,reason:'fixed_introductory_rollout_held'};
-      }
-    }
-    let plan = planCatalogSync(catalog, products, prices);
+    let plan = planCatalogSync(syncCatalog, products, prices);
     const applied = [];
     const failed = [];
     for (const create of plan.productCreates) {
@@ -1463,7 +1430,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
     if (applied.length) {
       // The new products need their prices: plan again against what Stripe now holds.
       ({ products, prices } = await readStripe());
-      plan = { ...planCatalogSync(catalog, products, prices), productCreates: plan.productCreates };
+      plan = { ...planCatalogSync(syncCatalog, products, prices), productCreates: plan.productCreates };
     }
     const byId = new Map(prices.map(price => [price.id, price]));
     for (const step of [...plan.changes.map(change => ({ ...change, action: 'price.change' })), ...plan.creates.map(create => ({ ...create, action: 'price.create' }))]) {
@@ -1563,17 +1530,26 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
         source: 'app_catalog', version: catalog.version, held: String(plan.held.length), missing: String(plan.missing.length),
       })).catch(() => {});
     }
-    // Only publish fixed-rate facts after every current provider price and coupon has been verified.
-    if (fixedCatalog) {
+    for (const step of plan.archives) {
       try {
-        if (failed.length || plan.held.length || plan.missing.length) throw new Error('Catalog changes remain incomplete.');
-        const current = await readStripe();
-        await fixedIntro.configure(live,catalog,current.products,current.prices);
-        stale = useAppCatalogFacts(app,catalog);
+        const id = await transaction(pool, async db => {
+          const lockKey = `billing_catalog_sync:${app}:${step.price}:archive`;
+          if (!(await one(db, 'select pg_try_advisory_xact_lock(hashtextextended($1,0)) as ok', [lockKey])).ok) return null;
+          await mirror(db, 'price', byId.get(step.price), new Date(now()), { live });
+          const mirrored = await lookup(db, 'price', step.price);
+          const request_key = deterministicKey(app, 'price.archive', step.price, 'false');
+          const request = billingCommandSchema.parse({ action: 'price.archive', price: step.price, active: false, expected_version: mirrored.version, request_key });
+          await run(db, live, null, request);
+          await audit(db, null, 'billing.catalog.sync', null, await appId(db, app), {
+            source: 'app_catalog', version: catalog.version, entitlement: step.entitlement_key, interval: step.interval,
+            ...(step.plan ? { plan: step.plan } : {}), price_from: step.price, archive: 'true',
+          });
+          return step.price;
+        });
+        if (id) applied.push({ ...step, action: 'price.archive', id });
       } catch (error) {
-        fixedIntro.clear();
-        log.warn(`Intel fixed introductory pricing remains unavailable: ${error.message}`);
-        return { ok:false, app, version:catalog.version, reason:'fixed_introductory_provider_not_ready', held:plan.held, missing:plan.missing };
+        failed.push(step);
+        log.warn(`${app} ${step.entitlement_key}${step.plan ? ` (${step.plan})` : ''} ${step.interval} price could not be archived (${error?.message ?? 'error'}).`);
       }
     }
     // The AI team already quotes the catalog; docs/GTM_FACTS.md, its reviewed copy, is flagged for an update.
@@ -1584,7 +1560,7 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
       })).catch(() => {});
     }
     return { ok: failed.length === 0, app, version: catalog.version, applied: applied.length, failed: failed.length,
-      unchanged: plan.unchanged, held: plan.held, missing: plan.missing, skipped: plan.skipped, facts_stale: stale, moves, ...(trialRollout ? {trial_rollout:trialRollout} : {}) };
+      unchanged: plan.unchanged, held: plan.held, missing: plan.missing, skipped: plan.skipped, archives: plan.archives, facts_stale: stale, moves };
   }
 
   return {

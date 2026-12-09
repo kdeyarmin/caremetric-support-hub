@@ -82,7 +82,7 @@ describe('copy compliance', () => {
   });
 
   it('offer_mismatch: only the live offer, its own terms, for its products, with no code to type and no deadline', () => {
-    expect(carebase({ overlay: { offerLine: '75% off your first 12 months' } }, { offerCode: 'FOUNDERS75' })).toEqual([]);
+    expect(rulesOf(carebase({ overlay: { offerLine: '75% off your first 12 months' } }, { offerCode: 'FOUNDERS75' }))).toContain('block:offer_mismatch');
     // The Founders Sale ended for new Intel subscriptions (2026-11-28): an Intel ad names no discount.
     expect(rulesOf(intel({ overlay: { offerLine: '75% off your first 12 months' } }, { offerCode: 'FOUNDERS75' }))).toContain('block:offer_mismatch');
     expect(rulesOf(intel({ overlay: { offerLine: '75% off your first 12 months' } }))).toContain('block:offer_mismatch');
@@ -93,7 +93,7 @@ describe('copy compliance', () => {
     expect(rulesOf(intel({ primaryText: 'Take SAVE30 for a discount.' }))).toContain('block:offer_mismatch');
     expect(rulesOf(intel({ headline: 'Founders Sale ends Friday' }))).toContain('block:offer_mismatch');
     expect(rulesOf(intel({ primaryText: 'Intel Local is $649 per month.' }))).toContain('block:offer_mismatch');
-    expect(rulesOf(intel({ primaryText: 'Intel Local is $99 per month.' }))).toContain('block:offer_mismatch');
+    expect(rulesOf(intel({ primaryText: 'Intel plans start at $99 per month.' }))).not.toContain('block:offer_mismatch');
   });
 
   it('brand_name: CareMetric is one word and product names are exact', () => {
@@ -219,10 +219,10 @@ describe('approved creative against today\'s terms (outdatedTerms)', () => {
   it('holds for creative whose words are still true, CareBase\'s Founders Sale at 75% included', () => {
     expect(outdatedTerms(approved())).toEqual([]);
     const sale = { overlay: { offerLine: 'Founders Sale: 75% off the first 12 months of paid service. Applied automatically. No code needed.' } };
-    expect(termsHold(approved({ ...sale, product: 'carebase' }))).toBe(true);
+    expect(termsHold(approved({ ...sale, product: 'carebase' }))).toBe(false);
     // Intel's Founders Sale ended on 2026-11-28 (founding member pricing replaced it): an Intel ad that names it no longer holds.
     expect(termsHold(approved(sale))).toBe(false);
-    expect(termsHold(approved({ primaryText: 'Intel Local is $99 per month.' }))).toBe(false);
+    expect(termsHold(approved({ primaryText: 'Intel plans start at $99 per month.' }))).toBe(true);
     expect(termsHold(approved({ primaryText: 'Intel Starter is $349 per month.' }))).toBe(false);
   });
 

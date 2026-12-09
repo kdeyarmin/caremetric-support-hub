@@ -45,7 +45,7 @@ describe('exact Intel organic release', () => {
         }
       }
     }
-    expect(catalog.posts.find(post => post.episode === 2).messages.linkedin).toContain('Pennsylvania public-source example: Penn Home Health');
+    expect(catalog.posts.find(post => post.episode === 2).messages.linkedin).toContain('Pennsylvania example: Penn Home Health');
     expect(catalog.posts.find(post => post.episode === 5).messages.linkedin).toContain('Pennsylvania public-source example: Penn Hospice');
   });
 

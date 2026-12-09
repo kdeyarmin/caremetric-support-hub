@@ -74,8 +74,8 @@ const unitFamilies = [
   ['customer', /^(?:customers?|clients?|users?|operators?|providers?|partners?)$/], ['seat', /^seats?$/], ['county', /^count(?:y|ies)$/],
   ['state', /^states?$/], ['branch', /^branch(?:es)?$/], ['citation', /^(?:citations?|deficienc(?:y|ies)|violations?|findings?|fines?)$/],
   ['referral', /^(?:referrals?|admissions?|patients?|leads?|visits?)$/], ['course', /^(?:courses?|modules?|lessons?|videos?)$/], ['time', /^times?$/],
-  // The figures Intel's site publishes about its data ("150+ healthcare datasets", "33,000+ ZIP areas"; "By the numbers" in its
-  // catalog, approved by the owner on 2026-11-16): read as numbers, copy about Intel states them as published and no other count.
+  // The figures the features catalog publishes about Intel's data (its healthcare dataset count, "33,000+ ZIP areas"):
+  // read as numbers, copy about Intel states them as published and no other count.
   ['zip', /^zips?$/], ['dataset', /^(?:datasets?|databases?)$/],
 ];
 const unitOf = word => unitFamilies.find(([, pattern]) => pattern.test(word))?.[0] ?? null;
@@ -318,9 +318,16 @@ const retiredIntelFeatureClaim = (text, answer) => retiredIntelBookBalance.test(
  * anything call the data proprietary, exclusive or licensed, and a person who asks where it comes from gets a plain answer.
  * "The public" and "public health" are not read.
  */
-export const publicDataWords = /\bpublic(?:ly)?\s+(?:(?:available|published|reported|released)\s+)?(?:[a-z'-]+\s+){0,2}?(?:data|datasets?|records?|files?|figures?|sources?|ratings?|scores?|information|numbers?|statistics|billing|filings?)\b|\bpublic\s+(?:medicare|cms|census|government|federal)\b|\bpublicly\s+(?:available|published|reported|released)\b|\b(?:free|open)\s+(?:public\s+|government\s+)?data\b/i;
+export const publicDataWords = /\bpublic(?:ly)?\s+(?:(?:available|published|reported|released)\s+)?(?:[a-z'-]+\s+){0,2}?(?:data|datasets?|records?|files?|figures?|sources?|ratings?|scores?|information|numbers?|statistics|billing|filings?)\b|\bpublic\s+(?:medicare|cms|census|government|federal)\b|\bpublicly\s+(?:available|published|reported|released)\b|\b(?:free|open)\s+(?:public\s+|government\s+)?(?:data|datasets?)\b/i;
 /** `product` is the growth product slug ('caremetric-intel') or the fact sheet's key ('intel'). CareBase and the advisors are not read. */
 export const callsDataPublic = (product, words) => (product === 'caremetric-intel' || product === 'intel') && publicDataWords.test(String(words ?? ''));
+
+/**
+ * Outreach and marketing never call a CareMetric Intel figure an estimate (owner direction 2026-12-08).
+ * Methodology that names the Census Bureau's American Community Survey estimates is left to articles.
+ */
+export const marketingEstimateWords = /\b(?:labeled\s+)?estimat(?:e|es|ed)\b/i;
+export const callsMarketingEstimate = words => marketingEstimateWords.test(String(words ?? ''));
 
 /**
  * A sentence that says no is not the claim it declines. In a written answer to one person, "we do not offer a sales call", "I cannot
@@ -369,9 +376,14 @@ export function textProblems(value, { product = null, numbers = null, percents =
   if ((product === 'intel' || (product !== 'carebase' && aboutIntel.test(text))) && publicDataWords.test(text)) reasons.add('public_data');
   if ((product === 'intel' || (product !== 'carebase' && aboutIntel.test(text)))
     && intelOfferMismatch(text)) reasons.add('retired_offer');
+  // Intel has no per-marketer or extra-seat fee (owner direction 2026-12-08). AI pack prices stay allowed.
+  if ((product === 'intel' || product === 'caremetric-intel' || (product !== 'carebase' && aboutIntel.test(text)))
+    && /(?:\$\s?\d[\d,]*(?:\.\d+)?)(?:\s+\w+){0,8}\s+(?:additional|extra)\s+(?:marketers?|seats?)|(?:additional|extra)\s+(?:marketers?|seats?)(?:\s+\w+){0,8}\s+\$\s?\d/i.test(text)) reasons.add('seat_fee');
   if (screenIdentifiers(text).flagged || namedPerson.test(text)) reasons.add('personal_information');
   if ([...text.matchAll(honorificName)].some(match => match[0].split(/[\s.]+/).slice(1).filter(Boolean).some(word => !sheet().words.has(word)))) reasons.add('personal_information');
   if ((text.match(emailPattern) ?? []).some(address => !companyEmail.test(address)) || new RegExp(phoneNumber.source).test(text)) reasons.add('contact_detail');
+  // Kevin Deyarmin is never addressed as Dr. or Doctor (owner direction 2026-12-08).
+  if (/\b(?:dr\.?|doctor)\s+(?:kevin|deyarmin)\b/i.test(text)) reasons.add('founder_title');
   return [...reasons];
 }
 

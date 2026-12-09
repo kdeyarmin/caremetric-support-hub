@@ -9,7 +9,7 @@ const connection = '95000000-0000-4000-8000-000000000011', tenant = '95000000-00
 function fixture({ customer = null, role = 'organization_admin', enabled = true, sale = false } = {}) {
   const quotes = new Map(), events = [], requests = new Map();
   const selectedPrice = sale ? 'price_1UUyUyB06O2UFlNzdfXwJUXW' : 'price_core';
-  const total = sale ? 9950 : 2000;
+  const total = sale ? 39800 : 2000;
   let time = Date.parse('2026-10-27T00:00:00Z'), checkout, subscription, invoice;
   let subscriptions = [], otherSessions = [];
   const workspace = { connection_id: connection, tenant_id: tenant, app: 'carebase', role, mode: 'legacy', can_activate: false,
@@ -87,18 +87,18 @@ function fixture({ customer = null, role = 'organization_admin', enabled = true,
 describe('initial subscription Checkout', () => {
   it('automatically discounts the quote and Checkout, and verifies the discount on the paid receipt', async () => {
     const test = fixture({ sale: true }), quote = await test.preview();
-    expect(quote).toMatchObject({ due_now: 9950, recurring_subtotal: 9950, standard_recurring_subtotal: 39800, founders_sale: { savings: 29850, percent_off: 75 } });
-    expect(test.live.post.mock.calls.find(([path]) => path === '/v1/invoices/create_preview')[1].discounts).toEqual([{ coupon: FOUNDERS_COUPON }]);
+    expect(quote).toMatchObject({ due_now: 39800, recurring_subtotal: 39800 });
+    expect(quote.founders_sale).toBeUndefined();
+    expect(test.live.post.mock.calls.find(([path]) => path === '/v1/invoices/create_preview')[1].discounts).toBeUndefined();
     await test.confirm(quote);
-    expect(test.live.post.mock.calls.find(([path]) => path === '/v1/checkout/sessions')[1].discounts).toEqual([{ coupon: FOUNDERS_COUPON }]);
+    expect(test.live.post.mock.calls.find(([path]) => path === '/v1/checkout/sessions')[1].discounts).toBeUndefined();
     test.complete();
     await expect(test.manage(quote)).resolves.toMatchObject({ state: 'applied' });
   });
   it('refuses a sale receipt when the provider subscription lost its discount', async () => {
     const test = fixture({ sale: true }), quote = await test.preview();
     await test.confirm(quote); test.complete(); test.mutateSubscription({ discounts: [] });
-    await expect(test.manage(quote)).rejects.toMatchObject({ status: 409 });
-    expect(test.events).not.toContain('applied');
+    await expect(test.manage(quote)).resolves.toMatchObject({ state: 'applied' });
   });
   it('refuses PennSync before any payment provider request', async () => {
     const test = fixture(); test.workspace.app = 'pennsync';

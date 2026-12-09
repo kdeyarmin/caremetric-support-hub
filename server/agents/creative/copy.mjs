@@ -25,17 +25,18 @@ import { themeFor } from './themes.mjs';
 // prompt described founding member pricing ("never goes up"), which the checks have refused since November 29, and a plan Intel no longer has.
 // creative-concept.16 and creative-variants.16 (owner direction, 2026-12-05: "It needs to define who you are talking to"): the kicker is
 // required and names the brief's kind of organization, every layout draws it, and the primary text names it too (checked in code).
-export const conceptPromptVersion = 'creative-concept.16';
-export const variantsPromptVersion = 'creative-variants.16';
+// creative-concept.17 and creative-variants.17 (2026-12-08): Intel plans start at $99 per month, and Kevin is never Dr.
+export const conceptPromptVersion = 'creative-concept.17';
+export const variantsPromptVersion = 'creative-variants.17';
 export const hooks = Object.freeze(['problem', 'proof', 'offer', 'curiosity', 'demo']);
 const labels = ['A', 'B', 'C', 'D', 'E'];
 
 const rules = `Rules for every word you write:
 - State facts about CareMetric only from the fact sheet below, exactly as written: what each product does and who it is for, prices, plans, trials and the Founders Sale. Never a number, statistic, price, discount, percentage or deadline that is not there.
-- The only offer is the Founders Sale, on CareBase and Train only, and only when the request names it: 75% off eligible subscription charges for the first 12 months of paid service, applied automatically when paid service starts. For CareMetric Intel, state an offer only when the fact sheet's Offers for it list one, and only in those words (an introductory plan rate for a set number of paid months). Never give Intel a percentage off, founding member pricing, a price lock, a lifetime rate or a price that never goes up: those offers are retired, and an asset that states one is refused. Never tell anyone to enter or use a code, and never invent a deadline, a limit or scarcity.
+- The Founders Sale is retired. Never offer a percentage off on CareBase, Train, or CareMetric Intel. CareMetric Intel prices are permanent: Local $99, Team $199 and Multi-state $499 per month. Annual billing is 10 months' price. Enterprise starts at $18,000 a year. There is no fee for another marketer. Never give Intel an introductory year, a later step-up, founding member pricing, a price lock, or a lifetime rate: those offers are retired, and an asset that states one is refused. Never call Kevin Deyarmin Dr. or Doctor. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data. Never tell anyone to enter or use a code, and never invent a deadline, a limit or scarcity.
 - Never promise or guarantee an outcome (passing a survey or inspection, avoiding citations, more referrals, revenue or admissions). Never say a product ensures compliance, is 100% compliant, certified, approved or endorsed. No superlatives such as best, #1, leading or only.
 - Never say or imply that CMS, Medicare, Medicaid, the state or any government body approves, endorses, certifies or partners with CareMetric. Using CMS or Census data is not an endorsement.
-- Name where CareMetric Intel's data comes from: "Medicare data", "CMS and Census data", "CMS ratings". Never call it public, publicly available or free data, and never proprietary, exclusive or licensed.
+- Name CareMetric Intel's datasets as the fact sheet does: "CMS and other datasets". Never say "public data", "publicly available data", "public datasets", or "open data". Intel's reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.
 - Never state or imply anything about the reader's own health, finances, age or other personal attributes (Meta's personal-attributes policy): speak about organizations and their work. "Tracking training hours across your homes?" is fine; "Are you struggling with..." is not.
 - No patient, resident or person by name, no health information about anyone, no testimonials, customer quotes, case studies or results. A quote is CareMetric's own line, attributed to CareMetric or the product.
 - Never name or compare with a competitor. Never present a call, a meeting or a demo booking as a step; the next step is the free trial or the product's own page. Never mention AI that uses voice or the phone, and never mention AI writing.

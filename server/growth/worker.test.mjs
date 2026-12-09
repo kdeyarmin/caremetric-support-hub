@@ -495,7 +495,7 @@ it('a growth email, quoted under a reply, never reads as a request to stop: no o
 });
 it('signs prospect outreach with the founder\'s name and title, and a customer message with the product team (owner direction 2026-11-12)',()=>{
  const outreach=growthEmail({product:'caremetric-intel',purpose:'marketing',subject:'S',body:'I manage a home health and hospice company.',postalAddress:'',unsubscribeUrl:'https://hub.example.org/u/t'});
- expect(outreach.text).toContain('I manage a home health and hospice company.\n\nDr. Kevin C. Deyarmin\nFounder, CareMetric\nhttps://www.caremetricintel.com');
+ expect(outreach.text).toContain('I manage a home health and hospice company.\n\nKevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric\nhttps://www.caremetricintel.com');
  expect(outreach.text).not.toContain('The CareMetric Intel team');
  const customer=growthEmail({product:'caremetric-intel',purpose:'success',subject:'S',body:'B',postalAddress:'',unsubscribeUrl:'https://hub.example.org/u/t'});
  expect(customer.text).toContain('B\n\nThe CareMetric Intel team\n');
@@ -537,14 +537,14 @@ it('drafts outreach with the active memo while the owner\'s setting is on, readi
  const on=await sweep(true);
  expect(on.store.learningActive).toHaveBeenCalledTimes(1);
  expect(on.store.learningActive).toHaveBeenCalledWith('caremetric-intel');
- expect(on.model.run.mock.calls[0][1].promptVersion).toBe('growth.29-m5');
+ expect(on.model.run.mock.calls[0][1].promptVersion).toBe('growth.30-m5');
  expect(on.store.draft).toHaveBeenCalledWith('opp','work',expect.objectContaining({memoVersion:5}));
  // The report-only form needs no switch: the sweep hands the writer none, and the email records its form.
  expect(on.store.draft.mock.calls[0][2].arms).toMatchObject({form:'short',length:'report'});
  expect(JSON.parse(on.model.run.mock.calls[0][1].user).style).toBe('Write two or three sentences, never more than 120 words.');
  const off=await sweep(false);
  expect(off.store.learningActive).not.toHaveBeenCalled();
- expect(off.model.run.mock.calls[0][1].promptVersion).toBe('growth.29');
+ expect(off.model.run.mock.calls[0][1].promptVersion).toBe('growth.30');
  expect(off.store.draft.mock.calls[0][2].memoVersion).toBeUndefined();
 });
 
@@ -689,12 +689,12 @@ it('sends a founder-signed email from the founder\'s name, and a customer messag
  };
  // The same rule as the signature: prospect outreach and a quiet follow-up to a prospect are the founder's letters.
  const outreach=await send({purpose:'marketing'});
- expect(outreach.fromName).toBe('Dr. Kevin Deyarmin, CareMetric');
- expect(outreach.text).toContain('Dr. Kevin C. Deyarmin\nFounder, CareMetric');
+ expect(outreach.fromName).toBe('Kevin Deyarmin, CareMetric');
+ expect(outreach.text).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric');
  const quiet=await send({purpose:'success',quiet:true});
- expect(quiet.fromName).toBe('Dr. Kevin Deyarmin, CareMetric');
- expect(quiet.text).toContain('Dr. Kevin C. Deyarmin\nFounder, CareMetric');
- expect((await send({purpose:'marketing',product:'carebase'})).fromName).toBe('Dr. Kevin Deyarmin, CareMetric');
+ expect(quiet.fromName).toBe('Kevin Deyarmin, CareMetric');
+ expect(quiet.text).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric');
+ expect((await send({purpose:'marketing',product:'carebase'})).fromName).toBe('Kevin Deyarmin, CareMetric');
  // A customer's message comes from the product team, under the sender's own name: it names none.
  for(const claim of [{purpose:'success'},{purpose:'success',quiet:false},{}]) {
   const customer=await send(claim);
@@ -726,7 +726,7 @@ it('shows a link on a line of its own by a short label in the HTML part, and kee
  expect(anchorOf(email.html,trial)).toBe('Start a CareMetric Intel free trial');
  expect(email.html).not.toContain('utm_campaign=growth-intel-touch2&amp;utm_content=web<');
  // The plain-text part keeps both addresses, bare, on their own lines.
- expect(email.text).toContain(`residents use.\n${link.url}\n\nYou can try it free for 30 days on one county:\n${trial}\n\nDr. Kevin C. Deyarmin`);
+ expect(email.text).toContain(`residents use.\n${link.url}\n\nYou can try it free for 30 days on one county:\n${trial}\n\nKevin Deyarmin, ND, MSW, CHPCA, NCG`);
  expect(email.text).not.toMatch(/Open your agency|Start a CareMetric Intel free trial/);
  expect(linkLabels('caremetric-intel',body,reports)).toEqual({[link.url]:'Open your agency\'s market report (PDF)',[trial]:'Start a CareMetric Intel free trial'});
  // Any other product page by its own label: Intel's free county report among them. The retired market review is no page of Intel's
@@ -801,15 +801,15 @@ it('lays a marketing email to an Intel agency out in Intel\'s look, with what th
  expect(first.html).not.toContain(`>${link.url}<`);
  for(const tile of ['WHERE YOU STAND','WHO LEADS THE COUNTY','TOP HOSPITALS','TOP PHYSICIANS FOR OUTREACH'])expect(first.html).toContain(tile);
  for(const [title,text] of featurePoints){expect(first.html).toContain(escaped(title));expect(first.html).toContain(escaped(text));}
- for(const figure of ['150+','Every NPI','3,200+','Daily'])expect(first.html).toContain(`>${figure}</p>`);
+ for(const figure of ['261','Every NPI','3,200+','Daily'])expect(first.html).toContain(`>${figure}</p>`);
  expect(first.html).toContain(`&ldquo;${founderQuote}&rdquo;`);
  expect(anchorOf(first.html,trialOf(1))).toBe('Start your free trial →');
  // The founder's words are signed once, under the quote.
- expect(count(first.html,'Dr. Kevin C. Deyarmin')).toBe(1);
+ expect(count(first.html,'Kevin Deyarmin, ND, MSW, CHPCA, NCG')).toBe(1);
  expect(first.html).toContain('CareMetric, 100 Example Way');
  expect(anchorOf(first.html,'https://hub.example.org/u/t')).not.toBeNull();
  // The text part is the email as it was approved, word for word, signed and with its links written out.
- expect(first.text.startsWith(`Hello Jane,\n\n${body}\n\nDr. Kevin C. Deyarmin\nFounder, CareMetric\n`)).toBe(true);
+ expect(first.text.startsWith(`Hello Jane,\n\n${body}\n\nKevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric\n`)).toBe(true);
  expect(first.text).toContain(link.url);
  expect(first.text).toContain(trialOf(1));
 
@@ -819,12 +819,13 @@ it('lays a marketing email to an Intel agency out in Intel\'s look, with what th
   {trialUrl:trialOf(2),reportUrl:link.url,ownReport:true,setting:'home_health'}),{subject:'From the report to a week\'s plan'});
  expect(second.html).toContain('>FROM YOUR MARKET REPORT TO A PLAN</p>');
  for(const step of weekSteps){expect(second.html).toContain(step.tag.toUpperCase());expect(second.html).toContain(escaped(step.title));}
- expect(second.html).toContain('>FOUNDERS SALE</p>');
- expect(second.html).toContain('first 12 paid months');
+  expect(second.html).toContain('>PRICING</p>');
+  expect(second.html).toContain('Plans start at $99 per month');
+ expect(second.html).toContain('Local is $99 a month');
  expect(second.html).not.toContain('Your price never goes up');
  expect(anchorOf(second.html,trialOf(2))).toBe('Start your free trial →');
  expect(anchorOf(second.html,link.url)).toBe('Open your market report (PDF)');
- expect(count(second.html,'Dr. Kevin C. Deyarmin')).toBe(1);
+ expect(count(second.html,'Kevin Deyarmin, ND, MSW, CHPCA, NCG')).toBe(1);
  expect(second.html).not.toMatch(/opened|clicked|noticed/i);
 
  // The third email: short, with the report, three lines on the software and the trial as a link.
@@ -872,13 +873,13 @@ it('lays a marketing email to an Intel agency out in Intel\'s look, with what th
 });
 it('signs a quiet follow-up to a prospect as the founder, like the rest of the prospect\'s emails, and a customer email as the team',async()=>{
  const quiet=growthEmail({product:'caremetric-intel',purpose:'success',quiet:true,subject:'S',body:'Did our answer cover what you needed?',postalAddress:'',unsubscribeUrl:'https://hub.example.org/u/t'});
- expect(quiet.text).toContain('Did our answer cover what you needed?\n\nDr. Kevin C. Deyarmin\nFounder, CareMetric\n');
+ expect(quiet.text).toContain('Did our answer cover what you needed?\n\nKevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric\n');
  expect(quiet.text).not.toContain('The CareMetric Intel team');
  // The send claim says which email is a quiet follow-up (20261117220000_email_review.sql); without it, the team signs as before.
  const store={claim:vi.fn(async()=>({send:true,to:'jane@operator.example',id:'m',workId:'w',product:'caremetric-intel',purpose:'success',quiet:true,subject:'S',body:'Did our answer cover what you needed?'})),finish:vi.fn(async()=>true)};
  const mail={configured:true,send:vi.fn(async()=>({delivery:'sent',id:'provider'}))};
  await growthExecutors({growth:{store,configured:()=>true,unsubscribeToken:()=>'a'.repeat(64)},mail,publicOrigin:'https://hub.example.org',postalAddress:'CareMetric, 1 Main St, Altoona, PA'})['growth.message']({id:'a',input:{messageId:'m'}});
- expect(mail.send.mock.calls[0][0].text).toContain('Dr. Kevin C. Deyarmin');
+ expect(mail.send.mock.calls[0][0].text).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG');
 });
 
 

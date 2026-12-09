@@ -2,6 +2,22 @@ import { HttpError } from './sms-auth.mjs';
 import { foundersCatalog } from './founders-catalog.mjs';
 import { normalizers, withAllSubscriptionItems } from './stripe.mjs';
 
+/** Retired 2026-12-08. The Hub must not create, attach, or turn these back on. INTELFOUNDING stays. */
+export const RETIRED_FOUNDERS_COUPONS = Object.freeze([
+  'caremetric_founders_sale_75_12m_20261124',
+  'caremetric_founders_sale_50_12m_20261108',
+]);
+export const RETIRED_FOUNDERS_PROMOS = Object.freeze([
+  { code: 'FOUNDERS75', id: 'promo_1UfVQsB06O2UFlNzuWzWrN4P', coupon: 'caremetric_founders_sale_75_12m_20261124' },
+  { code: 'FOUNDERS50', id: 'promo_1UZPYfB06O2UFlNzAFfrHuqr', coupon: 'caremetric_founders_sale_50_12m_20261108' },
+]);
+export const KEPT_FOUNDERS_PROMO = Object.freeze({ code: 'INTELFOUNDING', id: 'promo_1UV1uvB06O2UFlNz4wIpiWU7' });
+export const retiredFoundersCoupon = id => RETIRED_FOUNDERS_COUPONS.includes(String(id ?? ''));
+export const retiredFoundersPromotion = value => {
+  const text = String(value ?? '');
+  if (!text || text === KEPT_FOUNDERS_PROMO.id || text.toUpperCase() === KEPT_FOUNDERS_PROMO.code) return false;
+  return RETIRED_FOUNDERS_PROMOS.some(promo => promo.id === text || promo.code === text.toUpperCase() || promo.coupon === text);
+};
 export const FOUNDERS_COUPON = 'caremetric_founders_sale_75_12m_20261124';
 export const FOUNDERS_OFFER = 'founders_sale_20261108';
 const ref = value => typeof value === 'string' ? value : value?.id;
@@ -34,7 +50,8 @@ export const FOUNDERS_FOLLOW_APPS = Object.freeze(['caremetric-intel', 'carebase
  * and is then handled as before (applyFoundersToInvoice removes it), so Intel stays in FOUNDERS_FOLLOW_APPS and in the
  * coupon's product scope, which verifyFoundersCoupon checks unchanged; only new enrollment stops.
  */
-export const FOUNDERS_ENROLLING_APPS = Object.freeze(['carebase']);
+/** No product enrolls. FOUNDERS75 and FOUNDERS50 are retired; the Hub does not attach them to a new subscription. */
+export const FOUNDERS_ENROLLING_APPS = Object.freeze([]);
 
 /** The Stripe products whose prices followFoundersReplacements needs: the Founders products of FOUNDERS_FOLLOW_APPS. */
 export function foundersFollowProducts(apps = FOUNDERS_FOLLOW_APPS) {
@@ -52,30 +69,13 @@ export function foundersFollowProducts(apps = FOUNDERS_FOLLOW_APPS) {
  * `prices` are Stripe price objects (active and archived) of those products;
  * the result replaces what was followed before. Returns the count followed.
  */
-export function followFoundersReplacements(prices, apps = FOUNDERS_FOLLOW_APPS) {
-  const byId = new Map(prices.map(price => [price.id, price]));
-  const origin = (price, seen = new Set()) => {
-    const known = foundersCatalog[price.id];
-    if (known) return known;
-    const prior = price.metadata?.hub_replaces;
-    if (typeof prior !== 'string' || seen.has(price.id)) return null;
-    seen.add(price.id);
-    const before = foundersCatalog[prior] ? { id: prior, product: foundersCatalog[prior].product } : byId.get(prior);
-    if (!before || ref(before.product) !== ref(price.product)) return null;
-    return foundersCatalog[prior] ?? origin(before, seen);
-  };
-  const next = new Map();
-  for (const price of prices) {
-    if (foundersCatalog[price.id] || price.metadata?.hub_tenant_id || !Number.isInteger(price.unit_amount)) continue;
-    const base = origin(price);
-    if (!base || !apps.includes(base.app) || base.product !== ref(price.product)) continue;
-    next.set(price.id, { app: base.app, product: base.product, kind: base.kind, amount: price.unit_amount });
-  }
+export function followFoundersReplacements() {
+  // A replaced price used to inherit FOUNDERS75. The sale is retired, so a sync must not keep it alive.
   followed.clear();
-  for (const [id, entry] of next) followed.set(id, entry);
   followedLoaded = true;
-  return next.size;
+  return 0;
 }
+
 export const foundersMetadata = { hub_founders_sale: FOUNDERS_OFFER, hub_founders_origin: 'paid' };
 
 export function foundersAmounts(lines) {
@@ -215,20 +215,14 @@ async function reconcileFoundersInvoice(live, fetched) {
     throw new HttpError(409, 'This invoice crosses the Founders Sale renewal boundary. Review its service dates before payment.');
   }
   if (invoice.status !== 'draft') {
-    if (inside !== invoiceHas) throw new HttpError(409, 'The finalized invoice needs Founders Sale reconciliation.');
+    if (outside && invoiceHas) throw new HttpError(409, 'The finalized invoice still carries the retired Founders Sale.');
     return;
   }
-  if (inside && !subHas && !previouslyApplied) {
-    await verifyFoundersCoupon(live);
-    await live.post(`/v1/subscriptions/${sub.id}`, { discounts: [{ coupon: FOUNDERS_COUPON }], proration_behavior: 'none',
-      metadata: { ...foundersMetadata, hub_founders_start: String(window.start) } }, { idempotencyKey: `hub-founders-subscription-${sub.id}` });
-  } else if (outside && subHas) {
+  // Never attach FOUNDERS75 or FOUNDERS50. A year that has already ended still drops the coupon.
+  if (outside && subHas) {
     await live.post(`/v1/subscriptions/${sub.id}`, { discounts: subDiscounts.filter(discount => !isFounders(discount)).map(discount => ({ discount: ref(discount) })), proration_behavior: 'none' }, { idempotencyKey: `hub-founders-expire-subscription-${sub.id}` });
   }
-  if (inside && !invoiceHas) {
-    await verifyFoundersCoupon(live);
-    invoice = await live.post(`/v1/invoices/${invoice.id}`, { discounts: [{ coupon: FOUNDERS_COUPON }] }, { idempotencyKey: `hub-founders-invoice-${invoice.id}` });
-  } else if (outside && invoiceHas) {
+  if (outside && invoiceHas) {
     await live.post(`/v1/invoices/${invoice.id}`, { discounts: invoiceDiscounts.filter(discount => !isFounders(discount)).map(discount => ({ discount: ref(discount) })) }, { idempotencyKey: `hub-founders-expire-invoice-${invoice.id}` });
   }
 

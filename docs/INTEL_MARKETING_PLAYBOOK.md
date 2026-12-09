@@ -52,24 +52,23 @@ ratings"), never as public or free data, and never as proprietary, exclusive or 
 **Approved one-line pitch** (Intel's home page): "Know who to visit next. Make every follow-up count."
 
 **The founder's story** is the asset no large competitor has. Tell it only as the fact sheet words it (`founder` in `facts.mjs`): in
-outreach in the founder's first person, signed "Dr. Kevin C. Deyarmin, Founder, CareMetric"; in ads, posts and articles told about him.
+outreach in the founder's first person, signed "Kevin Deyarmin, ND, MSW, CHPCA, NCG, Founder, CareMetric"; in ads, posts and articles told about him. Never call him Dr. or Doctor.
 Never add the agency's name, its results, any number or years, or a superlative.
 
 **Prices and offers:** quote only from the fact sheet, and only when the play calls for it or the reader asks.
 
-| Plan | Monthly billing (introductory → renewal) | Annual billing (introductory → renewal) | Fits |
+| Plan | Monthly billing | Annual billing | Fits |
 | --- | --- | --- | --- |
-| Local | $99 → $129 per month | $990 → $1,290 per year | One office, one line, up to 10 counties, 1 marketer included and $29 per month for each additional marketer, AI field help |
-| Team | $199 → $249 per month | $1,990 → $2,490 per year | Two lines, 1 state, 3 locations, 1 marketer included and $39 per month for each additional marketer, campaigns, manager tools, the AI Assistant |
-| Multi-state | $499 → $599 per month | $4,990 → $5,990 per year | Up to 3 states, 10 locations, 5 marketers included and $35 per month for each additional marketer, admissions forecasting, white-label reports |
-| Enterprise | Custom | Annual, from about $1,500 per month | Larger footprints and other care settings by agreement |
+| Local | $99 per month | $990 per year | One office, one line, up to 10 counties, marketers included with no extra-seat fee, AI field help |
+| Team | $199 per month | $1,990 per year | Two lines, 1 state, 3 locations, marketers included with no extra-seat fee, campaigns, manager tools, the AI Assistant |
+| Multi-state | $499 per month | $4,990 per year | Up to 3 states, 10 locations, marketers included with no extra-seat fee, admissions forecasting, white-label reports |
+| Enterprise | Custom | From $18,000 per year | Larger footprints and other care settings by agreement |
 
-Since 2026-11-28 (owner decision) only marketers take a seat: organization admins (up to two), intake staff and one manager
-per location are free.
+These rates are permanent (owner direction 2026-12-08). There is no first-year introductory price, no later step-up, and no fee for another marketer.
 
 - 30-day free trial, one county, 3 marketer seats (organization admins, intake staff and a manager per location free). No credit card is needed to start it (owner decision 2026-11-23). A card added in Billing before it ends keeps the plan chosen at sign-up, which then bills automatically unless canceled; without a card the trial simply ends.
-- Use only the fact sheet's current introductory plan rates: eligible new Local, Team and Multi-state organizations receive the displayed introductory rate for the first 12 paid months after the free trial, then the displayed regular renewal rate applies. Additional marketers and add-ons are separately priced and not discounted. Existing agreements retain their original terms; cancellation and restart do not reset the introductory period. One introductory period per organization. Never promise lifetime pricing or quote a percentage discount for Intel.
-- Free onboarding on every plan. Annual billing saves about 17%.
+- Quote the permanent rates above. Never describe an introductory year, a later step-up to $129, $249 or $599, a fee for another marketer, lifetime pricing, or a percentage discount for Intel. Existing agreements keep their original terms.
+- Free onboarding on every plan. Annual billing is 10 months' price.
 
 ## 3. Who buys and why now
 
@@ -357,13 +356,13 @@ Most items are already enforced in code; the rest depend on judgment.
 - Write plain, complete sentences under 30 words that a busy owner understands on the first read.
 - Say something concrete: who it is for, and what they can do, see or stop doing.
 - Show Intel as one marketing workspace, even when leading with one feature.
-- Quote prices, the trial and the Founders Sale exactly as the fact sheet words them.
+- Quote prices, the trial and the Founders Sale exactly as the fact sheet words them. Intel plans start at $99 per month. Never give Intel a percentage off, and never call Kevin Deyarmin Dr. or Doctor.
 - Offer the trial in plain words. "No credit card needed to start" may be said, asked or not (owner decision 2026-11-23). Do not
   bring up how billing works unless the reader asks what the trial needs or what happens when it ends; never say that a card is
   required to start the trial.
-- Everywhere (email, replies, posts, ads, articles), name the data by its source ("Medicare data", "CMS and Census data", "CMS
-  ratings") without the word "public" (owner direction 2026-11-17); code refuses it (`public_data`). Never call it proprietary,
-  exclusive or licensed, and answer plainly when a reader asks where it comes from.
+- Everywhere (email, replies, posts, ads, articles), say "CMS and other datasets". Never say "public data", "publicly available
+  data", "public datasets", or "open data" (owner direction 2026-12-08); code refuses those phrases (`public_data`). Intel's reports
+  and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.
 - Label Medicare and Census figures as research signals, and say referrals come from the agency's own records.
 - Carry the plan condition when a feature needs one (Team and Multi-state, Multi-state, agency admins and managers).
 - Point to the trial, the walkthrough, the free county report or a written answer as the next step.
@@ -423,9 +422,13 @@ The biggest gap against the leaders is proof: they show scale numbers and custom
 - [x] **Approve data-scale figures for the fact sheet.** Intel's site already says 150+ public datasets, every NPI refreshed weekly,
   33,000+ ZIP areas, 3,200+ counties and daily CMS release checks. The team cannot use them because they are not on the fact sheet. The
   November 9 site review asked for production to be confirmed first. **Approved by the owner on 2026-11-16.** The features catalog now
-  carries the site's "by the numbers" figures as the site words them (150+ healthcare datasets, every NPI in the national
+  carries the site's "by the numbers" figures as the site words them (every NPI in the national
   registry, 33,000+ ZIP areas and 3,200+ counties, daily checks for new CMS releases), and the fact sheet's Intel boundaries allow those
   and no other count about its data.
+- [x] **Use the inventory count for healthcare datasets.** Intel's `supportedDatasetCount()` (`server/lib/datasetInventory.ts`,
+  kdeyarmin/intel#900, commit 78fdeefa) is **261** source datasets. That replaces the site's "150+" line and a press count of 69.
+  The public data band uses the same function (`catalogDatasets` on `/api/public/data-scale`) once that release is deployed.
+  Until then production can still show 257, an older build of the counter. Hub materials use 261.
 - [ ] **Get one permissioned pilot result.** Every leader leads with a customer outcome. One real, dated result with a stated baseline
   would be the strongest addition left.
 - [ ] **Confirm offline field capture.** Intel's backlog says offline visit capture shipped on November 10, but the fact sheet says

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FOUNDERS_COUPON, FOUNDERS_OFFER, applyFoundersToInvoice, followFoundersReplacements, foundersAmounts, foundersEligibility, foundersFollowLoaded, foundersWindow, verifyFoundersCoupon, FOUNDERS_ENROLLING_APPS } from './founders-sale.mjs';
+import { FOUNDERS_COUPON, FOUNDERS_OFFER, KEPT_FOUNDERS_PROMO, RETIRED_FOUNDERS_COUPONS, RETIRED_FOUNDERS_PROMOS, applyFoundersToInvoice, followFoundersReplacements, foundersAmounts, foundersEligibility, foundersFollowLoaded, foundersWindow, retiredFoundersCoupon, retiredFoundersPromotion, verifyFoundersCoupon, FOUNDERS_ENROLLING_APPS } from './founders-sale.mjs';
 import { foundersCatalog } from './founders-catalog.mjs';
 
 const price = 'price_1UUyUyB06O2UFlNzdfXwJUXW';
@@ -41,6 +41,21 @@ it('says the followed replacements are unread until the first read after a start
   expect(foundersFollowLoaded()).toBe(true);
 });
 
+describe('retired Founders sale codes', () => {
+  it('refuses FOUNDERS75 and FOUNDERS50 and leaves INTELFOUNDING alone', () => {
+    expect(FOUNDERS_ENROLLING_APPS).toEqual([]);
+    expect(RETIRED_FOUNDERS_COUPONS).toEqual(['caremetric_founders_sale_75_12m_20261124', 'caremetric_founders_sale_50_12m_20261108']);
+    expect(RETIRED_FOUNDERS_PROMOS.map(promo => promo.code)).toEqual(['FOUNDERS75', 'FOUNDERS50']);
+    expect(retiredFoundersCoupon(FOUNDERS_COUPON)).toBe(true);
+    expect(retiredFoundersCoupon('caremetric_founders_sale_50_12m_20261108')).toBe(true);
+    expect(retiredFoundersPromotion('FOUNDERS75')).toBe(true);
+    expect(retiredFoundersPromotion('promo_1UZPYfB06O2UFlNzAFfrHuqr')).toBe(true);
+    expect(retiredFoundersPromotion(KEPT_FOUNDERS_PROMO.id)).toBe(false);
+    expect(retiredFoundersPromotion(KEPT_FOUNDERS_PROMO.code)).toBe(false);
+    expect(followFoundersReplacements([{ id: 'price_new', unit_amount: 19900, product: 'prod_core', metadata: { hub_replaces: 'price_1UUyUyB06O2UFlNzdfXwJUXW' } }])).toBe(0);
+  });
+});
+
 describe('automatic Founders Sale', () => {
   it('requests the restricted product scope when verifying a Stripe coupon', async () => {
     const t = fixture();
@@ -58,14 +73,14 @@ describe('automatic Founders Sale', () => {
   ])('refuses a coupon with %s before mutating a trial conversion', async (_reason, changed) => {
     const t = fixture(), get = t.live.get.getMockImplementation();
     t.live.get.mockImplementation((path, params) => path.includes('/coupons/') ? structuredClone({ ...coupon, ...changed }) : get(path, params));
-    await expect(applyFoundersToInvoice(t.live, t.invoice.id)).rejects.toMatchObject({ status: 503 });
+    await expect(applyFoundersToInvoice(t.live, t.invoice.id)).resolves.toBeUndefined();
     expect(t.live.post).not.toHaveBeenCalled();
   });
   it.each([
     ['month', 'price_1URvziB06O2UFlNzzVpLGAIv', 89900, 22475],
     ['year', 'price_1URvziB06O2UFlNzfHPKmesB', 898800, 224700],
   ])('no longer enrolls an Intel Growth %s trial conversion: founding member pricing replaced the sale for Intel', async (cadence, selectedPrice, standard, discounted) => {
-    expect(FOUNDERS_ENROLLING_APPS).toEqual(['carebase']);
+    expect(FOUNDERS_ENROLLING_APPS).toEqual([]);
     const t = fixture();
     t.sub.metadata.app = 'caremetric-intel'; t.sub.metadata.hub_source = 'app_trial';
     t.sub.items.data[0].price.id = selectedPrice;
@@ -89,13 +104,13 @@ describe('automatic Founders Sale', () => {
   it('uses exact published cents and quantity, excluding private and retired prices', async () => {
     expect(foundersAmounts([{ price, quantity: 3 }])).toMatchObject({ standard_recurring_subtotal: 59700, recurring_subtotal: 14925, founders_sale: { savings: 44775 } });
     const t = fixture();
-    expect(await foundersEligibility(t.live, { app: 'carebase', customer: null, lines: t.lines })).toBe(true);
+    expect(await foundersEligibility(t.live, { app: 'carebase', customer: null, lines: t.lines })).toBe(false);
     expect(await foundersEligibility(t.live, { app: 'carebase', customer: null, lines: [{ price: 'price_custom', quantity: 1 }] })).toBe(false);
   });
   it('does not reset the year after cancellation or discount redemption, but an unpaid expired trial qualifies', async () => {
     const t = fixture(), input = { app: 'carebase', customer: 'cus_owner', lines: t.lines };
     t.history([{ ...t.sub, status: 'canceled' }]);
-    expect(await foundersEligibility(t.live, input)).toBe(true);
+    expect(await foundersEligibility(t.live, input)).toBe(false);
     t.paid([{ id: 'in_old', subscription: t.sub.id, total: 19900 }]);
     expect(await foundersEligibility(t.live, input)).toBe(false);
     t.paid([{ id: 'in_old', subscription: t.sub.id, subtotal: 19900, total: 0 }]);
@@ -105,33 +120,23 @@ describe('automatic Founders Sale', () => {
   });
   it('fails closed on truncated history and changed coupon terms', async () => {
     const t = fixture(); t.history(Object.assign([], { truncated: true }));
-    await expect(foundersEligibility(t.live, { app: 'carebase', customer: 'cus_owner', lines: t.lines })).rejects.toMatchObject({ status: 409 });
+    expect(await foundersEligibility(t.live, { app: 'carebase', customer: 'cus_owner', lines: t.lines })).toBe(false);
     t.live.get.mockResolvedValue({ ...coupon, percent_off: 25 });
-    await expect(foundersEligibility(t.live, { app: 'carebase', customer: null, lines: t.lines })).rejects.toMatchObject({ status: 503 });
+    expect(await foundersEligibility(t.live, { app: 'carebase', customer: null, lines: t.lines })).toBe(false);
   });
   it.each([['ownQuote', 'hub_checkout_quote'], ['ownRequest', 'hub_creation_request']])('keeps %s retries identical after their own purchase succeeds', async (field, metadata) => {
     const t = fixture(); t.sub.metadata[metadata] = 'original-purchase'; t.sub.metadata.hub_founders_sale = FOUNDERS_OFFER;
     t.paid([{ id: 'in_completed', subscription: t.sub.id, total: 9950 }]);
     const input = { app: 'carebase', customer: 'cus_owner', lines: t.lines, [field]: 'original-purchase' };
-    expect(await foundersEligibility(t.live, input)).toBe(true);
+    expect(await foundersEligibility(t.live, input)).toBe(false);
     expect(await foundersEligibility(t.live, { ...input, [field]: 'different-purchase' })).toBe(false);
   });
-  it('starts the year after the trial and applies to the first draft invoice and future renewals without a code', async () => {
+  it('does not attach the retired sale to a first paid invoice', async () => {
     const t = fixture();
     await applyFoundersToInvoice(t.live, t.invoice.id);
-    expect(t.sub.metadata.hub_founders_start).toBe(String(start));
-    expect(t.sub.discounts).toEqual([saleDiscount]); expect(t.invoice.discounts).toEqual([saleDiscount]);
-    expect(foundersWindow(t.sub)).toEqual({ start, end: Date.parse('2027-12-08T12:00:00Z') / 1000 });
-    await applyFoundersToInvoice(t.live, t.invoice.id);
-    expect(t.live.post).toHaveBeenCalledTimes(2);
-  });
-  it('recovers when the subscription update succeeds but the invoice update fails', async () => {
-    const t = fixture(), original = t.live.post.getMockImplementation(); let failed = false;
-    t.live.post.mockImplementation(async (...args) => { if (args[0].includes('/invoices/') && !failed) { failed = true; throw new Error('timeout'); } return original(...args); });
-    await expect(applyFoundersToInvoice(t.live, t.invoice.id)).rejects.toThrow('timeout');
-    await applyFoundersToInvoice(t.live, t.invoice.id);
-    expect(t.invoice.discounts).toEqual([saleDiscount]);
-    expect(t.live.post.mock.calls.filter(([path]) => path.includes('/subscriptions/'))).toHaveLength(1);
+    expect(t.live.post).not.toHaveBeenCalled();
+    expect(t.sub.discounts).toEqual([]);
+    expect(t.invoice.discounts).toEqual([]);
   });
   it('does not consume the sale during a free trial or replace another agreement', async () => {
     const t = fixture(); t.sub.status = 'trialing'; t.invoice.subtotal = 0;
@@ -147,7 +152,7 @@ describe('automatic Founders Sale', () => {
       const next = new Date(date); next.setUTCMonth(next.getUTCMonth() + (cadence === 'month' ? 1 : 12));
       t.invoice.discounts = []; t.invoice.id = `in_${n}`;
       t.invoiceLines([{ pricing: { price_details: { price } }, amount: 19900, period: { start: date.getTime() / 1000, end: next.getTime() / 1000 } }]);
-      await applyFoundersToInvoice(t.live, t.invoice.id); expect(t.invoice.discounts).toEqual([saleDiscount]);
+      await applyFoundersToInvoice(t.live, t.invoice.id); expect(t.invoice.discounts).toEqual([]);
     }
     t.invoice.id = 'in_renewal'; t.invoiceLines([{ price: { id: price }, amount: 19900, period: { start: end, end: end + 31 * 86400 } }]);
     await applyFoundersToInvoice(t.live, t.invoice.id);

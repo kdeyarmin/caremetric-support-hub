@@ -255,9 +255,9 @@ export const foundingWords = productName => intelIntroOfferSummary() ? `If you d
  * The trial check-in's offer callout for a product: Intel's founding member pricing while its catalog offers it, the Founders Sale
  * for the others; null for Intel once the catalog no longer offers the price lock (agents review of November 29, 2026, A2).
  */
-export const offerCallout = (product, productName) => (product === 'caremetric-intel'
-  ? (intelFoundingOffered() ? { type: 'callout', tone: 'success', title: 'Founders Sale.', text: foundingWords(productName) } : null)
-  : { type: 'callout', tone: 'success', title: 'The Founders Sale.', text: foundersWords(productName) });
+export const offerCallout = (product, productName) => (product === 'caremetric-intel' && intelFoundingOffered()
+  ? { type: 'callout', tone: 'success', title: 'Founders Sale.', text: foundingWords(productName) }
+  : null);
 
 /**
  * One customer email, from the facts kept on its action: the subject, the inbox preview, the headline, the message blocks and the

@@ -1,4 +1,4 @@
-import { founder, INTEL_FOUNDING_PREFIX, products, intelIntroOfferSummary } from '../agents/content/facts.mjs';
+import { founder, products, intelIntroOfferSummary } from '../agents/content/facts.mjs';
 import { untaggedUrl } from '../agents/links.mjs';
 
 const intelHome = 'https://www.caremetricintel.com/';
@@ -149,7 +149,6 @@ const trialDetail = 'Try it with your team in one county.';
 function content(touch, { setting, trialUrl, reportUrl, ownReport, angle = null, version = 3 }) {
   const words = version===4?currentCopy[setting]:copy[setting];
   const trialDays = products.intel.trialDays;
-  const founding = products.intel.offers.some((item) => item.startsWith(INTEL_FOUNDING_PREFIX));
   const trial = { label: `Start your ${trialDays}-day free trial`, url: trialUrl };
   // Without a report of its own, the agency is offered Intel's free county report (2026-11-19): a state, a county and an email address.
   const report = { label: ownReport ? 'Open your market report' : 'Get your free county report', url: reportUrl };
@@ -166,7 +165,7 @@ function content(touch, { setting, trialUrl, reportUrl, ownReport, angle = null,
   if (touch === 2) return {
     heading: 'A week of outreach',
     points: [['Start of week', words.market], ['After each visit', words.field], ['Weekly review', words.results]],
-    offerTitle: founding && offerDetail() ? 'Founders Sale: introductory pricing' : undefined, trial, report, note,
+    offerTitle: offerDetail() ? 'Pricing' : undefined, trial, report, note,
   };
   return { points: [], trial, report, note };
 }

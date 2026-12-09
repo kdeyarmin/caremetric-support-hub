@@ -64,10 +64,10 @@ describe('the growth sender', () => {
   });
 
   it('sends a founder-signed email from the founder\'s name unless a display name is saved (owner decision 2026-11-17)', async () => {
-    expect(founder.fromName).toBe('Dr. Kevin Deyarmin, CareMetric');
+    expect(founder.fromName).toBe('Kevin Deyarmin, CareMetric');
     expect(validGrowthFromName(founder.fromName)).toBe(true);
     const unset = growthSender({ HUB_GROWTH_FROM_EMAIL: 'hello@go.caremetric.ai' }, support);
-    expect((await sentWith(unset, { fromName: founder.fromName })).from).toEqual({ email: 'hello@go.caremetric.ai', name: 'Dr. Kevin Deyarmin, CareMetric' });
+    expect((await sentWith(unset, { fromName: founder.fromName })).from).toEqual({ email: 'hello@go.caremetric.ai', name: 'Kevin Deyarmin, CareMetric' });
     // A message with no name of its own (a customer's) keeps the sender's.
     expect((await sentWith(unset)).from).toEqual({ email: 'hello@go.caremetric.ai', name: 'CareMetric' });
     // A name saved in Settings wins over the message's.

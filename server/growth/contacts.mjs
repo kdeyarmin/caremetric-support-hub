@@ -1,7 +1,9 @@
 /**
  * The contact finder: for a business the Marketing Manager found online, it reads that business's own website and keeps one public
  * role address on that business's domain (info@, contact@ and the like), which the database records as the business's one cold email
- * contact (private.growth_record_contact). The owner chose capped cold email to businesses' public addresses only (2026-11-04), so:
+ * contact (private.growth_record_contact). The owner chose capped cold email to businesses' public addresses only (2026-11-04).
+ * Kevin's attorney approved that cold email on 2026-12-08 (`coldEmailCounsel`). The approval does not change the daily cap or the
+ * per-message approval requirement. So:
  *
  * - Only https pages on the business's own domain or its www. name are read, never a directory, search result or third-party page.
  * - robots.txt is honoured (for this finder's name and for every robot); a site that forbids it is left alone.
@@ -37,6 +39,9 @@ import { screenIdentifiers } from '../agents/concierge/screen.mjs';
 import { phonesIn } from './roster.mjs';
 import { matchPhoneLimit, pageText, placesIn, publishedPhones } from './agency-match.mjs';
 import { teamLinks, teamPeople } from './team.mjs';
+
+/** Counsel approved cold email to businesses' public role addresses. Caps and per-message approval are unchanged. */
+export const coldEmailCounsel = Object.freeze({ approvedOn: '2026-12-08', scope: 'businesses\' public role addresses' });
 
 /** The role local parts the database admits for a found contact (growth_contacts_role_address_check), in order of preference. */
 export const roleLocalParts = Object.freeze(['info', 'contact', 'contactus', 'office', 'hello', 'inquiries', 'inquiry', 'enquiries', 'enquiry',

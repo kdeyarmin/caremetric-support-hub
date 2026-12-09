@@ -27,7 +27,7 @@ from caremetricintel.com: 125 features across 12 areas, 8 data families and the 
 this sheet states. A refresh on 2026-11-17 brought it to 128 features: nursing homes and hospitals joined the competitor rankings
 and alerts, and the site added new referral sources for every kind of customer, a reports library and My organization. A second refresh that day
 took up the site's new wording, which names the data by its source without the word "public" (owner direction 2026-11-17): the
-"Healthcare data library" area, "CMS quality scores", "Data, clearly sourced" and "150+ healthcare datasets"; the features and their
+"Healthcare data library" area, "CMS quality scores", "Data, clearly sourced" and "261 healthcare datasets"; the features and their
 count are unchanged. Reading the public pages is not a new verification of production availability or pricing, and the rewritten
 references and summaries await the owner's confirmation below.
 
@@ -78,7 +78,7 @@ The [feature and function reference](#feature-and-function-reference) below cont
 | Product | Feature sources | Saved source used in the reference |
 | --- | --- | --- |
 | CareBase | https://cmcarebase.com/features, https://cmcarebase.com/ and https://cmcarebase.com/faq | [carebase-features.json](../server/agents/content/carebase-features.json), reviewed 2026-11-16: 112 capabilities in 8 areas, each with the plan or add-on it needs, plus roles, workflow and operating conditions. |
-| Intel | https://www.caremetricintel.com/features, https://www.caremetricintel.com/, and its `/platform`, `/solutions`, `/data` and `/faq` pages | [intel-features.json](../server/agents/content/intel-features.json), feature list reviewed 2026-12-02: 129 features in 12 areas, plus 8 data families and the site's 10 care settings. |
+| Intel | https://www.caremetricintel.com/features, https://www.caremetricintel.com/, and its `/platform`, `/solutions`, `/data` and `/faq` pages | [intel-features.json](../server/agents/content/intel-features.json), feature list reviewed 2026-12-08: 129 features in 12 areas, plus 8 data families and the site's 10 care settings. |
 
 [features.mjs](../server/agents/content/features.mjs) presents these same catalogs to the AI team; refresh them with
 `npm run refresh:features` ([AI_TEAM.md](AI_TEAM.md), "What each product does"). Prices and offers remain governed by this sheet
@@ -104,12 +104,14 @@ empty buzzword, a string of one- or two-word fragments or a sentence over 30 wor
   cutting-edge, elevate, transform, solution, journey.
 - A headline must make sense on its own, and every line must make sense to someone who has never heard of CareMetric.
 - Reread each line as that reader would; if it could confuse them, or would sound odd said out loud, rewrite it in plainer words.
+- Never call Kevin Deyarmin Dr. or Doctor. Write Kevin Deyarmin, or Kevin Deyarmin, ND, MSW, CHPCA, NCG when the credentials fit.
+- Never say "public data", "publicly available data", "public datasets", or "open data". Say "CMS and other datasets". Intel's reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive, or licensed. In outreach and marketing, never say "estimates" or "labeled estimates". Say the figure is built with our proprietary formulas using CMS data.
 
 ## The company
 
 - **CareMetric** makes software for healthcare and senior-care organizations and offers healthcare consulting. Source: Hub
   `README.md`, Advisors `site-content.mjs`.
-- Founder: **Dr. Kevin C. Deyarmin** (ND, MSW, CHPCA, NCG), founder and principal advisor of CareMetric Healthcare Advisors and
+- Founder: **Kevin Deyarmin** (ND, MSW, CHPCA, NCG), founder and principal advisor of CareMetric Healthcare Advisors and
   the founder behind CareBase. Source: Advisors `site-content.mjs` (`brand.founder`), CareBase `About.tsx`.
 - **The founder's story** (owner's own words, 2026-11-12; `founder` in `facts.mjs`). Prospect outreach and the founder's partnership
   pitches are written in the founder's first person and told like this:
@@ -120,7 +122,7 @@ empty buzzword, a string of one- or two-word fragments or a sentence over 30 wor
   Told about the founder (an ad, a post or an article): CareMetric Intel was custom built by someone who uses it every day: its founder,
   who manages a home health and hospice company and runs a healthcare consulting company, and needed a way to research competitors and find every
   potential referral source in the market. Rules: tell it only as written and only about Intel; never say the founder owns an agency (the founder
-  manages one); no results from that company (referrals, admissions, census, revenue or growth), no agency or company name, no number or years, no superlative. Prospect outreach is signed "Dr. Kevin C. Deyarmin, Founder,
+  manages one); no results from that company (referrals, admissions, census, revenue or growth), no agency or company name, no number or years, no superlative. Never call him Dr. or Doctor. Prospect outreach is signed "Kevin Deyarmin, ND, MSW, CHPCA, NCG, Founder,
   CareMetric".
 - Public addresses: support@caremetric.ai and the central support line (877) 521-2890 (Hub `server/email-layout.mjs`);
   hello@caremetric.ai for founding partners (CareBase `About.tsx`). The help center is **https://help.caremetric.ai**; articles about
@@ -259,41 +261,42 @@ Founders Sale below for new offers. Do not advertise lifetime pricing as part of
   - Nothing may say that a card is required to start the trial (refused in code, `trial_terms`), and nothing calls the trial risk-free.
   - A prospect email that brings up how the trial bills is refused when it is written and withdrawn when it would be sent (`card_terms`
     in `server/growth/draft.mjs`); "No credit card needed to start" is not refused.
-- **How everything names Intel's data** (owner direction 2026-11-17, first for email, then for everything the same day; `dataMention`
-  in `facts.mjs`): by its source, without the word "public".
-  - Everything about Intel says "Medicare data", "CMS and Census data" or "CMS ratings", never "public Medicare data", "publicly
-    available data" or "free data": prospect email, sales replies, social posts and replies, ads, articles, this sheet, Intel's
-    website, app, Help and reports. Code refuses the word on every surface the AI team writes (`public_data` in
-    `server/agents/content/validate.mjs`), and a queued prospect email that has it is withdrawn when it would be sent.
-  - Nothing calls the data proprietary, exclusive or licensed. What is CareMetric's own is the analysis: the report, the rankings
-    and the plan built from them.
-  - When a reader asks whether the data is public or where it comes from, the answer is plain: CMS, NPPES and Census Bureau data
-    that CareMetric Intel analyzes.
+- **How everything names Intel's datasets** (owner direction 2026-12-08; `dataMention` in `facts.mjs`): "CMS and other datasets"
+  (261 of them). Never "public data", "publicly available data", "public datasets", or "open data".
+  - Intel's reports and rankings are built with proprietary formulas. Do not call the datasets themselves proprietary, exclusive,
+    or licensed.
+  - Prospect email, sales replies, social posts and replies, ads, articles, this sheet, and help answers follow that wording.
+    Code refuses the banned phrases (`public_data` in `server/agents/content/validate.mjs`), and a queued prospect email that uses
+    one is withdrawn when it would be sent.
+  - When a reader asks where the datasets come from, the answer is plain: CMS, NPPES, Census Bureau, and other publishers' files
+    that CareMetric Intel links and analyzes.
 
-Plans (Intel's `src/lib/planCatalog.ts`). Annual billing saves about 17%. **Onboarding is free on every plan.**
-Intel publishes these figures at `https://www.caremetricintel.com/api/billing/catalog`; once the Hub has read it, the AI team
-quotes the verified catalog (`useAppCatalogFacts` in `server/agents/content/facts.mjs`) and this table is the reviewed copy. No Intel amount or introductory offer is promised before verification. When the
-catalog moves on, the Hub logs and audits `billing.catalog.facts_stale` until this page and `intelReviewedFacts` are updated.
+Plans (owner direction 2026-12-08). These rates are permanent. There is no first-year introductory price and no later step-up.
+Annual billing is 10 months' price (about 17%). **Onboarding is free on every plan.** There is no fee for another marketer.
+Intel publishes its catalog at `https://www.caremetricintel.com/api/billing/catalog`; once the Hub has read it, the AI team
+quotes that catalog through `useAppCatalogFacts` in `server/agents/content/facts.mjs`, using the introductory cents as the
+only rate when the catalog still carries the retired first-year offer. This table is the reviewed copy (`intelReviewedFacts`).
+**Intel plans start at $99 per month.** Intel is not on the 75% Founders Sale. When the catalog moves on, the Hub logs and
+audits `billing.catalog.facts_stale` until this page and `intelReviewedFacts` are updated.
+
+Stripe still keeps the plan codes `starter`, `growth` and `pro`; their names are Local, Team and Multi-state. The Hub's
+checkout and the "Intel first-year introductory rates" switch still know the retired step-up. Leave that switch off. Do not
+change live Stripe from this document.
 
 | Plan | Monthly billing | Annual billing | Includes |
 | --- | --- | --- | --- |
-Owner decision 2026-11-28: the plans were repriced to a base price that includes the first marketers plus each additional
-marketer, so the product reads as affordable after the first year, and the Founders Sale's 75% first year ended for Intel
-(founding member pricing below). Stripe keeps the plan codes `starter`, `growth` and `pro`; their names are now Local, Team and
-Multi-state. Organization admins (up to two), intake staff and one manager per location need no seat; only marketers do.
-
-| Plan | Monthly billing | Annual billing | Includes |
-| --- | --- | --- | --- |
-| Local | $99 per month first paid year; then $129 per month | $990 first paid year; then $1,290 per year | One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Each additional marketer $29 per month ($290 per year on annual billing). Free onboarding. |
-| Team | $199 per month first paid year; then $249 per month | $1,990 first paid year; then $2,490 per year | For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Each additional marketer $39 per month ($390 per year on annual billing). Free onboarding. |
-| Multi-state | $499 per month first paid year; then $599 per month | $4,990 first paid year; then $5,990 per year | For several territories, with admissions forecasting and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Each additional marketer $35 per month ($350 per year on annual billing). Free onboarding. |
-| Enterprise | custom | annual only, from about $1,500 per month | larger footprints by agreement |
+| Local | $99 per month | $990 per year | One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. No fee for another marketer. Free onboarding. |
+| Team | $199 per month | $1,990 per year | For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. No fee for another marketer. Free onboarding. |
+| Multi-state | $499 per month | $4,990 per year | For several territories, with admissions forecasting and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. No fee for another marketer. Free onboarding. |
+| Enterprise | custom | annual agreement from $18,000 per year | larger footprints by agreement |
 
 Extra locations are $49 per month each ($490 per year on annual billing) and extra states $99 per month each
 ($990 per year on annual billing). AI packs, on a plan with the AI Assistant: AI Plus $29 per month ($290 per year on annual
 billing) and AI Max $79 per month ($790 per year on annual billing); each adds AI Assistant questions to the month's allowance.
 
-**Founders Sale (Intel; pending coordinated release).** Eligible new Local, Team or Multi-state subscriptions receive the displayed introductory plan rate for the first 12 months of paid service after the 30-day free trial. The regular renewal rate is shown on each plan and will apply after that period, subject to applicable notice requirements. Monthly plans are billed monthly; annual plans are paid upfront. Additional marketer rates and other add-ons are separately priced and are not discounted by this offer. Cancellation and restart do not reset the introductory period; existing founding and other pricing agreements retain their original terms. One introductory period per organization. The Hub must verify the regular provider prices and fixed-amount coupons before marketing agents may quote the offer. Existing contracts are not changed.
+**Retired Intel introductory offer.** Do not quote a first paid year at $99/$199/$499 followed by $129/$249/$599, and do not
+quote a fee for another marketer. Existing subscriptions that already started on an older agreement keep that agreement.
+New materials use the permanent rates above.
 
 ### Top reasons a company would choose Intel
 
@@ -408,35 +411,20 @@ The playbook keeps the vendor detail and figures for people, not for prompts.
 - Intel imports referral and admission reports from the EHR as files: an upload, an SFTP folder or email. It is not a live connection to any EHR, and no message names an EHR vendor.
 - Intel works in a phone's web browser and can be added to the home screen, where it opens like an app. It is not an app in the app stores.
 - Medicare data shows which physicians certify home health patients and which agencies serve a county. It does not show who referred which patient to whom.
-- Intel has no approved customer results: point to the free county report and the free trial instead. The only figures about its data the team may state are the ones Intel's own site publishes ("By the numbers" in its catalog: its healthcare datasets, every NPI in the national registry, its ZIP areas and counties, and daily checks for new releases), worded as the site words them (owner approval); state no other count about its data. Name the publishers behind its data (CMS, NPPES, the U.S. Census Bureau and state licensing files).
+- Intel has no approved customer results: point to the free county report and the free trial instead. The only figures about its data the team may state are the healthcare dataset count in the features catalog, every NPI in the national registry, its ZIP areas and counties, and daily checks for new releases, worded as that catalog words them; state no other count about its data. Name the publishers behind its data (CMS, NPPES, the U.S. Census Bureau and state licensing files).
 - Intel is evaluated with a free trial, its prices are on its website, and questions get written answers. Describe what Intel does; never describe or compare what other products do.
 
 The sales playbook gained matching written answers for EHR connection and security questions (`integration` and `security` in
 `server/growth/playbook.mjs`), and three outreach angles that follow the lead order: visit preparation, the hospital outcomes packet and
 slipping referral sources (`experimentAngles`).
 
-## Founders Sale — CareBase and Train
+## Founders Sale — retired 2026-12-08
 
-Owner-requested 2026-11-08 at 50% off; raised by the owner to 75% off on 2026-11-24. **75% off eligible subscription charges for the first 12 months of paid service.**
-The live coupon is `caremetric_founders_sale_75_12m_20261124`, with promotion code **FOUNDERS75** in CareMetric's
-`acct_1SinLKB06O2UFlNz` account. [Research, full price table, customer copy and redemption steps](PRICING_RESEARCH_AND_FOUNDERS_SALE.md)
-and [the verified live configuration](evidence/founders-sale-20261108.json) are the sources for this offer.
-
-- New paid product subscriptions qualify, including existing free-trial users. The discount is applied automatically
-  when paid service starts, after the free trial. No code or activation request is needed.
-- Monthly subscriptions receive 75% off the regular monthly rate for the introductory year. Annual subscriptions receive
-  75% off the published annual price, paid upfront. Standard pricing resumes after the introductory year.
-- Includes current CareBase Core, Complete, Compliance Suite, Small Home, Small Home Complete, Train, Train Single Facility,
-  and the eMAR, Staff Training, Workforce, Survey & Compliance and Resident Billing & Payments add-ons. It ended for new Intel
-  subscriptions on 2026-11-28 (Intel now has a separate fixed-rate offer pending verification); an Intel subscription already in its Founders year
-  keeps the discount until the year ends. Small Home and single-facility eligibility and all capacity limits still apply.
-- Core example: **$49.75 per facility per month**, or **$497.50 for the first annual payment**, then the regular rate.
-- Setup fees, taxes, legacy plans and custom contracts are excluded. Other promotional discounts cannot be combined. One introductory year per organization
-  and product; cancellation/restart does not reset it. No enrollment deadline or redemption cap has been set.
-- Checkout, paid subscription creation and eligible trial conversions apply the underlying coupon automatically after
-  server-side eligibility checks. Quotes show the saving before payment; existing agreements are preserved.
-- Existing lifetime founding-partner agreements and Intel's earlier 25%-forever coupon are separate and unchanged.
-  The new sale is never advertised as a lifetime rate. Product-site, signup, billing, help and terms propagation is tracked in the pricing report. No customer was enrolled.
+FOUNDERS75 (`promo_1UfVQsB06O2UFlNzuWzWrN4P`, coupon `caremetric_founders_sale_75_12m_20261124`) and FOUNDERS50
+(`promo_1UZPYfB06O2UFlNzAFfrHuqr`, coupon `caremetric_founders_sale_50_12m_20261108`) are retired. The Hub does not
+create them, attach them, or turn them back on. INTELFOUNDING (`promo_1UV1uvB06O2UFlNz4wIpiWU7`) stays. Do not offer
+a percentage off in customer-facing copy. Quote regular CareBase, Train, and Intel prices. The November research note
+remains in [PRICING_RESEARCH_AND_FOUNDERS_SALE.md](PRICING_RESEARCH_AND_FOUNDERS_SALE.md) as history.
 
 ## CareMetric Healthcare Advisors
 
@@ -527,7 +515,7 @@ The checks below are suggested evaluation criteria, not published customer resul
 | Can staff and managers work within their intended access? | Use the relevant CareBase roles or Intel owner, location-manager and marketer views. Review shared documentation or reports within their scope. | Confirm that each person can complete their job with the records they are meant to see. |
 | Does Intel's research cover the territory and accounts that matter? | Search representative providers and facilities, inspect source dates and missing fields, and save a focused list. | Judge the usefulness and coverage for the actual market; public signals are not confirmed referrals. |
 | Will Intel help the team follow through on relationships? | Prepare an account, plan a visit, log activity and set a dated next step. Review open tasks and account ownership. | Compare preparation and follow-up work with the current process, including how responsibility transfers between people. |
-| Can leadership reconcile recorded marketing results? | Enter or import supported referral facts, review the funnel and lost reasons, and export a scoped report. | Check figures against the input records for the same period. Separate entered outcomes from public market estimates. |
+| Can leadership reconcile recorded marketing results? | Enter or import supported referral facts, review the funnel and lost reasons, and export a scoped report. | Check figures against the input records for the same period. Separate entered outcomes from figures built with our proprietary formulas using CMS data. |
 | Does expense administration fit the company's process? | Log an account-linked expense and receipt, review per-person values and flags, and follow the approval and reimbursement records. | Check the information required by the company's policy and payroll process. Mileage uses straight-line distance; reimbursement recording does not send payment. |
 | Does the Advisors engagement answer the business question? | Agree the scope, expected deliverables and how leadership will review them. | Evaluate delivery against the agreed work, not a promised financial or regulatory outcome. |
 
@@ -536,9 +524,9 @@ Use the company's own labor costs and observations. Include implementation effor
 An exported report or completed task demonstrates a workflow; it does not establish a guaranteed financial return, survey result or referral increase.
 
 **Budget for the ongoing scope:** all published prices here are USD, before applicable taxes. Count billed facilities for CareBase,
-the applicable organization or single-facility basis for Train, and the plan plus needed additional marketers, locations, states and AI packs for Intel.
-Compare the actual annual payment with monthly billing; Intel's displayed annual monthly equivalent is not a monthly payment schedule.
-Evaluate the first paid year and regular renewal separately for every product. Intel has fixed introductory base-plan rates; additional marketers and add-ons are separate.
+the applicable organization or single-facility basis for Train, and the Intel plan plus needed locations, states and AI packs.
+Intel has no fee for another marketer. Compare the actual annual payment with monthly billing; annual billing is 10 months' price, not a monthly payment schedule.
+CareBase and Train still have a first paid year and a regular renewal. Intel's rates are permanent: do not budget a first-year rate and a later step-up.
 Intel onboarding is free on every plan; this does not establish free custom migration, integration work or onboarding terms for another product.
 
 ## Data ownership and exports
@@ -737,7 +725,7 @@ Confirmed by the owner on 2026-11-08 from the review copy of this sheet.
   seats/locations/states" to match. Prices and the offer's scope are unchanged. The owner confirmed this wording on 2026-11-16
   (kdeyarmin/caremetric-support-hub#222).
 - [x] 2026-11-16: data-scale figures. The team may state the figures about its data that Intel's own site publishes, worded as the site
-  words them, and no other count about its data: 150+ healthcare datasets (worded "150+ public healthcare datasets" until 2026-11-17), every NPI in the national provider registry, 33,000+
+  words them, and no other count about its data: 261 healthcare datasets (Intel `supportedDatasetCount()` in `server/lib/datasetInventory.ts`, kdeyarmin/intel#900), every NPI in the national provider registry, 33,000+
   ZIP areas and 3,200+ counties, and daily checks for new CMS releases (the home page's "by the numbers" band, which the features catalog
   carries). Intel still has no approved customer results. Approved by the owner on 2026-11-16. Also confirmed that day: the pre-visit card and spoken
   debrief pillar never leads a brief.
@@ -1013,7 +1001,7 @@ The marketing book: the accounts you keep month to month, the people you know th
 | Compare accounts side by side | Compare two to four accounts on stage, contacts, visits, referrals and admissions, star ratings, Medicare share and recent activity. Save the comparison, print it or download a PDF. | All plans; subject to scope |
 | Claim, release and hand off | Claim accounts for your own book. When someone leaves or changes territory, move their whole book to a teammate in one step. Visits and referrals already logged stay credited to the person who logged them. | Hand-off: owners & location managers |
 | Parent organizations | Group locations that belong to the same organization, from a shared parent name, practice name or people, or name the parent yourself. | All plans; subject to scope |
-| Physician group certifications | Open a physician group in the market list to see which members certify home health or oversee hospice care, the patients Medicare published for each, who is on your book, what your book admitted from them in 12 months and an estimated share. Members CMS doesn’t list show as not listed, never zero, and high-volume members not on your book go to a lead list in one step. | All plans; subject to scope |
+| Physician group certifications | Open a physician group in the market list to see which members certify home health or oversee hospice care, the patients Medicare published for each, who is on your book, what your book admitted from them in 12 months and a share built with our proprietary formulas using CMS data. Members CMS doesn’t list show as not listed, never zero, and high-volume members not on your book go to a lead list in one step. | All plans; subject to scope |
 | Account tiers and visit cadence | Mark accounts tier A, B or C, or let Intel suggest tiers from each account's referrals. The organization sets how often each tier should be visited; Today and Team review show who is behind, the suggested route moves them up, and Monday's email lists them. | All plans; subject to scope |
 | Call or text from an account | Call and Text open the phone's dialer or messages app from the account or a person there, then log the call (or a note for a text) in one tap. Nothing is placed or sent from Intel. | All plans; subject to scope |
 
@@ -1091,8 +1079,8 @@ Find the physicians, practices and facilities worth a relationship, with a reaso
 | Referral-source rankings | Rank a county’s clinicians by a referral index built on Medicare data, including the patients they certified for home health, and add the top names to a list in one step. | All plans; subject to scope |
 | New providers | Providers new to your service area: physicians, nurse practitioners and physician assistants with a new NPI, home health agencies, hospices, nursing homes and hospitals newly certified by Medicare, and personal care and assisted living homes new on their state’s licensing list. Each person chooses the kinds that alert them, in the notification bell and by a daily or weekly email, and can download the list. | All plans; subject to scope |
 | New physicians | Physicians newly listed in your area in the last 45 days, and people already on your book whose practice address or facility changed. | All plans; subject to scope |
-| New referral sources | For a home health agency, a hospice, a nursing home, a personal care home or a hospital: the hospitals, nursing homes, agencies, personal care and assisted living homes and clinicians that refer to an organization like yours, ranked by reported volume, with which are already accounts and what each referred. Add a source to accounts in one click. Home health and hospice also get under-worked hospitals and physicians, hospice planning estimates, and counties with high need and little local supply. | All plans; subject to scope |
-| Physician share | Your admissions from each physician divided by the home health certifications or hospice care-plan oversight Medicare published for them, banded as mostly yours, split, rarely yours or none yet. A labeled estimate from CMS counts. | All plans; subject to scope |
+| New referral sources | For a home health agency, a hospice, a nursing home, a personal care home or a hospital: the hospitals, nursing homes, agencies, personal care and assisted living homes and clinicians that refer to an organization like yours, ranked by reported volume, with which are already accounts and what each referred. Add a source to accounts in one click. Home health and hospice also get under-worked hospitals and physicians, hospice planning built with our proprietary formulas using CMS data, and counties with high need and little local supply. | All plans; subject to scope |
+| Physician share | Your admissions from each physician divided by the home health certifications or hospice care-plan oversight Medicare published for them, banded as mostly yours, split, rarely yours or none yet. Built with our proprietary formulas using CMS data. | All plans; subject to scope |
 | Opportunity scores | Providers in the scored states carry a lead score from CareMetric’s scoring rules, and the provider’s page shows what went into it. A provider without one reads Unscored; a score is never invented. | All plans; subject to scope |
 
 #### Market and territory research
@@ -1116,7 +1104,7 @@ The people, providers and Medicare activity in the places you serve, within your
 
 #### Healthcare data library
 
-More than 150 healthcare datasets from CMS, NPPES, the U.S. Census Bureau, HRSA, CDC, AHRQ, BLS, the HHS Office of Inspector General and state licensing agencies, linked by NPI, CCN, county and ZIP.
+261 healthcare datasets from CMS, NPPES, the U.S. Census Bureau, HRSA, CDC, AHRQ, BLS, the HHS Office of Inspector General and state licensing agencies, linked by NPI, CCN, county and ZIP.
 
 | Feature | Function | Plan or role condition |
 | --- | --- | --- |
@@ -1160,7 +1148,7 @@ Set expectations, see where the effort goes, and coach the people doing the work
 | Decision briefs | Prioritized accounts to prepare for, manager exceptions such as overdue tasks and falling referrals, and changes on the accounts you watch. Download a branded PDF or CSV, or have it emailed. | All plans; subject to scope |
 | Materials library | Brochures, physician one-pagers, service-line flyers and video links in one searchable place. New versions replace old ones, marketers note what they left on a visit, and managers see who opened each file. | Adding materials: owners & location managers |
 | Healthcare observances | A calendar of the days, weeks and months that honor the people marketers call on (Doctors’ Day, Nurse Practitioner Week, Case Management Week, Social Work Month, Nurses Week and more), care settings, health awareness months and Medicare enrollment periods, worked out each year from the sponsor’s rule. Today and the Monday digest show what is coming up; Remind me adds a task two weeks ahead, and the calendar downloads for Outlook, Google Calendar or a phone. | Everyone, every plan |
-| AI Assistant | Ask about your market, your book and your day in plain English. It looks answers up in the app’s data inside your plan’s territory, says when a figure is an estimate, and proposes lead lists, visits, tasks, call plans and outreach drafts that are saved only when you confirm. Each question uses one of your organization’s daily AI requests. | Team & Multi-state · organization admins, and the team when turned on |
+| AI Assistant | Ask about your market, your book and your day in plain English. It looks answers up in the app’s data inside your plan’s territory, says when a figure is built with our proprietary formulas using CMS data, and proposes lead lists, visits, tasks, call plans and outreach drafts that are saved only when you confirm. Each question uses one of your organization’s daily AI requests. | Team & Multi-state · organization admins, and the team when turned on |
 | AI playbook | An organization admin sets the pitch pillars, the service lines to mention and the words to avoid. The pre-visit card adds a pillar when it has room, and the notes summary and spoken debrief follow the playbook and flag an avoided word. | Setting it: owners |
 | Use your own AI app with Intel | Make a personal token in Account and connect an AI app that supports MCP to Intel. It reads providers, lead scores, county and market facts, your day, account briefs, lead lists and your book as you, with your role and your plan’s places, and can’t change anything. Each question counts toward your organization’s AI requests. | Team & Multi-state · whoever can open the AI Assistant |
 | Activity challenges and report card | Set a friendly target for visits, calls, accounts touched or tier A visits for a location or the whole organization, with standings for everyone in it. Never referrals or admissions, with a reminder about contractors paid on a 1099. Each person's report card compares their month's activity with the month before. | All plans; subject to scope |
@@ -1213,7 +1201,7 @@ The site's own figures about its data (owner approval 2026-11-16): the only figu
 
 | Figure | What it counts | On the site |
 | --- | --- | --- |
-| 150+ | healthcare datasets | From CMS, NPPES, the U.S. Census Bureau, HRSA, CDC, AHRQ, BLS, the HHS Office of Inspector General and state licensing agencies, linked by NPI, CCN, county and ZIP. |
+| 261 | healthcare datasets | From CMS, NPPES, the U.S. Census Bureau, HRSA, CDC, AHRQ, BLS, the HHS Office of Inspector General and state licensing agencies, linked by NPI, CCN, county and ZIP. Intel's `supportedDatasetCount()` (`server/lib/datasetInventory.ts`, kdeyarmin/intel#900). The same function is `catalogDatasets` on `/api/public/data-scale` once that release is deployed. |
 | Every NPI | in the national provider registry | Physicians, practices and organizations with their practice locations and specialties, kept current from CMS’s weekly update files. |
 | 33,000+ | ZIP areas and 3,200+ counties | Each with Census age, income, disability, living-alone and growth figures beside the providers and facilities located there. |
 | Daily | checks for new CMS releases | Every view names the release it uses and when it was loaded, so your team can judge a figure before acting on it. |

@@ -54,7 +54,7 @@ describe('the founder\'s letter', () => {
     // Introductory pricing only when Intel's catalog publishes it, in its own verified words.
     expect(second).not.toMatch(/introductory|Founders/i);
     loadFixedIntelFacts();
-    expect(campaignBlock(2, linksFor(2, 'home_health', true))).toContain('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
+    expect(campaignBlock(2, linksFor(2, 'home_health', true))).toContain('Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month.');
   });
 
   it('is short: the first email\'s letter, with a sixty-word opening, stays under two hundred words for every kind of organization', () => {

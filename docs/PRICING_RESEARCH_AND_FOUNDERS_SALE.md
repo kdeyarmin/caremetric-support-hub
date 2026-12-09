@@ -2,7 +2,7 @@
 
 Researched and verified November 8, 2026. All prices are USD, before applicable taxes. PennTrain is the repository name for CareBase and CareMetric Train; Intel means CareMetric Intel.
 
-> **Intel, from 2026-11-28:** Intel's prices and offer below are history. Its plans were repriced to a base plus each additional marketer (Local, Team and Multi-state), and founding member pricing (a subscription keeps the price it started with) replaced the Founders Sale for new Intel subscriptions; one already in its Founders year keeps the discount until the year ends. Intel's current prices are its published catalog (docs/PLATFORM_BILLING.md, docs/GTM_FACTS.md). CareBase and Train are unchanged.
+> **Retired 2026-12-08.** FOUNDERS75 (`promo_1UfVQsB06O2UFlNzuWzWrN4P`, coupon `caremetric_founders_sale_75_12m_20261124`) and FOUNDERS50 (`promo_1UZPYfB06O2UFlNzAFfrHuqr`, coupon `caremetric_founders_sale_50_12m_20261108`) are retired. The Hub does not create them, attach them to a checkout, or turn the promotion codes back on. INTELFOUNDING (`promo_1UV1uvB06O2UFlNz4wIpiWU7`) stays. Intel's prices are permanent: Local $99, Team $199, and Multi-state $499 a month, annual billing at 10 months' price, Enterprise from $18,000 a year, and no fee for another marketer. The sections below are the November research record.
 
 ## Recommendation
 
@@ -90,15 +90,27 @@ Examples: Core monthly costs **$597** over the first twelve months versus **$2,3
 
 ## Customer-facing offer copy
 
-> **Founders Sale — 75% off your first year**
+Current copy, December 8, 2026:
+
+> **CareBase and Train — Founders Sale, 75% off your first year**
 >
-> Start with CareMetric CareBase, CareMetric Train, or CareMetric Intel and save 75% on eligible subscription charges for your first 12 months of paid service.
+> Start with CareMetric CareBase or CareMetric Train and save 75% on eligible subscription charges for your first 12 months of paid service. CareMetric Intel is not included. Intel plans start at **$99 per month**.
 >
-> CareBase Core starts at **$49.75/month per facility** during the offer, and Intel Starter starts at **$87.25/month per organization** on monthly billing. Annual plans are also 75% off their published annual subscription price.
+> CareBase Core starts at **$49.75/month per facility** during the offer.
 >
-> Start your free trial. **Your 75% discount is applied automatically to eligible subscriptions — no code needed.**
+> Start your free trial. **For CareBase and Train, the 75% discount is applied automatically to eligible subscriptions — no code needed.**
+
+The November 8 customer-facing paragraph below included Intel in the 75% offer. That Intel claim is retired. The prices in it are the launch prices, kept here as the research record.
+
+> **Founders Sale — 75% off your first year** (launch copy, November 8, 2026; Intel removed from this offer on November 28, 2026)
 >
-> For new paid subscriptions to eligible plans; existing free-trial users qualify. Standard subscription pricing resumes after the introductory year. Setup fees, Intel extra seats/locations/states, taxes and custom contracts are excluded. Other promotional discounts cannot be combined. Plan eligibility, capacity limits and regular cancellation terms apply.
+> Start with CareMetric CareBase or CareMetric Train and save 75% on eligible subscription charges for your first 12 months of paid service.
+>
+> CareBase Core starts at **$49.75/month per facility** during the offer. The Intel Starter figure in the original paragraph ($87.25) was the 75% price of a plan Intel no longer sells.
+>
+> Start your free trial. **Your 75% discount is applied automatically to eligible CareBase and Train subscriptions — no code needed.**
+>
+> For new paid subscriptions to eligible CareBase and Train plans; existing free-trial users qualify. Standard subscription pricing resumes after the introductory year. Setup fees, taxes and custom contracts are excluded. Other promotional discounts cannot be combined. Plan eligibility, capacity limits and regular cancellation terms apply.
 
 CTA destinations: [CareBase / Train trial](https://cmcarebase.com/signup), [Train-only trial](https://cmcarebase.com/signup?product=train), and [Intel plans and trial](https://www.caremetricintel.com/#pricing).
 

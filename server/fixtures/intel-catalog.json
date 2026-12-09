@@ -10,15 +10,6 @@
   },
   "annual_saving_percent": 17,
   "free_onboarding": true,
-  "founding_offer": {
-    "kind": "price_lock",
-    "plans": [
-      "starter",
-      "growth",
-      "pro"
-    ],
-    "terms": "A Local, Team or Multi-state subscription started while founding member pricing is offered keeps the plan price, and the price of each additional marketer, that it started with for as long as the subscription stays active. A later price increase does not apply to it. Changing to another plan takes that plan's published price on the day of the change, which is then kept the same way. The price lock ends if the subscription is canceled or ends; a subscription started again later takes the prices published then. Other add-ons, AI packs, taxes and custom contracts follow the published prices. Subscriptions that started under the earlier Founders Sale keep their discount until it ends, then renew at the current published price, which is then kept the same way. One price lock per organization."
-  },
   "products": [
     {
       "entitlement_key": "starter",
@@ -81,53 +72,12 @@
       "entitlement_key": "enterprise",
       "kind": "plan",
       "name": "Enterprise",
-      "description": "Custom, from about $1,500 a month, annual only. Unlimited seats and locations, every state, SSO, custom integrations and a dedicated success manager.",
+      "description": "Custom annual agreement from $18,000 a year. Unlimited seats and locations, every state, SSO, custom integrations and a dedicated success manager.",
       "unit_label": "",
       "self_serve": false,
       "founders_eligible": false,
       "prices": [],
       "from_unit_amount": 150000
-    },
-    {
-      "entitlement_key": "extra_seat",
-      "kind": "addon",
-      "name": "Additional marketer",
-      "description": "One more marketer on the organization's plan, priced by plan. Organization admins, intake staff and one manager per location need no seat.",
-      "unit_label": "seat",
-      "self_serve": true,
-      "founders_eligible": false,
-      "prices": [
-        {
-          "interval": "month",
-          "unit_amount": 2900,
-          "plan": "starter"
-        },
-        {
-          "interval": "year",
-          "unit_amount": 29000,
-          "plan": "starter"
-        },
-        {
-          "interval": "month",
-          "unit_amount": 3900,
-          "plan": "growth"
-        },
-        {
-          "interval": "year",
-          "unit_amount": 39000,
-          "plan": "growth"
-        },
-        {
-          "interval": "month",
-          "unit_amount": 3500,
-          "plan": "pro"
-        },
-        {
-          "interval": "year",
-          "unit_amount": 35000,
-          "plan": "pro"
-        }
-      ]
     },
     {
       "entitlement_key": "extra_branch",

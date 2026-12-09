@@ -83,10 +83,25 @@ describe('reading Intel\'s published features', () => {
     const catalog = extractIntel(page, featuresPage());
     expect(catalog.otherSettings).toContainEqual({ name: 'Physician practices & clinics', text: 'Research clinicians.' });
     expect(catalog.liveScale).toHaveLength(6);
-    expect(catalog.scale.map(item => item.figure)).toEqual(['150+', 'Every NPI', '33,000+', 'Daily']);
+    expect(catalog.scale.map(item => item.figure)).toEqual(['261', 'Every NPI', '33,000+', 'Daily']);
     expect(JSON.stringify(catalog.liveScale)).not.toMatch(/257|9\.5M|41,195/);
     expect(extractIntel(page.replace('257', '258'), featuresPage())).toEqual(catalog);
     expect(() => extractIntel(page.replace('41,195', '30,000'), featuresPage())).toThrow(/no longer supports/);
+    const withoutLimit = page.replace(/<p class="cm-data-limit">[\s\S]*?<\/p>/, '');
+    const dropped = extractIntel(withoutLimit, featuresPage());
+    expect(dropped.data[0]).toMatchObject({ family: 'Providers', limit: '' });
+    expect(dropped.scale.map(item => item.figure)).toEqual(['261', 'Every NPI', '33,000+', 'Daily']);
+  });
+
+  it('writes the inventory count and proprietary formulas instead of the retired dataset line and estimate claims', () => {
+    const extra = ' An estimated share. Hospice planning estimates. Labeled estimates from CMS counts and county Medicare payments. CareMetric’s estimate, not any hospital’s score. More than 150 healthcare datasets.';
+    const does = extractIntel(homePage, featuresPage(extra)).areas[0].features[1].does;
+    expect(does).toContain('a share built with our proprietary formulas using CMS data');
+    expect(does).toContain('hospice planning built with our proprietary formulas using CMS data');
+    expect(does).toContain('Built with our proprietary formulas using CMS data, from CMS counts and county Medicare payments.');
+    expect(does).toContain('Built with our proprietary formulas using CMS data, not any hospital’s score.');
+    expect(does).toContain('261 healthcare datasets');
+    expect(does).not.toMatch(/estimat|more than 150/i);
   });
 
   it('rejects a stale same-count Intel catalog and changed discovery access', () => {

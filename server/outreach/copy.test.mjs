@@ -35,22 +35,22 @@ describe('the owner\'s cold email copy', () => {
     expect(() => utmCampaigns('Ohio')).toThrow();
   });
 
-  it('keeps the owner\'s rules: no telephone number, no discount as a number, the trial, and "Dr." for everyone but his local nursing homes', () => {
+  it('keeps the owner\'s rules: no telephone number, no percentage off, the trial, the $99 starting price, and no "Dr."', () => {
     const oh = launchSequences('OH');
     for (const segment of segments) {
       const text = all(oh[segment]);
       expect(text, segment).not.toMatch(/814|\(\d{3}\)|\d{3}[-.\s]\d{3}[-.\s]\d{4}/);
       expect(text, segment).not.toContain('%');
+      expect(text, segment).not.toContain('Dr. Kevin');
       expect(text, segment).toContain('free for 30 days');
       expect(text, segment).toContain('no credit card required');
-      expect(text, segment).toContain('Founders discounts');
+      expect(text, segment).toContain('Plans start at $99 a month.');
+      expect(text, segment).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG');
       expect(text, segment).toContain('{{county}}');
       expect(text, segment).toContain('Reply \\"no thanks\\"');
       expect(oh[segment][0].steps.map(step => step.delay)).toEqual([3, 5, 5]);
     }
-    expect(all(oh.local)).not.toContain('Dr. Kevin');
     expect(all(oh.local)).toContain('We may already know each other.');
-    for (const segment of ['agency', 'snf', 'chain', 'regional', 'residential', 'personal_care']) expect(all(oh[segment]), segment).toContain('Dr. Kevin Deyarmin, ND, MSW, CHPCA, NCG');
   });
 
   it('writes to assisted living as assisted living, never as agencies or nursing homes (owner, 2026-12-06)', () => {
@@ -98,9 +98,9 @@ describe('the owner\'s cold email copy', () => {
       expect(unpublishedOffers(text), segment).toEqual([]);
       expect(text, segment).not.toMatch(/buildings? get discounts|discounts for (?:multiple|more than one) building/i);
     }
-    expect(unpublishedOffers('Companies with multiple buildings get discounts.')).toEqual(['get discounts']);
-    expect(unpublishedOffers('New accounts also get Founders discounts.')).toEqual([]);
-    expect(unpublishedOffers('New accounts also get Founders discounts.', { founders: false })).toEqual(['Founders discounts']);
+    expect(unpublishedOffers('Companies with multiple buildings get discounts.')).toEqual(['discounts']);
+    expect(unpublishedOffers('Plans start at $99 a month.')).toEqual([]);
+    expect(unpublishedOffers('Plans start at $99 a month.', { founders: false })).toEqual([]);
     expect(unpublishedOffers('Save 20% this month.')).toEqual(['a number']);
   });
 
@@ -115,7 +115,7 @@ describe('the owner\'s cold email copy', () => {
       expect(not[segment][0].steps.map(step => step.delay)).toEqual([3, 5, 5]);
       const sentences = html => new Set(html.split(/(?<=[.?!])\s+|<[^>]+>/).map(part => part.trim()).filter(Boolean));
       const lost = [...sentences(all(offered[segment]))].filter(part => !sentences(text).has(part));
-      expect(lost.every(part => /Founders/.test(part)), `${segment}: ${lost.join(' | ')}`).toBe(true);
+      expect(lost, `${segment}: ${lost.join(' | ')}`).toEqual([]);
     }
     expect(all(not.chain)).toContain("If it earns its keep there, we'll set up the rest of your buildings.");
   });

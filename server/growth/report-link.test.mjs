@@ -133,7 +133,7 @@ describe('agency report links', () => {
       const { html, text } = growthEmail({ ...draft, product: opportunity.product, purpose: 'marketing', reports,
         postalAddress: 'CareMetric, 100 Example Ave', unsubscribeUrl: 'https://example.com/preferences/fixture' });
       expect(html).toContain('data-caremetric-email="letter"');
-      expect(text).toContain('Dr. Kevin C. Deyarmin');
+      expect(text).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG');
       expect(html).toContain(`href="${report.url}"`);
       // The first email asks for one thing, the report (the Nov 24 measurement): the trial comes in the second and the last.
       if (touches === 0) expect(html).not.toContain('login?signup=true');
@@ -231,10 +231,10 @@ describe('the report-led first email (owner direction 2026-11-15)', () => {
     const offered = await second("Does your team plan the week around the hospitals your county's residents use?");
     expect(offered.sent).toMatchObject({ modelGenerated: true });
     expect(offered.sent.body).toMatch(/You can try it free for 30 days on one county, with no credit card needed to start:\nhttps:\/\/www\.caremetricintel\.com\/login\?signup=true&utm_source=caremetric&utm_medium=email&utm_campaign=growth-intel-touch2/);
-    expect(offered.plan).toMatch(/the 30-day free trial's link, verified introductory pricing when available, and the report's link/);
+    expect(offered.plan).toMatch(/the 30-day free trial's link, the published plan prices, and the report's link/);
     expect(offered.sent.body).toContain('Intel also flags the referral sources that are slipping, so your marketers know who to see next.');
     expect(offered.sent.body).toContain('one-page outcomes packet');
-    expect(offered.sent.body).toContain('Eligible new organizations keep the introductory plan rate for the first 12 paid months after the free trial; regular renewal rates then apply.');
+    expect(offered.sent.body).toContain('Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month.');
     expect((await second('You can try it risk-free for 30 days on one county:')).sent).toBeNull();
     expect((await second(`See the report.\n${link.url}`)).sent).toBeNull();
     expect((await second('You can try it free for 30 days, with no credit card needed:')).sent).toBeNull();

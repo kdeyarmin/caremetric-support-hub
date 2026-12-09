@@ -70,9 +70,9 @@ describe('the AI team answering Instantly replies', () => {
 
   it('tells the model what the cold email offered and that no other discount exists, without a live value (it is cached)', () => {
     expect(coldEmailNote).toContain('free for 30 days, no credit card required');
-    expect(coldEmailNote).toContain('Founders Sale line under Intel\'s Offers in your fact sheet');
+    expect(coldEmailNote).toContain('Intel plans start at $99 per month');
     expect(coldEmailNote).toContain('There is no discount for more than one building');
-    expect(coldEmailNote).not.toMatch(/\$\s?\d|\d\s?%|first \d+ (?:paid )?months/);
+    expect(coldEmailNote).not.toMatch(/\d\s?%|first \d+ (?:paid )?months/);
   });
 
   it('sends the report once per address and state', async () => {
@@ -258,8 +258,9 @@ describe('the pieces of an answer', () => {
     expect(greetingName('MICHAEL')).toBe('Michael');
     expect(greetingName('Mary Ann')).toBe('Mary');
     expect(greetingName('<b>')).toBeNull();
-    expect(signatureFor('snf').startsWith('Dr. Kevin Deyarmin')).toBe(true);
-    expect(replyText({ firstName: null, reply: 'Thanks.', segment: 'agency' }).startsWith('Hi there,\n\nThanks.\n\nDr. Kevin')).toBe(true);
+    expect(signatureFor('snf').startsWith('Kevin Deyarmin, ND, MSW, CHPCA, NCG')).toBe(true);
+    expect(signatureFor('local')).toBe(signatureFor('agency'));
+    expect(replyText({ firstName: null, reply: 'Thanks.', segment: 'agency' }).startsWith('Hi there,\n\nThanks.\n\nKevin Deyarmin, ND')).toBe(true);
     expect(replyHtml('A & B\nC')).toBe('<div>A &amp; B<br />C</div>');
   });
 });

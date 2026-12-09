@@ -51,34 +51,8 @@ export async function verifyFixedRollout(live, plan) {
 /** Idempotent release: provider writes are gated by the caller's reviewed flag
  * and serialized across Hub instances. Retrying a partial activation reuses the
  * staged object. Never change a price's amount or touch another application. */
-export async function activateFixedRollout(live, plan, onPrice = async () => {}) {
-  await verifyFixedRollout(live,plan);
-  for (const {rate,target,old} of plan) {
-    const current = await live.get('/v1/prices/'+target.id);
-    if (current.unit_amount !== rate.regular_cents || ref(current.product) !== rate.product ||
-      current.recurring?.interval !== rate.interval || current.currency !== 'usd' || current.recurring?.interval_count !== 1)
-      throw fail('Staged Intel price changed during release.');
-    if (!current.active) {
-      const predecessor = await live.get('/v1/prices/'+old.id);
-      if (ref(predecessor.product) !== rate.product || predecessor.unit_amount !== rate.introductory_cents ||
-        predecessor.recurring?.interval !== rate.interval) throw fail('Intel predecessor changed during release.');
-      const updated = await live.post('/v1/prices/'+target.id,{active:true,
-        ...(predecessor.lookup_key ? {lookup_key:predecessor.lookup_key,transfer_lookup_key:true} : {}),
-        metadata:{release_stage:'verified_active',hub_migrate:'grandfather'}},
-        {idempotencyKey:'hub-intel-fixed-activate-'+target.id});
-      if (!updated.active || updated.id !== target.id) throw fail('Intel renewal price did not activate.');
-      await onPrice(updated);
-    } else await onPrice(current);
-    if (old) {
-      const predecessor = await live.get('/v1/prices/'+old.id);
-      if (predecessor.active) {
-        const archived = await live.post('/v1/prices/'+old.id,{active:false},
-          {idempotencyKey:'hub-intel-fixed-archive-'+old.id});
-        if (archived.active || archived.id !== old.id) throw fail('Intel predecessor did not archive.');
-        await onPrice(archived);
-      } else await onPrice(predecessor);
-    }
-  }
+export async function activateFixedRollout() {
+  throw fail('Intel introductory coupons are retired. Catalog sync applies the permanent prices and does not activate cm_intel_intro coupons.');
 }
 
 /** The release never changes an existing trial (owner decision, November 30, 2026):
