@@ -1,7 +1,7 @@
 import {describe,it,expect,vi, afterEach} from 'vitest';
 import { loadFixedIntelFacts, resetAppCatalogFacts } from '../fixtures/intel-fixed-facts.mjs';
 afterEach(resetAppCatalogFacts);
-import {assessLimit,assessRetryMs,colleagueLimit,colleagueUnsubscribeKey,contactSearchConcurrency,contactSearchLimit,growthColleaguesFeature,growthDay,growthEmail,growthExecutors,growthHandlers,sweepContactLimit,workBudgetMs} from './worker.mjs';
+import {assessLimit,assessRetryMs,colleagueLimit,colleagueUnsubscribeKey,contactSearchConcurrency,contactSearchLimit,growthColleaguesFeature,growthDay,growthEmail,growthExecutors,growthHandlers,honestScoreboardFeature,settleLimit,sweepContactLimit,workBudgetMs} from './worker.mjs';
 import {discoveryQueriesPerDay} from './playbook.mjs';
 import {growthContactRetryFeature} from './contacts.mjs';
 import {growthLearningFeature} from './learning.mjs';
@@ -349,6 +349,28 @@ describe('Settings → Customer growth → Hub cold email to prospects (owner de
   // A website lead's opportunity is not cold email: it is not held by this switch.
   const lead=await sweepWith({coldEmail:false},[{...ready,memory:{lead:{kind:'county_report'}}}]);
   expect(lead.outcome.result.held?.cold_email_off).toBeUndefined();
+ });
+ it('off, with the honest scoreboard: closes finished plans first and plans no research or cold email for a prospect who never wrote',async()=>{
+  const items=[{...ready,id:'cold'},{...ready,id:'researching',stage:'identified',assessed_at:new Date().toISOString()},{...ready,id:'lead',memory:{lead:{kind:'county_report'}}},{...ready,id:'open',work:[{trigger_key:'outreach:0',status:'open'}]}];
+  const run=async(over,features)=>{
+   const store={snapshot:vi.fn(async()=>({total:items.length,items})),plan:vi.fn(async()=>'work'),draft:vi.fn(async()=>({id:'message',status:'draft'})),propose:vi.fn(async()=>({id:'action',status:'proposed'})),
+    assess:vi.fn(),reengage:vi.fn(async()=>({reengaged:0})),autoQualify:vi.fn(async()=>0),settlePlans:vi.fn(async()=>({researched:2,sent:1,instantly:0,movedOn:0,leftPipeline:0}))};
+   const outcome=await growthHandlers({growth:{store,signingReady:true,hash:x=>x,unsubscribeToken:()=>'token',...over},model:{configured:true,run:vi.fn(async()=>({outcome:'refused'}))},notifier:{send:vi.fn(async()=>[])},features})['growth.pipeline']({id:'task',agent:{autonomy:'propose'},kind:'growth.pipeline'});
+   return {outcome,store};
+  };
+  const off=await run({coldEmail:false},new Set([honestScoreboardFeature]));
+  expect(off.store.settlePlans).toHaveBeenCalledWith(settleLimit);
+  expect(off.store.settlePlans.mock.invocationCallOrder[0]).toBeLessThan(off.store.snapshot.mock.invocationCallOrder[0]);
+  // Only the lead's follow-up and the plan already open are saved; the cold prospect and the identified one get no new plan.
+  expect(off.store.plan.mock.calls.map(([id])=>id).sort()).toEqual(['lead','open']);
+  expect(off.outcome.result).toMatchObject({settled:{researched:2,sent:1},held:{cold_email_off:3}});
+  // Without the feature, or with Hub cold email on, nothing changes.
+  const before=await run({coldEmail:false},new Set());
+  expect(before.store.settlePlans).not.toHaveBeenCalled();
+  expect(before.store.plan.mock.calls.map(([id])=>id)).toContain('cold');
+  const on=await run({coldEmail:true},new Set([honestScoreboardFeature]));
+  expect(on.store.settlePlans).toHaveBeenCalledOnce();
+  expect(on.store.plan.mock.calls.map(([id])=>id)).toContain('cold');
  });
  it('on, or a service built without it, keeps the earlier behaviour',async()=>{
   for(const over of [{coldEmail:true},{}]) {

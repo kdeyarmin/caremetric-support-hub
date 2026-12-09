@@ -173,7 +173,7 @@ export function scorecardHandlers({
       return { status: 'queued', retryAt: new Date(moment.getTime() + strategyWaitMs), result: { deferred: 'strategy_pending', week: thisWeek } };
     }
 
-    const [current, previous, brief, snapshot, pipeline, adFigures, search, urgent, seen] = await Promise.all([
+    const [current, previous, brief, snapshot, pipeline, adFigures, search, urgent, seen, team] = await Promise.all([
       store.scorecardFacts({ since, until }),
       store.scorecardFacts({ since: before, until: since }),
       optional('brief', () => store.briefFacts(), signal),
@@ -183,6 +183,8 @@ export function scorecardHandlers({
       optional('search_console', () => readSearch(moment, signal), signal),
       optional('websites', () => siteProblems(signal), signal),
       visitors ? optional('visitors', () => visitors({ before, since, until, signal }), signal).then(value => value ?? { state: 'unavailable' }) : null,
+      // Each agent's week (platform.agents.honest-scoreboard.v1): undefined while the database has none, null when it can't be read.
+      typeof store.scorecardTeam === 'function' ? optional('team', () => store.scorecardTeam({ since, until }), signal) : undefined,
     ]);
     // The weekly strategist's note for the reported week (strategist/index.mjs), written at 07:35; none when it is missing or unread.
     const strategy = typeof store.strategyNote === 'function' ? await optional('strategy', () => store.strategyNote(week), signal) : null;
@@ -206,7 +208,7 @@ export function scorecardHandlers({
       liveEvaluationNote(evaluated),
     ].filter(Boolean);
     const card = composeScorecard({
-      week, facts: { current, previous }, billing: billingFigures(snapshot, { now: moment }), search, ads: adFigures, visitors: seen, publicOrigin, notes, strategy,
+      week, facts: { current, previous }, billing: billingFigures(snapshot, { now: moment }), search, ads: adFigures, visitors: seen, publicOrigin, notes, strategy, team,
       ...(truth ? { marketingCost: true, pilots: ['carebase'] } : {}),
       verifiedLifecycle: features instanceof Set ? features.has('platform.agents.app-growth.v1') : Array.isArray(features) && features.includes('platform.agents.app-growth.v1'),
       needs: {

@@ -26,16 +26,16 @@ import { summaryHandlers } from './summary.mjs';
  * the Content Marketer's handlers register only when the database declares its feature and `model` has a key, the hourly
  * autonomy check only when the database declares autonomy steps, and the Account Manager's offers only when it declares offers.
  * `summary` is the owner's end-of-day summary settings ({ enabled, hour }, summary.mjs); its task registers once the database declares it,
- * and while it is on the scheduled morning brief is not sent.
+ * and while it is on the scheduled morning brief is not sent. `instantly` is the Instantly client, whose day the summary's launch figures count.
  */
 export function builtInHandlers({ store, notifier, model = null }, {
   publicOrigin, fetchImpl = fetch, log, services = {}, communications = null, features = null, guides = null, customerTextToAi = false, autoAcknowledge = false, leadSecrets = {}, lifecycle = {},
   marketed = null, searchConsoleSites = undefined, inboundFollowup = false, toolkit = null, watchdogIdleDays = 3,
-  feed = null, rosterStates = null, contentCountyTopics = false, summary = {}, visitors = null, outreach = null,
+  feed = null, rosterStates = null, contentCountyTopics = false, summary = {}, visitors = null, outreach = null, instantly = null,
 } = {}) {
   const targets = probeTargets({ publicOrigin });
   const labels = Object.fromEntries([...targets, ...formTargets].map(target => [target.key, target.label]));
-  const summaries = summaryHandlers({ store, notifier, publicOrigin, services, labels, features, toolkit, watchdogIdleDays, settings: summary, visitors, outreach, log });
+  const summaries = summaryHandlers({ store, notifier, publicOrigin, services, labels, features, toolkit, watchdogIdleDays, settings: summary, visitors, outreach, instantly, log });
   // The morning brief steps aside only for a summary this server can send.
   const inSummary = () => Boolean(summaries['summary.daily']) && live(summary.enabled) === true;
   return {

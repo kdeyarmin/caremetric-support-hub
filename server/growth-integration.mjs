@@ -532,6 +532,55 @@ try {
   await assert.rejects(pool.query('select subject,body from private.growth_messages limit 1'),e=>e.code==='42501');
   await assert.rejects(admin.query('select private.growth_previous_outreach($1,$2,$3,$4)',[continuity.id,continuity.contactId,versions.version,versions.contactVersion]),e=>e.code==='42501');
 
+  // The honest scoreboard (20261210100000_honest_scoreboard.sql): finished plans are closed, a business Instantly already emails is
+  // left to Instantly, the end-of-day count leaves out cold email held while Hub cold email is off, and a second call changes nothing.
+  {
+    const settleOrg = (await row("insert into private.growth_organizations(name,domain) values($1,$2) returning id", [`Settle ${run}`, `settle-${run}.example.org`])).id;
+    const coveredOrg = (await row("insert into private.growth_organizations(name,domain) values($1,$2) returning id", [`Covered ${run}`, `covered-${run}.example.org`])).id;
+    regressionOrganizations.push(settleOrg, coveredOrg);
+    const opportunity = async (org, stage, memory = {}) => (await row("insert into private.growth_opportunities(organization_id,product,stage,owner_agent,memory) values($1,'caremetric-intel',$2,'marketing_manager',$3) returning id", [org, stage, memory])).id;
+    const plan = async (id, key, kind) => (await row("insert into private.customer_success_plans(opportunity_id,trigger_key,kind,action,success_criterion,owner_agent,due_at) values($1,$2,$3,'Do it.','Done.','marketing_manager',now()-interval '1 day') returning id", [id, key, kind])).id;
+    const researched = await opportunity(settleOrg, 'researched'), sent = await opportunity(settleOrg, 'contacted'), lost = await opportunity(settleOrg, 'lost');
+    const held = await opportunity(settleOrg, 'qualified'), lead = await opportunity(settleOrg, 'qualified', { lead: { kind: 'county_report' } }), covered = await opportunity(coveredOrg, 'qualified');
+    const contact = (await row("insert into private.growth_contacts(organization_id,email) values($1,$2) returning id", [settleOrg, `settle-${run}@settle-${run}.example.org`])).id;
+    await admin.query("insert into private.growth_messages(opportunity_id,contact_id,purpose,subject,body,opportunity_version,contact_version,policy_version,unsubscribe_hash,status,attempted_at) values($1,$2,'marketing','Hello','Hello there.',1,1,1,$3,'delivered',now())", [sent, contact, 'a'.repeat(64)]);
+    const plans = { researched: await plan(researched, 'research', 'research'), sent: await plan(sent, 'outreach:0', 'outreach'), lost: await plan(lost, 'outreach:1', 'outreach'),
+      held: await plan(held, 'outreach:0', 'outreach'), lead: await plan(lead, 'outreach:0', 'outreach'), covered: await plan(covered, 'outreach:0', 'outreach') };
+    const launch = (await row("insert into private.state_launches(state,status,stage,launched_at) values('ZZ','launched','done',now()) returning id")).id;
+    try {
+      await admin.query("insert into private.state_launch_targets(launch_id,ccn,setting,name,segment,domain,status,campaign_id) values($1,$2,'home_health','Covered agency','agency',$3,'added',$4)", [launch, `ZZ${run.replace(/[^0-9A-Z]/gi, '0').toUpperCase().slice(0, 6)}`, `covered-${run}.example.org`, randomUUID()]);
+      const savedCold = (await row("select value from private.hub_settings where key='growth.hub_cold_email'"))?.value ?? null;
+      const overdue = async () => Number((await call('private.growth_brief_counts')).overdue);
+      try {
+        await admin.query("update private.hub_settings set value='false'::jsonb where key='growth.hub_cold_email'");
+        const before = await overdue();
+        const settled = await call('private.growth_plans_settle', [500]);
+        for (const name of ['researched', 'sent', 'leftPipeline', 'instantly']) assert.ok(Number(settled[name]) >= 1, name);
+        const status = async id => (await row('select status,outcome from private.customer_success_plans where id=$1', [id]));
+        assert.equal((await status(plans.researched)).status, 'resolved');
+        assert.equal((await status(plans.sent)).status, 'resolved');
+        assert.equal((await status(plans.lost)).status, 'cancelled');
+        assert.match((await status(plans.covered)).outcome, /^Instantly emails this business from the ZZ launch\.$/);
+        // Held cold email and a website lead's follow-up stay open; only the lead's is overdue while Hub cold email is off.
+        assert.equal((await status(plans.held)).status, 'open');
+        assert.equal((await status(plans.lead)).status, 'open');
+        assert.ok(await overdue() <= before);
+        const off = await overdue();
+        await admin.query("update private.hub_settings set value='true'::jsonb where key='growth.hub_cold_email'");
+        assert.equal(await overdue(), off + 1, 'held cold email counts again once Hub cold email is on');
+        // Nothing left to close: the second call changes nothing and writes no audit row.
+        const audits = Number((await row("select count(*) as n from private.audit_events where action='growth.plans_settled'")).n);
+        const again = await call('private.growth_plans_settle', [500]);
+        assert.equal(Number(again.researched) + Number(again.sent) + Number(again.leftPipeline) + Number(again.instantly) + Number(again.movedOn), 0);
+        assert.equal(Number((await row("select count(*) as n from private.audit_events where action='growth.plans_settled'")).n), audits);
+      } finally { await admin.query("update private.hub_settings set value=$1 where key='growth.hub_cold_email'", [savedCold]); }
+    } finally {
+      await admin.query('delete from private.state_launch_targets where launch_id=$1', [launch]);
+      await admin.query('delete from private.state_launches where id=$1', [launch]);
+    }
+    await assert.rejects(admin.query('select private.growth_plans_settle(10)'), e => e.code === '42501');
+  }
+
   // Deployment declaration catches missing functions, grants, owner checks, and disabled RLS.
   const client = await admin.connect();
   try {

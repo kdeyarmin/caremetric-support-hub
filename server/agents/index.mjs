@@ -90,7 +90,8 @@ export function agentTeam({
     creativeReview: features?.has?.('platform.agents.creative-review.v1') === true,
     ads: features?.has?.('platform.agents.ads.v1') === true, watchdog: features?.has?.('platform.agents.watchdog.v1') === true,
     handover: features?.has?.(handoverFeature) === true, strategist: strategistDeclared(features), workRecovery: features?.has?.(workRecoveryFeature) === true,
-    reach: features?.has?.(reachFeature) === true, summary: features?.has?.(summaryFeature) === true });
+    reach: features?.has?.(reachFeature) === true, summary: features?.has?.(summaryFeature) === true,
+    honestScoreboard: features?.has?.('platform.agents.honest-scoreboard.v1') === true });
   // What the team markets: the owner's switches on the AI team page, read when each marketing task starts (marketing.mjs). Until the
   // database declares them, CareMetric Intel only. A caller (a test) may pass its own list or reader.
   const marketedSource = marketed ?? (marketing && typeof store.marketedProducts === 'function' ? () => store.marketedProducts() : [...defaultMarketed]);
@@ -146,7 +147,7 @@ export function agentTeam({
     ...strategistHandlers({ store, model: runtime, features, enabled: strategist, instantly, log }), ...builtInHandlers(shared, { publicOrigin, fetchImpl, log, communications, features, guides, customerTextToAi, autoAcknowledge, leadSecrets, lifecycle: customerEmail, marketed: marketedSource, searchConsoleSites, inboundFollowup, toolkit: toolkitNow, watchdogIdleDays, services: senderServices(sms, email),
       feed: growth?.roster?.feed ?? null, rosterStates: growth?.roster?.states ?? null, contentCountyTopics, summary: summarySettings,
       visitors: visitorMetrics ? input => visitorMetrics.read(input) : null,
-      outreach: typeof growth?.launches?.picture === 'function' ? () => growth.launches.picture() : null }), ...(typeof handlers === 'function' ? handlers({ ...shared, actions }) : handlers) };
+      outreach: typeof growth?.launches?.picture === 'function' ? () => growth.launches.picture() : null, instantly }), ...(typeof handlers === 'function' ? handlers({ ...shared, actions }) : handlers) };
   // Settings → AI team → Tasks at once: how many tasks may run side by side.
   const scheduler = agentScheduler({ store, handlers: registry, actions, enabled, log, now, claimLimit: concurrentTasks, failures, notifier });
   const admin = agentAdmin({

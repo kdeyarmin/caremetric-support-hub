@@ -19,7 +19,7 @@ export const workRecoveryFeature = 'platform.agents.work-recovery.v1';
 /** Reach outside cold email (20261117250000_reach.sql, team review 2026-11-17, stage 6). */
 export const reachFeature = 'platform.agents.reach.v1';
 
-export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, organicRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false } = {}) {
+export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, organicRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false, honestScoreboard = false } = {}) {
   const call = (operation, args = []) => transaction(pool, async client =>
     (await client.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result);
   return {
@@ -149,6 +149,9 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
       individualReports: () => call('private.agent_individual_reports'),
       /** Per product, between `since` and `until`: county reports, trial sign-ups, first activations, outbound email outcomes and replies, and the AI spend. Counts only. */
       scorecardFacts: ({ since, until }) => call('private.agent_scorecard_facts', [since, until]),
+      /** Each agent's period, for the scorecard's table of the team: jobs done and failed, actions carried out and failed, AI runs and
+       *  spend (platform.agents.honest-scoreboard.v1). Counts only. */
+      ...(honestScoreboard ? { scorecardTeam: ({ since, until }) => call('private.agent_scorecard_team', [since, until]) } : {}),
     } : {}),
     // The weekly strategist (platform.agents.strategist.v1): the week's Intel funnel, counts only, and one note per reported week.
     ...(strategist ? {

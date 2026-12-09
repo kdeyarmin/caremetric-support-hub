@@ -145,6 +145,7 @@ describe('the end-of-day summary task', () => {
     expect(outcome).toEqual({ result: { date: '2026-11-18', until: '2026-11-18T22:00:00.000Z', needsYou: 0, held: 0, delivery: ['email:sent'], launch: {
       since: '2026-11-17T05:00:00.000Z', until: '2026-11-18T05:00:00.000Z', previousSince: '2026-11-16T05:00:00.000Z',
       website: { metric: null, state: 'unavailable' }, current: { facts: 'unavailable', lifecycle: 'unavailable' }, previous: { facts: 'unavailable', lifecycle: 'unavailable' },
+      instantly: 'not_configured',
     } } });
     expect(store.finishRun).toHaveBeenCalledWith('run-1', 'completed', {}, 'Sent the end-of-day summary: Nothing needs your decision right now.', null);
   });
@@ -217,6 +218,31 @@ describe('the end-of-day summary task', () => {
     expect(mail.body).toMatch(/anonymous.*sessions/i);
     expect(mail.body).toContain('Trial signup forms: 99 (previous day 99)');
     expect(mail.body).toContain('Verified trial starts: 2 (previous day 2)');
+  });
+
+  it('counts Instantly\'s sends for the reported day and the day before, and an unreadable day as unavailable', async () => {
+    const analytics = vi.fn(async ({ since }) => {
+      if (since === '2026-11-16') throw Object.assign(new Error('Instantly down'), { code: 'instantly_unavailable' });
+      return { 'a1b2c3d4-0000-4000-8000-000000000001': { sent: 30, replies: 1, bounced: 1 }, 'a1b2c3d4-0000-4000-8000-000000000002': { sent: 7, replies: 0, bounced: 0 } };
+    });
+    const { run, notifier } = fixture({ storeOverrides: { scorecardFacts: vi.fn(async bounds => launchFacts(bounds)) },
+      handlerOptions: { features: launchFeatures, instantly: { configured: true, analytics } } });
+    const outcome = await run(scheduled, new Date('2026-11-18T22:00:05Z'));
+    expect(analytics.mock.calls.map(([range]) => [range.since, range.until]).sort()).toEqual([['2026-11-16', '2026-11-16'], ['2026-11-17', '2026-11-17']]);
+    const mail = notifier.send.mock.calls[0][0];
+    expect(mail.body).toContain('Instantly emails sent: 37 (previous day unavailable)');
+    expect(mail.body).toContain('Instantly replies (people): 1 (previous day unavailable)');
+    expect(mail.body).not.toContain('Instantly down');
+    expect(outcome.result.launch.instantly).toBe('partial');
+  });
+
+  it('leaves the Instantly lines out when this server has no Instantly key', async () => {
+    const analytics = vi.fn();
+    const { run, notifier } = fixture({ storeOverrides: { scorecardFacts: vi.fn(async bounds => launchFacts(bounds)) },
+      handlerOptions: { features: launchFeatures, instantly: { configured: false, analytics } } });
+    await run(scheduled, new Date('2026-11-18T22:00:05Z'));
+    expect(analytics).not.toHaveBeenCalled();
+    expect(notifier.send.mock.calls[0][0].body).not.toContain('Instantly emails sent');
   });
 
   it('keeps the original reporting day and email key on a retry after midnight', async () => {

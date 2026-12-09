@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { account, item, subscription } from '../accounts/fixtures.mjs';
-import { billingFigures, composeScorecard, payingAt, rankNeeds, searchFigures, searchOpportunityBlocks } from './compose.mjs';
+import { billingFigures, composeScorecard, payingAt, rankNeeds, searchFigures, searchOpportunityBlocks, teamRows } from './compose.mjs';
 import { scorecardFeature, scorecardHandlers } from './index.mjs';
 
 const origin = 'https://hub.example.test';
@@ -78,6 +78,38 @@ describe('the Monday scorecard task', () => {
     });
     expect(store.startRun).toHaveBeenCalledWith('t1', 'none', 'scorecard.1');
     expect(store.finishRun).toHaveBeenCalledWith('run-1', 'completed', {}, 'Sent the Monday scorecard: One decision needs you this week.', null);
+  });
+
+  it('shows each agent\'s week when the database has it, and says so when it cannot be read', async () => {
+    const team = [
+      { agent: 'seo_analyst', name: 'SEO Analyst', status: 'active', tasksDone: 0, tasksFailed: 0, actionsExecuted: 0, actionsFailed: 0, runs: 0, spentCents: 0 },
+      { agent: 'social_manager', name: 'Social Media Manager', status: 'paused', tasksDone: 9, tasksFailed: 0, actionsExecuted: 5, actionsFailed: 1, runs: 6, spentCents: 120 },
+      { agent: 'marketing_manager', name: 'Marketing Manager', status: 'active', tasksDone: 640, tasksFailed: 2, actionsExecuted: 0, actionsFailed: 0, runs: 300, spentCents: 2950 },
+    ];
+    const read = fixture({ store: { scorecardTeam: vi.fn(async () => team) } });
+    const outcome = await read.run();
+    expect(read.store.scorecardTeam.mock.calls[0][0].since.toISOString()).toBe('2026-10-26T04:00:00.000Z');
+    const words = JSON.stringify(read.notifier.send.mock.calls[0][0].blocks);
+    expect(words).toContain('"The AI team"');
+    expect(words).toContain('Marketing Manager","640 jobs done, 2 failed; 0 actions carried out; AI $29.50 over 300 runs"');
+    expect(words).toContain('Social Media Manager (paused)","9 jobs done; 5 actions carried out, 1 failed; AI $1.20 over 6 runs"');
+    // An agent with nothing in the week is left out; the busiest spender comes first.
+    expect(words).not.toContain('SEO Analyst');
+    expect(words.indexOf('Marketing Manager')).toBeLessThan(words.indexOf('Social Media Manager'));
+    expect(outcome.result.sources.team).toBe('read');
+    // Its figures stay in the blocks: never in the stored body.
+    expect(read.notifier.send.mock.calls[0][0].body).not.toContain('29.50');
+
+    const unread = fixture({ store: { scorecardTeam: vi.fn(async () => { throw Object.assign(new Error('down'), { code: 'db_down' }); }) } });
+    const missing = await unread.run();
+    expect(JSON.stringify(unread.notifier.send.mock.calls[0][0].blocks)).toContain('each agent\'s week could not be read');
+    expect(missing.result.sources.team).toBe('unavailable');
+    expect(unread.logs.some(line => line.includes('"source":"team"'))).toBe(true);
+
+    const without = await fixture().run();
+    expect(without.result.sources.team).toBe('not_configured');
+    expect(teamRows(null)).toEqual([]);
+    expect(teamRows([{ name: 'Idle', tasksDone: -3, runs: 'x' }])).toEqual([]);
   });
 
   it('opens with the weekly strategist\'s note for the reported week, its words only in the blocks', async () => {

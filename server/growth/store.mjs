@@ -7,6 +7,8 @@ export function growthStore(pool) {
     proposeContent:(task,product,data)=>server('private.growth_propose_content',[task,product,data]),
     assess:(id,data)=>server('private.growth_assess',[id,data]),
     maintenance:()=>server('private.growth_maintenance'),
+    // Closes finished follow-up plans (20261210100000_honest_scoreboard.sql; the worker calls it only with the feature).
+    settlePlans:limit=>server('private.growth_plans_settle',[limit]),
     // node-pg sends a JavaScript array as a Postgres array, not JSON: jsonb arguments that can be arrays are sent as JSON text.
     evaluate:(product,version,passed,results)=>server('private.growth_evaluate',[product,version,passed,JSON.stringify(results)]),
     // The Monday live writing evaluation (20261117210000_growth_reach.sql; live-evaluation.mjs reads it with the feature): each case's
