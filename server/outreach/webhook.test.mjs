@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { classifyReply, keyMatches, ownWords, plainYes, readEvent, replyKey, sendCountyReport, webhookKeyFor } from './webhook.mjs';
-import { campaignBody, instantlyClient, leadFor } from './instantly.mjs';
+import { campaignBody, instantlyClient, leadFor, providerRouting } from './instantly.mjs';
 
 describe('what a reply says', () => {
   it('reads only the sender\'s own words', () => {
@@ -88,8 +88,15 @@ describe('what a reply says', () => {
 describe('Instantly', () => {
   it('builds a draft campaign as Pennsylvania\'s were set up', () => {
     const body = campaignBody({ name: 'Ohio – Skilled nursing administrators', sequences: [{ steps: [] }], senders: ['kevin@getcaremetricintel.com'], dailyLimit: 30, timezone: 'America/Detroit' });
-    expect(body).toMatchObject({ email_list: ['kevin@getcaremetricintel.com'], daily_limit: 30, email_gap: 10, stop_on_reply: true, open_tracking: true, link_tracking: false, text_only: false });
-    expect(campaignBody({ name: 'Held', sequences: [], senders: ['kevin@getcaremetricintel.com'], openTracking: false }).open_tracking).toBe(false);
+    // Opens are not tracked unless the owner turns the setting on (Outlook junked these emails, December 2026).
+    expect(body).toMatchObject({ email_list: ['kevin@getcaremetricintel.com'], daily_limit: 30, email_gap: 10, stop_on_reply: true, open_tracking: false, link_tracking: false, text_only: false });
+    expect(campaignBody({ name: 'Tracked', sequences: [], senders: ['kevin@getcaremetricintel.com'], openTracking: true }).open_tracking).toBe(true);
+    // Google mailboxes write only to Google and other providers; a mailbox that is neither Google nor Microsoft takes Microsoft's.
+    expect(body.provider_routing_rules).toEqual([
+      { action: 'send', sender_esp: ['google'], recipient_esp: ['google', 'other'] },
+      { action: 'send', sender_esp: ['other'], recipient_esp: ['outlook'] },
+    ]);
+    expect(providerRouting()).not.toBe(providerRouting());
     expect(body.campaign_schedule.schedules[0]).toEqual({ name: 'Weekdays', timing: { from: '08:00', to: '16:00' },
       days: { 0: false, 1: true, 2: true, 3: true, 4: true, 5: true, 6: false }, timezone: 'America/Detroit' });
   });

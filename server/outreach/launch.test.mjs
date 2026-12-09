@@ -1077,4 +1077,20 @@ describe('open tracking on campaigns the Hub already built', () => {
     expect((await run()).result.openTracking.updated).toEqual(['PA chains']);
     expect(instantly.setOpenTracking).toHaveBeenLastCalledWith(on, false, expect.anything());
   });
+
+  it('turns it off where it is on when the setting was never switched on', async () => {
+    const tracked = '01a22041-dcaa-750b-a51e-3c80d6742fbf';
+    const untracked = '01a22025-ddd5-70e2-97ec-decc9bca9484';
+    const store = memoryStore();
+    store.campaignIds = async () => [{ id: tracked, name: 'PA chains' }, { id: untracked, name: 'PA home health' }];
+    const instantly = { configured: true,
+      campaign: vi.fn(async id => ({ open_tracking: id === tracked })),
+      setOpenTracking: vi.fn(async () => ({})),
+      webhooks: async () => [], createWebhook: async () => {}, unibox: async () => ({ items: [] }) };
+    const launches = stateLaunches({ store, instantly, features: new Set([stateLaunchesFeature]), log: vi.fn(), sleep: async () => {}, paceMs: 0 });
+    const run = () => launchHandlers({ launches, notifier: notifierFake() })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    expect((await run()).result.openTracking.updated).toEqual(['PA chains']);
+    expect(instantly.setOpenTracking).toHaveBeenCalledTimes(1);
+    expect(instantly.setOpenTracking).toHaveBeenCalledWith(tracked, false, expect.anything());
+  });
 });
