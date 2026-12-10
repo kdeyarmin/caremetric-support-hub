@@ -308,6 +308,16 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
       severity = 'warning';
     }
     if (severity === null || (unread && severityRank[severity] < severityRank.warning)) severity = 'warning';
+    // A verified automated notice (a noreply or notifications address) whose only security words are general ones in its body ("phishing",
+    // "breach", "malware") is not texted: it waits for the end-of-day email like any other warning. Microsoft's notice of December 9
+    // retiring SMS sign-in ("phishing-resistant protection", "SMS and voice are vulnerable to phishing") texted the owner at 8:33 PM.
+    // A subject that reads as a security, legal or outage matter, or a concrete event (someone signed in, a key rotated, unauthorized
+    // access, suspicious activity), is still urgent, and so is anything a person wrote. Decided after the notice disposition above, so
+    // such a notice is never closed unread: the owner is still told.
+    const vendorAdvice = severity === 'urgent' && ruleCategory === 'security' && reasons.length > 0 && reasons.every(reason => reason === 'security.hacked')
+      && snapshot.channel === 'email' && snapshot.senderVerified === true && snapshot.sender?.machine === true
+      && !['security', 'legal', 'outage'].includes(categorize({ text: '', subject: snapshot.subject }).category);
+    if (vendorAdvice) severity = 'warning';
 
     // An internal specialist gets only the communication and inbound IDs. Legal, security,
     // urgent and sensitive notices retain the existing immediate alert path.
@@ -324,10 +334,10 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
       }
     }
     const minutes = minutesBetween(inbound.at, now());
-    const alert = alertWords({ category: ruleCategory, phi: screen.flagged, severity, channel: snapshot.channel, productSlug: snapshot.productSlug, reference: snapshot.reference, minutes, unread });
+    const alert = alertWords({ category: ruleCategory, phi: screen.flagged, severity, channel: snapshot.channel, productSlug: snapshot.productSlug, reference: snapshot.reference, minutes, unread, vendorAdvice });
     // An acting team tries to resolve a routine message before asking the owner. Urgent, sensitive,
     // truncated and unsupported-channel messages retain their immediate existing safety path.
-    const deferOwner = actsForResolution && severity !== 'urgent' && !screen.flagged && !unread && settings.channels.includes(snapshot.channel);
+    const deferOwner = actsForResolution && severity !== 'urgent' && !vendorAdvice && !screen.flagged && !unread && settings.channels.includes(snapshot.channel);
     let ownerAlerted = !deferOwner;
     const delivery = ownerAlerted ? await tellOwner({ task, snapshot, payload, words: alert, severity, now }) : [];
 
