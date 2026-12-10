@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composeLaunchMetrics, launchWindow } from './launch-metrics.mjs';
+import { composeLaunchMetrics, instantlyDays, launchWindow } from './launch-metrics.mjs';
 
 const window = launchWindow(new Date('2026-11-18T22:00:00Z'));
 const product = (overrides = {}) => ({ product: 'caremetric-intel', trialStarts: 7, verifiedTrialStarts: 3, verifiedPaid: 1,
@@ -39,7 +39,10 @@ describe('daily launch metric evidence', () => {
     expect(report.body).not.toMatch(/900|500|conversion rate/);
     expect(report.blocks).toContainEqual({ type: 'details', rows: report.rows });
     expect(report.result).toEqual({ since: '2026-11-17T05:00:00.000Z', until: '2026-11-18T05:00:00.000Z', previousSince: '2026-11-16T05:00:00.000Z',
-      website: { metric: 'anonymous_sessions', state: 'read' }, current: { facts: 'read', lifecycle: 'read' }, previous: { facts: 'read', lifecycle: 'read' } });
+      website: { metric: 'anonymous_sessions', state: 'read' }, current: { facts: 'read', lifecycle: 'read' }, previous: { facts: 'read', lifecycle: 'read' },
+      instantly: 'not_configured' });
+    expect(byLabel['Hub email delivered / replies']).toBe('20 (previous day 20) delivered; 4 (previous day 4) replies');
+    expect(Object.keys(byLabel).some(label => label.startsWith('Instantly'))).toBe(false);
   });
 
   it('calls native measurements anonymous tab sessions and GA4 measurements active users', () => {
@@ -86,5 +89,30 @@ describe('daily launch metric evidence', () => {
     }
     expect(rows({ current: facts(window.since, window.until, { product: 'carebase', trialStarts: 99 }) })['Trial signup forms'])
       .toBe('Unavailable (previous day 4)');
+  });
+});
+
+describe('Instantly, the channel that sends cold email', () => {
+  it('reports the day\'s sends, replies and bounces beside the day before, named apart from the Hub\'s own email', () => {
+    const report = composeLaunchMetrics(input({ instantly: { current: { sent: 37, replies: 1, bounced: 2 }, previous: { sent: 0, replies: 0, bounced: 0 } } }));
+    const byLabel = Object.fromEntries(report.rows);
+    expect(byLabel['Instantly emails sent']).toBe('37 (previous day 0)');
+    expect(byLabel['Instantly replies (people)']).toBe('1 (previous day 0)');
+    expect(byLabel['Instantly bounces']).toBe('2 (previous day 0)');
+    expect(report.body).toContain('Cold email goes out through Instantly');
+    expect(report.result.instantly).toBe('read');
+  });
+
+  it('says a day it could not read is unavailable, never zero', () => {
+    const report = composeLaunchMetrics(input({ instantly: { current: null, previous: { sent: 12, replies: 0, bounced: 0 } } }));
+    expect(Object.fromEntries(report.rows)['Instantly emails sent']).toBe('Unavailable (previous day 12)');
+    expect(report.result.instantly).toBe('partial');
+    const none = composeLaunchMetrics(input({ instantly: { current: null, previous: null } }));
+    expect(Object.fromEntries(none.rows)['Instantly replies (people)']).toBe('Unavailable (previous day unavailable)');
+    expect(none.result.instantly).toBe('unavailable');
+  });
+
+  it('asks Instantly for the reported Eastern day and the day before', () => {
+    expect(instantlyDays(window)).toEqual({ current: '2026-11-17', previous: '2026-11-16' });
   });
 });

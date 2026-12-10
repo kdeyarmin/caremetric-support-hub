@@ -49,6 +49,11 @@ export const growthColleaguesFeature='platform.agents.growth-colleagues.v1';
 export const growthAddressCheckFeature='platform.agents.growth-address-check.v1';
 /** Why an address check got no answer, and the reader's review of each first email (20261117160000_growth_diagnostics.sql). */
 export const growthDiagnosticsFeature='platform.agents.growth-diagnostics.v1';
+/** Finished follow-up plans closed on every sweep, and cold email held while Hub cold email is off left out of the end-of-day counts
+ *  (20261210100000_honest_scoreboard.sql). */
+export const honestScoreboardFeature='platform.agents.honest-scoreboard.v1';
+/** Follow-up plans closed on one sweep at most (private.growth_plans_settle). */
+export const settleLimit=500;
 // Colleague emails recorded and proposed on one sweep at most: a few touches' worth, so a sweep never spends its time on them.
 export const colleagueLimit=20;
 /** Prospects who went quiet after a reply, read once a sweep (private.growth_quiet_candidates). */
@@ -140,6 +145,10 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
   // The reader's review of each first email is recorded beside it, to judge the rewrite by.
   const diagnosing=(features instanceof Set?features.has(growthDiagnosticsFeature):Array.isArray(features)&&features.includes(growthDiagnosticsFeature))
     &&typeof growth.store.reviewRecord==='function';
+  // The Marketing Manager's finished follow-up plans are closed before each sweep: researched, sent, moved on, out of the pipeline,
+  // or a business Instantly already emails. Without it they stayed open and were counted as overdue in the end-of-day email.
+  const settling=(features instanceof Set?features.has(honestScoreboardFeature):Array.isArray(features)&&features.includes(honestScoreboardFeature))
+    &&typeof growth.store.settlePlans==='function';
   // Assessments and drafts the model could not give, by opportunity and what it was asked about, and when: kept in this process
   // only, so a restart asks once more. Without it every fifteen-minute sweep would pay for the same unanswerable request again.
   const unanswered=new Map();
@@ -220,6 +229,7 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     // state), the Marketing Manager pays for nothing that only cold email would use: no prospect is assessed, re-asked, copied to a
     // colleague or written to, and no new contact is looked up. A website lead's follow-up and a reply's quiet follow-up still go.
     const coldOff=owner==='marketing_manager'&&growth.coldEmail===false;
+    const settled=settling&&owner==='marketing_manager'?await growth.store.settlePlans(settleLimit):null;
     const productsByDomain=new Map();
     // The opportunities this sweep read, for the quiet follow-ups after the pipeline.
     const read=new Map();
@@ -247,6 +257,9 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
         }
         for(const work of plans) {
           signal?.throwIfAborted(); const existing=(o.work??[]).find(w=>w.trigger_key===work.key);
+          // Cold email is Instantly's while Hub cold email is off: research and a first or follow-up email to a business that never
+          // wrote to us are not even planned, so nothing waits open for a sender that is switched off. A website lead's still are.
+          if(settling&&coldOff&&!o.memory?.lead&&['research','outreach'].includes(work.kind)&&!existing){held.cold_email_off=(held.cold_email_off??0)+1;continue;}
           if(supportTruth&&!existing&&o.owner_agent==='account_manager'&&o.eligibility!=='permitted'&&['onboarding','activation','trial'].includes(work.kind))continue;
           if(existing?.status==='resolved'||existing?.status==='cancelled')continue;
           const id=await growth.store.plan(o.id,work);planned++;
@@ -370,7 +383,7 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
     if(waiting && notifier)await notifier.send({severity:'info',subject:owner==='account_manager'?'Customer emails are waiting on Growth':'Prospect emails are waiting on Growth',
       body:`${count(waiting,'email waits','emails wait')} for your approval on Growth, of ${count(written,'email','emails')} written. Each kind of email you hand over on the AI team page goes on its own.`,
       dedupeKey:`growth:${owner}:${growthDay(now())}`,agentKey:owner,taskId:task.id,attention:'decision'});
-    return {result:{inspected,planned,drafted,...(undrafted?{undrafted}:{}),...(Object.keys(rejected).length?{rejected}:{}),...(Object.keys(held).length?{held}:{}),...(reengaged?{reengaged}:{}),...(unreviewed?{unreviewed}:{}),...(colleagueEmails?{colleagues:colleagueEmails}:{}),...(quietFollowups?{quietFollowups}:{}),...(contacts?.searched?{contacts}:{})}};
+    return {result:{inspected,planned,drafted,...(undrafted?{undrafted}:{}),...(Object.keys(rejected).length?{rejected}:{}),...(Object.keys(held).length?{held}:{}),...(reengaged?{reengaged}:{}),...(unreviewed?{unreviewed}:{}),...(colleagueEmails?{colleagues:colleagueEmails}:{}),...(quietFollowups?{quietFollowups}:{}),...(contacts?.searched?{contacts}:{}),...(settled&&Object.values(settled).some(n=>Number(n)>0)?{settled}:{})}};
   }
   async function discover(task,{signal,now=()=>new Date()}={}) {
     if(!growth.research?.configured)return {result:{skipped:'research_not_configured'}};

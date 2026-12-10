@@ -60,6 +60,12 @@ last 28 days of final Google data; the date range is shown separately from the s
 not hide available click totals, and a failed totals read does not hide available opportunities. Partial property failures are
 reported. Queries that look personal are excluded by the same rules as the full SEO report.
 
+**The AI team** (`platform.agents.honest-scoreboard.v1`, `private.agent_scorecard_team`, since 2026-12-10): one line for each
+agent that did anything in the week, the biggest AI spender first. It shows jobs done and failed, actions carried out and failed,
+and the AI spend with its number of runs. Spend is `agent_runs.cost_cents` by the run's start, the same rule as the team's total
+above. A paused agent is marked. The figures travel only in the email's blocks, never in the stored body. When they cannot be read,
+the email says so and still goes out.
+
 **What changed** lists counts that moved from the week before, totalled over both products only when both periods are known.
 
 A source that cannot be read (billing, the pipeline, the ad accounts, the websites, the brief's facts) is named in the email and

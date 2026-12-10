@@ -402,12 +402,21 @@ through the day. Now, while **Settings → AI team → One end-of-day summary** 
 - **The scheduled morning brief is not sent**: the summary carries its "Needs you" list. **Run now** still sends a brief.
 - **Intel launch metrics** appear in this same daily email: website visits (anonymous browser-tab sessions, or explicitly labeled GA4
   active users), trial signup forms, verified trial starts and new paying customers, recorded first-value activations, county reports,
-  and outreach deliveries, replies, bounces and complaints. This section compares the last completed **Eastern calendar day** with
+  the Hub's own email deliveries, replies, bounces and complaints ("Hub email"), and, since 2026-12-10, **Instantly**, the channel
+  that sends the cold email: emails sent, replies (people, automatic replies left out) and bounces, summed over the campaigns for the
+  same two days. Instantly counts its own calendar day. An Instantly day that cannot be read says "Unavailable", never zero, and no
+  Instantly line appears while Instantly is not connected. This section compares the last completed **Eastern calendar day** with
   the preceding day, with dates shown; the team's work and messages still cover the period since the last summary. Calendar boundaries
   preserve GA4's date-only measurement. Existing source reports exclude test forms and internal organizations where applicable;
   missing sources and incomplete lifecycle/visitor coverage say unavailable, never zero. Trial forms are not confirmed accounts, and
   paid customers require a first confirmed positive invoice payment, not a subscription status or renewal. No visitor-to-trial rate is
   inferred. This uses the existing analytics connection and scorecard aggregates; the summary time and one-email schedule are unchanged.
+- **"Needs you" counts only what you can act on** (`platform.agents.honest-scoreboard.v1`, `20261210100000_honest_scoreboard.sql`,
+  owner decisions of 2026-12-09). The Marketing Manager's sweep first closes its finished follow-up plans: research done, an email
+  already sent, a prospect who replied or left the pipeline, and a business Instantly already emails from a launched state.
+  "Overdue customer follow-ups" leaves out cold email held while **Settings → Customer growth → Hub cold email to prospects** is off,
+  and no new research or cold email plan is opened for a prospect who never wrote to you while it is off. Those count again once you
+  turn it on. "Growth mapping" counts only Intel's live billing customers, with test and internal accounts left out.
 - **State launches** are in the same email. The team keeps building and sending. The email asks you only when a state is ready for
   your Launch click, when a launch stopped, or when people already in a campaign are bouncing at or over **Pause cold email at this
   bounce rate** (then do not raise **Most Hunter searches for one state** until Instantly's own bounce rate is under that line).
@@ -1794,7 +1803,11 @@ The session token is borrowed for the run and never kept: it reaches only the ha
 `requires_session`, and a result that contains it is refused before it is stored. Nothing in a table, log
 line or alert holds it.
 
-Two handlers use this today, both calling the inbox's own sync (`communications.sync`, which dedupes by
+Two handlers use this. **Their schedules are switched off** (owner decision 2026-12-09,
+`20261210100000_honest_scoreboard.sql`): they left a job "Waiting for you to sign in" in every end-of-day email. Their waiting jobs
+were cancelled and nothing was deleted. The Communications page's **Import** buttons still bring messages in. No screen switches a
+schedule back on yet: setting `enabled` back to true on the two `private.agent_schedules` rows is a reviewed change. Each handler
+calls the inbox's own sync (`communications.sync`, which dedupes by
 source and message, so reading a message twice never creates it twice):
 
 - `import.advisors` copies consultation requests from Healthcare Advisors; `import.breathe` copies Breathe

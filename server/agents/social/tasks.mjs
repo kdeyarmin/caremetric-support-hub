@@ -265,9 +265,14 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     return events.releases.length || events.observances.length ? events : null;
   }
 
+  // New proposals that wait for the owner, by task: most social work is handed over and goes on its own after its checks (status
+  // auto_approved), and a budget increase always waits. A notice says "to approve" only for what really waits.
+  const waitingFor = new Map();
+  const takeWaiting = task => { const n = waitingFor.get(task.id) ?? 0; waitingFor.delete(task.id); return n; };
   async function propose(task, { kind, targetKind, targetId, preview, input }) {
     try {
       const proposal = await store.proposeAction({ taskId: task.id, kind, targetKind, targetId, preview: preview.slice(0, 6000), input });
+      if (proposal && proposal.created !== false && proposal.status === 'proposed') waitingFor.set(task.id, (waitingFor.get(task.id) ?? 0) + 1);
       return proposal;
     } catch (error) {
       if (error?.code === '42501') return null;
@@ -286,6 +291,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
 
   // ---- The weekly plan ---------------------------------------------------------------------------------------------------------------
   async function plan(task, { now = () => new Date(), signal } = {}) {
+    takeWaiting(task);
     if (!model?.configured) return { result: { skipped: 'model_not_configured' } };
     if (task.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
     const offered = await offeredNow();
@@ -481,10 +487,12 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       }
     }
 
-    const body = `${plural(proposed, 'post')} proposed${stories ? ` (${stories === 1 ? '1 story' : `${stories} stories`})` : ''}${linkedin.length ? `, ${plural(linkedin.length, 'LinkedIn post')} to paste` : ''}${founder.length ? `, ${plural(founder.length, 'post')} for your profile to copy` : ''}.${Object.keys(rejected).length ? ` ${Object.values(rejected).reduce((a, b) => a + b, 0)} drafts failed the checks and were dropped.` : ''}`;
+    const waiting = takeWaiting(task);
+    const body = `${plural(proposed, 'post')} ${waiting ? 'proposed' : 'scheduled'}${stories ? ` (${stories === 1 ? '1 story' : `${stories} stories`})` : ''}${linkedin.length ? `, ${plural(linkedin.length, 'LinkedIn post')} to paste` : ''}${founder.length ? `, ${plural(founder.length, 'post')} for your profile to copy` : ''}.${Object.keys(rejected).length ? ` ${Object.values(rejected).reduce((a, b) => a + b, 0)} drafts failed the checks and were dropped.` : ''}`;
     const blocks = [
       { type: 'callout', tone: 'info', title: `Social plan for the week of ${week}.`, text: body },
-      { type: 'paragraph', text: proposed ? 'Approve each post in the AI team. An approved post waits for its time slot.' : 'No post is waiting: the accounts are not connected, or no draft passed the checks.' },
+      { type: 'paragraph', text: waiting ? `${plural(waiting, 'post')} ${waiting === 1 ? 'waits' : 'wait'} for you: approve ${waiting === 1 ? 'it' : 'each'} in the AI team. An approved post waits for its time slot.`
+        : proposed ? 'Each post publishes on its own at its time slot, after its checks.' : 'No post was planned: the accounts are not connected, or no draft passed the checks.' },
       ...(release.length ? [{ type: 'paragraph', text: `The CareMetric Intel feature videos are part of this week too, each on ${listWords([...new Set(release.map(slot => labels[slot.platform]))])}: ${listWords([...new Map(release.map(slot => [slot.scheduledFor, `${slot.title} (${when(slot.scheduledFor)})`])).values()])}. They publish on their own at those times after the release's own checks, so this plan writes ${plural(release.length, 'post')} fewer.` }] : []),
       ...(performance === 'read' ? [] : [{ type: 'paragraph', text: performance === 'not_connected' ? 'No social account is connected, so this plan could not learn from past posts.' : `Some past posts could not be read (${performance.replaceAll('_', ' ')}).` }]),
       ...(linkedinRefused && linkedin.length ? [{ type: 'paragraph', text: 'LinkedIn is refusing the team\'s connection, so this week\'s LinkedIn posts are here to paste instead of waiting to fail. Reconnect LinkedIn (Settings → Social media) and next week\'s go out on their own again.' }] : []),
@@ -495,13 +503,13 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
       ...(/^https:\/\//i.test(publicOrigin ?? '') && proposed ? [{ type: 'button', label: 'Open the AI team', url: `${publicOrigin.replace(/\/+$/, '')}/admin/team` }] : []),
     ];
     // Posts to paste or copy by hand travel only in this email, so it goes now; posts waiting for approval wait on the Team screen.
-    const attention = asked || linkedin.length || founder.length ? 'now' : proposed ? 'decision' : 'update';
-    const results = await notifier.send({ severity: 'info', subject: `Social plan: ${plural(proposed, 'post')} to approve`, body, blocks, dedupeKey: asked ? `social:plan:run:${task.id}` : key, agentKey: task.agentKey, taskId: task.id, attention });
+    const attention = asked || linkedin.length || founder.length ? 'now' : waiting ? 'decision' : 'update';
+    const results = await notifier.send({ severity: 'info', subject: waiting ? `Social plan: ${plural(waiting, 'post')} to approve` : `Social plan: ${plural(proposed, 'post')} scheduled`, body, blocks, dedupeKey: asked ? `social:plan:run:${task.id}` : key, agentKey: task.agentKey, taskId: task.id, attention });
     // The Creative Director turns the week's plan into ad creative (when it is switched on); a failure here never fails the plan.
     if (creative?.planned) {
       try { await creative.planned(week); } catch { log(JSON.stringify({ event: 'hub_social_creative_plan_unqueued', week })); }
     }
-    return { status: proposed ? 'awaiting_approval' : 'done', result: { week, proposed, ...(stories ? { stories } : {}), ...(events ? { events: events.releases.length + events.observances.length } : {}),
+    return { status: waiting ? 'awaiting_approval' : 'done', result: { week, proposed, ...(waiting ? { waiting } : {}), ...(stories ? { stories } : {}), ...(events ? { events: events.releases.length + events.observances.length } : {}),
       linkedin: linkedin.length, ...(release.length ? { release: release.length } : {}), ...(linkedinRefused ? { linkedinRefused: true } : {}), ...(leadsByPost.length ? { postsWithLeads: leadsByPost.length } : {}),
       ...(founderPosts ? { founder: founderPosts } : {}), ...(founderRefusal ? { founderRefusal } : {}), rejected, performance, delivery: results.map(item => `${item.channel}:${item.delivery}`) } };
   }
@@ -643,6 +651,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
   ].filter(source => source.on);
 
   async function ads(task, { now = () => new Date(), signal } = {}) {
+    takeWaiting(task);
     const sources = adSources();
     if (!sources.length) return { result: { skipped: 'ads_not_configured' } };
     if (task.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
@@ -710,11 +719,15 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     }
     if (!adsetCount && refused.length === sources.length) return { result: { skipped: refused[0], refusedBy } };
     const proposed = counts.pause + counts.budget + counts.create;
+    const waiting = takeWaiting(task);
     if (proposed && notifier) {
-      await notifier.send({ severity: 'info', subject: `Ad review: ${plural(proposed, 'change')} to approve`,
-        body: `${plural(counts.pause, 'ad')} to pause, ${plural(counts.create, 'new ad')} to start and ${plural(counts.budget, 'budget change')}, from the last seven days' results (rules ${rulesVersion}). Open the AI team to review them.`,
+      const changes = `${plural(counts.pause, 'ad')} to pause, ${plural(counts.create, 'new ad')} to start and ${plural(counts.budget, 'budget change')}, from the last seven days' results (rules ${rulesVersion}).`;
+      // Pauses and new ads go on their own after their checks; a budget increase always waits for the owner.
+      await notifier.send({ severity: 'info', subject: waiting ? `Ad review: ${plural(waiting, 'change')} to approve` : `Ad review: ${plural(proposed, 'change')} made`,
+        body: waiting ? `${changes} ${plural(waiting, 'change')} ${waiting === 1 ? 'waits' : 'wait'} for you: open the AI team to review ${waiting === 1 ? 'it' : 'them'}.`
+          : `${changes} They go out on their own after their checks.`,
         dedupeKey: task.sourceKind === 'owner' ? `social:ads:run:${task.id}` : `social:ads:${today}`, agentKey: task.agentKey, taskId: task.id,
-        attention: task.sourceKind === 'owner' ? 'now' : 'decision' });
+        attention: task.sourceKind === 'owner' ? 'now' : waiting ? 'decision' : 'update' });
     }
     await recordRun({ store, log }, task, { promptVersion: rulesVersion, summary: `Reviewed ${plural(adsetCount, 'ad set')}: ${plural(recommendationCount, 'recommendation')}, ${plural(proposed, 'change')} proposed.` });
     // The review finishes once it has proposed: its proposals wait on the Team screen, and tomorrow's review is not held back by them.

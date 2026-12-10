@@ -156,6 +156,11 @@ evaluation, whatever their own switches say. A website lead's follow-up (its opp
 a prospect who replied and every customer email go on as before, under "Send growth email". Turning the switch on restores the
 earlier behaviour.
 
+Since 2026-12-10 (`platform.agents.honest-scoreboard.v1`, `20261210100000_honest_scoreboard.sql`), while it is off the sweep also
+opens no research or outreach plan for a prospect who never wrote to us, so nothing waits open for a sender that is switched off.
+The end-of-day email's "Overdue customer follow-ups" leaves the plans already open out. They count again, and the sweep plans
+again, once the switch is on.
+
 ## The owner's own sequences
 
 Emails the owner wrote word for word, to a send list the owner chose, on dates the owner chose (owner handoff 2026-11-27, Pennsylvania
@@ -1095,6 +1100,14 @@ A heartbeat means the feed is alive. An active event means meaningful use. These
 The native CareBase and Intel codebases are separate from this repository. Their outbox instrumentation, booking-provider callbacks, and authenticated product journey checks must be connected in those deployments. The Hub receiver and adapter are implemented and tested; no native deployment is implied.
 
 ## Daily operation
+
+Each Marketing Manager sweep starts by closing its finished plans (`private.growth_plans_settle`, at most 500 of each kind a
+sweep, one `growth.plans_settled` audit row when anything closes). A research plan closes once the prospect is no longer only
+identified. An outreach plan (`outreach:N`) closes once more than N cold emails went out. An outreach plan whose prospect replied,
+booked a meeting or started a trial closes too. The research, outreach and reply plans of a prospect in nurture, lost, churned or
+disqualified are cancelled. So is research or cold email for a business that a launched state's Instantly campaign already holds
+(its `state_launch_targets` row is `added` to a campaign). A website lead's follow-up is never closed this way. Before this, nothing
+closed these plans: on 2026-12-09, 590 of the 745 "overdue" follow-ups were finished.
 
 Review the due queue and agreements, not only sent-message counts. Record the observed outcome when resolving work. Supported events close the matching task automatically; adoption recovery requires activity on two distinct days after the recovery task begins. Cancellation and support tasks remain open until a customer outcome is confirmed. Replies that require product-specific answers, pricing negotiation, or unusual commitments stay in Communications with a dated owner task; the agent never invents an answer from an absent transcript.
 

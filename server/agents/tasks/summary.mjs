@@ -4,7 +4,7 @@ import { kindList } from '../growth/words.mjs';
 import { briefNeeds, briefWatch, growthSection } from './brief.mjs';
 import { watchdogFindings } from './watchdog.mjs';
 import { dueMoment, mustHaveReached, plural, recordRun } from './shared.mjs';
-import { composeLaunchMetrics, launchWindow } from './launch-metrics.mjs';
+import { composeLaunchMetrics, instantlyDays, launchWindow } from './launch-metrics.mjs';
 import { composeOutreach } from './outreach-picture.mjs';
 
 /**
@@ -224,7 +224,7 @@ export function composeSummary(facts, day, { now = new Date(), since, publicOrig
  * used: `enabled` (One end-of-day summary) and `hour` (Summary time). The notifier reads "Email new messages and approvals right away" itself.
  */
 export function summaryHandlers({ store, notifier, publicOrigin, services = {}, labels = {}, features = null, toolkit = null, watchdogIdleDays = 3,
-  settings = {}, visitors = null, outreach = null, log = line => console.warn(line) }) {
+  settings = {}, visitors = null, outreach = null, instantly = null, log = line => console.warn(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   if (!has(summaryFeature) || typeof store?.summaryFacts !== 'function') return {};
   const truth = has('platform.agents.support-truth.v1');
@@ -258,12 +258,23 @@ export function summaryHandlers({ store, notifier, publicOrigin, services = {}, 
       }
     };
     const canRead = has('platform.agents.scorecard.v1') && typeof store.scorecardFacts === 'function';
-    const [current, previous, seen] = await Promise.all([
+    // Cold email goes out through Instantly: its own figures for the day, summed over every campaign in the workspace.
+    const readsInstantly = instantly?.configured === true && typeof instantly.analytics === 'function';
+    const days = instantlyDays(window);
+    const instantlyDay = day => optional('instantly', async () => {
+      const rows = Object.values(await instantly.analytics({ signal, since: day, until: day }) ?? {});
+      const sum = key => rows.reduce((total, row) => total + (Number.isFinite(Number(row?.[key])) && Number(row[key]) > 0 ? Math.floor(Number(row[key])) : 0), 0);
+      return { sent: sum('sent'), replies: sum('replies'), bounced: sum('bounced') };
+    });
+    const [current, previous, seen, sentToday, sentBefore] = await Promise.all([
       canRead ? optional('current', () => store.scorecardFacts({ since: window.since, until: window.until })) : null,
       canRead ? optional('previous', () => store.scorecardFacts({ since: window.before, until: window.since })) : null,
       visitors ? optional('visitors', () => visitors({ ...window, signal })) : null,
+      readsInstantly ? instantlyDay(days.current) : null,
+      readsInstantly ? instantlyDay(days.previous) : null,
     ]);
-    return composeLaunchMetrics({ current, previous, visitors: seen, verifiedLifecycle: has('platform.agents.app-growth.v1'), window });
+    return composeLaunchMetrics({ current, previous, visitors: seen, verifiedLifecycle: has('platform.agents.app-growth.v1'), window,
+      instantly: readsInstantly ? { current: sentToday, previous: sentBefore } : undefined });
   }
 
   const week = 7 * 24 * 3_600_000;

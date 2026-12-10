@@ -17,7 +17,7 @@ const admin = new pg.Pool({ connectionString: databaseUrl });
 await admin.query("alter role hub_app_server login password 'ephemeral-test-only'");
 const appUrl = new URL(databaseUrl); appUrl.username = 'hub_app_server'; appUrl.password = 'ephemeral-test-only';
 const pool = new pg.Pool({ connectionString: appUrl.href });
-const store = sqlAgentStore(pool, { scorecard: true, growth: true });
+const store = sqlAgentStore(pool, { scorecard: true, growth: true, honestScoreboard: true });
 const run = randomUUID().slice(0, 8), owner = randomUUID(), token = `scorecard-${randomUUID()}`;
 const refused = code => error => error?.code === code;
 const seed = (await admin.query('select individual_reports, changed_at, changed_by from private.agent_scorecard_settings')).rows[0];
@@ -72,11 +72,23 @@ try {
   assert.ok(Number.isFinite(Number(facts.aiSpendCents)));
   await assert.rejects(store.scorecardFacts({ since: new Date(Date.now() - 40 * 86_400_000), until: new Date() }), refused('22023'));
 
+  // Each agent's week (platform.agents.honest-scoreboard.v1): one row an agent, counts and spend only, and a period of at most 35 days.
+  assert.ok((await admin.query('select hub.get_backend_contract() as c')).rows[0].c.features.includes('platform.agents.honest-scoreboard.v1'));
+  const team = await store.scorecardTeam({ since: new Date(Date.now() - 7 * 86_400_000), until: new Date() });
+  const agentKeys = (await admin.query('select key from private.agents')).rows.map(entry => entry.key).sort();
+  assert.deepEqual(team.map(entry => entry.agent).sort(), agentKeys);
+  for (const entry of team) {
+    for (const name of ['tasksDone', 'tasksFailed', 'actionsExecuted', 'actionsFailed', 'runs', 'spentCents']) assert.ok(Number.isInteger(Number(entry[name])) && Number(entry[name]) >= 0, `${entry.agent} ${name}`);
+    assert.equal(typeof entry.name, 'string');
+  }
+  await assert.rejects(store.scorecardTeam({ since: new Date(Date.now() - 40 * 86_400_000), until: new Date() }), refused('22023'));
+
   // Browser roles get nothing: not the setting, not the server's reads.
   const client = await admin.connect();
   try {
     for (const role of ['anon', 'authenticated']) {
-      for (const sql of ['select hub.get_scorecard_settings()', 'select private.agent_individual_reports()', "select private.agent_scorecard_facts(now() - interval '1 day', now())"]) {
+      for (const sql of ['select hub.get_scorecard_settings()', 'select private.agent_individual_reports()', "select private.agent_scorecard_facts(now() - interval '1 day', now())",
+        "select private.agent_scorecard_team(now() - interval '1 day', now())"]) {
         await client.query('begin');
         await client.query(`set local role ${role}`);
         await assert.rejects(client.query(sql));

@@ -197,8 +197,25 @@ function campaignWords(list) {
   return `${total} (${kept.slice(0, 5).map(item => `${item.campaign} ${item.sessions}`).join(', ')}${kept.length > 5 ? ', and others' : ''})`;
 }
 
+/**
+ * The team's week, one row an agent (private.agent_scorecard_team), busiest spender first. An agent with nothing in the week is
+ * left out. `team` undefined: the database has no such figures, and nothing is shown; null: they could not be read.
+ */
+export function teamRows(team) {
+  if (!Array.isArray(team)) return [];
+  const whole = value => (Number.isFinite(Number(value)) && Number(value) > 0 ? Math.trunc(Number(value)) : 0);
+  return team.filter(item => item && typeof item.name === 'string')
+    .map(item => ({ name: item.name, done: whole(item.tasksDone), failed: whole(item.tasksFailed), executed: whole(item.actionsExecuted),
+      actionsFailed: whole(item.actionsFailed), runs: whole(item.runs), spent: whole(item.spentCents), paused: item.status === 'paused' }))
+    .filter(item => item.done + item.failed + item.executed + item.actionsFailed + item.runs > 0)
+    .sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name))
+    .map(item => [item.name + (item.paused ? ' (paused)' : ''),
+      `${plural(item.done, 'job')} done${item.failed ? `, ${item.failed} failed` : ''}; ${plural(item.executed, 'action')} carried out`
+      + `${item.actionsFailed ? `, ${item.actionsFailed} failed` : ''}; AI ${dollars(item.spent)}${item.runs ? ` over ${plural(item.runs, 'run')}` : ''}`]);
+}
+
 export function composeScorecard({ week, facts, billing = null, search = null, ads = null, visitors = null, verifiedLifecycle = false, needs = {}, publicOrigin = null, notes = [], strategy = null,
-  marketingCost = false, pilots = [] }) {
+  marketingCost = false, pilots = [], team = undefined }) {
   const byProduct = list => Object.fromEntries((list ?? []).map(entry => [entry.product, entry]));
   const current = byProduct(facts?.current?.products);
   const previous = byProduct(facts?.previous?.products);
@@ -318,6 +335,9 @@ export function composeScorecard({ week, facts, billing = null, search = null, a
       [verifiedLifecycle ? 'Cost per verified trial' : 'Cost per trial sign-up', `${costPerTrial(spend(0), trials[0])}; last week ${costPerTrial(spend(1), trials[1])}`],
       ['Spend counted', `${spendWords(0)}; last week ${spendWords(1)}`],
     ] },
+    ...(team === undefined ? [] : team === null ? [{ type: 'paragraph', text: 'The AI team: each agent\'s week could not be read this morning.' }]
+      : [{ type: 'paragraph', text: 'The AI team' },
+        ...(teamRows(team).length ? [{ type: 'details', rows: teamRows(team) }] : [{ type: 'paragraph', text: 'No agent did any work last week.' }])]),
     ...(changed.length ? [{ type: 'paragraph', text: 'What changed' }, ...changed.map(text => ({ type: 'paragraph', text }))] : [{ type: 'paragraph', text: 'Nothing changed from the week before.' }]),
     ...sourceNotes.map(text => ({ type: 'paragraph', text })),
   ];
@@ -346,6 +366,7 @@ export function composeScorecard({ week, facts, billing = null, search = null, a
         visitors: seen.state, visitorProducts: Object.fromEntries(products.map(({ key }) => [key, seen.byProduct[key].state])), billing: billing ? 'read' : 'unavailable',
         lifecycle: !verifiedLifecycle ? 'not_configured' : ['trialStarts', 'newPaying'].every(name => [0, 1].every(index => knownTotal(name, index) !== null)) ? 'read' : 'partial',
         search: searchOn ? 'connected' : search?.state ?? 'not_configured', ads: ads === null ? 'not_connected' : adsRead ? 'read' : 'unavailable',
+        team: team === undefined ? 'not_configured' : team === null ? 'unavailable' : 'read',
       },
     },
   };

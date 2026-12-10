@@ -79,6 +79,20 @@ describe('the weekly social plan', () => {
     expect(outcome).toMatchObject({ status: 'awaiting_approval', result: { proposed: 2, linkedin: 1, rejected: { compliance_assurance: 1, link: 1 } } });
   });
 
+  it('says the posts are scheduled, and waits for nothing, when the owner has handed posting over', async () => {
+    const model = modelReturning({ posts });
+    const h = harness({ model });
+    h.store.proposeAction.mockImplementation(async () => ({ id: `h${h.store.proposeAction.mock.calls.length}`, status: 'auto_approved', created: true }));
+    const outcome = await h.handlers['social.plan'](task('social.plan'), { now });
+    expect(h.sent[0]).toMatchObject({ subject: 'Social plan: 2 posts scheduled', attention: 'now' });
+    expect(h.sent[0].body).toMatch(/^2 posts scheduled/);
+    const words = JSON.stringify(h.sent[0].blocks);
+    expect(words).toContain('Each post publishes on its own at its time slot, after its checks.');
+    expect(words).not.toContain('Approve each');
+    expect(outcome).toMatchObject({ status: 'done', result: { proposed: 2 } });
+    expect(outcome.result.waiting).toBeUndefined();
+  });
+
   it('plans once a week unless the owner asks, and needs a model', async () => {
     const h = harness({ model: modelReturning({ posts }) });
     h.store.notificationCount.mockResolvedValue(1);
@@ -333,6 +347,17 @@ describe('the daily ad review', () => {
     // Done, not waiting: an undecided proposal must never stop tomorrow's review from pausing a losing ad.
     expect(outcome.status).toBe('done');
     expect(h.sent[0]).toMatchObject({ subject: 'Ad review: 2 changes to approve', dedupeKey: 'social:ads:2026-11-09' });
+  });
+
+  it('says ad changes were made, not that they wait, when pauses and new ads are handed over', async () => {
+    const model = modelReturning({ variants: [
+      { angle: 'survey readiness', message: 'Getting ready for your next DHS inspection? CareBase keeps staff training, resident records and survey documentation in one place.', headline: 'Try CareBase free', description: '30-day free trial', callToAction: 'SIGN_UP' },
+    ] });
+    const h = harness({ model, meta: metaOf({ adsOverview: vi.fn(async () => overview) }) });
+    h.store.proposeAction.mockImplementation(async () => ({ id: `h${h.store.proposeAction.mock.calls.length}`, status: 'auto_approved', created: true }));
+    await h.handlers['social.ads'](task('social.ads'), { now });
+    expect(h.sent[0]).toMatchObject({ subject: 'Ad review: 2 changes made', attention: 'update' });
+    expect(h.sent[0].body).toMatch(/They go out on their own after their checks\.$/);
   });
 
   it('proposes a measured budget increase only under the owner\'s cap, and nothing twice', async () => {
