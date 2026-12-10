@@ -75,6 +75,19 @@ describe('the watchdog', () => {
     expect(brief.body).toContain('- Watchdog: Marketing Manager has not run for 5 days.');
   });
 
+  // Production, December 10, 2026: the end-of-day email still said "Account Manager: 39 tasks failed in the last seven days" for
+  // failures of December 5 and 6 that the same work had run cleanly after every time since.
+  it('warns only about failures that still stand, and words what the week\'s count alone said before the migration', () => {
+    const recovered = agent({ key: 'account_manager', name: 'Account Manager', failed7d: 39, failedOpen: { recent: 0, unrecovered: 0 } });
+    expect(watchdogFindings({ agents: [recovered] }, { now })).toEqual([]);
+    const text = failedOpen => watchdogFindings({ agents: [agent({ failed7d: 40, failedOpen })] }, { now })[0]?.text;
+    expect(text({ recent: 4, unrecovered: 0 })).toBe('Marketing Manager: 4 tasks failed in the last two days.');
+    expect(text({ recent: 0, unrecovered: 3 })).toBe('Marketing Manager: 3 tasks failed earlier this week with no clean run of the same work since.');
+    expect(text({ recent: 1, unrecovered: 2 })).toBe('Marketing Manager: 1 task failed in the last two days, and 2 failed earlier this week with no clean run of the same work since.');
+    expect(text({ recent: 1, unrecovered: 1 })).toBeUndefined();
+    expect(watchdogFindings({ agents: [agent({ failed7d: 3 })] }, { now })[0].text).toBe('Marketing Manager: 3 tasks failed in the last seven days.');
+  });
+
   it('does not call a consolidated sales review inactivity, but still reports other blockers and failures', () => {
     const sales = agent({ key: 'sales_executive', name: 'Sales Executive', tasks14d: 14, worked14d: 0, skipped14d: { in_scorecard: 14 } });
     expect(watchdogFindings({ agents: [sales] }, { now })).toEqual([]);
