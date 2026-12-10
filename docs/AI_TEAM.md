@@ -745,6 +745,12 @@ many times each side has written). It then:
    message is a sales inquiry whatever its words say (a demo request may read only "Please contact me"): one in a
    conversation a website lead form opened (source `carebase.web`, `intel.web` or `advisors.web`), or in one filed as a
    `sales` or `advisors` inquiry, unless it reads as something urgent, billing or a cancellation. One filed as billing never is.
+   A verified automated notice (from a noreply or notifications address) whose only security words are general ones in its body
+   ("phishing", "breach", "malware") is a **warning**, not texted, and its alert says why (since December 10, 2026: Microsoft's
+   notice retiring SMS sign-in, which advises "phishing-resistant protection", texted you at 8:33 PM on December 9 as CM-1098). A
+   subject that reads as a security, legal or outage matter, a concrete event in the body (someone signed in, a key rotated,
+   unauthorized access, suspicious activity), an unverified sender or a person's message is still urgent. Such a notice is never
+   closed as an informational notice: you are still told.
 
 Alerts are capped so that anyone who can write to the support address cannot flood the owner (the count and the
 send go through one at a time, so tasks running together cannot all read the same count): at most 20

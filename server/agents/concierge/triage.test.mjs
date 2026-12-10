@@ -69,6 +69,42 @@ describe('triaging one message', () => {
     }
   });
 
+  // CM-1098, December 9, 2026: Microsoft's notice retiring SMS sign-in ("phishing-resistant protection", "SMS and voice are vulnerable
+  // to phishing") texted the owner at 8:33 PM as a possible security concern.
+  it('does not text the owner about a verified automated notice whose only security words are general advice in its body', async () => {
+    const notice = 'Microsoft recommends passkeys for stronger, phishing-resistant protection. SMS and voice are vulnerable to phishing and SIM-swap attacks.';
+    const microsoft = { subject: 'Reminder: Microsoft-provided SMS and voice authentication retire February 1, 2027', sender: { machine: true } };
+    const quiet = fixture({ snapshot: snapshotOf(`${notice} ${canary}`, microsoft) });
+    const outcome = await quiet.run();
+    expect(quiet.sent).toHaveLength(1);
+    expect(quiet.sent[0]).toMatchObject({ severity: 'warning', attention: 'decision', dedupeKey: `concierge:warn:${ids.message}`, subject: 'New email: CM-1042 for CareBase, possible security concern' });
+    expect(quiet.sent[0].body).toContain('so you were not texted');
+    expect(outcome.result).toMatchObject({ outcome: 'alerted', category: 'security', severity: 'warning', delivery: ['email:sent'], reply: 'machine_sender', rules: ['security.hacked'] });
+    expect(everywhere(quiet, outcome)).not.toContain(canary);
+    // Still urgent: an unverified sender, a person, a subject that reads as a security matter, or a concrete event in the body.
+    for (const [body, over] of [
+      [notice, { ...microsoft, senderVerified: null }],
+      [notice, { ...microsoft, sender: { machine: false } }],
+      [notice, { ...microsoft, subject: 'Your account was compromised' }],
+      ['We detected an unauthorized sign-in. Phishing is common.', microsoft],
+      ['Someone signed in to your account from a new device.', microsoft],
+    ]) {
+      const loud = fixture({ snapshot: snapshotOf(body, over) });
+      expect((await loud.run()).result, JSON.stringify(over)).toMatchObject({ severity: 'urgent', delivery: ['sms:sent', 'email:sent'] });
+    }
+  });
+
+  it('never closes such a notice unread, and still tells the owner when the team acts on its own', async () => {
+    const acting = taskOf({ agent: { autonomy: 'act', config: {} } });
+    const h = fixture({ snapshot: snapshotOf('Passkeys give phishing-resistant protection.', { subject: 'Passkeys are coming', sender: { machine: true } }),
+      resolutionFirst: true, extra: { noticeDisposition: true } });
+    h.store.communicationNoticeDisposition = vi.fn(async () => 'bulk_promotion');
+    const outcome = await h.run(acting);
+    expect(h.store.communicationNoticeDisposition).not.toHaveBeenCalled();
+    expect(h.sent[0]).toMatchObject({ severity: 'warning', subject: 'New email: CM-1042 for CareBase, possible security concern' });
+    expect(outcome.result).toMatchObject({ outcome: 'alerted', severity: 'warning', delivery: ['email:sent'] });
+  });
+
   it('emails a warning for a billing question or a cancellation', async () => {
     for (const [body, category] of [['We were charged twice this month.', 'billing'], ['We will cancel unless this is fixed today.', 'cancellation']]) {
       const harness = fixture({ snapshot: snapshotOf(body) });

@@ -7,7 +7,8 @@
  * Severity: an outage, a security concern or a legal matter is urgent (the owner is texted and
  * emailed); billing, a cancellation, a sales inquiry or a message with identifiers is a warning (email);
  * anything else is information (email). A message that carries identifiers is never quieter than a warning.
- * A sales inquiry is a warning because a prospect who waits goes elsewhere.
+ * A sales inquiry is a warning because a prospect who waits goes elsewhere. A verified automated notice whose only security words are
+ * general ones in its body is a warning too (triage.mjs `vendorAdvice`), and its alert says why it was not texted.
  */
 import { plural } from '../tasks/shared.mjs';
 
@@ -51,7 +52,7 @@ export function decide({ category, phi = false, urgent = false }) {
 }
 
 /** The subject and body of the owner's alert. */
-export function alertWords({ category, phi, severity, channel, productSlug, reference, minutes, source = 'rules', unread = false }) {
+export function alertWords({ category, phi, severity, channel, productSlug, reference, minutes, source = 'rules', unread = false, vendorAdvice = false }) {
   const kind = categoryWords[category] ?? categoryWords.general;
   const product = productWord(productSlug);
   const via = channelWord(channel);
@@ -65,6 +66,7 @@ export function alertWords({ category, phi, severity, channel, productSlug, refe
       ? `Open CM-${reference} in Communications. Please do not forward or copy it: it may contain patient or resident information.`
       : `Open CM-${reference} in Communications. Nothing has been sent to the customer.`,
     unread ? 'It is longer than the part the AI team reads (the first 4,000 characters), so the rest was not screened. Please read all of it.' : null,
+    vendorAdvice ? 'It is an automated notice from a verified sender, and its security words are general ones in the body, not its subject, so you were not texted. Read it if the sender is one you rely on.' : null,
     source === 'model'
       ? (severity === 'urgent' ? 'This was flagged by the AI team\'s reading of the message, so it may be a false alarm.' : 'This comes from the AI team\'s reading of the message.')
       : (severity === 'urgent' ? 'This was flagged by simple word matching, so it may be a false alarm.' : null),
