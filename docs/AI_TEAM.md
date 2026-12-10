@@ -416,7 +416,10 @@ through the day. Now, while **Settings → AI team → One end-of-day summary** 
   already sent, a prospect who replied or left the pipeline, and a business Instantly already emails from a launched state.
   "Overdue customer follow-ups" leaves out cold email held while **Settings → Customer growth → Hub cold email to prospects** is off,
   and no new research or cold email plan is opened for a prospect who never wrote to you while it is off. Those count again once you
-  turn it on. "Growth mapping" counts only Intel's live billing customers, with test and internal accounts left out.
+  turn it on. "Growth mapping" counts only Intel's live billing customers, with test and internal accounts left out. Since December
+  10, 2026 (`20261210170000_growth_internal_plans.sql`) the sweep also cancels the plans of an internal test account, and every growth
+  count (overdue follow-ups, prospects, trials, activated, paid) leaves internal accounts out: two adoption plans of the owner's own
+  Intel test trials had stayed overdue for good.
 - **State launches** are in the same email. The team keeps building and sending. The email asks you only when a new state is ready for
   your Launch click, when a later batch in a state you already launched waits for something only you can clear (a paused campaign, or
   Instantly or its webhook not reachable; it names what), when a launch stopped, or when people already in a campaign are bouncing at or over **Pause cold email at this

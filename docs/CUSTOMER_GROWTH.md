@@ -1107,7 +1107,9 @@ identified. An outreach plan (`outreach:N`) closes once more than N cold emails 
 booked a meeting or started a trial closes too. The research, outreach and reply plans of a prospect in nurture, lost, churned or
 disqualified are cancelled. So is research or cold email for a business that a launched state's Instantly campaign already holds
 (its `state_launch_targets` row is `added` to a campaign). A website lead's follow-up is never closed this way. Before this, nothing
-closed these plans: on 2026-12-09, 590 of the 745 "overdue" follow-ups were finished.
+closed these plans: on 2026-12-09, 590 of the 745 "overdue" follow-ups were finished. Every plan of an internal test account
+(`growth_organizations.internal`) is cancelled too, and `private.growth_brief_counts` leaves internal accounts out of every count
+(since 2026-12-10: two adoption plans of the owner's own Intel test trials were the last "overdue" follow-ups).
 
 Review the due queue and agreements, not only sent-message counts. Record the observed outcome when resolving work. Supported events close the matching task automatically; adoption recovery requires activity on two distinct days after the recovery task begins. Cancellation and support tasks remain open until a customer outcome is confirmed. Replies that require product-specific answers, pricing negotiation, or unusual commitments stay in Communications with a dated owner task; the agent never invents an answer from an absent transcript.
 
