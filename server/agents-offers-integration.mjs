@@ -48,12 +48,12 @@ const carebase = (await row("select id from hub.products where slug = 'carebase'
 const tenants = {}, tasks = [], added = [];
 const day = 86_400_000;
 
-async function account(name, { status = 'trialing', trialDays = 3, livemode = true } = {}) {
+async function account(name, { status = 'trialing', trialDays = 3, livemode = true, email = `${name}-${run}@example.test` } = {}) {
   const id = randomUUID();
   const slug = `offers-${name}-${run}`;
   await admin.query("insert into hub.tenants(id, slug, name, status) values ($1, $2, $3, 'active')", [id, slug, `Offer ${name}`]);
   await admin.query('insert into private.billing_customers(tenant_id, stripe_customer_id, email, name, delinquent, balance, livemode, seen_at) values ($1, $2, $3, $4, false, 0, $5, now())',
-    [id, `cus_${name}${run}`, `${name}-${run}@example.test`, `Offer ${name}`, livemode]);
+    [id, `cus_${name}${run}`, email, `Offer ${name}`, livemode]);
   const trialEnd = status === 'trialing' ? new Date(Date.now() + trialDays * day) : null;
   await admin.query(`insert into private.billing_subscriptions(stripe_subscription_id, tenant_id, stripe_customer_id, product_id, status, collection_method, trial_end, discounts, livemode, stripe_created, seen_at)
     values ($1, $2, $3, $4, $5, 'charge_automatically', $6, '[]', $7, now(), now())`, [`sub_${name}${run}`, id, `cus_${name}${run}`, carebase, status, trialEnd, livemode]);
@@ -91,8 +91,15 @@ try {
   await account('test', { livemode: false });
   await account('later', { trialDays: 20 });
   const paying = await account('paying', { status: 'active' });
+  // Our own test accounts (20261210200000_owner_test_mailboxes.sql): one whose billing contact has a CareMetric address, and one whose
+  // growth organization is internal. Neither qualifies.
+  await account('own', { email: `own-${run}@caremetric.ai` });
+  const tester = await account('tester');
+  await admin.query('insert into private.growth_organizations(name, domain, tenant_id, internal) values ($1, $2, $3, true)',
+    ['Offer tester', `customer-${tester.id}.invalid`, tester.id]);
 
-  // Who qualifies: live trials of the offer's products that end within its window. A test-mode trial, one ending later and a paying account do not.
+  // Who qualifies: live trials of the offer's products that end within its window. A test-mode trial, one ending later, a paying account
+  // and our own test accounts do not.
   const first = await store.offerCandidates(50);
   assert.equal(first.mode, 'live');
   assert.deepEqual(ours(first.candidates), [a.slug, b.slug].sort());
@@ -128,6 +135,11 @@ try {
   await actions.executeReady();
   assert.equal((await outcome(automatic.id)).status, 'executed');
   assert.equal((await row("select metadata from private.audit_events where action = 'agent.offer' and tenant_id = $1", [f.id])).metadata.approved, 'automatic');
+  // An offer to one of our own test accounts that slipped onto the queue is refused, and takes no place under the cap.
+  const slipped = await offerAction(tester);
+  await actions.executeOne(slipped, { kind: 'offer.apply' });
+  assert.deepEqual(await outcome(slipped).then(entry => [entry.status, entry.result.error]), ['failed', 'not_eligible']);
+  assert.equal((await row('select count(*)::int as n from private.agent_offer_uses where tenant_id = $1', [tester.id])).n, 0);
 
   // The cap: with two made this month and a cap of two, no account is proposed and an offer that slipped onto the queue is refused.
   const used = Number((await row("select count(*) from private.agent_offer_uses where offer_key = 'trial_extension_14' and status <> 'refused' and created_at >= private.agent_offer_month_start()")).count);
@@ -304,7 +316,7 @@ try {
     }
   } finally { client.release(); }
 
-  console.log('Offers integration passed: qualifying live trials only, the daily proposals, an owner approval and an automatic offer made without a session under the action\'s idempotency key, the cap, once per account, trust withdrawn, offer switched off, an account that no longer qualifies or whose trial was extended past the window, Stripe refusing (place given back) or not answering (kept, owner warned), an unrecorded answer settled from how its action ended, replay after a restart, server-only making, the owner\'s menu operations and gate drift. Nothing reached Stripe.');
+  console.log('Offers integration passed: qualifying live trials only (never our own test accounts), the daily proposals, an owner approval and an automatic offer made without a session under the action\'s idempotency key, the cap, once per account, trust withdrawn, offer switched off, an account that no longer qualifies or whose trial was extended past the window, Stripe refusing (place given back) or not answering (kept, owner warned), an unrecorded answer settled from how its action ended, replay after a restart, server-only making, the owner\'s menu operations and gate drift. Nothing reached Stripe.');
 } finally {
   const ids = Object.values(tenants).map(entry => entry.id);
   const slugs = Object.values(tenants).map(entry => entry.slug);
@@ -320,6 +332,7 @@ try {
   await admin.query('delete from private.agent_runs where task_id = any($1::uuid[])', [tasks]);
   await admin.query('delete from private.agent_tasks where id = any($1::uuid[])', [tasks]);
   await admin.query("delete from private.audit_events where (action in ('agent.offer') and tenant_id = any($1::uuid[])) or (action = 'agent.offer_menu' and actor_id = $2) or actor_id = $2", [ids, owner]);
+  await admin.query('delete from private.growth_organizations where tenant_id = any($1::uuid[])', [ids]);
   await admin.query('delete from private.billing_subscriptions where tenant_id = any($1::uuid[])', [ids]);
   await admin.query('delete from private.billing_customers where tenant_id = any($1::uuid[])', [ids]);
   await admin.query('delete from hub.tenants where id = any($1::uuid[])', [ids]);

@@ -1201,11 +1201,14 @@ accounts that qualify, at most once per account for each offer and at most each 
   left this month and the live trials that qualify (`private.agent_offer_candidates`: never an address) and proposes
   `offer.apply` actions, one per account a run, within each offer's room, with exactly what changes as the approval card's text.
   In Observe it proposes nothing. An account that had the offer, has a proposal of it open, or whose proposal the owner rejected
-  or Stripe refused is not proposed again.
+  or Stripe refused is not proposed again. Since December 10, 2026 (`20261210200000_owner_test_mailboxes.sql`) our own test accounts
+  are never proposed (`private.growth_internal_tenant`: its growth organization is internal, or its live billing contact's address is
+  ours by `private.growth_internal_address`); three of the month's ten places had gone to the owner's test trials.
 - **Making an offer** needs no owner session. `private.agent_offer_begin` (Hub server only) checks everything again in one
   transaction: for an offer nobody approved, the Account Manager must still be active, on Act and trusted with `offer.apply`
   (its row held for share: `offers_off`); the offer must be switched on (`offer_disabled`); the menu row is held while the cap
-  is counted (`cap_reached`, calendar month, Eastern); once per account (`already_offered`); and the subscription must still be a
+  is counted (`cap_reached`, calendar month, Eastern); once per account (`already_offered`); never one of our own test accounts
+  (`not_eligible`); and the subscription must still be a
   live trial of that product on that account ending within the offer's window (`not_eligible`). It records the use before Stripe
   is asked. The server then asks Stripe once (`platformBilling.agentOffer`: a later `trial_end` with no proration, or the coupon
   added to the subscription's discounts as Stripe holds them now) with the idempotency key `hub-agent-offer-<action request key>`,
