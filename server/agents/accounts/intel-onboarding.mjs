@@ -16,9 +16,31 @@ export function intelOnboardingSegment(industry) {
 }
 export const isIntelOnboarding = (product, template) => product === 'caremetric-intel' && intelOnboardingTemplates.includes(template);
 export const validIntelSegment = value => typeof value === 'string' && intelSegments.includes(value);
+/**
+ * The one next step an Intel trial's email names (AI workforce review 2026-12-09), from the milestones Intel reports on its account
+ * feed (server/growth/protocol.mjs `appMilestones`): `setup` while no county or state is chosen (guided setup asks for the
+ * organization, then where it works, then builds a first list), `organization` once a county is chosen and no provider of its own is
+ * saved yet, and `explore` once both are done or Intel recorded its own activation. A personal care or assisted living home is saved
+ * from the state's licensing file, which Intel does not report as a milestone, so those trials are never asked to save one. Null
+ * (today's wording) when the facts don't carry every milestone, as before the snapshot reported them.
+ */
+export const intelSteps = Object.freeze(['setup', 'organization', 'explore']);
+export const intelStepTemplates = Object.freeze(['welcome', 'setup_nudge', 'midtrial_nudge']);
+const licensedHomeSegments = Object.freeze(['personal_care', 'assisted_living']);
+export function intelNextStep(fact) {
+  if (fact?.product !== 'caremetric-intel') return null;
+  if ([fact.countyChosen, fact.agencySaved, fact.activated].some(value => typeof value !== 'boolean')) return null;
+  if (fact.activated) return 'explore';
+  if (!fact.countyChosen) return 'setup';
+  if (!fact.agencySaved && !licensedHomeSegments.includes(intelOnboardingSegment(fact.industry))) return 'organization';
+  return 'explore';
+}
+export const validIntelStep = value => typeof value === 'string' && intelSteps.includes(value);
+/** Rechecked just before sending: the segment still fits, and the step an email names is still the account's next one. */
 export const intelOnboardingFactsMatch = (input, fact) => !isIntelOnboarding(input.product, input.template) || (
   validIntelSegment(input.intelSegment) && fact?.product === input.product &&
-  input.intelSegment === intelOnboardingSegment(fact.industry)
+  input.intelSegment === intelOnboardingSegment(fact.industry) &&
+  (!Object.hasOwn(input, 'intelStep') || input.intelStep === intelNextStep(fact))
 );
 export const intelCardReminderDays = Object.freeze({ from: 7, until: 1 });
 /** Billing mirror may lag Stripe's status transition; never send these trial messages after the recorded end.
@@ -96,23 +118,33 @@ const access = 'Feature access and research coverage vary by plan, role, territo
 const paragraph = text => ({type:'paragraph',text});
 const steps = items => ({type:'steps',items});
 const helpText = paragraph('If you get stuck or need a feature explained, reply and tell us what you want to accomplish. We can send written steps.');
-export function intelTrialEmail({template,tenantName,productName,intelSegment}, {help,signature}) {
+// The next step in Intel's own words (its Help: "Guided setup" and "My organization"). Fixed text, reviewed like the rest.
+const setupStep = 'Open Get started and press Set up your book. Guided setup takes three short steps: your organization, where you work, and a first list of physicians.';
+const organizationStep = productName => `Tell ${productName} which provider is yours: on Reports › My organization, choose Change which providers are yours, search for your organization by name, add it and save. Your ranking, the reports ready in one click and the Yours mark in competitor lists need it.`;
+const stepWords = (step, productName) => (step === 'setup' ? setupStep : step === 'organization' ? organizationStep(productName) : null);
+const lowerFirst = text => text.charAt(0).toLowerCase() + text.slice(1);
+export function intelTrialEmail({template,tenantName,productName,intelSegment,intelStep}, {help,signature}) {
   if (!intelOnboardingTemplates.includes(template)) throw new TypeError('Unknown Intel onboarding email.');
   const path = paths[validIntelSegment(intelSegment) ? intelSegment : 'general'];
+  const step = intelStepTemplates.includes(template) && validIntelStep(intelStep) ? intelStep : null;
+  const next = stepWords(step, productName);
+  // Once a county is chosen, the first step ("Open Setup and choose the territory") is done: the welcome leaves it out.
+  const firstSteps = step === null ? path.steps : [...(next ? [next] : []), ...path.steps.slice(1)];
+  const nextParagraph = next ? [paragraph(`Your next step: ${lowerFirst(next)}`)] : [];
   let subject, preheader, heading, blocks;
   switch (template) {
     case 'welcome':
       subject = `Welcome to ${productName}: ${path.subject.toLowerCase()}`;
-      heading = path.subject; preheader = 'Three practical steps to explore your healthcare market.';
-      blocks = [paragraph(`Thanks for starting a ${productName} trial for ${tenantName}. Your first goal: ${path.outcome}.`),steps(path.steps),paragraph(access),help,helpText]; break;
+      heading = path.subject; preheader = firstSteps.length === 3 ? 'Three practical steps to explore your healthcare market.' : 'Practical next steps to explore your healthcare market.';
+      blocks = [paragraph(`Thanks for starting a ${productName} trial for ${tenantName}. Your first goal: ${path.outcome}.`),steps(firstSteps),paragraph(access),help,helpText]; break;
     case 'setup_nudge':
       subject = `${productName}: a practical place to start`;
       heading = 'Need a hand with setup?'; preheader = path.subject + '.';
-      blocks = [paragraph(`Need help getting started with ${productName} for ${tenantName}?`),paragraph(path.setup),paragraph(access),help,helpText]; break;
+      blocks = [paragraph(`Need help getting started with ${productName} for ${tenantName}?`),...nextParagraph,paragraph(path.setup),paragraph(access),help,helpText]; break;
     case 'midtrial_nudge':
       subject = `${productName}: ${path.subject.toLowerCase()}`;
       heading = 'Try this next'; preheader = 'Get a useful result from your trial.';
-      blocks = [paragraph(`Here is a practical next step for your ${productName} trial for ${tenantName}.`),paragraph(path.mid),paragraph(access),help,helpText]; break;
+      blocks = [paragraph(`Here is a practical next step for your ${productName} trial for ${tenantName}.`),...nextParagraph,paragraph(path.mid),paragraph(access),help,helpText]; break;
     case 'value_followup':
       subject = `${productName}: build on your research`;
       heading = 'Make your research useful'; preheader = 'Turn a saved list into practical next steps.';

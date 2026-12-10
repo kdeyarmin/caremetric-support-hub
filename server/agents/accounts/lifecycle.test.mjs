@@ -490,3 +490,67 @@ describe('the trial path (team review 2026-11-17, stage 4)', () => {
     expect(lifecycleWording(lifecycleInput(intel(), 'value_followup'))).not.toMatch(/starts on its own/);
   });
 });
+
+describe('the next step an Intel trial email names (AI workforce review 2026-12-09)', () => {
+  const intel = (over = {}) => trial({ product: 'caremetric-intel', productName: 'CareMetric Intel', industry: 'home health', cardConfirmedAt: null,
+    activeAt: null, firstValueAt: null, countyChosen: false, agencySaved: false, activated: false,
+    emails: emails({ card_reminder: null, midtrial_nudge: null, value_followup: null }), ...over });
+  const due = (fact, at = now) => dueTemplates(fact, at, { trialPath: true });
+  const text = (input) => JSON.stringify(lifecycleEmail(input).blocks);
+
+  it('keeps the step on the welcome, setup offer and mid-trial email, only when the facts carry every milestone', () => {
+    expect(lifecycleInput(intel(), 'welcome').intelStep).toBe('setup');
+    expect(lifecycleInput(intel({ countyChosen: true }), 'setup_nudge').intelStep).toBe('organization');
+    expect(lifecycleInput(intel({ countyChosen: true, agencySaved: true }), 'midtrial_nudge').intelStep).toBe('explore');
+    expect(lifecycleInput(intel(), 'trial_checkin')).not.toHaveProperty('intelStep');
+    expect(lifecycleInput(intel(), 'value_followup')).not.toHaveProperty('intelStep');
+    // A snapshot from before the milestones were reported: today's words.
+    const { agencySaved, activated, ...older } = intel();
+    expect(lifecycleInput(older, 'welcome')).not.toHaveProperty('intelStep');
+    expect(lifecycleInput(trial(), 'welcome')).not.toHaveProperty('intelStep');
+  });
+
+  it('names guided setup, then the organization\'s own provider, and leaves the done steps out', () => {
+    const setup = text(lifecycleInput(intel(), 'welcome'));
+    expect(setup).toContain('Open Get started and press Set up your book');
+    expect(setup).not.toContain('Open Setup and choose');
+    const organization = text(lifecycleInput(intel({ countyChosen: true }), 'welcome'));
+    expect(organization).toContain('Change which providers are yours');
+    expect(organization).not.toContain('Set up your book');
+    const explore = lifecycleEmail(lifecycleInput(intel({ countyChosen: true, agencySaved: true }), 'welcome'));
+    expect(explore.blocks.find(block => block.type === 'steps').items).toHaveLength(2);
+    expect(JSON.stringify(explore.blocks)).not.toMatch(/Open Setup and choose|Set up your book|Change which providers are yours/);
+    expect(text(lifecycleInput(intel({ countyChosen: true }), 'midtrial_nudge'))).toContain('Your next step: tell CareMetric Intel which provider is yours');
+  });
+
+  it('never asks a personal care or assisted living home to save a provider, and stops once Intel records its activation', () => {
+    expect(lifecycleInput(intel({ countyChosen: true, industry: 'personal care' }), 'welcome').intelStep).toBe('explore');
+    expect(lifecycleInput(intel({ countyChosen: true, industry: 'assisted living' }), 'welcome').intelStep).toBe('explore');
+    expect(lifecycleInput(intel({ activated: true }), 'welcome').intelStep).toBe('explore');
+  });
+
+  it('offers setup while no county is chosen, even to a trial that has opened Intel', () => {
+    expect(due(intel({ trialStart: ago(4), activeAt: ago(1) }))).toEqual(['setup_nudge']);
+    expect(due(intel({ trialStart: ago(4), activeAt: ago(1), countyChosen: true }))).toEqual([]);
+    expect(stillApplies('setup_nudge', intel({ activeAt: ago(1) }), { trialPath: true })).toBe(true);
+    expect(stillApplies('setup_nudge', intel({ activeAt: ago(1), countyChosen: true }), { trialPath: true })).toBe(false);
+  });
+
+  it('passes the house style checks at every step', () => {
+    for (const over of [{}, { countyChosen: true }, { countyChosen: true, agencySaved: true }]) {
+      for (const template of ['welcome', 'setup_nudge', 'midtrial_nudge']) {
+        expect(textProblems(lifecycleWording(lifecycleInput(intel(over), template)), { product: 'intel' }), template).toEqual([]);
+      }
+    }
+  });
+
+  it('parses a step only where the database accepts one', () => {
+    const input = lifecycleInput(intel(), 'welcome');
+    expect(parseLifecycleInput(input)).toEqual(input);
+    expect(parseLifecycleInput({ ...input, intelStep: 'celebrate' })).toBeNull();
+    const { intelSegment, ...unsegmented } = input;
+    expect(parseLifecycleInput(unsegmented)).toBeNull();
+    const checkin = lifecycleInput(intel(), 'trial_checkin');
+    expect(parseLifecycleInput({ ...checkin, intelStep: 'setup' })).toBeNull();
+  });
+});

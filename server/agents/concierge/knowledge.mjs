@@ -24,14 +24,40 @@ const stopTerms = new Set(['what', 'when', 'where', 'with', 'this', 'that', 'hav
 const termsOf = text => [...new Set(String(text ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])].filter(term => !stopTerms.has(term))
   .map(term => (term.length > 3 ? lower => lower.includes(term) : (whole => lower => whole.test(lower))(new RegExp(String.raw`(?<![a-z0-9])${term}(?![a-z0-9])`))));
 const score = (text, terms) => { const lower = text.toLowerCase(); return terms.filter(matches => matches(lower)).length; };
-export function guideLibrary({ load, loadProducts = async () => [], ttlMs = 600_000, retryMs = 60_000, maxStaleMs = 3_600_000, now = () => Date.now(), log = line => console.warn(line) }) {
+/**
+ * Intel's Help as guides (AI workforce review, 2026-12-09: the Support Concierge searched only the Hub's own articles, so a question about
+ * an Intel page found nothing). Read through the signed marketing feed's help_topics (growth/intel-feed.mjs) at most every six hours, since
+ * it changes only when Intel deploys a new guide; a failed read keeps the topics it had. Each topic is an Intel guide with no link: Intel's
+ * Help needs a sign-in. Nothing is read while the feed is not configured.
+ */
+export function intelHelpGuides(feed, { ttlMs = 6 * 3_600_000, now = () => Date.now(), log = line => console.warn(line) } = {}) {
+  let guides = [], readAt = -Infinity;
+  return async () => {
+    if (!feed?.configured || typeof feed.helpTopics !== 'function' || now() - readAt < ttlMs) return guides;
+    try {
+      const help = await feed.helpTopics();
+      guides = help.sections.flatMap(section => section.topics.map(topic => ({ kind: 'article', title: topic.heading, summary: topic.summary ?? '',
+        body_markdown: topic.text, product_slugs: ['caremetric-intel'], source: 'intel_help' })));
+      readAt = now();
+    } catch (error) {
+      log(JSON.stringify({ event: 'hub_agent_intel_help_unavailable', code: /^[a-z][a-z_]{0,59}$/.test(error?.code ?? '') ? error.code : 'error', kept: guides.length }));
+      readAt = now() - ttlMs + 600_000;
+    }
+    return guides;
+  };
+}
+
+export function guideLibrary({ load, loadProducts = async () => [], loadExtra = async () => [], ttlMs = 600_000, retryMs = 60_000, maxStaleMs = 3_600_000, now = () => Date.now(), log = line => console.warn(line) }) {
   let items = [], expiresAt = -Infinity, loadedAt = -Infinity, loading = null;
   async function refresh() {
     try {
       const [rows, products] = await Promise.all([load(), loadProducts()]);
+      // Intel's Help (intelHelpGuides) is read on its own: when it cannot be read the Hub's own articles still load.
+      let extra = [];
+      try { extra = await loadExtra(); } catch { extra = []; }
       const slugs = new Map(products.map(product => [product.id, product.slug]));
       const seen = new Set();
-      items = (Array.isArray(rows) ? rows : []).filter(row => row?.kind === 'article' && row.title?.trim())
+      items = [...(Array.isArray(rows) ? rows : []), ...(Array.isArray(extra) ? extra : [])].filter(row => row?.kind === 'article' && row.title?.trim())
         .map(row => ({ title: row.title.trim(), summary: String(row.summary ?? ''), body: String(row.body_markdown ?? ''),
           id: row.id, revision: row.revision_no, audience: row.audience ?? [],
           url: row.access_level === 'public' && (row.status ?? 'published') === 'published' && typeof row.content_key === 'string' && contentKey.test(row.content_key) ? articleUrl(row.content_key) : null,

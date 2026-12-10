@@ -132,6 +132,17 @@ describe('releases and observances', () => {
   });
 });
 
+describe('Intel Help', () => {
+  it('reads Intel\'s Help as a customer reads it, and refuses an answer that is not it', async () => {
+    const help = { contract: 'caremetric.marketing-feed.v1', action: 'help_topics', product: 'caremetric-intel', canonical_sha256: 'a'.repeat(64), section_count: 1, topic_count: 1,
+      sections: [{ id: 'accounts', title: 'Accounts', topics: [{ heading: 'Merge two accounts', summary: 'Keep one.', text: 'Open the account and choose Merge.', sha256: 'x' }] }] };
+    const fetchImpl = answer(help);
+    expect((await reader(fetchImpl).helpTopics()).sections[0].topics[0].heading).toBe('Merge two accounts');
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ action: 'help_topics' });
+    await expect(reader(answer({ ...help, product: 'carebase' })).helpTopics()).rejects.toMatchObject({ code: 'feed_response_invalid' });
+  });
+});
+
 describe('state readiness', () => {
   it('asks Intel which states are verified, signed like the feed, and keys the answer by state', async () => {
     const fetchImpl = answer({ contract: 'caremetric.state-readiness.v1', at: '2026-11-28T18:00:00.000Z', verified: 1, total: 2, unreadable: false, states: [
