@@ -363,6 +363,11 @@ resume it or treat the historical Hub channel as the whole sales program.
   its task count, such as the Content Marketer having no topic left (`lastTaskAt`, `tasks14d`, `worked14d` and `skipped14d` in
   `private.agent_watchdog_facts`). Calendar skips and reports intentionally carried by the Monday scorecard (`in_scorecard`) do not
   trigger that warning. Other blockers, failed tasks and genuinely overdue work still do.
+- **Failed work is named while it still stands (2026-12-10,** `20261210180000_watchdog_recovered.sql`**).** An agent is named when three
+  or more of its tasks failed in the last two days, or failed earlier in the week with no clean run of the same kind of task since
+  (`failedOpen` in `private.agent_watchdog_facts`). The end-of-day email had said "Account Manager: 39 tasks failed in the last seven
+  days" for failures of December 5 and 6 that the same work had run cleanly after every time since, and would have said it until
+  December 13. A recent failure is still named when the work has run cleanly since, so work that fails on and off is not hidden.
 - **The Monday scorecard reads the watchdog as the brief does**, with the toolkit's likely causes and your idle setting.
 - **Cost per verified trial** divides the Marketing Manager's AI spend and the ads by verified trials (an Intel trial counts from its
   start since 2026-11-23; from its card before), not every agent's spend (`marketingSpendCents`).

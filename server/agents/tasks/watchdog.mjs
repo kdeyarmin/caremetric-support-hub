@@ -104,6 +104,21 @@ function hintFor(agentKey, toolkit) {
   return first ? ` Likely cause: ${first.missing[0]}` : '';
 }
 
+// Failed work worth a warning: three or more failures that still stand (20261210180000_watchdog_recovered.sql), those of the last two
+// days and the older ones of the week that the same kind of task has not finished cleanly after. Work that failed and has run cleanly
+// since is not repeated every evening for a week. A database before that migration gives the week's count alone, worded as before.
+function failingText(agent) {
+  const open = agent.failedOpen && typeof agent.failedOpen === 'object' ? agent.failedOpen : null;
+  if (!open) return num(agent.failed7d) >= 3 ? `${agent.name}: ${plural(num(agent.failed7d), 'task')} failed in the last seven days.` : null;
+  const recent = num(open.recent);
+  const unrecovered = num(open.unrecovered);
+  if (recent + unrecovered < 3) return null;
+  const earlier = () => 'failed earlier this week with no clean run of the same work since';
+  if (!unrecovered) return `${agent.name}: ${plural(recent, 'task')} failed in the last two days.`;
+  if (!recent) return `${agent.name}: ${plural(unrecovered, 'task')} ${earlier()}.`;
+  return `${agent.name}: ${plural(recent, 'task')} failed in the last two days, and ${unrecovered} ${earlier()}.`;
+}
+
 /**
  * @param {object} facts private.agent_watchdog_facts
  * @param {{ idleDays?: number, now?: Date, toolkit?: object[] }} options
@@ -122,7 +137,8 @@ export function watchdogFindings(facts, { idleDays = 3, now = new Date(), toolki
     if (quiet === null || quiet >= (weekly ? Math.max(idleDays, 8) : idleDays)) {
       findings.push({ key: `idle:${agent.key}`, rank: 1, text: `${agent.name} has ${quiet === null ? 'never run' : `not run for ${plural(quiet, 'day')}`}.${hintFor(agent.key, toolkit)}` });
     }
-    if (Number(agent.failed7d) >= 3) findings.push({ key: `failing:${agent.key}`, rank: 2, text: `${agent.name}: ${plural(Number(agent.failed7d), 'task')} failed in the last seven days.` });
+    const failing = failingText(agent);
+    if (failing) findings.push({ key: `failing:${agent.key}`, rank: 2, text: failing });
     // Every task of the last 14 days skipped: name actionable reasons. A weekly report intentionally carried by the scorecard is
     // healthy consolidation, just as a day it does not work is a calendar decision. Neither proves that the agent did nothing.
     if (num(agent.tasks14d) >= 5 && agent.worked14d !== undefined && num(agent.worked14d) === 0) {
