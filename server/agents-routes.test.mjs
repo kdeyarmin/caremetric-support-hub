@@ -36,13 +36,18 @@ describe('AI team routes', () => {
     expect((await post('/api/admin/team/decide', { note: 'x'.repeat(9000) })).status).toBe(413);
   });
 
-  it('serves a public liveness check that reveals nothing and follows the database', async () => {
+  it('serves a public liveness check that follows the database and says only when the scheduler last ran', async () => {
     const live = await fetch(base + '/api/health');
     expect(live.status).toBe(200);
     expect(await live.json()).toEqual({ ok: true });
     expect(live.headers.get('cache-control')).toBe('no-store');
     expect((await fetch(base + '/api/health', { method: 'HEAD' })).status).toBe(200);
     expect((await post('/api/health')).status).toBe(405);
+    // When the scheduler last ran, and nothing else the health check returns.
+    health.mockResolvedValueOnce({ schedulerLastRanAt: '2026-12-10T12:00:00.000Z', secret: 'x' });
+    expect(await (await fetch(base + '/api/health')).json()).toEqual({ ok: true, schedulerLastRanAt: '2026-12-10T12:00:00.000Z' });
+    health.mockResolvedValueOnce({ schedulerLastRanAt: 'soon' });
+    expect(await (await fetch(base + '/api/health')).json()).toEqual({ ok: true });
     health.mockRejectedValueOnce(new Error('connection refused to db.internal:5432'));
     const down = await fetch(base + '/api/health');
     expect(down.status).toBe(503);

@@ -205,6 +205,33 @@ try {
   assert.equal((await model.run(old, modelRequest(), {})).outcome, 'completed');
   await finishTask(old);
 
+  // ---- The team's month (20261210120000_pause_and_ceiling.sql): a call the month's ceiling cannot cover is not made -----------------
+  await clearWork();
+  const savedMonth = (await row("select value from private.hub_settings where key = 'agents.monthly_budget_cents'"))?.value ?? null;
+  const [monthTask] = await claimed('support_concierge');
+  let filler = null;
+  try {
+    // A $10 ceiling with half a cent of it left, whatever this database has already spent this month.
+    await admin.query("update private.hub_settings set value = '1000'::jsonb where key = 'agents.monthly_budget_cents'");
+    const spent = Number((await row('select private.agent_spent_month_cents() as n')).n);
+    if (spent < 999.5) {
+      filler = (await row(`insert into private.agent_runs(task_id, agent_key, model, prompt_version, started_at, finished_at, outcome, cost_cents)
+        values ($1, 'seo_analyst', $2, 'check.1', now(), now(), 'completed', $3) returning id`, [monthTask.id, aiModels.fast, 999.5 - spent])).id;
+    }
+    await setBudget('support_concierge', 300);
+    const month = await budgetOf('support_concierge');
+    assert.deepEqual([month.limitedBy, month.monthBudgetCents, month.remainingCents <= 0.5], ['month', 1000, true], 'an agent with its day left is told what the month leaves');
+    const before = requests.length;
+    assert.equal((await model.run(monthTask, modelRequest(), {})).outcome, 'budget_exhausted');
+    assert.equal(requests.length, before, 'the month\'s ceiling stops the call before it is made');
+    const refusal = (await runsFor('support_concierge')).filter(entry => entry.outcome === 'budget_exhausted').at(-1);
+    assert.match(refusal.summary, /The AI team's budget for this month does not cover this call/);
+  } finally {
+    await admin.query("update private.hub_settings set value = $1 where key = 'agents.monthly_budget_cents'", [savedMonth]);
+    if (filler) await admin.query('delete from private.agent_runs where id = $1', [filler]);
+  }
+  await finishTask(monthTask);
+
   // ---- Simultaneous calls cannot overspend: the reserve is held until the cost is booked ------------------------------------------
   await clearWork();
   await setBudget('support_concierge', twoReserves);

@@ -245,8 +245,8 @@ try {
   assert.deepEqual(await claim(withdrawn), { send: false, status: 'outreach_off' });
   const heldProposal = await propose(ownerOrg, 'caremetric-intel', 'outreach:2');
   assert.equal(heldProposal.status, 'proposed', 'held: back to the owner');
-  // Paused (or moved to Observe) while an automatic message waits: it is withdrawn, not left proposed behind an error; a message
-  // the owner approved is still refused as before.
+  // Paused while an automatic message waits: it is held and never started (20261210120000_pause_and_ceiling.sql; until then it was
+  // started and withdrawn); a message the owner approved is still refused as before.
   await step('sales_followups', 'automatic');
   const pausedAway = await propose(ownerOrg, 'caremetric-intel', 'outreach:3');
   assert.equal(pausedAway.status, 'auto_approved');
@@ -255,10 +255,14 @@ try {
   await approve(ownerApproved.action);
   await admin.query("update private.agents set status='paused' where key='marketing_manager'");
   try {
-    assert.deepEqual(await claim(pausedAway), { send: false, status: 'outreach_off' });
-    assert.equal(await messageStatus(pausedAway.id), 'cancelled');
+    assert.equal(await agents.beginExecution(pausedAway.action), null, 'an automatic message does not start while its agent is paused');
+    assert.equal((await row('select status from private.agent_actions where id=$1', [pausedAway.action])).status, 'auto_approved', 'it waits for the agent');
+    assert.notEqual(await messageStatus(pausedAway.id), 'cancelled');
     await assert.rejects(claim(ownerApproved), refused('42501'), 'an owner-approved message from a paused agent is refused as before');
   } finally {
+    // Resuming would send it; here it is withdrawn, as it was before, so the checks below start from the same place.
+    await admin.query("update private.agent_actions set status='expired' where id=$1 and status='auto_approved'", [pausedAway.action]);
+    await admin.query("update private.growth_messages set status='cancelled',withdrawn_at=now() where id=$1 and status in ('draft','proposed')", [pausedAway.id]);
     await admin.query("update private.agents set status='active' where key='marketing_manager'");
   }
   const observed = await propose(ownerOrg, 'caremetric-intel', 'outreach:5');

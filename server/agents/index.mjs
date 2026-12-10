@@ -15,7 +15,7 @@ import { adsTeam } from './ads/index.mjs';
 import { paidVideoReleaseExecutors, paidVideoReleaseFeature } from './ads/paid-video-release.mjs';
 import { handoverFeature } from './handover.mjs';
 import { defaultMarketed, marketingFeature } from './marketing.mjs';
-import { reachFeature, sqlAgentStore, workRecoveryFeature } from './store.mjs';
+import { ceilingFeature, reachFeature, sqlAgentStore, workRecoveryFeature } from './store.mjs';
 import { agentScheduler } from './scheduler.mjs';
 import { actionExecutor, recordOnlyExecutors } from './actions.mjs';
 import { ownerNotifier } from './notify.mjs';
@@ -91,7 +91,7 @@ export function agentTeam({
     ads: features?.has?.('platform.agents.ads.v1') === true, watchdog: features?.has?.('platform.agents.watchdog.v1') === true,
     handover: features?.has?.(handoverFeature) === true, strategist: strategistDeclared(features), workRecovery: features?.has?.(workRecoveryFeature) === true,
     reach: features?.has?.(reachFeature) === true, summary: features?.has?.(summaryFeature) === true,
-    honestScoreboard: features?.has?.('platform.agents.honest-scoreboard.v1') === true });
+    honestScoreboard: features?.has?.('platform.agents.honest-scoreboard.v1') === true, ceiling: features?.has?.(ceilingFeature) === true });
   // What the team markets: the owner's switches on the AI team page, read when each marketing task starts (marketing.mjs). Until the
   // database declares them, CareMetric Intel only. A caller (a test) may pass its own list or reader.
   const marketedSource = marketed ?? (marketing && typeof store.marketedProducts === 'function' ? () => store.marketedProducts() : [...defaultMarketed]);

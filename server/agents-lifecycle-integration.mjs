@@ -400,7 +400,8 @@ try {
     { agent: 'account_manager', kind: 'email.send', auto: true }, 'recorded honestly as sent on its own');
   assert.equal((await actionFor('autosetup')).status, 'proposed', 'a template that is not listed waits for the owner, even with email.send in auto_approve_kinds');
 
-  // One approved on its own while the Account Manager is then paused is refused at send time.
+  // One approved on its own while the Account Manager is then paused is held: it does not start while the agent is paused
+  // (20261210120000_pause_and_ceiling.sql; until then it was started and refused at send time).
   await makeAccount('autopause', { subscriptions: [{ started: 0.3 }] });
   {
     const pausedRun = await ownerCall('hub.request_agent_task', ['account_manager', 'accounts.lifecycle']);
@@ -413,9 +414,14 @@ try {
     assert.equal(pausedAction.status, 'auto_approved');
     await admin.query("update private.agents set status = 'paused' where key = 'account_manager'");
     try {
-      assert.deepEqual(await team.actions.executeOne(pausedAction.id, { kind: 'email.send' }), { executed: false, failed: true, skipped: false, error: 'auto_send_off' }, 'a paused agent sends nothing on its own');
+      assert.deepEqual(await team.actions.executeOne(pausedAction.id, { kind: 'email.send' }), { executed: false, failed: false, skipped: true }, 'a paused agent sends nothing on its own');
       assert.equal(sent.length, 5);
-    } finally { await admin.query("update private.agents set status = 'active' where key = 'account_manager'"); }
+      assert.equal((await actionFor('autopause')).status, 'auto_approved', 'it waits for the agent to resume');
+    } finally {
+      // Resuming would send it (agents-hardening-integration.mjs); here it is taken out of the way of the checks below.
+      await admin.query("update private.agent_actions set status = 'expired' where id = $1 and status = 'auto_approved'", [pausedAction.id]);
+      await admin.query("update private.agents set status = 'active' where key = 'account_manager'");
+    }
   }
 
   // One approved on its own whose template the owner then takes off the list is refused at send time.

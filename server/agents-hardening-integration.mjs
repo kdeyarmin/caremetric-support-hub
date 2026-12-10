@@ -350,6 +350,19 @@ try {
     const wrapped = await store.beginExecution(auto.id);
     await call('private.agent_action_executed', [auto.id, true, {}]);
     assert.equal((await actionRow(auto.id)).status, 'executed', `the earlier three-argument form still settles (execution ${wrapped.execution})`);
+    // Pausing the agent holds what it was trusted to do on its own (20261210120000_pause_and_ceiling.sql); it runs once resumed.
+    const heldTask = await runningTask('exec-held');
+    const held = await call('private.agent_action_propose', [heldTask, null, 'incident.open', 'probe_target', 'held:1', 'Opened', {}]);
+    await admin.query("update private.agent_actions set status = 'auto_approved' where id = $1", [held.id]);
+    await admin.query("update private.agents set status = 'paused' where key = 'support_concierge'");
+    try {
+      assert.ok(!(await store.readyActions(50)).some(entry => entry.id === held.id), 'a paused agent\'s automatic action is not listed');
+      assert.equal(await store.beginExecution(held.id), null, 'nor started');
+      assert.equal((await actionRow(held.id)).status, 'auto_approved', 'it waits, still approved');
+    } finally { await admin.query("update private.agents set status = 'active' where key = 'support_concierge'"); }
+    const resumed = await store.beginExecution(held.id);
+    assert.equal(resumed?.autoApproved, true, 'resumed, it starts');
+    await store.completeExecution(held.id, true, {}, resumed.execution);
   }
 
   // ---- A relapse is flapping when it began within half an hour of the last recovery --------------------------------------------------

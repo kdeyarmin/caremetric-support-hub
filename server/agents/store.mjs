@@ -1,4 +1,5 @@
 import { transaction } from '../sms-auth.mjs';
+import { attemptFor } from './task-context.mjs';
 
 /**
  * The Hub server's only path to the AI team tables. hub_app_server holds no table
@@ -18,8 +19,13 @@ import { transaction } from '../sms-auth.mjs';
 export const workRecoveryFeature = 'platform.agents.work-recovery.v1';
 /** Reach outside cold email (20261117250000_reach.sql, team review 2026-11-17, stage 6). */
 export const reachFeature = 'platform.agents.reach.v1';
+/**
+ * Pause means pause, the AI team's monthly ceiling, proposals fenced by attempt and old-task pruning (20261210120000_pause_and_ceiling.sql,
+ * AI workforce review 2026-12-09).
+ */
+export const ceilingFeature = 'platform.agents.pause-and-ceiling.v1';
 
-export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, organicRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false, honestScoreboard = false } = {}) {
+export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, organicRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false, honestScoreboard = false, ceiling = false } = {}) {
   const call = (operation, args = []) => transaction(pool, async client =>
     (await client.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result);
   return {
@@ -180,8 +186,20 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
     finishRun: (runId, outcome, usage = {}, summary = null, errorCode = null) =>
       call('private.agent_run_finish', [runId, outcome, usage, summary, errorCode]),
     budget: agentKey => call('private.agent_budget', [agentKey]),
-    proposeAction: ({ taskId, runId = null, kind, targetKind = null, targetId = null, preview, input = {} }) =>
-      call('private.agent_action_propose', [taskId, runId, kind, targetKind, targetId, preview, input]),
+    // Inside a task's handler the proposal quotes the attempt it runs for, and one from an attempt the task has moved past is refused
+    // (task-context.mjs). Anywhere else, or before the migration, it is proposed as before.
+    proposeAction: ({ taskId, runId = null, kind, targetKind = null, targetId = null, preview, input = {} }) => {
+      const attempt = ceiling ? attemptFor(taskId) : null;
+      return attempt === null
+        ? call('private.agent_action_propose', [taskId, runId, kind, targetKind, targetId, preview, input])
+        : call('private.agent_action_propose_current', [taskId, attempt, runId, kind, targetKind, targetId, preview, input]);
+    },
+    ...(ceiling ? {
+      /** The team's month: `{ budgetCents, spentCents, monthStart }` (Settings → AI team → Most the AI team may spend a month). */
+      teamBudget: () => call('private.agent_team_budget'),
+      /** Removes up to `limit` old scheduled tasks that cost nothing and left nothing behind; returns how many. */
+      pruneTasks: (limit = 500) => call('private.agent_tasks_prune', [limit]),
+    } : {}),
     /** Approved actions ready to carry out, oldest first. `kinds` and `excludeKinds` narrow the list before the limit (hardened databases only). */
     readyActions: (limit = 10, { kinds = null, excludeKinds = null } = {}) => (fenced
       ? call('private.agent_actions_ready', [limit, kinds, excludeKinds])

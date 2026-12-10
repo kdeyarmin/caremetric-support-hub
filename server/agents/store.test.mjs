@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sqlAgentStore } from './store.mjs';
+import { runForTask } from './task-context.mjs';
 
 const harness = (result = null) => {
   const calls = [];
@@ -9,6 +10,30 @@ const harness = (result = null) => {
 const when = new Date('2026-11-02T13:00:00Z');
 
 describe('agent store', () => {
+  // Review of November 29, 2026, R5, and the AI workforce review of 2026-12-09 (platform.agents.pause-and-ceiling.v1).
+  it('quotes the running attempt when a handler proposes for its own task, and reads the month and prunes only with the feature', async () => {
+    const calls = [];
+    const pool = { connect: async () => ({ query: async (sql, args) => { if (/^select/.test(sql)) calls.push([sql, args]); return { rows: [{ result: null }] }; }, release() {} }) };
+    const fenced = sqlAgentStore(pool, { ceiling: true });
+    const proposal = { taskId: 't1', kind: 'incident.open', targetKind: 'probe_target', targetId: 'p1', preview: 'Open it.' };
+    await runForTask({ id: 't1', attempts: 2 }, () => fenced.proposeAction(proposal));
+    await runForTask({ id: 't2', attempts: 4 }, () => fenced.proposeAction(proposal));
+    await fenced.proposeAction(proposal);
+    await runForTask({ id: 't1', attempts: 2 }, () => sqlAgentStore(pool).proposeAction(proposal));
+    await fenced.teamBudget();
+    await fenced.pruneTasks();
+    expect(calls).toEqual([
+      ['select private.agent_action_propose_current($1, $2, $3, $4, $5, $6, $7, $8) as result', ['t1', 2, null, 'incident.open', 'probe_target', 'p1', 'Open it.', {}]],
+      ['select private.agent_action_propose($1, $2, $3, $4, $5, $6, $7) as result', ['t1', null, 'incident.open', 'probe_target', 'p1', 'Open it.', {}]],
+      ['select private.agent_action_propose($1, $2, $3, $4, $5, $6, $7) as result', ['t1', null, 'incident.open', 'probe_target', 'p1', 'Open it.', {}]],
+      ['select private.agent_action_propose($1, $2, $3, $4, $5, $6, $7) as result', ['t1', null, 'incident.open', 'probe_target', 'p1', 'Open it.', {}]],
+      ['select private.agent_team_budget() as result', []],
+      ['select private.agent_tasks_prune($1) as result', [500]],
+    ]);
+    expect(sqlAgentStore(pool).teamBudget).toBeUndefined();
+    expect(sqlAgentStore(pool).pruneTasks).toBeUndefined();
+  });
+
   it('carries legacy creative rechecks through the guarded reader and compare-and-save writer', async () => {
     const calls = [];
     const pool = { connect: async () => ({ query: async (sql, args) => {
