@@ -19,8 +19,8 @@ create or replace function private.require_hub_app_server() returns void languag
 -- The ceiling: the owner's amount from $10 to $10,000, in cents, else $300.
 update private.hub_settings set value = null where key = 'agents.monthly_budget_cents';
 select is(private.agent_month_budget_cents(), 30000::numeric, 'A month the owner never set is $300');
-update private.hub_settings set value = '"lots"'::jsonb where key = 'agents.monthly_budget_cents';
-select is(private.agent_month_budget_cents(), 30000::numeric, 'A value that is not a number reads as $300');
+update private.hub_settings set value = '1500.5'::jsonb where key = 'agents.monthly_budget_cents';
+select is(private.agent_month_budget_cents(), 30000::numeric, 'A value that is not whole cents reads as $300');
 update private.hub_settings set value = '500'::jsonb where key = 'agents.monthly_budget_cents';
 select is(private.agent_month_budget_cents(), 30000::numeric, 'A value under $10 reads as $300');
 update private.hub_settings set value = '1000'::jsonb where key = 'agents.monthly_budget_cents';
