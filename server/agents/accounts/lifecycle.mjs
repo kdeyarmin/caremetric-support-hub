@@ -52,6 +52,7 @@
  */
 import { createHash } from 'node:crypto';
 import { renderEmail, themeFor } from '../../email-layout.mjs';
+import { greetingName } from '../../greeting-name.mjs';
 import { intelFoundingOffered, intelIntroOfferSummary } from '../content/facts.mjs';
 import { intelDefaultLifecycleWords, intelOnboardingSegment, isIntelOnboarding, validIntelSegment, intelTrialEmail, intelCardReminderDays, intelNextStep, intelStepTemplates, validIntelStep } from './intel-onboarding.mjs';
 
@@ -274,7 +275,7 @@ export function lifecycleEmail({ template, tenantName, productName, product, hel
   if (!words || !lifecycleTemplates.includes(template)) throw new TypeError('Unknown customer email.');
   const help = { type: 'button', label: words.helpLabel, url: helpUrl };
   const signature = signatureFor(productName, words.site);
-  if (isIntelOnboarding(product, template)) return intelTrialEmail({ template, tenantName, productName, intelSegment, intelStep }, { help, signature });
+  if (isIntelOnboarding(product, template)) return intelTrialEmail({ template, tenantName, productName, intelSegment, intelStep }, { help, site: words.site });
   if (template === 'card_reminder') {
     // A trial with no card confirmed, in its last week (owner decision 2026-11-23): Intel's own terms, word for word (`cardTermsWords`).
     return {
@@ -416,13 +417,20 @@ const footerLines = (input, unsubscribe, postalAddress) => [
   unsubscribe,
   ...(String(postalAddress ?? '').trim() ? [String(postalAddress).trim()] : []),
 ];
-const text = (input, footer) => {
+/**
+ * The email in its layout. `firstName` is the reader's, or null: it changes only the greeting ("Hi Tim," for "Hello,"), and never the
+ * wording that is approved and hashed (lifecycleWording passes none), so a send can greet by name without its approval going stale.
+ * Every one is in the product's branded layout (owner, 2026-12-10: everything the software sends is professionally branded), Intel's
+ * trial emails included, which the founder signs (intel-onboarding.mjs).
+ */
+const text = (input, footer, firstName = null) => {
   const { subject, preheader, heading, blocks, signature: signOff } = lifecycleEmail(input);
+  const name = greetingName(firstName);
   // In the theme of the product's app, so a customer's emails from the Hub look like the ones the app sends (Intel's Emberline).
-  return { subject, ...renderEmail({ layout: 'branded', theme: themeFor(input.product), brand: input.productName, title: subject, preheader, heading, recipientName: null, blocks, signature: signOff, footer }) };
+  return { subject, ...renderEmail({ layout: 'branded', theme: themeFor(input.product), brand: input.productName, title: subject, preheader, heading, recipientName: name, blocks, signature: signOff, footer }) };
 };
 
-/** The words the owner approves: the subject line and the message, without the footer every email carries. */
+/** The words the owner approves: the subject line and the message, without the footer every email carries, greeted "Hello,". */
 export function lifecycleWording(input) {
   const email = text(input, []);
   return `Subject: ${email.subject}\n\n${email.text}`;
@@ -435,9 +443,12 @@ export function lifecyclePreview(input, { postalAddress = '' } = {}) {
   return `Subject: ${email.subject}\n\n${email.text}`;
 }
 
-/** The email that is sent: plain text and HTML in the shared layout, with the personal unsubscribe link and the postal address. */
-export function renderLifecycleEmail(input, { unsubscribeUrl, postalAddress }) {
-  const email = text(input, footerLines(input, { label: unsubscribeLabel, url: unsubscribeUrl }, postalAddress));
+/**
+ * The email that is sent: plain text and HTML in the shared layout, with the personal unsubscribe link and the postal address, greeting
+ * the reader by `firstName` when the database has one for the address (private.agent_lifecycle_begin_send), else "Hello,".
+ */
+export function renderLifecycleEmail(input, { unsubscribeUrl, postalAddress, firstName = null }) {
+  const email = text(input, footerLines(input, { label: unsubscribeLabel, url: unsubscribeUrl }, postalAddress), firstName);
   return { subject: email.subject, text: email.text, html: email.html };
 }
 

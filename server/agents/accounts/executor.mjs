@@ -68,7 +68,9 @@ export function lifecycleExecutor({ store, lifecycle = {}, trialPath = false, lo
 
     // Built on the parsed origin alone (readiness refused anything but a bare https origin), so nothing can come after the path.
     const unsubscribeUrl = `${httpsOrigin(lifecycle.publicOrigin)}/api/email/unsubscribe/${token}`;
-    const email = renderLifecycleEmail(input, { unsubscribeUrl, postalAddress: String(lifecycle.postalAddress).trim() });
+    // The first name the database found for the address (the trial sign-up's), or none: it changes only the greeting, never the wording.
+    const firstName = typeof begun.name === 'string' ? begun.name : null;
+    const email = renderLifecycleEmail(input, { unsubscribeUrl, postalAddress: String(lifecycle.postalAddress).trim(), firstName });
     let outcome = null;
     try {
       outcome = await lifecycle.mail.send({ to: begun.to, subject: email.subject, text: email.text, html: email.html, unsubscribeUrl });

@@ -1100,11 +1100,15 @@ so a customer's emails from the Hub look like the ones the app sends: Intel's ar
 logo and "Set your marketing on FIRE!" over the fire image, the dark card, the ember accent and pill buttons, as in
 the Intel app's own emails), CareBase's in the CareBase app's email standard (PennTrain: its logo on white over a
 blue rule, the app's blue buttons, its footer with support@caremetric.ai). Each has an inbox
-preview line, a headline, "Hello,", numbered first steps
-with a button to the product's help, the Founders Sale terms in a highlighted box in the trial check-in, the consent
-terms in a highlighted box in the testimonial request, and a sign-off from the product's team with its website (prospect outreach is
-signed by the founder instead; see "What each product does"). Each
-has a plain-text part that says the same. They say nothing about AI, quote no price, promise no time or outcome, never
+preview line, a headline, a greeting, numbered first steps
+with a button to the product's help, the consent terms in a highlighted box in the testimonial request, and a sign-off
+from the product's team with its website. Intel's five trial emails (welcome, setup nudge, mid-trial nudge, follow-up and
+check-in; `server/agents/accounts/intel-onboarding.mjs`) are the exception (owner decision, December 10, 2026): each is the
+founder's own words, in Intel's branded layout like every other customer email (owner, December 10, 2026: everything the
+software sends is professionally branded), in plain words that name Intel's screens as Intel shows them, with no disclaimer, and signed "Kevin Deyarmin, ND, MSW, CHPCA, NCG", "Founder, CareMetric Intel" and the website (prospect
+outreach is signed the same way; see "What each product does"). Every lifecycle email greets the reader by first name
+("Hi Tim,") when the sign-up gave one, else "Hello,"; the name is read at send time and is never part of the approved
+wording. Each has a plain-text part that says the same. They say nothing about AI, quote no price, promise no time or outcome, never
 mention a phone call or voicemail, and use the company's vocabulary for CareBase (Assisted Living Facility, ALF,
 surveyor). None offers a time to meet: help comes by reply and through the product's help (see
 [No demos, calls or meetings](#no-demos-calls-or-meetings)). Only CareBase and Intel have these emails. Stripe's own notices are
@@ -1160,7 +1164,10 @@ Team screen explains:
 - Then one database call (`private.agent_lifecycle_begin_send`) refuses `auto_send_off`, `no_address` (no usable
   billing address), `suppressed` (the address is on the suppression list) and `daily_limit` (20 customer emails
   already went out today, Eastern, across every account), and otherwise records the send and hands over the
-  account's one billing address. It is the only operation that ever returns one.
+  account's one billing address. It is the only operation that ever returns one. Since migration 20261211010000 it also
+  hands over the name the person gave when they signed up (`name`: the newest lead from that address with a name, a
+  trial sign-up first), from which the executor takes the first word for the greeting when it reads as a first name
+  (`greetingName`, `server/greeting-name.mjs`), else "Hello,". The name is not stored with the send.
 
 The email goes through the same SendGrid sender as bulk email (category `hub-lifecycle-email`), from the
 "Support sender" in Settings → Email (support@caremetric.ai) with replies to its "Reply-To" (else the sender), tracking off, and

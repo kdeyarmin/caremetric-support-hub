@@ -6,23 +6,32 @@ const fixture = async name => JSON.parse(await readFile(new URL(`./fixtures/pa-$
 const all = sequences => JSON.stringify(sequences);
 // The county report link beside "reply yes" (owner, 2026-12-08), as the copy writes it.
 const reportLink = '<a href="https://www.caremetricintel.com/county-report{{report_path}}">open it here</a>';
-// The copy as it was before the link: Pennsylvania's hand-built campaigns, whose leads have no report_path, keep it.
-const withoutReportLink = sequences => JSON.parse(all(sequences)
-  .replaceAll(`and I'll send it, or ${reportLink.replaceAll('"', '\\"')}.`, "and I'll send it.")
-  .replaceAll(`Just reply \\"yes\\" or ${reportLink.replaceAll('"', '\\"')}.`, 'Just reply \\"yes.\\"'));
+// An email as its reader sees it: no markup, links as their words.
+const plain = html => html.replace(/<a [^>]*>([^<]*)<\/a>/g, '$1').replace(/<br \/>|<\/div>/g, '\n').replace(/<[^>]+>/g, '');
+// What the owner wrote, before his signature.
+const letter = html => plain(html).split('Kevin Deyarmin, ND')[0];
 
 describe('the owner\'s cold email copy', () => {
-  // The chain and regional campaigns lost their multi-building discount sentences on 2026-12-05 (no such discount exists), and the
-  // five sequences were rewritten for quality the same day at the owner's request; the Instantly campaigns were changed to match.
-  // Since 2026-12-08 the first and second emails also link the county report beside "reply yes"; that link is the only difference.
-  it('is, for Pennsylvania, word for word the campaigns built by hand on 2026-11-28, but for the county report link', async () => {
-    const pa = withoutReportLink(launchSequences('PA'));
-    expect(all(pa)).not.toContain('county-report');
+  // Rewritten reader-first on 2026-12-10 at the owner's request; the campaigns in Instantly were brought up to it the same week.
+  it('is, for Pennsylvania, word for word the copy its campaigns in Instantly carry', async () => {
+    const pa = launchSequences('PA');
     expect(pa.agency).toEqual(await fixture('hh'));
     expect(pa.snf).toEqual(await fixture('snf'));
     expect(pa.local).toEqual(await fixture('snf_local'));
     expect(pa.chain).toEqual(await fixture('chain'));
     expect(pa.regional).toEqual(await fixture('regional'));
+    expect(pa.residential).toEqual(await fixture('assisted_living'));
+    expect(pa.personal_care).toEqual(await fixture('personal_care'));
+  });
+
+  // Owner, 2026-12-10: "speak almost personally to the prospective customers". A lead Instantly has no first name for read "Hi ,".
+  it('greets every reader, by first name when Instantly has one and "Hi there," when it has none', () => {
+    for (const segment of segments) {
+      for (const step of launchSequences('OH')[segment][0].steps) {
+        expect(step.variants[0].body.startsWith('<div>Hi {{firstName | there}},</div>'), segment).toBe(true);
+        expect(step.variants[0].body, segment).not.toContain('{{firstName}}');
+      }
+    }
   });
 
   it('names the state only in its links', () => {
@@ -56,7 +65,8 @@ describe('the owner\'s cold email copy', () => {
   it('writes to assisted living as assisted living, never as agencies or nursing homes (owner, 2026-12-06)', () => {
     const text = all(launchSequences('OH').residential);
     expect(segments).toContain('residential');
-    expect(text).toContain("I'm opening it up to assisted living");
+    expect(text).toContain('When an apartment opens up');
+    expect(text).toContain('a new assisted living community appears');
     expect(text).toContain('utm_campaign=oh-assisted-living');
     // An assisted living community has no CMS star rating: the outcomes packet and the competitor note say nothing of one.
     expect(text).not.toMatch(/star rating/i);
@@ -67,7 +77,7 @@ describe('the owner\'s cold email copy', () => {
   it('writes to personal care homes as personal care homes, in a campaign of their own (owner, 2026-12-08: "Also do personal care homes")', () => {
     const text = all(launchSequences('OH').personal_care);
     expect(segments).toContain('personal_care');
-    expect(text).toContain("I'm opening it up to personal care homes");
+    expect(text).toContain('When a bed opens up');
     expect(text).toContain('I also operate a personal care home');
     expect(text).toContain('utm_campaign=oh-personal-care');
     expect(text).not.toMatch(/assisted living communit|apartment/i);
@@ -76,9 +86,9 @@ describe('the owner\'s cold email copy', () => {
     expect(campaignName('OH', 'personal_care', 'Ohio')).toBe('Ohio – Personal care homes');
   });
 
-  it('says only what Intel does, and keeps the first email short', () => {
+  it('says only what Intel does, and keeps every email short and every sentence plain', () => {
     const sequences = launchSequences('OH');
-    const words = html => html.replace(/<[^>]+>/g, ' ').split(/Dr\. Kevin|Kevin Deyarmin, ND/)[0].trim().split(/\s+/).length;
+    const words = html => letter(html).trim().split(/\s+/).length;
     for (const segment of segments) {
       const text = all(sequences[segment]);
       // The free county report lists the largest providers of each kind, never every one; the competitor watch alerts on a star rating,
@@ -87,8 +97,17 @@ describe('the owner\'s cold email copy', () => {
       expect(text, segment).not.toMatch(/share changes/);
       expect(text, segment).not.toContain('millions of records');
       expect(text, segment).toContain('Just reply \\"yes\\"');
-      // The county report link (2026-12-08) added four words to every first email: "or open it here".
-      expect(words(sequences[segment][0].steps[0].variants[0].body), segment).toBeLessThanOrEqual(segment === 'local' ? 224 : 189);
+      // The first email is three short paragraphs and the report offer (the local one opens with the owner's own line).
+      expect(words(sequences[segment][0].steps[0].variants[0].body), segment).toBeLessThanOrEqual(segment === 'local' ? 190 : 150);
+      sequences[segment][0].steps.forEach((step, i) => {
+        expect(words(step.variants[0].body), `${segment} email ${i + 1}`).toBeLessThanOrEqual(segment === 'local' && i === 0 ? 190 : 150);
+        // The owner's rule for every email: no sentence longer than 30 words.
+        for (const sentence of letter(step.variants[0].body).replace(/\s+/g, ' ').split(/(?<=[.?!])\s+/)) {
+          expect(sentence.split(/\s+/).filter(Boolean).length, `${segment} email ${i + 1}: ${sentence}`).toBeLessThanOrEqual(30);
+        }
+      });
+      // No email refers to an earlier one: a lead part-way through a sequence when the copy changes still reads it sensibly.
+      expect(text, segment).not.toMatch(/last email|my email|I wrote|following up/i);
     }
   });
 
@@ -117,7 +136,6 @@ describe('the owner\'s cold email copy', () => {
       const lost = [...sentences(all(offered[segment]))].filter(part => !sentences(text).has(part));
       expect(lost, `${segment}: ${lost.join(' | ')}`).toEqual([]);
     }
-    expect(all(not.chain)).toContain("If it earns its keep there, we'll set up the rest of your buildings.");
   });
 
   // Instantly's delay on a step is the wait before the NEXT email, so a 0 on any step but the last sends two emails back to back. Until

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { lifecycleExecutor, lifecycleExecutors } from './executor.mjs';
 import { lifecycleFeature, lifecycleInput, lifecycleWording, trialPathFeature, unsubscribeLabel } from './lifecycle.mjs';
+import { LAYOUT_MARKER } from '../../email-layout.mjs';
 
 const canary = 'canary.billing@example.test';
 const postal = 'CareMetric, 100 Example Street, Altoona, PA 16601';
@@ -51,6 +52,30 @@ describe('sending an approved customer email', () => {
     expect(message.text).toContain(postal);
     expect(message.html).toContain(`href="${message.unsubscribeUrl}"`);
     expect(store.lifecycleFinishSend).toHaveBeenCalledWith({ actionId: execution().id, delivery: 'sent', providerMessageId: 'msg-1' });
+  });
+
+  // Owner, 2026-12-10: customer emails greet the reader by first name. The name the database hands over with the address changes only
+  // the greeting, so the approved wording (greeted "Hello,") still matches its hash.
+  it('greets the reader by the first name the database has for the address, and "Hello," without one', async () => {
+    const intel = { product: 'caremetric-intel', productName: 'CareMetric Intel', industry: 'Home health' };
+    const named = fixture({ facts: [fact(intel)], begun: { state: 'ready', to: canary, name: 'TIM ROGERS' } });
+    expect(await named.send(execution({ input: input('welcome', intel) }))).toEqual({ outcome: 'sent', template: 'welcome' });
+    expect(named.sent[0].text).toContain('\n\nHi Tim,\n\n');
+    expect(named.sent[0].html).toContain(`${LAYOUT_MARKER}="branded"`);
+    expect(named.sent[0].html).toContain('Hi Tim,');
+    expect(named.sent[0].text).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric Intel');
+    expect(named.sent[0].text.replace('\n\nHi Tim,\n\n', '\n\nHello,\n\n').startsWith(lifecycleWording(input('welcome', intel)).replace(/^Subject: [^\n]+\n\n/, ''))).toBe(true);
+    for (const name of [undefined, '', '<b>', 'Dr.', 'x'.repeat(41)]) {
+      const plain = fixture({ facts: [fact(intel)], begun: { state: 'ready', to: canary, ...(name === undefined ? {} : { name }) } });
+      await plain.send(execution({ input: input('welcome', intel) }));
+      expect(plain.sent[0].text, String(name)).toContain('\n\nHello,\n\n');
+      expect(plain.sent[0].text, String(name)).not.toMatch(/^Hi |\n\nHi /);
+    }
+    // A branded notice (CareBase's welcome) greets the same way.
+    const branded = fixture({ begun: { state: 'ready', to: canary, name: 'Jane Doe' } });
+    await branded.send(execution());
+    expect(branded.sent[0].html).toContain('Hi Jane,');
+    expect(branded.sent[0].text).not.toContain('Hello,');
   });
 
   it('builds the unsubscribe link on the bare origin, and refuses an origin a link cannot be built on', async () => {
