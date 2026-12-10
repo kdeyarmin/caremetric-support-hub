@@ -1,0 +1,36 @@
+[
+  {
+    "steps": [
+      {
+        "type": "email",
+        "delay": 3,
+        "variants": [
+          {
+            "subject": "filling beds in {{county}} County",
+            "body": "<div>Hi {{firstName | there}},</div><div><br /></div><div>When an apartment opens up, who in {{county}} County do you call first?</div><div><br /></div><div>Filling beds is my problem too. I'm COO of a home health and hospice agency, and I also operate a personal care home. So I built CareMetric Intel. It ranks the hospitals, physicians, nursing homes and agencies around you as referral sources.</div><div><br /></div><div>Want a free {{county}} County report? It shows the hospitals residents use most, the physicians who see the most Medicare patients, and the county's largest assisted living and personal care homes. Just reply \"yes\" and I'll send it, or <a href=\"https://www.caremetricintel.com/county-report{{report_path}}\">open it here</a>.</div><div><br /></div><div>Kevin Deyarmin, ND, MSW, CHPCA, NCG<br />Founder, CareMetric Intel<br />CareMetric Healthcare Advisors<br />117 Jennings Rd, South Fork, PA 15956</div><div><br /></div><div>Not a fit? Reply \"no thanks\" and I won't write again.</div>"
+          }
+        ]
+      },
+      {
+        "type": "email",
+        "delay": 5,
+        "variants": [
+          {
+            "subject": "",
+            "body": "<div>Hi {{firstName | there}},</div><div><br /></div><div>Filling beds comes down to knowing who actually sends residents your way, and most communities guess.</div><div><br /></div><div>CareMetric Intel flags the referral sources that are slipping, so whoever does your marketing knows who to see next. Someone new starts on day one with a ranked list of the referral sources in their area.</div><div><br /></div><div>The free {{county}} County report is still yours if you want it. Just reply \"yes\" or <a href=\"https://www.caremetricintel.com/county-report{{report_path}}\">open it here</a>.</div><div><br /></div><div>Kevin Deyarmin, ND, MSW, CHPCA, NCG<br />Founder, CareMetric Intel<br />CareMetric Healthcare Advisors<br />117 Jennings Rd, South Fork, PA 15956</div><div><br /></div><div>Not a fit? Reply \"no thanks\" and I won't write again.</div>"
+          }
+        ]
+      },
+      {
+        "type": "email",
+        "delay": 5,
+        "variants": [
+          {
+            "subject": "",
+            "body": "<div>Hi {{firstName | there}},</div><div><br /></div><div>Last note from me.</div><div><br /></div><div>When a new community opens near you, you want to know before your referral sources do. CareMetric Intel tells you when a new assisted living community appears on the state's licensing list in your counties. It also lists the communities around you with their licensed beds.</div><div><br /></div><div>You can try it on {{county}} County free for 30 days, no credit card required: <a href=\"https://www.caremetricintel.com/login?signup=true&amp;utm_source=cold-email&amp;utm_medium=email&amp;utm_campaign=pa-assisted-living&amp;utm_content=e3-trial\">caremetricintel.com</a>. Plans start at $99 a month.</div><div><br /></div><div>Your data stays private. No other community or agency, mine included, can see it.</div><div><br /></div><div>Or reply here with any question and I'll answer it.</div><div><br /></div><div>Kevin Deyarmin, ND, MSW, CHPCA, NCG<br />Founder, CareMetric Intel<br />CareMetric Healthcare Advisors<br />117 Jennings Rd, South Fork, PA 15956</div><div><br /></div><div>Not a fit? Reply \"no thanks\" and I won't write again.</div>"
+          }
+        ]
+      }
+    ]
+  }
+]

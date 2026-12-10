@@ -159,7 +159,7 @@ Campaigns built before December 8, 2026 get the link too (you answered "yes" the
 run of the state launch task gives a few of their leads their own link, and once every lead of a campaign has one, the campaign's first
 and second emails take the link: the two "reply yes" sentences become today's, and nothing else in the campaign changes. Emails already
 sent are not changed; a lead's next email carries the link. A finished campaign is left, and so are Pennsylvania's five built by hand,
-whose copy is your own and whose leads the Hub has no county for.
+whose leads the Hub has no county for (their copy was brought up to the December 10 copy by hand).
 
 A lead that already exists in Instantly and has no `report_path` can be filled in without rebuilding the campaign. From a checkout
 of the Hub, linked to the Hub service in Railway (so `HUB_INTEL_FEED_SECRET` is injected and never typed):
@@ -223,15 +223,26 @@ a home only where its state's licensing list may be used this way, and it says h
 state, you get a note and the other kinds go ahead. A licensed home has no CMS number, so its launch id is `L` and nine letters or
 digits made from Intel's key.
 
-The copy is `server/outreach/copy.mjs`. It is Pennsylvania's five sequences, the assisted living sequence (`oh-assisted-living`) and
-the personal care home sequence (`oh-personal-care`),
-and only each link's `utm_campaign` names the state (`oh-snf`, `oh-starter`). A test checks that Pennsylvania's copy equals the campaigns built by hand. It also checks that
-no email has a telephone number or a discount as a number.
+The copy is `server/outreach/copy.mjs`: one sequence for each kind of organization (home health and hospice, skilled nursing, your
+local nursing homes, chains, regional groups, assisted living and personal care homes). Only each link's `utm_campaign` names the
+state (`oh-snf`, `oh-starter`). A test checks that Pennsylvania's copy equals `server/outreach/fixtures/pa-*.json`, the copy its
+campaigns in Instantly carry. It also checks that no email has a telephone number or a discount as a number, that no sentence is
+longer than 30 words, and that every email greets the reader.
 
-Every caremetricintel.com an email names is a link tagged with its campaign and its email (`utm_content` `e1-ps`, `e2-trial`,
-`e3-competitors` or `e3-pilot`), so a trial started from any of the three emails is counted for it. Until December 6, 2026 the first and
-second emails named the address as plain text, which mail clients link without tags; Pennsylvania's campaigns were changed in Instantly
-the same day, before any email went out.
+The copy was rewritten on December 10, 2026 at your request ("professional, compelling, and speak almost personally to the prospective
+customers"), after 398 emails of the December 9 wording drew no reply. Each first email opens with a question about the reader's own
+county, your story follows in a sentence or two, and its one ask is the free county report: the hospitals residents use most, the
+physicians who see the most Medicare patients, and the county's largest providers of each kind. The second email offers the report
+again, and the third offers the trial (free for 30 days, no credit card required), the starting price and an easy reply. No email
+refers to an earlier one, so a lead part-way through a sequence when the copy changes still reads it sensibly. Every email opens
+`Hi {{firstName | there}},`: a lead Instantly has no first name for reads "Hi there," instead of "Hi ,". The same week every campaign
+with emails still to send was brought up to it in Instantly, Pennsylvania's built by hand included; the finished, held and test
+campaigns were left as they were.
+
+The third email's caremetricintel.com is a link tagged with its campaign and its email (`utm_content` `e3-trial`, or `e3-pilot` for
+chains), so a trial started from it is counted for it. Until December 6, 2026 the emails named the address as plain text, which mail
+clients link without tags; Pennsylvania's campaigns were changed in Instantly the same day, before any email went out. Campaigns
+built before December 10 also carry `e1-ps`, `e2-trial` and `e3-competitors` on the emails sent before that day.
 
 Each email in the copy names the day it goes out (1, 4, 9), and `copy.mjs` turns those days into Instantly's waits. Instantly reads a
 step's wait as the time after that email, before the next one ([its help](https://help.instantly.ai/en/articles/7916860-time-to-wait-between-steps)).
@@ -240,8 +251,8 @@ lead's second email right after its first. It was found before any email went ou
 in Instantly the same day (3, 5, 5). A test now checks that every sequence sends on days 1, 4 and 9 and that no step waits 0 days.
 
 The emails promise only what Intel's catalog publishes (December 5, 2026). The chain and regional emails no longer mention a discount
-for more than one building: no such discount exists. "Founders discounts" is the Founders Sale's introductory rate. While Intel's
-catalog does not offer it, a new launch's emails leave that sentence out. A launch whose copy names any other discount is refused
+for more than one building: no such discount exists. The Founders Sale's introductory rate ended on December 8, 2026, so the only
+price an email names is "Plans start at $99 a month." A launch whose copy names any other price or discount is refused
 before anything goes to Instantly. The AI team's answers to replies are held to the same offer.
 
 ## Finding the people

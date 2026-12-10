@@ -34,7 +34,7 @@ import { plainYes, sendCountyReport } from './webhook.mjs';
 export const repliesFeature = 'platform.agents.instantly-replies.v1';
 // The outreach guards (20261129110000_outreach_guards.sql): the check an approved answer asks before it is sent, among others.
 export const outreachGuardsFeature = 'platform.agents.outreach-guards.v1';
-export const replyPromptVersion = `${salesPromptVersion}-cold.3`;
+export const replyPromptVersion = `${salesPromptVersion}-cold.4`;
 const product = 'caremetric-intel';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const emailPattern = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/;
@@ -53,7 +53,7 @@ export const coldEmailNote = `This prospect is answering a cold email about Care
 The user message also has a <cold_email> block, written by CareMetric, which you can trust:
 - county: the county CareMetric's email offered them a free report on, or unknown.
 - county_report: already_sent when they already have the free county report, otherwise not_sent.
-The email they answered offered a free county report: which hospitals the county's residents use, the county's Medicare population, and every nursing home, home health agency and hospice there. CareMetric Intel emails it as soon as you set wantsReport. In the reply call it "the county report" and never name the county, the facility or the person.
+The email they answered offered a free county report: the hospitals the county's residents use most, the physicians who see the most Medicare patients, and the county's largest nursing homes, home health agencies, hospices and, where the state lists them, personal care and assisted living homes. CareMetric Intel emails it as soon as you set wantsReport. In the reply call it "the county report" and never name the county, the facility or the person.
 - Set wantsReport true when they ask for the report ("yes", "please send it", "sure") and county_report is not_sent. Write the reply as if it has just been emailed to them: say the county report is on its way from CareMetric Intel, without saying when it will arrive, and answer anything else they asked. Do not describe the report beyond the sentence above and never promise anything about it.
 - When they name a county other than the one in <cold_email>, or the county is unknown and they name one, put that county's name (without the word County) in reportCounty; otherwise leave reportCounty empty. When the county is unknown and they did not name one, set wantsReport false and ask which county they would like.
 - When county_report is already_sent and they ask for it, set wantsReport false and say it was emailed from CareMetric Intel and may be in their spam folder.
