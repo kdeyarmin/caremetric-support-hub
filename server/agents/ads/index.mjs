@@ -210,18 +210,23 @@ const addDays = (date, days) => { const [y, m, d] = date.split('-').map(Number);
 /** Days a Google campaign may serve with no impression before the team says so: Google's ad review usually ends within one business day. */
 export const googleQuietDays = 2;
 // What the owner must look at in Google Ads; the rest is recorded on the plan's receipt only.
-const googleAlarms = new Set(['ad_disapproved', 'no_enabled_ads', 'not_serving', 'no_impressions', 'outside_states']);
+const googleAlarms = new Set(['ad_disapproved', 'no_enabled_ads', 'not_serving', 'no_impressions', 'worldwide']);
 const googleIssueWords = {
   ad_disapproved: 'Google disapproved an ad', ads_limited: 'an ad is approved with limits', ads_under_review: 'its ads are still in Google\'s review',
   no_enabled_ads: 'it has no enabled ad', not_serving: 'Google is not serving it', no_impressions: `it has had no impression in ${googleQuietDays} days of serving`,
-  outside_states: 'it targets places other than the roster\'s states',
+  worldwide: 'it has no location set, so Google shows it in every country',
 };
+
+/** Google's location for the whole United States. */
+const unitedStates = 'geoTargetConstants/2840';
 
 /**
  * What the read-back of Google says needs a look (review 2026-11-18): per enabled campaign, its `issues`, and its places named by state
  * where they are the roster's (`expected`, Google's location for each roster state, from stateTargets: Map resource → state name; null
- * when not known). Account-wide: auto-tagging off (no gclid reaches a lead form; the landing page's utm_ tags still do) and conversion
- * tracking not set up in Google Ads. A campaign that has ended, or has not started, is not expected to serve.
+ * when not known) and the whole country as "United States". Account-wide: auto-tagging off (no gclid reaches a lead form; the landing
+ * page's utm_ tags still do) and conversion tracking not set up in Google Ads. A campaign that has ended, or has not started, is not
+ * expected to serve. Any state, or the whole United States, is a place a campaign may aim at (owner, 2026-12-10: "they can be any state.
+ * All states are covered now"); only a campaign with no location, which Google shows in every country, needs a look (`worldwide`).
  */
 export function googleDeliveryFindings(report, { today, expected = null } = {}) {
   const account = [];
@@ -237,11 +242,9 @@ export function googleDeliveryFindings(report, { today, expected = null } = {}) 
     if (inFlight && !(ads.approved + ads.limited + ads.disapproved + ads.underReview + ads.other)) issues.push('no_enabled_ads');
     if (inFlight && campaign.serving && !['SERVING', 'PENDING', 'ENDED'].includes(campaign.serving)) issues.push('not_serving');
     if (inFlight && campaign.serving === 'SERVING' && campaign.startDay && addDays(campaign.startDay, googleQuietDays) <= today && !campaign.impressions) issues.push('no_impressions');
-    const places = (campaign.locations ?? []).map(place => expected?.get(place) ?? place);
-    // With roster states known, every place must be one of them and none may be missing; no place at all is the whole world.
-    if (expected?.size && (!campaign.locations?.length || campaign.locations.some(place => !expected.has(place)) || [...expected.keys()].some(place => !campaign.locations.includes(place)))) {
-      issues.push('outside_states');
-    }
+    const places = (campaign.locations ?? []).map(place => (place === unitedStates ? 'United States' : expected?.get(place) ?? place));
+    // No place at all is the whole world. A campaign whose places were not read is not judged.
+    if (Array.isArray(campaign.locations) && !campaign.locations.length) issues.push('worldwide');
     const { locations: _resources, ...rest } = campaign;
     return { ...rest, places, issues };
   });
@@ -358,7 +361,7 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
        * The daily read-back of Google (review 2026-11-18: the month's Google flight was created, and its approval, delivery and conversion
        * tracking could be checked only in a browser session Google refused). Read only, with the same API access that created it; its
        * findings go on each plan's receipt, and a campaign that needs the owner (an ad disapproved, no ad, not served, no impression after
-       * googleQuietDays, places other than the roster's) is told once per campaign and problem. A failed read is recorded, never retried
+       * googleQuietDays, no location, so every country) is told once per campaign and problem. A failed read is recorded, never retried
        * here and never stops the plan. Null while the Google Ads API is not set up.
        */
       async function googleDelivery(task, moment, signal) {

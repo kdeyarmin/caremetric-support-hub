@@ -193,10 +193,12 @@ Editor exports also preserve the roster states instead of silently switching to 
 Google Ads account back through the same API access, after its planning, and changes nothing there: the account's auto-tagging and
 conversion tracking status; each enabled campaign's status, serving status, budget and dates; its impressions, clicks, cost and
 conversions over the last 30 days; its enabled ads' policy approval; and the places it targets, named by state where they are the
-roster's. The findings are on the run's result as `google` (`read: false` with a fixed `code`, and Google's error enum as `reason`,
-when the read fails; nothing Google writes in an error is kept). A campaign with a disapproved ad, no enabled ad, not being served,
-no impression after two days of serving, or places other than the roster's states is told to you once per campaign and problem
-(attention `now`), to fix in Google Ads. `auto_tagging_off` (no `gclid` reaches the lead form; the landing page's `utm_` tags still
+roster's and "United States" for the whole country. The findings are on the run's result as `google` (`read: false` with a fixed
+`code`, and Google's error enum as `reason`, when the read fails; nothing Google writes in an error is kept). A campaign with a
+disapproved ad, no enabled ad, not being served, no impression after two days of serving, or no location at all (Google then shows it
+in every country, `worldwide`) is told to you once per campaign and problem (attention `now`), to fix in Google Ads. Any state, or the
+whole United States, is a place a campaign may aim at (owner, December 10, 2026: "they can be any state. All states are covered now"),
+so a campaign of your own that reaches past the roster's states is not flagged. `auto_tagging_off` (no `gclid` reaches the lead form; the landing page's `utm_` tags still
 do) and `conversions_not_tracked` are recorded on the result only.
 
 Google reads reject malformed responses and incomplete pagination instead of reporting a partial account as complete. Temporary

@@ -145,8 +145,12 @@ describe('what the read-back finds', () => {
     expect(issues({ ads: { approved: 0, limited: 0, disapproved: 0, underReview: 1, other: 0 } })).toEqual(['ads_under_review']);
     expect(issues({ ads: { approved: 0, limited: 0, disapproved: 0, underReview: 0, other: 0 } })).toEqual(['no_enabled_ads']);
     expect(issues({ serving: 'SUSPENDED' })).toEqual(['not_serving']);
-    expect(issues({ locations: [pa, 'geoTargetConstants/2840'] })).toEqual(['outside_states']);
-    expect(issues({ locations: [] })).toEqual(['outside_states']);
+    // Any state, or the whole country, is the owner's choice (owner, 2026-12-10: "they can be any state"); no location at all is every country.
+    expect(issues({ locations: [pa, 'geoTargetConstants/2840'] })).toEqual([]);
+    expect(issues({ locations: ['geoTargetConstants/2840'] })).toEqual([]);
+    expect(issues({ locations: ['geoTargetConstants/21168'] })).toEqual([]);
+    expect(issues({ locations: [] })).toEqual(['worldwide']);
+    expect(googleDeliveryFindings(report({ locations: ['geoTargetConstants/2840'] }), { today: '2026-11-21', expected }).campaigns[0].places).toEqual(['United States']);
     // No impression is news only after googleQuietDays of serving, and never before it starts or after it ends.
     expect(issues({ impressions: 0 }, '2026-11-19')).toEqual([]);
     expect(issues({ impressions: 0 }, `2026-11-${18 + googleQuietDays}`)).toEqual(['no_impressions']);
@@ -157,8 +161,9 @@ describe('what the read-back finds', () => {
   it('records auto-tagging off and conversions not tracked for the whole account', () => {
     const found = googleDeliveryFindings(report({}, { autoTagging: false, conversionTracking: 'NOT_CONVERSION_TRACKED' }), { today: '2026-11-21' });
     expect(found.account.issues).toEqual(['auto_tagging_off', 'conversions_not_tracked']);
-    // Without the roster's places known, places are left as Google names them and are not judged.
+    // Without the roster's places known, a state is left as Google names it; no location at all is still every country.
     expect(found.campaigns[0]).toMatchObject({ places: [pa], issues: [] });
+    expect(googleDeliveryFindings(report({ locations: [] }), { today: '2026-11-21' }).campaigns[0].issues).toEqual(['worldwide']);
   });
 });
 
