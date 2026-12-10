@@ -271,7 +271,7 @@ function AdminHome({ data }: { data: HubData }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   if (params.has("product") || params.has("view")) return <Navigate to={`/admin/apps${location.search}`} replace />;
-  return <OwnerDashboard key={data.actor.id} cases={data.cases} />;
+  return <OwnerDashboard key={data.actor.id} cases={data.cases} leads={data.actor.role === "platform_admin"} />;
 }
 
 /** The inbox opens with the filters a link carries: a channel, a status ("all" shows closed ones too), an application by slug (or repository name) or id, and a search such as a reference (CM-1001). */

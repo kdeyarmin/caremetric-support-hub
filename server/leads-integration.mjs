@@ -15,7 +15,7 @@ import { gateway } from './gateway.mjs';
 import { appServer } from './http.mjs';
 import { leadAdmin, leadIntake, leadSignature } from './leads.mjs';
 import { leadRetention } from './lead-retention.mjs';
-import { leadPageSchema, leadSchema } from '../src/admin/leadsProtocol.ts';
+import { howFound, leadPageSchema, leadSchema } from '../src/admin/leadsProtocol.ts';
 import { testPhones } from './test-phones.mjs';
 const phones = testPhones(import.meta.url);
 
@@ -240,6 +240,53 @@ try {
   assert.ok(withTests.items.some(item => item.id === probe.body.id), 'test leads are shown when asked for');
   assert.ok(withTests.items.every(item => item.source === 'advisors' && item.kind === 'consultation'), 'and the filters apply');
 
+  // ---- A Google ad click: what Google Ads reports for the lead's gclid, read by the server, shown on the owner's screens --
+  const gclid = `Cj0KCQiA${randomBytes(12).toString('hex')}`;
+  const clicked = new Date(Date.now() - 42000).toISOString();
+  const adLead = await send('intel', lead('intel', 'county_report', external('ad-click'), { details: { state: 'NC', county: 'Alamance County' },
+    attribution: { utmSource: 'google', utmMedium: 'cpc', utmCampaign: 'search-market-data', referrerHost: 'www.google.com', landingPath: '/county-report', firstSeenAt: clicked, gclid } }));
+  assert.equal(adLead.status, 202);
+  const listedAd = () => listing({ p_source: 'intel', p_kind: 'county_report' })
+    .then(answer => leadPageSchema.parse(answer.body).items.find(item => item.id === adLead.body.id));
+  const beforeRead = await listedAd();
+  assert.deepEqual([beforeRead.clickIds, beforeRead.adClick], [['gclid'], null], 'the list says which click ids a lead carries, never the ids');
+  assert.ok(!JSON.stringify(beforeRead).includes(gclid), 'the gclid itself is not listed');
+  assert.deepEqual(howFound(beforeRead).detail, ['campaign search-market-data', 'keyword not read from Google Ads yet', 'landed on /county-report']);
+
+  await assert.rejects(admin.query('select private.lead_ad_clicks_due(25)'), error => error.code === '42501', 'only the Hub server reads the clicks due');
+  await assert.rejects(admin.query("select private.lead_ad_click_save($1, '{}'::jsonb)", [adLead.body.id]), error => error.code === '42501', 'and saves an answer');
+  for (const limit of [0, 51]) await assert.rejects(pool.query('select private.lead_ad_clicks_due($1)', [limit]), error => error.code === '22023', `a batch of ${limit} is refused`);
+  const dueIds = async () => (await pool.query('select private.lead_ad_clicks_due(50) as due')).rows[0].due;
+  const due = (await dueIds()).find(entry => entry.id === adLead.body.id);
+  assert.deepEqual([due?.gclid, Date.parse(due?.clickedAt)], [gclid, Date.parse(clicked)], 'a new lead with a gclid is due, with when it clicked');
+  assert.ok(!(await dueIds()).some(entry => entry.id === probe.body.id), 'a test lead never is');
+
+  const save = (id, click) => pool.query('select private.lead_ad_click_save($1, $2::jsonb) as saved', [id, JSON.stringify(click)]).then(result => result.rows[0].saved);
+  assert.equal(await save(adLead.body.id, { found: false, day: '2026-12-09' }), true, 'Google has no record of it yet');
+  assert.ok(!(await dueIds()).some(entry => entry.id === adLead.body.id), 'it is not read again within the hour');
+  await admin.query("update private.leads set ad_click = jsonb_set(ad_click, '{readAt}', to_jsonb(now() - interval '2 hours')) where id = $1", [adLead.body.id]);
+  assert.ok((await dueIds()).some(entry => entry.id === adLead.body.id), 'an hour later it is due again while the click is recent');
+  assert.deepEqual(howFound(await listedAd()).detail, ['campaign search-market-data', 'Google Ads has no record of the click yet', 'landed on /county-report']);
+
+  const reported = { found: true, day: '2026-12-09', campaign: 'CareMetric Intel search: all five kinds', adGroup: 'Market data (all five kinds)',
+    keyword: 'home health market share', matchType: 'PHRASE', device: 'DESKTOP', keywordClicks: 2, keywordCostCents: 1344 };
+  for (const [name, click] of [['an unknown key', { ...reported, gclid }], ['a bad day', { ...reported, day: 'Dec 9' }], ['no found flag', { day: '2026-12-09' }],
+    ['a cost as text', { ...reported, keywordCostCents: '1344' }], ['a fraction', { ...reported, keywordClicks: 1.5 }], ['a long keyword', { ...reported, keyword: 'k'.repeat(201) }]]) {
+    await assert.rejects(save(adLead.body.id, click), error => error.code === '22023', `refused: ${name}`);
+  }
+  assert.equal(await save(probe.body.id, reported), false, 'a test lead is never written');
+  assert.equal(await save(randomUUID(), reported), false, 'nor a lead that does not exist');
+  const updatedBefore = (await row('select updated_at from private.leads where id = $1', [adLead.body.id])).updated_at;
+  assert.equal(await save(adLead.body.id, reported), true);
+  assert.deepEqual((await row('select updated_at from private.leads where id = $1', [adLead.body.id])).updated_at, updatedBefore,
+    'an answer never changes the lead\'s version, so the owner\'s status change is not refused as stale');
+  assert.ok(!(await dueIds()).some(entry => entry.id === adLead.body.id), 'a found click is read once');
+  const afterRead = await listedAd();
+  assert.deepEqual({ ...afterRead.adClick, readAt: undefined }, { ...reported, readAt: undefined });
+  assert.ok(Date.parse(afterRead.adClick.readAt) > Date.now() - 60000, 'with when it was read');
+  assert.deepEqual(howFound(afterRead), { channel: 'Google search ad', detail: ['keyword "home health market share"', 'ad group Market data (all five kinds)',
+    'about $6.72 a click (2 clicks on this keyword that day, $13.44)', 'landed on /county-report'] });
+
   assert.equal((await owned('admin/leads/status', { id: demo.body.id, status: 'contacted', expectedUpdatedAt: listedDemo.updatedAt }, null)).status, 401, 'changing a lead needs a session');
   const changed = await owned('admin/leads/status', { id: demo.body.id, status: 'contacted', expectedUpdatedAt: listedDemo.updatedAt });
   assert.equal(changed.status, 200);
@@ -363,7 +410,7 @@ try {
     } finally { client.release(); }
   }
 
-  original.log('Website leads: every kind through the signed route as hub_app_server, duplicates, forged, stale and early signatures, size, rate and configuration refusals, probes without conversations, Advisors imports linked both ways, the owner\'s list and status changes with a real session, a message that reached only its conversation, retention of old leads and idle website conversations as hub_app_server, and a deployment gate that fails closed.');
+  original.log('Website leads: every kind through the signed route as hub_app_server, duplicates, forged, stale and early signatures, size, rate and configuration refusals, probes without conversations, Advisors imports linked both ways, the owner\'s list and status changes with a real session, a Google ad click\'s keyword and cost read and saved as hub_app_server and listed in plain words, a message that reached only its conversation, retention of old leads and idle website conversations as hub_app_server, and a deployment gate that fails closed.');
 } finally {
   for (const [name, fn] of Object.entries(original)) console[name] = fn;
   const problems = [];

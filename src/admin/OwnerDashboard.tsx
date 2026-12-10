@@ -8,9 +8,11 @@ import { easternMonth, loadFinancialAnalytics } from "./FinancialAnalytics";
 import { teamClient } from "./teamClient";
 import { integrationSetupClient } from "./integrationSetupClient";
 import { useAdminRead } from "./useAdminRead";
+import { RecentLeads } from "./RecentLeads";
 import "./admin.css";
 
-export function OwnerDashboard({ cases }: { cases: SupportCase[] }) {
+/** `leads`: show who asked for information and how they found the website (the Leads screen's data, a platform administrator's). */
+export function OwnerDashboard({ cases, leads = false }: { cases: SupportCase[]; leads?: boolean }) {
   const [revision, setRevision] = useState(0);
   const readGrowth = useCallback((signal: AbortSignal) => { void revision; return loadAnalytics("month", signal); }, [revision]);
   const readFinance = useCallback((signal: AbortSignal) => { void revision; return loadFinancialAnalytics(easternMonth(), signal); }, [revision]);
@@ -48,6 +50,7 @@ export function OwnerDashboard({ cases }: { cases: SupportCase[] }) {
       <li><Link to="/admin/system"><span>Integration prerequisites to review</span><strong>{loadingLabel(health, numberLabel(setupNeeded))}</strong></Link></li>
       <li><Link to="/admin/analytics"><span>Advertising performance &amp; spend</span><span>Review budget and costs</span></Link></li>
     </ul><p className="muted">Missing setup does not necessarily mean an integration has failed; review only services you use.</p></section>
+    {leads && <RecentLeads revision={revision} />}
     <section aria-labelledby="owner-business-title"><div className="admin-section-title"><h2 id="owner-business-title">Business performance</h2><Link to="/admin/analytics">Full analytics</Link></div><div className="owner-metrics">{metrics.map(metric => <article className="panel owner-metric" key={metric.label}><span>{metric.label}</span><strong>{metric.value}</strong><small className="muted">{metric.note}</small><Link to={metric.to}>View details</Link></article>)}</div>
     <p className="muted">Unavailable values are not zero. Financial totals use the reviewed financial report and are never inferred from recurring revenue or partial spend.</p></section>
     <section className="panel" aria-labelledby="owner-traffic-title"><div className="admin-section-title"><h2 id="owner-traffic-title">Website traffic</h2><Link to="/admin/analytics">Traffic reports</Link></div>

@@ -202,6 +202,31 @@ The Hub's Platform Engineer checks each product's main lead endpoint every few h
   refused, and the list reloads. The list is the RPC `hub.list_leads(p_kind, p_source, p_include_test, p_offset, p_limit)`; a status
   change is `POST /api/admin/leads/status`, which runs `hub.update_lead_status(p_id, p_status, p_expected_updated_at)`
   in the owner's session.
+- **How each person found the website, on the dashboard (2026-12-10).** The owner asked to see who requested information and
+  how they found the site on the dashboard (2026-12-10: "I want to see all that detail on the people requested info on my
+  dashboard in the support hub"). The dashboard's **People who asked for information** (`src/admin/RecentLeads.tsx`, a platform
+  administrator's, above Business performance) lists the 10 newest leads, tests left out, through the same `hub.list_leads`:
+  what they asked for (the product, the kind, and a county report's county and state), how they found the site in plain words,
+  how long they were on it before asking (from their first visit to the request), their contact, and their conversation.
+  **All leads** opens the Leads screen, whose Source column now leads with the same plain words above the raw tags.
+  The words come from `howFound` in `src/admin/leadsProtocol.ts`, from what the visit recorded: a Google search ad (a `gclid`,
+  or `google` tagged `cpc`), a Facebook or Instagram ad, a LinkedIn ad, an AI assistant (ChatGPT, Perplexity, Claude, Gemini,
+  Copilot), an email, a social network, a search engine without an ad ("Google search (not an ad)"), a tagged source, a link on
+  another site, or "No source recorded" (the address typed, a bookmark, or an app that hides where it came from), each with the
+  page the person landed on. For a Google ad they also show the keyword, its ad group and its cost: what Google Ads reports for
+  that click (`private.leads.ad_click`, below). Until Google Ads has been read they say "keyword not read from Google Ads yet",
+  and "Google Ads has no record of the click yet" while Google has none (its click data can lag a few hours).
+  A lead's `lead_json` (and so the list) now carries `clickIds`, which ad platforms' click ids the lead holds (`gclid`, `fbclid`,
+  `liFatId`; never the ids themselves), and `adClick`. Migration `20261210230000_lead_ad_clicks.sql`.
+- **The Google ad behind a lead (2026-12-10).** `private.leads.ad_click` holds what Google Ads reported for the lead's `gclid`:
+  `{ found: true, day, campaign, adGroup, keyword, matchType, device, keywordClicks, keywordCostCents, readAt }`, or
+  `{ found: false, day, readAt }`. Google Ads reports cost by keyword and day, not by click, so the cost shown is that keyword's
+  that day: "$6.51 for this click" when it had one click, "about $6.72 a click (2 clicks on this keyword that day, $13.44)" when
+  more. The paid ads agent's quarter-hourly `ads.conversions` run reads it (`docs/SOCIAL_MEDIA.md`, "The keyword behind each
+  lead's click") through `private.lead_ad_clicks_due(limit)` (real leads with a `gclid` from the last 85 days with no answer,
+  and those Google had no record of, again an hour later while the click is under three days old) and
+  `private.lead_ad_click_save(lead, click)` (a test lead is never written), both the Hub server's alone. Saving never changes
+  the lead's `updated_at`, so a status change the owner is making is not refused as stale.
 
 ## Retention
 
