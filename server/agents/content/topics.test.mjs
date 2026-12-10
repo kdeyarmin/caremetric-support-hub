@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { allowedHost, officialSources, productPageIds, productPages, products } from './facts.mjs';
-import { backlogProblems, chooseTopic, countyTopic, queryMatches, quarterTag, rewriteAfterDays, topics } from './topics.mjs';
+import { backlogProblems, checkFailureCoolOffDays, chooseTopic, countyTopic, queryMatches, quarterTag, rewriteAfterDays, topics } from './topics.mjs';
 import { numbersIn } from './validate.mjs';
 
 const now = new Date('2026-11-03T13:00:00Z');
@@ -60,6 +60,24 @@ describe('choosing the next topic', () => {
     expect(chooseTopic({ articles: [article('pa-chapter-2600-vs-2800', 'rejected', daysAgo(30))], now }).key).toBe('pa-surveyor-visit-readiness');
     expect(chooseTopic({ articles: [article('pa-chapter-2600-vs-2800', 'rejected', daysAgo(91))], now }).key).toBe('pa-chapter-2600-vs-2800');
     for (const status of ['expired', 'failed']) expect(chooseTopic({ articles: [article('pa-chapter-2600-vs-2800', status)], now }).key, status).toBe('pa-chapter-2600-vs-2800');
+  });
+
+  it('lets a topic whose drafts the checks rejected step aside for four weeks, unless nothing else can be written', () => {
+    const failure = at => [{ topic: 'pa-chapter-2600-vs-2800', at }];
+    expect(chooseTopic({ checkFailures: failure(daysAgo(4)), now }).key).toBe('pa-surveyor-visit-readiness');
+    expect(chooseTopic({ checkFailures: failure(daysAgo(checkFailureCoolOffDays + 1)), now }).key).toBe('pa-chapter-2600-vs-2800');
+    // The newest failure counts.
+    expect(chooseTopic({ checkFailures: [...failure(daysAgo(40)), ...failure(daysAgo(3))], now }).key).toBe('pa-surveyor-visit-readiness');
+    // An article of the topic proposed after the failed run settles it (here one that expired, so it may be written again at once).
+    expect(chooseTopic({ checkFailures: failure(daysAgo(4)), articles: [article('pa-chapter-2600-vs-2800', 'expired', daysAgo(1))], now }).key)
+      .toBe('pa-chapter-2600-vs-2800');
+    // With every other topic stepping aside too, the choice is made among them as before.
+    const only = [byKey('pa-chapter-2600-vs-2800'), byKey('pa-surveyor-visit-readiness')];
+    expect(chooseTopic({ backlog: only, checkFailures: [...failure(daysAgo(2)), { topic: 'pa-surveyor-visit-readiness', at: daysAgo(3) }], now }).key)
+      .toBe('pa-chapter-2600-vs-2800');
+    // What cannot be read is ignored; without the database's answer the choice is as before.
+    expect(chooseTopic({ checkFailures: [null, { topic: 'pa-chapter-2600-vs-2800', at: 'not a date' }], now }).key).toBe('pa-chapter-2600-vs-2800');
+    expect(chooseTopic({ checkFailures: undefined, now }).key).toBe('pa-chapter-2600-vs-2800');
   });
 
   it('skips a topic whose suggested address another article already uses', () => {
