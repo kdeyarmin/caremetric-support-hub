@@ -151,9 +151,17 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
 The first and second emails offer the free county report two ways: reply "yes", or click **open it here** (your request on December
 8, 2026: "so they can at least click on it if they don't want to send an email"). The link opens the lead's own county's report as a
 PDF on Intel, with no form to fill in; it is signed for that county when the lead is added and works for 150 days
-(`server/outreach/county-link.mjs`, Intel's docs/HUB_MARKETING_FEED.md "County report links"). It names the county only, never the
-person, so a click is not reported back and sends no lead the way a "yes" does. A lead with no county (or added while Intel's feed is
-not set up) gets the free report form instead, with its state and county already chosen where known.
+(`server/outreach/county-link.mjs`, Intel's docs/HUB_MARKETING_FEED.md "County report links"). It names the county and, once the lead
+has one, the lead's hidden reference (`r`), never the person's name or address. An open of a link with a reference is credited to its
+campaign on Customer growth; a click still sends no lead the way a "yes" does. A lead with no county (or added while Intel's feed is not
+set up) gets the free report form instead, with its state and county already chosen where known.
+
+The reference comes from **County report attribution** (Settings → Customer growth), which records one for each Instantly lead after
+the lead is added. Each run of the state launch task then signs the report link again, with the reference, for up to 150 leads
+(`linkRefSigner` in `server/outreach/link-refs.mjs`, your request of December 10, 2026: links signed before it, or by hand, could not
+credit an open). It changes only `report_path` on the lead, never the campaign, and skips a finished lead or campaign and "HOLD – PA
+same-company extras". A lead whose reference isn't recorded yet keeps its link and is signed on a later run; with attribution off,
+no lead gets one.
 
 Campaigns built before December 8, 2026 get the link too (you answered "yes" the same day; `server/outreach/report-links.mjs`). Each
 run of the state launch task gives a few of their leads their own link, and once every lead of a campaign has one, the campaign's first

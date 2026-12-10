@@ -33,6 +33,8 @@ export function stateLaunchStore(pool) {
     autoRequest: (wanted, verified) => server('private.state_launch_auto_request', [json(wanted), json(verified)]),
     // The AI team's answers to Instantly replies (20261128200000_instantly_replies.sql; replies.mjs).
     replyContext: (campaign, email) => server('private.outreach_reply_context', [campaign, email]),
+    // Each Instantly lead's hidden reference, to sign its report link with (20261211020000_outreach_link_refs_for.sql; link-refs.mjs).
+    linkRefsFor: leadIds => server('private.outreach_link_refs_for', [json(leadIds)]).catch(error => (error?.code === '42883' ? {} : Promise.reject(error))),
     claimReport: (email, state) => server('private.outreach_report_claim', [email, state]),
     releaseReport: (email, state) => server('private.outreach_report_release', [email, state]),
     // Why an address may not be emailed now (suppressed or on do-not-contact), or null (20261129110000_outreach_guards.sql).
