@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { attention, composeReview, salesReviewHandler } from './review.mjs';
+import { attention, composeReview, lookingForContact, salesReviewHandler } from './review.mjs';
 import { salesHandlers } from './index.mjs';
 
 const now = new Date('2026-11-09T12:45:00Z');
@@ -16,8 +16,14 @@ describe('which deals need the owner', () => {
     expect(attention(deal({ stage: 'trial', trial_end: ahead(20), events: [{ kind: 'positive_reply', occurred_at: ago(2) }] }), now)).toBeNull();
     expect(attention(deal({ stage: 'engaged', next_at: ago(3) }), now)).toMatchObject({ key: 'reply_waiting', words: 'Next step overdue by 3 days' });
     expect(attention(deal({ stage: 'demo', updated_at: ago(20) }), now)).toMatchObject({ key: 'stalled' });
-    expect(attention(deal({ eligibility: 'review' }), now)).toMatchObject({ key: 'blocked' });
-    expect(attention(deal({ contact_id: null }), now)).toMatchObject({ key: 'blocked' });
+    expect(attention(deal({ eligibility: 'review' }), now)).toMatchObject({ key: 'blocked', words: 'Qualified, and its contact waits for your review on Growth' });
+    // Finding someone to write to is the Marketing Manager's people finder's work, not the owner's (December 10, 2026).
+    for (const over of [{ contact_id: null }, { contact_id: null, eligibility: null }, { eligibility: 'undeliverable' }, { eligibility: 'do_not_contact' }]) {
+      expect(attention(deal(over), now), JSON.stringify(over)).toBeNull();
+      expect(lookingForContact(deal(over)), JSON.stringify(over)).toBe(true);
+    }
+    expect(lookingForContact(deal({ eligibility: 'review' }))).toBe(false);
+    expect(lookingForContact(deal({ stage: 'engaged', contact_id: null }))).toBe(false);
     expect(attention(deal({}), now)).toBeNull();
   });
 });
@@ -44,6 +50,16 @@ describe('the weekly pipeline review', () => {
     expect(report.blocks.at(-1)).toEqual({ type: 'button', label: 'Open Growth', url: 'https://help.caremetric.ai/admin/growth' });
     const carebase = report.blocks.find((block, index) => block.type === 'details' && report.blocks[index - 1]?.text === 'CareBase');
     expect(carebase.rows).toContainEqual(['This week: became paying', '1']);
+  });
+
+  it('counts the qualified prospects still without someone to write to, and never says they need the owner', () => {
+    const report = composeReview({ items: [deal({ product: 'caremetric-intel', contact_id: null }), deal({ product: 'caremetric-intel', name: 'Elm Home', contact_id: null })], now });
+    expect(report.subject).toBe('Weekly pipeline: nothing needs you');
+    expect(report.result).toMatchObject({ prospects: 2, lookingForContact: 2, needsYou: 0 });
+    const intel = report.blocks.find((block, index) => block.type === 'details' && report.blocks[index - 1]?.text === 'Intel');
+    expect(intel.rows).toContainEqual(['Qualified, the Marketing Manager still finding someone to write to', '2']);
+    const carebase = report.blocks.find((block, index) => block.type === 'details' && report.blocks[index - 1]?.text === 'CareBase');
+    expect(carebase.rows.some(([label]) => label.startsWith('Qualified, the Marketing Manager'))).toBe(false);
   });
 
   it('says so when the pipeline is empty', () => {

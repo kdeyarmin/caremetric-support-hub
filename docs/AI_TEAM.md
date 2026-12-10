@@ -1286,8 +1286,12 @@ Nothing the prospect wrote is kept in the task, the run or the owner's email.
 page of the growth pipeline, leaves out internal organizations and emails the owner, per product, how many prospects, conversations,
 trials and customers there are, what moved this week (replies, trials started, new paying customers), and which deals
 need the owner now: a trial that ended with no decision or ends within a week without first value, a prospect who said yes in the
-last two weeks but has no trial, an overdue next step or a conversation with no movement for two weeks, and a qualified prospect with
-no permitted contact. The stored body carries counts only; organization names travel in the email's blocks. It uses no model.
+last two weeks but has no trial, an overdue next step or a conversation with no movement for two weeks, and a qualified prospect whose
+contact waits for the owner's review on Growth. A qualified prospect with no contact yet, or one that may not be written to, is the
+Marketing Manager's people finder's work: it is counted ("Qualified, the Marketing Manager still finding someone to write to") and
+never listed as needing the owner, here or in the Monday scorecard's "deals waiting on you" (December 10, 2026: 62 of its 64 were
+such prospects, while Hub cold email was off). The stored body carries counts only; organization names travel in the email's blocks.
+It uses no model.
 
 **To switch it on:** apply the two migrations, restart the Hub so it reads the feature, then resume the Sales Executive on
 **AI team** in **Propose** and press **Run now** on "Weekly pipeline review". Prospect replies are drafted only with
