@@ -53,6 +53,28 @@ describe('sending an approved customer email', () => {
     expect(store.lifecycleFinishSend).toHaveBeenCalledWith({ actionId: execution().id, delivery: 'sent', providerMessageId: 'msg-1' });
   });
 
+  // Owner, 2026-12-10: customer emails greet the reader by first name. The name the database hands over with the address changes only
+  // the greeting, so the approved wording (greeted "Hello,") still matches its hash.
+  it('greets the reader by the first name the database has for the address, and "Hello," without one', async () => {
+    const intel = { product: 'caremetric-intel', productName: 'CareMetric Intel', industry: 'Home health' };
+    const named = fixture({ facts: [fact(intel)], begun: { state: 'ready', to: canary, name: 'TIM ROGERS' } });
+    expect(await named.send(execution({ input: input('welcome', intel) }))).toEqual({ outcome: 'sent', template: 'welcome' });
+    expect(named.sent[0].text.startsWith('Hi Tim,\n\n')).toBe(true);
+    expect(named.sent[0].html).toContain('Hi Tim,');
+    expect(named.sent[0].text).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric Intel');
+    expect(named.sent[0].text.replace(/^Hi Tim,/, 'Hello,').startsWith(lifecycleWording(input('welcome', intel)).replace(/^Subject: [^\n]+\n\n/, ''))).toBe(true);
+    for (const name of [undefined, '', '<b>', 'Dr.', 'x'.repeat(41)]) {
+      const plain = fixture({ facts: [fact(intel)], begun: { state: 'ready', to: canary, ...(name === undefined ? {} : { name }) } });
+      await plain.send(execution({ input: input('welcome', intel) }));
+      expect(plain.sent[0].text.startsWith('Hello,\n\n'), String(name)).toBe(true);
+    }
+    // A branded notice (CareBase's welcome) greets the same way.
+    const branded = fixture({ begun: { state: 'ready', to: canary, name: 'Jane Doe' } });
+    await branded.send(execution());
+    expect(branded.sent[0].html).toContain('Hi Jane,');
+    expect(branded.sent[0].text).not.toContain('Hello,');
+  });
+
   it('builds the unsubscribe link on the bare origin, and refuses an origin a link cannot be built on', async () => {
     const slash = fixture({ lifecycle: { publicOrigin: 'https://HUB.example.test/' } });
     await slash.send(execution());

@@ -1,4 +1,5 @@
 /** Fixed, reviewed text. No billing writes, recipient lookups, or network access. */
+import { founder } from '../content/facts.mjs';
 export const intelOnboardingTemplates = Object.freeze(['welcome','setup_nudge','midtrial_nudge','value_followup','trial_checkin']);
 const aliases = Object.freeze({
   home_health: ['hha','home health','home health agency','home health agencies','home healthcare','home healthcare agency','home health care','home health care agency'],
@@ -56,105 +57,137 @@ export function intelOnboardingStillCurrent(input, fact, asOf) {
   return left > intelCardReminderDays.until && left <= intelCardReminderDays.from;
 }
 
+// The next step in Intel's own words (its Help: "Guided setup" and "My organization"). Fixed text, reviewed like the rest.
+const setupStep = 'Open Get started and press Set up your book. It asks for your organization and where you work, then builds a first list of physicians.';
+const organizationStep = productName => `Tell ${productName} which provider is yours. On Reports › My organization, choose Change which providers are yours, search for your organization by name, add it and save. Your ranking, your one-click reports and the Yours mark in competitor lists all depend on it.`;
+const stepWords = (step, productName) => (step === 'setup' ? setupStep : step === 'organization' ? organizationStep(productName) : null);
+/**
+ * Each kind of organization's words, rewritten on 2026-12-10 at the owner's request ("professional, compelling, and speak almost
+ * personally"): plain sentences that name the pages as Intel shows them (Get started, Reports › New referral sources, Competitors,
+ * Source health), no disclaimer (the owner removed them from these emails the same day, as from the website on 2026-12-04), and a
+ * condition only where the reader needs it (a personal care or assisted living list exists where the state's licensing list is loaded).
+ * `firstWin` is what the first steps lead to, `source` the second step, `setup` the setup email's suggestion, `mid` the mid-trial one,
+ * `next` the habits the follow-up lists and `check` the question the trial check-in asks.
+ */
+const habits = who => [
+  'Log each visit in the Visit log. Type it, or simply say what happened and confirm the note.',
+  `Record referrals and admissions on each account, so Results shows which sources send you ${who}.`,
+  'Each week, open Source health and choose Referrals falling off to see the sources that have gone quiet.',
+];
 const paths = {
   home_health: {
-    subject: 'Find potential home health referral sources',
-    outcome: 'a focused list of potential home health referral partners in your service area',
-    steps: ['Open Setup and choose the territory and home health service line available to your organization.', 'Research physicians who certify Medicare home health care and hospitals serving your area, where data is available.', 'Save relevant providers to a list and add priority relationships to your Marketing Book.'],
-    setup: 'Start with home health referral-source research in your selected county. Save relevant providers for outreach rather than starting with a blank list.',
-    mid: 'Compare home health referral-source data and competing agencies in your territory, then save a shortlist of potential professional partners.',
-    next: ['Add priority organizations to your Marketing Book and assign relationship owners where available.', 'Record visits and follow-ups.', 'Review referrals and admissions your team records to see which relationships are producing results.'],
-    check: 'Did you find useful home health referral sources or get your marketing relationships organized?'
+    subject: 'home health referral sources',
+    firstWin: 'a list of home health referral sources in your own county',
+    source: 'Open Reports › New referral sources. It ranks the physicians who certify Medicare home health patients and shows the hospitals your county\'s residents use.',
+    setup: 'Most home health teams start with Reports › New referral sources. It ranks the physicians in your county who certify Medicare home health patients. Add the ones worth a visit to your accounts, and your marketers have a list on day one.',
+    mid: 'Open Reports › Competitors to see where you rank among the agencies serving your county, with their star ratings. Then look at Reports › New referral sources for physicians your marketers aren\'t seeing yet.',
+    next: habits('patients'),
+    check: 'Did you find home health referral sources worth calling on?',
   },
   hospice: {
-    subject: 'Research hospice referral partners and local need',
-    outcome: 'a shortlist of potential hospice referral partners and a clearer picture of your market',
-    steps: ['Open Setup and choose your available territory and hospice service line.', 'Use County Intelligence and provider research to explore local hospice supply, hospitals and physicians with hospice oversight data where available.', 'Save relevant hospitals, practices or facilities to a provider list.'],
-    setup: 'Start with hospice market research and nearby hospitals and facilities. Save the organizations most relevant to your service area.',
-    mid: 'Compare hospice supply and available demand indicators, then save a shortlist of potential professional partners in your area.',
-    next: ['Add priority partners to your Marketing Book.', 'Record outreach visits and follow-ups.', 'Track the referrals and admissions your team records; review hospice competitor information where available.'],
-    check: 'Did you find relevant hospice referral partners or learn something useful about local hospice demand?'
+    subject: 'hospice referral sources',
+    firstWin: 'a list of hospice referral sources in your own county',
+    source: 'Open Reports › New referral sources. It ranks the physicians in your county for hospice outreach and shows the hospitals your county\'s residents use.',
+    setup: 'Most hospice teams start with Reports › New referral sources. It ranks the physicians in your county for hospice outreach and the hospitals residents use most. Add the ones worth a visit to your accounts, and your liaisons have a list on day one.',
+    mid: 'Open Reports › Competitors to see where you rank among the hospices serving your county. Then look at Reports › New referral sources for physicians and facilities your team isn\'t seeing yet.',
+    next: habits('patients'),
+    check: 'Did you find hospice referral sources worth calling on?',
   },
   skilled_nursing: {
-    subject: 'Understand your skilled nursing market',
-    outcome: 'a shortlist of potential hospital partners and insight into nearby nursing facilities',
-    steps: ['Open Setup and choose your available territory and nursing home service line.', 'Use County Intelligence to explore hospitals serving the area; compare nursing facility profiles, ratings and staffing where available.', 'Save relevant hospitals or facilities to a provider list.'],
-    setup: 'Start by researching hospitals serving your county and nearby nursing facilities. Save potential hospital relationships for follow-up.',
-    mid: 'Compare nearby nursing facilities using available Medicare share, ratings and staffing data; save hospitals or other professional partners worth researching.',
-    next: ['Add priority hospital relationships to your Marketing Book.', 'Record admissions-team outreach and follow-ups.', 'Review referrals and admissions your team records, alongside available nursing facility competitor research.'],
-    check: 'Did you find useful hospital-market insights or learn more about competing nursing facilities?'
+    subject: 'hospital referral sources',
+    firstWin: 'a list of the hospitals and referral sources that matter to your building',
+    source: 'Open Reports › New referral sources. It ranks the hospitals your county\'s residents use most and the other providers that refer to nursing homes.',
+    setup: 'Most nursing homes start with Reports › New referral sources. It ranks the hospitals your county\'s residents use most. Add the ones your admissions team should be seeing to your accounts.',
+    mid: 'Open Reports › Competitors to see how your building compares with the nursing homes around it on star ratings, staffing and inspections. Then look at Reports › New referral sources for hospitals your team isn\'t seeing yet.',
+    next: habits('residents'),
+    check: 'Did you find hospital and referral relationships worth working on?',
   },
   personal_care: {
-    subject: 'Understand demand for your personal care home',
-    outcome: 'a clearer picture of senior-care demand, local residential supply and community partners',
-    steps: ['Open Setup and choose your available territory and personal care or assisted living service line.', 'Explore older-adult demographics and nearby licensed residential homes and bed counts where state data is loaded.', 'Save relevant hospitals, senior-care organizations or other available providers to a list for community outreach.'],
-    setup: 'Start with local older-adult demographics and the licensed-home directory where available. Save nearby professional and community partners relevant to your home.',
-    mid: 'Review local senior population data and nearby licensed bed supply where available, then save potential community partners to a provider list.',
-    next: ['Add relevant organizations to your Marketing Book.', 'Record community outreach and follow-ups.', 'Review demographic and residential supply information as you plan your service area.'],
-    check: 'Did you find useful insights about local senior-care demand, nearby homes or community partners?'
+    subject: 'referral sources for your home',
+    firstWin: 'a list of the referral sources around your home',
+    source: 'Open Reports › New referral sources. It ranks the hospitals, physicians, nursing homes and agencies around you that send residents to homes like yours.',
+    setup: 'Most personal care homes start with Reports › New referral sources. It ranks the hospitals, physicians, nursing homes and agencies around you. Add the ones worth a visit to your accounts.',
+    mid: 'Open Reports › Competitors and choose personal care and assisted living homes. Where your state\'s licensing list is loaded, it lists the homes around you with their licensed beds.',
+    next: habits('residents'),
+    check: 'Did you find referral sources worth getting to know, or learn something useful about the homes around you?',
   },
   assisted_living: {
-    subject: 'Evaluate assisted living demand and competition',
-    outcome: 'a clearer picture of local senior population demand, residential supply and potential growth locations',
-    steps: ['Open Setup and choose your available territory and personal care or assisted living service line.', 'Use Site Finder to explore older-adult demographics and nearby licensed residential facilities and bed supply where available.', 'Save relevant nearby providers or potential community partners to a list.'],
-    setup: 'Start with Site Finder and local senior demographics. Compare residential supply where state data is loaded and research nearby potential partners.',
-    mid: 'Use Site Finder and available licensed-facility data to evaluate local demand and competition. Save relevant nearby providers for further research.',
-    next: ['Add selected community and professional partners to your Marketing Book.', 'Record outreach and follow-ups.', 'Compare demographic and residential supply information as you evaluate your market or potential expansion locations.'],
-    check: 'Did you find useful assisted living market insights, community partners or potential growth locations?'
+    subject: 'referral sources for your community',
+    firstWin: 'a list of the referral sources around your community',
+    source: 'Open Reports › New referral sources. It ranks the hospitals, physicians, nursing homes and agencies around you that send residents to communities like yours.',
+    setup: 'Most assisted living communities start with Reports › New referral sources. It ranks the hospitals, physicians, nursing homes and agencies around you. Add the ones worth a visit to your accounts.',
+    mid: 'Open Site finder, under Reports › Territory, to compare your county\'s older population with the residential homes around you. Where your state\'s licensing list is loaded, Competitors lists the communities near you with their licensed beds.',
+    next: habits('residents'),
+    check: 'Did you find referral sources worth getting to know, or learn something useful about the communities around you?',
   },
   general: {
-    subject: 'Explore your healthcare market and organize outreach',
-    outcome: 'a useful view of your healthcare market and a shortlist of potential professional relationships',
-    steps: ['Open Setup and choose the territory and service lines available to your organization.', 'Explore County Intelligence and the provider and facility research relevant to your services.', 'Save relevant providers to a list and use the Marketing Book to organize potential relationships.'],
-    setup: 'Start with your available territory, then research healthcare organizations relevant to your services. Save a shortlist for further research or outreach.',
-    mid: 'Explore market data and provider or facility research for your service line. Save a list of relevant organizations and decide which relationships to develop.',
-    next: ['Add relevant organizations to your Marketing Book.', 'Record outreach, notes and follow-ups.', 'Review the results your team records and use market research to plan next steps.'],
-    check: 'Did you find useful market insights or potential professional partners for your organization?'
-  }
+    subject: 'referral sources in your county',
+    firstWin: 'a first list of the referral sources in your own county',
+    source: 'Open Reports › New referral sources and choose your line of business. It ranks the providers in your county that refer to organizations like yours.',
+    setup: 'Most teams start with Reports › New referral sources. It ranks the providers in your county that refer to organizations like yours. Add the ones worth a visit to your accounts.',
+    mid: 'Open the County page, under Reports › Territory, to see your county\'s older population, the hospitals its residents use and the providers around you. Then add the ones worth a visit to your accounts.',
+    next: habits('patients'),
+    check: 'Did you find referral sources worth getting to know?',
+  },
 };
-for (const path of Object.values(paths)) { Object.freeze(path.steps); Object.freeze(path.next); Object.freeze(path); }
+// The welcome's three steps: guided setup, the line's own ranking of referral sources, and the book.
+const addToAccounts = 'Add the ones you want with Add to accounts, so every visit and referral is tracked from day one.';
+for (const path of Object.values(paths)) { path.steps = Object.freeze([setupStep, path.source, addToAccounts]); Object.freeze(path.next); Object.freeze(path); }
 Object.freeze(paths);
-const access = 'Feature access and research coverage vary by plan, role, territory and dataset. Market data identifies potential partners, not confirmed referrals.';
 const paragraph = text => ({type:'paragraph',text});
 const steps = items => ({type:'steps',items});
-const helpText = paragraph('If you get stuck or need a feature explained, reply and tell us what you want to accomplish. We can send written steps.');
-// The next step in Intel's own words (its Help: "Guided setup" and "My organization"). Fixed text, reviewed like the rest.
-const setupStep = 'Open Get started and press Set up your book. Guided setup takes three short steps: your organization, where you work, and a first list of physicians.';
-const organizationStep = productName => `Tell ${productName} which provider is yours: on Reports › My organization, choose Change which providers are yours, search for your organization by name, add it and save. Your ranking, the reports ready in one click and the Yours mark in competitor lists need it.`;
-const stepWords = (step, productName) => (step === 'setup' ? setupStep : step === 'organization' ? organizationStep(productName) : null);
+const helpText = paragraph('If you get stuck, reply and tell us what you\'re trying to do. We\'ll send written steps.');
 const lowerFirst = text => text.charAt(0).toLowerCase() + text.slice(1);
-export function intelTrialEmail({template,tenantName,productName,intelSegment,intelStep}, {help,signature}) {
+/**
+ * The founder's own sign-off for the Intel trial emails (owner, 2026-12-10: the trial emails come from him, greeting the reader by first
+ * name), his name as the fact sheet signs it, never "Dr.", and the product's website.
+ */
+export const intelFounderSignature = site => Object.freeze([founder.signOff[0], 'Founder, CareMetric Intel', ...(site ? [site] : [])]);
+// The founder's story as the fact sheet tells it (facts.mjs `founder.story`), in two sentences: nothing added.
+const story = productName => `I'm Kevin, the founder. I manage a home health and hospice company, and I built ${productName} to research my competitors and find referral sources. I still use it every day.`;
+/**
+ * One Intel trial email: a letter from the founder (`layout: 'letter'`), greeted at sending by the reader's first name (executor.mjs);
+ * the greeting is not part of the wording approved and hashed.
+ */
+export function intelTrialEmail({template,tenantName,productName,intelSegment,intelStep}, {help,site}) {
   if (!intelOnboardingTemplates.includes(template)) throw new TypeError('Unknown Intel onboarding email.');
   const path = paths[validIntelSegment(intelSegment) ? intelSegment : 'general'];
   const step = intelStepTemplates.includes(template) && validIntelStep(intelStep) ? intelStep : null;
   const next = stepWords(step, productName);
-  // Once a county is chosen, the first step ("Open Setup and choose the territory") is done: the welcome leaves it out.
+  // Once a county is chosen, the first step (guided setup) is done: the welcome names the next one in its place.
   const firstSteps = step === null ? path.steps : [...(next ? [next] : []), ...path.steps.slice(1)];
   const nextParagraph = next ? [paragraph(`Your next step: ${lowerFirst(next)}`)] : [];
+  const signature = intelFounderSignature(site);
   let subject, preheader, heading, blocks;
   switch (template) {
     case 'welcome':
-      subject = `Welcome to ${productName}: ${path.subject.toLowerCase()}`;
-      heading = path.subject; preheader = firstSteps.length === 3 ? 'Three practical steps to explore your healthcare market.' : 'Practical next steps to explore your healthcare market.';
-      blocks = [paragraph(`Thanks for starting a ${productName} trial for ${tenantName}. Your first goal: ${path.outcome}.`),steps(firstSteps),paragraph(access),help,helpText]; break;
+      subject = `Welcome to ${productName}: where I'd start`;
+      heading = `Welcome to ${productName}`; preheader = `${firstSteps.length === 3 ? 'Three steps' : 'The next steps'} to ${path.firstWin}.`;
+      blocks = [paragraph(`Thank you for starting a ${productName} trial for ${tenantName}. ${story(productName)}`),
+        paragraph(`Here is where I'd start, so your first session ends with ${path.firstWin}:`),steps(firstSteps),help,helpText]; break;
     case 'setup_nudge':
-      subject = `${productName}: a practical place to start`;
-      heading = 'Need a hand with setup?'; preheader = path.subject + '.';
-      blocks = [paragraph(`Need help getting started with ${productName} for ${tenantName}?`),...nextParagraph,paragraph(path.setup),paragraph(access),help,helpText]; break;
+      subject = `A good first step in ${productName}`;
+      heading = 'A good first step'; preheader = `The step that pays off first: ${path.subject}.`;
+      blocks = [paragraph(`You're a few days into your ${productName} trial for ${tenantName}, so I wanted to point you to the step that pays off first.`),
+        ...nextParagraph,paragraph(path.setup),help,helpText]; break;
     case 'midtrial_nudge':
-      subject = `${productName}: ${path.subject.toLowerCase()}`;
-      heading = 'Try this next'; preheader = 'Get a useful result from your trial.';
-      blocks = [paragraph(`Here is a practical next step for your ${productName} trial for ${tenantName}.`),...nextParagraph,paragraph(path.mid),paragraph(access),help,helpText]; break;
+      subject = `One thing to try next in ${productName}`;
+      heading = 'One thing to try next'; preheader = 'One thing worth trying before your trial ends.';
+      blocks = [paragraph(`You're about halfway through your ${productName} trial for ${tenantName}. Here is one thing worth trying before it ends.`),
+        ...nextParagraph,paragraph(path.mid),help,helpText]; break;
     case 'value_followup':
-      subject = `${productName}: build on your research`;
-      heading = 'Make your research useful'; preheader = 'Turn a saved list into practical next steps.';
-      blocks = [paragraph(`If you have a saved provider list in ${productName} for ${tenantName}, here are ways to build on it.`),steps(path.next),paragraph(access),paragraph('When you keep your plan after the trial, everything you\'ve built stays in place.'),help,helpText]; break;
+      subject = `Putting your ${productName} list to work`;
+      heading = 'Putting your list to work'; preheader = 'Three habits that turn a list of referral sources into visits.';
+      blocks = [paragraph(`Once ${tenantName} has a list of referral sources in ${productName}, here is how teams put it to work:`),steps(path.next),
+        paragraph('If you stay on after the trial, everything you\'ve built stays in place.'),help,helpText]; break;
     case 'trial_checkin':
-      subject = `Before your ${productName} trial ends`;
-      heading = 'How is your trial going?'; preheader = 'A personal check-in, not a billing notice.';
-      blocks = [paragraph('This is a personal check-in, not a billing notice.'),paragraph(`Your ${productName} trial for ${tenantName} is nearing its end. ${path.check}`),paragraph('If something is missing or unclear, reply and tell us what you need.'),paragraph('If you continue, your existing subscription agreement determines your terms. This message does not change your agreement. Review your plan in Billing.'),paragraph('When you keep your plan after the trial, your saved lists, accounts and logged visits stay in place.')]; break;
+      subject = `How is your ${productName} trial going?`;
+      heading = 'How is your trial going?'; preheader = 'A quick question before your trial ends.';
+      blocks = [paragraph(`Your ${productName} trial for ${tenantName} is almost over, so I wanted to ask how it went. ${path.check}`),
+        paragraph('If something was missing or hard to find, reply and tell us what you were looking for. We\'ll send written steps.'),
+        paragraph('If you stay on, your lists, accounts and logged visits stay exactly as they are. Your plan is on the Billing page.')]; break;
   }
-  return {subject,preheader,heading,blocks,signature};
+  return {subject,preheader,heading,blocks,signature,layout:'letter'};
 }
 /** General words used by the existing lifecycle product descriptor; no home-health default. */
-export const intelDefaultLifecycleWords = Object.freeze({firstSteps:paths.general.steps, setup:paths.general.setup, firstWin:paths.general.outcome, midtrial:paths.general.mid, next:paths.general.next});
+export const intelDefaultLifecycleWords = Object.freeze({firstSteps:paths.general.steps, setup:paths.general.setup, firstWin:paths.general.firstWin, midtrial:paths.general.mid, next:paths.general.next});

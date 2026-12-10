@@ -7,6 +7,7 @@ import {
   cardTermsWords, dueTemplates, foundersWords, httpsOrigin, lifecycleEmail, lifecycleInput, lifecyclePreview, lifecycleProducts, lifecycleReadiness, lifecycleTemplates,
   lifecycleWording, parseLifecycleInput, periodKey, planEmails, renderLifecycleEmail, stillApplies, unsubscribeLabel, wordingHash, foundingWords } from './lifecycle.mjs';
 import { trialCardTerms } from '../content/facts.mjs';
+import { isIntelOnboarding } from './intel-onboarding.mjs';
 import { textProblems } from '../content/validate.mjs';
 
 const now = new Date('2026-11-03T13:20:00Z');
@@ -195,21 +196,28 @@ describe('the emails', () => {
     });
     expect(() => lifecycleEmail(lifecycleInput(trial(), 'value_followup'))).toThrow('Unknown customer email.');
     const words = template => lifecycleWording(lifecycleInput(trial({ product: 'caremetric-intel', productName: 'CareMetric Intel' }), template));
-    expect(words('welcome')).toContain('1. Open Setup and choose the territory and service lines available to your organization.');
+    // Intel's trial emails are the founder's letter (owner, 2026-12-10): plain steps named as Intel shows them, no disclaimer.
+    expect(words('welcome')).toContain('1. Open Get started and press Set up your book.');
+    expect(lifecycleEmail(lifecycleInput(trial({ product: 'caremetric-intel', productName: 'CareMetric Intel' }), 'welcome')).subject).toBe('Welcome to CareMetric Intel: where I\'d start');
     // Each email says what the customer gets (email review 2026-11-17): where the first steps lead, and what stays when the plan starts.
-    expect(lifecycleEmail(lifecycleInput(trial({ product: 'caremetric-intel', productName: 'CareMetric Intel' }), 'welcome')).subject).toBe('Welcome to CareMetric Intel: explore your healthcare market and organize outreach');
-    expect(words('welcome')).toContain('Your first goal: a useful view of your healthcare market and a shortlist of potential professional relationships.');
-    expect(words('setup_nudge')).toContain('research healthcare organizations relevant to your services');
-    expect(words('trial_checkin')).toContain('When you keep your plan after the trial, your saved lists, accounts and logged visits stay in place.');
+    expect(words('welcome')).toContain('so your first session ends with a first list of the referral sources in your own county:');
+    expect(words('welcome')).toContain('I\'m Kevin, the founder.');
+    expect(words('setup_nudge')).toContain('It ranks the providers in your county that refer to organizations like yours.');
+    expect(words('trial_checkin')).toContain('If you stay on, your lists, accounts and logged visits stay exactly as they are.');
     expect(words('welcome')).toContain('https://www.caremetricintel.com/Help');
-    expect(words('setup_nudge')).toContain('Need help getting started');
-    expect(words('setup_nudge')).toContain('reply and tell us what you want to accomplish');
-    expect(words('trial_checkin')).toContain('This is a personal check-in, not a billing notice.');
-    expect(words('trial_checkin')).toContain('If something is missing or unclear');
-    // Intel's check-in refers to each customer's existing agreement even with the current offer loaded.
+    expect(words('setup_nudge')).toContain('the step that pays off first');
+    expect(words('setup_nudge')).toContain('reply and tell us what you\'re trying to do');
+    expect(words('trial_checkin')).toContain('so I wanted to ask how it went');
+    expect(words('trial_checkin')).toContain('If something was missing or hard to find');
+    for (const template of ['welcome', 'setup_nudge', 'midtrial_nudge', 'value_followup', 'trial_checkin']) {
+      expect(words(template), template).toMatch(/^Subject: .+\n\nHello,\n\n/);
+      expect(words(template), template).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric Intel');
+      expect(words(template), template).not.toMatch(/coverage vary|not confirmed referrals|subscription agreement|The CareMetric Intel team|\bDr\./);
+    }
+    // Intel's check-in names no offer, even with the current catalog loaded.
     expect(words('trial_checkin')).not.toContain('Founders Sale');
     loadFixedIntelFacts();
-    expect(words('trial_checkin')).toContain('your existing subscription agreement determines your terms');
+    expect(words('trial_checkin')).not.toMatch(/subscription agreement|not a billing notice/);
     expect(words('trial_checkin')).not.toMatch(/introductory plan rate|12 paid months|regular renewal rates/);
     expect(words('trial_checkin')).not.toMatch(/never goes up|75%/);
     expect(words('trial_checkin')).not.toContain('https://www.caremetricintel.com/Help');
@@ -294,11 +302,13 @@ describe('the sent email', () => {
       expect(preview.startsWith(lifecycleWording(input))).toBe(true);
       // The branded layout in the theme of the product's app, with its inbox preview: Intel's Emberline header (its logo, tagline
       // and fire image), or CareBase's logo on white over its blue rule; the images are the Hub's copies on the sending domain.
-      expect(email.html).toContain(`${LAYOUT_MARKER}="branded"`);
+      // Intel's trial emails are the founder's letter (owner, 2026-12-10), in Intel's colors with no header band.
+      const letter = isIntelOnboarding(input.product, input.template);
+      expect(email.html).toContain(`${LAYOUT_MARKER}="${letter ? 'letter' : 'branded'}"`);
       if (input.product === 'caremetric-intel') {
         expect(email.html).toContain('data-theme="intel"');
-        expect(email.html).toContain('https://help.caremetric.ai/email/intel-emberline-fire.png');
-        expect(email.html).toContain('Set your marketing on FIRE!');
+        expect(email.html.includes('https://help.caremetric.ai/email/intel-emberline-fire.png'), input.template).toBe(!letter);
+        expect(email.html.includes('Set your marketing on FIRE!'), input.template).toBe(!letter);
       } else {
         expect(email.html).toContain('data-theme="carebase"');
         expect(email.html).toContain('https://help.caremetric.ai/email/carebase-lockup.png');
@@ -484,9 +494,9 @@ describe('the trial path (team review 2026-11-17, stage 4)', () => {
       expect(lifecycleWording(lifecycleInput(intel(), template)), template).not.toMatch(/credit card|\bcard\b/i);
     }
     expect(lifecycleInput(intel(), 'midtrial_nudge').helpUrl).toBe('https://www.caremetricintel.com/Help');
-    expect(lifecycleWording(lifecycleInput(intel(), 'midtrial_nudge'))).toContain('Explore market data and provider or facility research for your service line');
+    expect(lifecycleWording(lifecycleInput(intel(), 'midtrial_nudge'))).toContain('Then add the ones worth a visit to your accounts.');
     // A plan continues after an Intel trial only with a card, so "what to do next" no longer says it starts on its own.
-    expect(lifecycleWording(lifecycleInput(intel(), 'value_followup'))).toContain('When you keep your plan after the trial, everything you\'ve built stays in place.');
+    expect(lifecycleWording(lifecycleInput(intel(), 'value_followup'))).toContain('If you stay on after the trial, everything you\'ve built stays in place.');
     expect(lifecycleWording(lifecycleInput(intel(), 'value_followup'))).not.toMatch(/starts on its own/);
   });
 });

@@ -27,6 +27,7 @@ import { screenIdentifiers } from '../agents/concierge/screen.mjs';
 import { checkSalesReply, guideLinks, replyLinks, wordLimits } from '../agents/sales/check.mjs';
 import { buildUserMessage, responseSchema, salesPromptVersion, systemPrompt } from '../agents/sales/prompt.mjs';
 import { permanent } from '../agents/tasks/shared.mjs';
+import { greetingName } from '../greeting-name.mjs';
 import { utmCampaigns } from './copy.mjs';
 import { properName } from './people.mjs';
 import { plainYes, sendCountyReport } from './webhook.mjs';
@@ -76,12 +77,8 @@ const fail = (message, code, extra = {}) => Object.assign(new Error(message), { 
 const htmlEscape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 const at = value => { const time = Date.parse(value ?? ''); return Number.isFinite(time) ? time : 0; };
 
-/** A first name fit for a greeting ("Michael"), or null. */
-export function greetingName(value) {
-  const name = String(value ?? '').trim().split(/\s+/)[0] ?? '';
-  if (!/^[A-Za-z][A-Za-z'-]{0,39}$/.test(name)) return null;
-  return name === name.toUpperCase() || name === name.toLowerCase() ? name.charAt(0).toUpperCase() + name.slice(1).toLowerCase() : name;
-}
+/** A first name fit for a greeting ("Michael"), or null (shared with the customer emails). */
+export { greetingName };
 
 /** The owner's signature. Kevin is never addressed as Dr., on any segment. */
 export function signatureFor(segment) {

@@ -28,7 +28,7 @@ describe('industry-aware lifecycle integration',()=>{
   it('does not use global offers for any current trial',()=>{
     for(const industry of ['Home health','Hospice','SNF','Personal care home','Assisted living',null]){
       const text=lifecycleWording(lifecycleInput(fact({industry}),'trial_checkin'));
-      expect(text).toContain('existing subscription agreement'); expect(text).not.toMatch(/Founders Sale|introductory|\$199|\$249|12 paid months|renewal rates/i);
+      expect(text).toContain('Your plan is on the Billing page.'); expect(text).not.toMatch(/subscription agreement|Founders Sale|introductory|\$199|\$249|12 paid months|renewal rates/i);
     }
     expect(lifecycleWording(lifecycleInput(fact(),'card_reminder'))).toContain(cardTermsWords);
   });
