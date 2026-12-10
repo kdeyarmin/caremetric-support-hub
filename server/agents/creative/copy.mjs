@@ -28,6 +28,8 @@ import { themeFor } from './themes.mjs';
 // creative-concept.17 and creative-variants.17 (2026-12-08): Intel plans start at $99 per month, and Kevin is never Dr.
 export const conceptPromptVersion = 'creative-concept.17';
 export const variantsPromptVersion = 'creative-variants.17';
+// The one rewrite of variants a code check blocked (tasks.mjs, request): the variants prompt, asked to fix only what the checks named.
+export const rewritePromptVersion = 'creative-rewrite.1';
 export const hooks = Object.freeze(['problem', 'proof', 'offer', 'curiosity', 'demo']);
 const labels = ['A', 'B', 'C', 'D', 'E'];
 
@@ -182,6 +184,18 @@ export const conceptSchema = {
   },
 };
 export const variantsSchema = { type: 'object', additionalProperties: false, required: ['variants'], properties: { variants: { type: 'array', items: copySchema } } };
+
+/**
+ * What the model is told when variants come back once to be fixed (AI workforce review, 2026-12-09: a variant one text check blocked was
+ * dropped, 28 for plain language in two weeks): the brief and concept as before, and each blocked variant with only the checks' own words
+ * for what it failed. The hero is not sent, so the variants prompt's "a different hook from the hero's" never asks for a new hook.
+ */
+export function rewriteUserMessage(user, concept, failing) {
+  const fields = ['hook', 'layout', 'headline', 'primaryText', 'description', 'cta', 'altText', 'overlay'];
+  return JSON.stringify({ ...JSON.parse(user), concept, variantsWanted: failing.length,
+    rewrite: failing.map(({ variant, problems }) => ({ ...Object.fromEntries(fields.map(key => [key, variant[key]])), problems: [...new Set(problems)].slice(0, 6) })),
+    instruction: 'CareMetric\'s checks blocked each variant in "rewrite". Write each one again on its own hook and layout, changing only what its problems name, and answer with one variant for each, in the same order.' });
+}
 
 /** The pages an asset about `product` may send people to: the product's own pages (the playbook's), by id. */
 export const landingPages = product => linkablePages(product).map(page => ({ id: page.id, label: page.label, url: page.url }));

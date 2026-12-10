@@ -35,6 +35,8 @@ export function creativeConfig(env = {}, setting = null) {
     // The vision review (vision.mjs): off unless switched on; the least score it lets through without a warning, 1 to 5.
     visionReview: value('creative.vision_review') === true,
     visionMinScore: (score => (Number.isInteger(score) && score >= 1 && score <= 5 ? score : 3))(value('creative.vision_min_score')),
+    // Weeks of approved, unused creative to keep ready before it opens a brief of its own for the week's posts (0 to 8, default 2).
+    stockWeeks: (weeks => (Number.isInteger(weeks) && weeks >= 0 && weeks <= 8 ? weeks : 2))(value('creative.stock_weeks')),
     videoProvider: value('creative.video_provider') === 'heygen' && heygenKey ? 'heygen' : 'internal',
     heygenKey,
   };
@@ -56,7 +58,8 @@ export function creativeTeam({ creative = null, features = null, fetchImpl = fet
     handlers: ({ store, notifier, model, meta = null, linkedin = null, publicOrigin, marketed = null, log }) => {
       const handlers = creativeHandlers({ store, notifier, model, meta, linkedin, heygen, publicOrigin, marketed, features, log,
         settings: { get dailyRenderCap() { return config().dailyRenderCap; }, get videoProvider() { return config().videoProvider; },
-          get visionReview() { return config().visionReview === true; }, get visionMinScore() { return config().visionMinScore; } } });
+          get visionReview() { return config().visionReview === true; }, get visionMinScore() { return config().visionMinScore; },
+          get stockWeeks() { return config().stockWeeks; } } });
       // Scheduled sweeps are disposable while switched off. A brief's sole drafting task must wait
       // for the switch to come back on, otherwise its open brief is stranded without a task.
       return Object.fromEntries(Object.entries(handlers).map(([kind, handler]) => [kind, (task, context) => (enabled() ? handler(task, context)

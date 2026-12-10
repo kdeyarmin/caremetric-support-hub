@@ -20,7 +20,7 @@ const copyOf = (hook, layout = 'checklist') => ({ hook, layout, headline: 'Terri
   description: 'Free trial', cta: 'Start free trial', altText: 'A checklist on a light background',
   overlay: { kicker: '', stat: '', statLabel: '', statSource: '', quote: '', quoteSource: '', offerLine: '', checklist: ['Territory analysis', 'A marketing CRM', 'Referrals in one place'], screenshotId: '', beats: [] } });
 
-function harness({ autonomy = 'propose', model = null, marketed = null, claimed = [] } = {}) {
+function harness({ autonomy = 'propose', model = null, marketed = null, claimed = [], settings = {} } = {}) {
   let next = 0;
   const queue = [...claimed];
   const store = {
@@ -43,7 +43,7 @@ function harness({ autonomy = 'propose', model = null, marketed = null, claimed 
     creativeHandoff: vi.fn(), creativeRetire: vi.fn(), creativeMarkLive: vi.fn(),
   };
   const notifier = { send: vi.fn(async () => [{ channel: 'email', delivery: 'sent' }]) };
-  const handlers = creativeHandlers({ store, notifier, model, settings: { dailyRenderCap: 40, videoProvider: 'internal' }, publicOrigin: 'https://help.caremetric.ai', marketed, log: () => {} });
+  const handlers = creativeHandlers({ store, notifier, model, settings: { dailyRenderCap: 40, videoProvider: 'internal', ...settings }, publicOrigin: 'https://help.caremetric.ai', marketed, log: () => {} });
   return { store, notifier, handlers, task: (kind, over) => task(kind, { agent: { autonomy, config: {} }, ...over }) };
 }
 const modelOf = () => ({ configured: true, run: vi.fn(async (_, request) => request.schema.required.includes('concept')
@@ -70,7 +70,9 @@ describe('registration', () => {
   });
 
   it('reads Settings → Creative with safe defaults, and HeyGen only with its key', () => {
-    expect(creativeConfig({})).toEqual({ enabled: false, dailyRenderCap: 40, visionReview: false, visionMinScore: 3, videoProvider: 'internal', heygenKey: '' });
+    expect(creativeConfig({})).toEqual({ enabled: false, dailyRenderCap: 40, visionReview: false, visionMinScore: 3, stockWeeks: 2, videoProvider: 'internal', heygenKey: '' });
+    expect(creativeConfig({}, settingsOf({ 'creative.stock_weeks': 0 })).stockWeeks).toBe(0);
+    expect(creativeConfig({}, settingsOf({ 'creative.stock_weeks': 9 })).stockWeeks).toBe(2);
     expect(creativeConfig({}, settingsOf({ 'creative.vision_review': true, 'creative.vision_min_score': 4 }))).toMatchObject({ visionReview: true, visionMinScore: 4 });
     expect(creativeConfig({}, settingsOf({ 'creative.vision_review': 'yes', 'creative.vision_min_score': 9 }))).toMatchObject({ visionReview: false, visionMinScore: 3 });
     // "County snapshots a week" is retired (2026-11-20): a value left in the database is read by nothing.
@@ -216,13 +218,109 @@ describe('the work', () => {
     expect(new Set(focuses).size).toBe(4);
   });
 
+  // Settings → Creative → Weeks of creative to keep ready: a week's posts take approved creative first, so their brief waits while enough is ready.
+  const readyAsset = (platform, n, over = {}) => ({ ...copyOf('proof'), id: `ready-${platform}-${n}`, product: 'caremetric-intel', platform, kind: 'static',
+    placement: platform === 'meta' ? 'meta.feed_square' : 'linkedin.single_image', token: `${n}`.padStart(64, 'a'), ...over });
+  const stockOf = counts => vi.fn(async ({ platform }) => Array.from({ length: counts[platform] ?? 0 }, (_, n) => readyAsset(platform, n)));
+
+  it('opens no brief of the week\'s posts while approved feed images cover the weeks of posts the setting asks for', async () => {
+    const { store, handlers, task: make } = harness({ model: modelOf() });
+    store.creativeApproved = stockOf({ meta: 2 });
+    const done = await handlers['creative.plan'](make('creative.plan'), { now });
+    expect(store.creativeBriefCreate).not.toHaveBeenCalled();
+    expect(done.result).toMatchObject({ briefs: 0, stocked: 1 });
+    expect(store.creativeApproved).toHaveBeenCalledWith({ product: 'caremetric-intel', platform: 'meta', limit: 20 });
+    expect(store.finishRun.mock.calls.at(-1)[3]).toMatch(/not opened because enough approved creative is ready/);
+  });
+
+  it('still opens the brief when too little is ready, when only story images, videos or creative with old terms are ready, or the read fails', async () => {
+    const { overlay: _unread, ...unreadable } = readyAsset('meta', 1);
+    for (const assets of [
+      [readyAsset('meta', 0)],
+      [readyAsset('meta', 0, { placement: 'meta.story' }), readyAsset('meta', 1, { kind: 'video', placement: 'meta.video_square' })],
+      [readyAsset('meta', 0, { token: 'not-a-token' }), unreadable],
+    ]) {
+      const { store, handlers, task: make } = harness({ model: modelOf() });
+      store.creativeApproved = vi.fn(async () => assets);
+      expect((await handlers['creative.plan'](make('creative.plan'), { now })).result).toMatchObject({ briefs: 1 });
+      expect(store.creativeBriefCreate).toHaveBeenCalledTimes(1);
+    }
+    const failing = harness({ model: modelOf() });
+    failing.store.creativeApproved = vi.fn(async () => { throw Object.assign(new Error('no'), { code: 'store_error' }); });
+    expect((await failing.handlers['creative.plan'](failing.task('creative.plan'), { now })).result).toMatchObject({ briefs: 1 });
+  });
+
+  it('counts each platform of a brief, and with 0 weeks waits only while nothing is ready', async () => {
+    const both = harness({ model: modelOf() });
+    both.store.creativePlanInputs.mockResolvedValue([
+      { ref: 'social.post:a1', source: 'social.plan', product: 'caremetric-intel', platform: 'facebook', pillar: 'capability', text: 'See your territory.' },
+      { ref: 'social.post:a2', source: 'social.plan', product: 'caremetric-intel', platform: 'linkedin', pillar: 'capability', text: 'See your territory.' },
+    ]);
+    both.store.creativeApproved = stockOf({ meta: 5, linkedin: 1 });
+    expect((await both.handlers['creative.plan'](both.task('creative.plan'), { now })).result).toMatchObject({ briefs: 1 });
+    const none = harness({ model: modelOf(), settings: { stockWeeks: 0 } });
+    none.store.creativeApproved = stockOf({ meta: 1 });
+    expect((await none.handlers['creative.plan'](none.task('creative.plan'), { now })).result).toMatchObject({ briefs: 0, stocked: 1 });
+    const empty = harness({ model: modelOf(), settings: { stockWeeks: 0 } });
+    empty.store.creativeApproved = stockOf({});
+    expect((await empty.handlers['creative.plan'](empty.task('creative.plan'), { now })).result).toMatchObject({ briefs: 1 });
+  });
+
+  it('always opens the brief of an approved content brief, whatever is ready', async () => {
+    const { store, handlers, task: make } = harness({ model: modelOf() });
+    store.creativePlanInputs.mockResolvedValue([{ ref: 'growth.brief:b1', source: 'growth.plan', product: 'caremetric-intel', platform: null, pillar: 'capability', text: 'A brief for an ad.' }]);
+    store.creativeApproved = stockOf({ meta: 20, linkedin: 20 });
+    expect((await handlers['creative.plan'](make('creative.plan'), { now })).result).toMatchObject({ briefs: 1 });
+  });
+
+  it('rewrites a blocked variant once and keeps the rewrite only when it passes', async () => {
+    const fixedOffer = { ...copyOf('offer', 'headline'), headline: 'Plan referral visits from Medicare data' };
+    const model = { configured: true, run: vi.fn(async (_, request) => (request.schema.required.includes('concept')
+      ? { outcome: 'completed', output: { concept: { bigIdea: 'See the territory', angle: 'territory', visualDirection: 'checklist', landingPageId: 'intel-pricing' }, hero: copyOf('proof') } }
+      : request.promptVersion === 'creative-rewrite.1'
+        // A rewrite that also answers a hook nobody asked for: only the asked-for one is taken.
+        ? { outcome: 'completed', output: { variants: [fixedOffer, { ...copyOf('stat', 'headline'), headline: 'Something new' }] } }
+        : { outcome: 'completed', output: { variants: [copyOf('problem', 'headline'), copyOf('curiosity', 'headline'), { ...copyOf('offer', 'headline'), headline: 'Guaranteed referrals for your agency' }] } })) };
+    const { store, handlers, task: make } = harness({ model });
+    const done = await handlers['creative.request'](make('creative.request', { payload: { briefId } }), { now });
+    expect(done.result).toMatchObject({ briefId, variants: 4, drafts: 4, blocked: 0, rewritten: 1 });
+    const rows = store.creativeDraftsSave.mock.calls[0][2];
+    expect(rows.find(row => row.hookType === 'offer')).toMatchObject({ headline: 'Plan referral visits from Medicare data', variantLabel: expect.any(String) });
+    expect(rows.some(row => row.hookType === 'stat')).toBe(false);
+    expect(store.creativeBriefFinish).toHaveBeenLastCalledWith(briefId, 'done', { variants: 4, drafts: 4, blocked: 0, rewritten: 1 });
+  });
+
+  it('keeps the first result when the rewrite runs out of budget or is refused, and asks for none when nothing is blocked', async () => {
+    for (const outcome of ['budget_exhausted', 'refused']) {
+      const base = modelOf();
+      const model = { configured: true, run: vi.fn(async (task, request) => (request.promptVersion === 'creative-rewrite.1' ? { outcome } : base.run(task, request))) };
+      const { store, handlers, task: make } = harness({ model });
+      const done = await handlers['creative.request'](make('creative.request', { payload: { briefId } }), { now });
+      expect(done.status ?? 'done').toBe('done');
+      expect(done.result).toMatchObject({ briefId, variants: 4, drafts: 3, blocked: 1 });
+      expect(store.creativeBriefFinish).toHaveBeenLastCalledWith(briefId, 'done', { variants: 4, drafts: 3, blocked: 1 });
+    }
+    const clean = { configured: true, run: vi.fn(async (_, request) => (request.schema.required.includes('concept')
+      ? { outcome: 'completed', output: { concept: { bigIdea: 'See the territory', angle: 'territory', visualDirection: 'checklist', landingPageId: 'intel-pricing' }, hero: copyOf('proof') } }
+      : { outcome: 'completed', output: { variants: [copyOf('problem', 'headline'), copyOf('curiosity', 'headline')] } })) };
+    const { handlers, task: make } = harness({ model: clean });
+    expect((await handlers['creative.request'](make('creative.request', { payload: { briefId } }), { now })).result).toMatchObject({ blocked: 0 });
+    expect(clean.run).toHaveBeenCalledTimes(2);
+  });
+
   it('drafts a brief: concept and variants on the quality tier, every word checked, a failing variant blocked', async () => {
     const model = modelOf();
     const { store, handlers, task: make } = harness({ model });
     const done = await handlers['creative.request'](make('creative.request', { payload: { briefId } }), { now });
-    // The variants are four of the five ads the owner sees, so they are written on the top tier like the concept, at high effort.
-    expect(model.run.mock.calls.map(([, request]) => request.tier)).toEqual(['quality', 'quality']);
-    expect(model.run.mock.calls.map(([, request]) => request.effort)).toEqual(['high', 'high']);
+    // The variants are four of the five ads the owner sees, so they are written on the top tier like the concept, at high effort; the
+    // blocked one goes back once (the third call), and its rewrite, still blocked, is not kept.
+    expect(model.run.mock.calls.map(([, request]) => request.tier)).toEqual(['quality', 'quality', 'quality']);
+    expect(model.run.mock.calls.map(([, request]) => request.effort)).toEqual(['high', 'high', 'high']);
+    expect(model.run.mock.calls[2][1].promptVersion).toBe('creative-rewrite.1');
+    const rewrite = JSON.parse(model.run.mock.calls[2][1].user);
+    expect(rewrite.rewrite.map(item => item.hook)).toEqual(['offer']);
+    expect(rewrite.rewrite[0].problems.length).toBeGreaterThan(0);
+    expect(rewrite).not.toHaveProperty('hero');
     expect(done.result).toMatchObject({ briefId, variants: 4 });
     const rows = store.creativeDraftsSave.mock.calls[0][2];
     expect(rows.map(row => row.hookType)).toEqual(['proof', 'problem', 'curiosity', 'offer']);

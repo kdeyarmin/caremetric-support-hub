@@ -27,14 +27,15 @@ import { reviewImage } from './vision.mjs';
 import { legacyCreativeReviewFeature, reviewLegacyCreative } from './legacy-review.mjs';
 import { dueMoment, permanent, plural, recordRun } from '../tasks/shared.mjs';
 import { catalogBlocks, focusFor } from '../content/features.mjs';
-import { badgeText, checkAudience, checkCopy, checkData, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, verdictOf, withoutFigure } from './compliance.mjs';
+import { badgeText, checkAudience, checkCopy, checkData, checkPlatform, checkText, checkVideo, checkVisual, outdatedTerms, termsHold, verdictOf, withoutFigure } from './compliance.mjs';
 import { audienceTarget } from '../content/audience.mjs';
+import { adImagePlacements } from '../social/content.mjs';
 
 import { withFacts } from './data.mjs';
 import {
   audienceFor, namedSegment, segmentFor,
-  briefUserMessage, chooseVariants, conceptPromptVersion, conceptSchema, conceptSystem, landingFor, normalizeVariant, planPlacements, variantsPromptVersion,
-  variantsSchema, variantsSystem,
+  briefUserMessage, chooseVariants, conceptPromptVersion, conceptSchema, conceptSystem, landingFor, normalizeVariant, planPlacements, rewritePromptVersion,
+  rewriteUserMessage, variantsPromptVersion, variantsSchema, variantsSystem,
 } from './copy.mjs';
 import { heygenScript } from './heygen.mjs';
 import { productNames } from './layouts.mjs';
@@ -92,6 +93,8 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
   // Settings → Creative: the vision review and the least score it lets through without a warning. On without a model, an image is shown
   // with a warning that it was not reviewed, never passed unseen (so it is never approved on its own).
   const visionNow = () => settings.visionReview === true;
+  // Settings → Creative → Weeks of creative to keep ready (0 to 8, default 2; AI workforce review, 2026-12-09).
+  const stockWeeksNow = () => (Number.isInteger(settings.stockWeeks) && settings.stockWeeks >= 0 && settings.stockWeeks <= 8 ? settings.stockWeeks : 2);
   const visionMinScore = () => (Number.isInteger(settings.visionMinScore) && settings.visionMinScore >= 1 && settings.visionMinScore <= 5 ? settings.visionMinScore : 3);
   const offeredNow = async () => { const list = await marketedNow(marketed); return creativeProducts.filter(product => markets(list, product)); };
   // Ad copy the public reads: high effort unless the agent's own setting says otherwise.
@@ -176,7 +179,43 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       const key = item.source === 'social.plan' ? `social:${item.product}:${item.pillar ?? 'tip'}${segment ? `:${segment}` : ''}:${week}` : `growth:${item.ref}`;
       groups.set(key, [...(groups.get(key) ?? []), item]);
     }
-    let created = 0;
+    let created = 0, stocked = 0;
+    // Enough approved creative ready (AI workforce review, 2026-12-09: 183 assets made in two weeks, 10 used): the week's posts take
+    // approved creative first (social/tasks.mjs), so a brief of the week's posts is opened only while what is ready for each of its
+    // platforms covers less than the setting's weeks of that platform's planned posts this week (with 0 weeks, only when none is ready).
+    // The planner reads at most 20 approved assets a product and platform, so no more than 20 are ever asked for.
+    const weeks = stockWeeksNow();
+    const weekly = new Map();
+    for (const item of inputs) {
+      const platform = item.source === 'social.plan' ? socialPlatform[item.platform] : null;
+      if (platform) weekly.set(`${item.product}:${platform}`, (weekly.get(`${item.product}:${platform}`) ?? 0) + 1);
+    }
+    const ready = new Map();
+    const readyFor = async (product, platform) => {
+      const key = `${product}:${platform}`;
+      if (!ready.has(key)) {
+        let count = 0;
+        try {
+          if (typeof store.creativeApproved === 'function') {
+            // What a week's post can take: a feed image of that platform (social/tasks.mjs, approvedImages), never a story image or a video.
+            count = (await store.creativeApproved({ product, platform, limit: 20 })).filter(asset => /^[0-9a-f]{64}$/.test(asset.token ?? '')
+              && asset.kind === 'static' && (adImagePlacements[platform] ?? []).includes(asset.placement) && termsHold(asset)).length;
+          }
+        } catch (error) {
+          if (error?.transient) throw error;
+          log(JSON.stringify({ event: 'hub_creative_stock_unread', code: codeOf(error) }));
+        }
+        ready.set(key, count);
+      }
+      return ready.get(key);
+    };
+    const covered = async (product, platforms) => {
+      for (const platform of platforms) {
+        const wanted = Math.min(20, Math.max(1, weeks * (weekly.get(`${product}:${platform}`) ?? 1)));
+        if (await readyFor(product, platform) < wanted) return false;
+      }
+      return true;
+    };
     // Intel's briefs take turns across the kinds of organization it is for (a plan item that names one keeps it): the turn starts from the
     // week, so successive weeks begin with a different one.
     const chosen = [...groups].slice(0, 4);
@@ -192,6 +231,8 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       const first = items[0];
       const pillar = creativeGoals[first.pillar] ? first.pillar : 'tip';
       const platforms = [...new Set(items.map(item => socialPlatform[item.platform]).filter(Boolean))];
+      // Only the briefs of the week's posts wait for stock to run down; an approved content brief (an ad) is always made.
+      if (first.source === 'social.plan' && await covered(first.product, platforms.length ? platforms : ['meta', 'linkedin'])) { stocked += 1; continue; }
       const segment = segmentFor(first.product, textOf(items), turn, used);
       if (segment) { used.add(segment); turn += 1; }
       const focus = focusFor(first.product, textOf(items), focusTurn, focused);
@@ -208,8 +249,9 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
         await store.enqueue(task.agentKey, 'creative.request', `creative:brief:${saved.id}`, { payload: { briefId: saved.id }, priority: 5, sourceKind: 'agent', sourceRef: 'creative.plan' });
       }
     }
-    await recordRun({ store, log }, task, { promptVersion: 'creative-plan.1', summary: `Read ${plural(inputs.length, 'plan item')} and opened ${plural(created, 'creative brief')}.` });
-    return { result: { week, inputs: inputs.length, briefs: created } };
+    await recordRun({ store, log }, task, { promptVersion: 'creative-plan.1', summary: `Read ${plural(inputs.length, 'plan item')} and opened ${plural(created, 'creative brief')}`
+      + `${stocked ? `; ${plural(stocked, 'brief')} not opened because enough approved creative is ready` : ''}.` });
+    return { result: { week, inputs: inputs.length, briefs: created, ...(stocked ? { stocked } : {}) } };
   }
 
   const codeOf = error => (/^[a-z][a-z_]{0,59}$/.test(error?.code ?? '') ? error.code : 'store_error');
@@ -264,19 +306,46 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     if (more.outcome === 'budget_exhausted') { await store.creativeBriefFinish(briefId, 'open', null); return { status: 'queued', retryAt: nextBudgetDay(task, moment), result: { deferred: 'budget', briefId } }; }
     if (signal?.aborted) throw aborted();
     const others = more.outcome === 'completed' ? (more.output.variants ?? []).map(raw => withFacts({ ...normalizeVariant(raw, { screenshots, offer, target }), concept: hero.concept }, facts)) : [];
-    const chosen = chooseVariants(hero, others);
+    let chosen = chooseVariants(hero, others);
     const provider = brief.formats.includes('video') && useHeygen(kit) ? 'heygen' : 'internal';
     // A county snapshot goes to the page its facts name (Intel's free county report); other briefs to the concept's choice.
-    const rows = planPlacements({ brief, variants: chosen, landingBase: landingFor(brief.product, facts?.landing ?? concept.output.concept.landingPageId), provider }).map(row => {
+    const landingBase = landingFor(brief.product, facts?.landing ?? concept.output.concept.landingPageId);
+    const checked = variants => planPlacements({ brief, variants, landingBase, provider }).map(row => {
       const copy = { layout: row.layout, headline: row.headline, primaryText: row.primaryText, description: row.description, cta: row.cta, altText: row.altText, overlay: row.overlay };
       return { ...row, compliance: verdictOf([...copyFindings({ product: brief.product, platform: row.platform, copy, offerCode: brief.offerCode, kit, facts }), ...checkText(row.platform, copy),
         ...checkAudience({ copy, target })]) };
     });
+    const blockedRows = (rows, hook) => rows.filter(row => row.hookType === hook && row.compliance.verdict === 'block');
+    let rows = checked(chosen);
+    // One rewrite before giving up (AI workforce review, 2026-12-09): the variants a check blocked go back once, each with the checks' own
+    // words for what it failed. A rewrite replaces its variant only when none of its placements is blocked; no answer, a refusal or no
+    // budget left keeps the first result, so a brief is never held back by its rewrite.
+    let rewritten = 0;
+    const failing = chosen.map(variant => ({ variant, problems: blockedRows(rows, variant.hook).flatMap(row => row.compliance.reasons.filter(item => item.level === 'block').map(item => item.message)) }))
+      .filter(item => item.problems.length);
+    if (failing.length) {
+      const again = await runModel(task, { promptVersion: rewritePromptVersion, tier: 'quality', system: [{ text: variantsSystem, cache: true }, ...catalogBlocks([brief.product])], schema: variantsSchema,
+        maxTokens: 5000, effort: effort(task), user: rewriteUserMessage(user, concept.output.concept, failing),
+        describe: output => `Rewrote ${plural(output.variants.length, 'variant')} the checks blocked.` }, signal);
+      if (signal?.aborted) throw aborted();
+      if (again.outcome === 'completed') {
+        const fixes = new Map();
+        for (const raw of again.output.variants ?? []) {
+          const fixed = withFacts({ ...normalizeVariant(raw, { screenshots, offer, target }), concept: hero.concept }, facts);
+          if (fixed.headline && failing.some(item => item.variant.hook === fixed.hook) && !fixes.has(fixed.hook)) fixes.set(fixed.hook, fixed);
+        }
+        const tried = chosen.map(variant => (fixes.has(variant.hook) ? { ...fixes.get(variant.hook), label: variant.label } : variant));
+        const triedRows = checked(tried);
+        const kept = tried.map((variant, index) => (fixes.has(variant.hook) && !blockedRows(triedRows, variant.hook).length ? variant : chosen[index]));
+        rewritten = kept.filter((variant, index) => variant !== chosen[index]).length;
+        if (rewritten) { chosen = kept; rows = checked(chosen); }
+      }
+    }
     const saved = rows.length ? await store.creativeDraftsSave(briefId, task.id, rows) : [];
     const blocked = rows.filter(row => row.compliance.verdict === 'block').length;
-    await store.creativeBriefFinish(briefId, 'done', { variants: chosen.length, drafts: rows.length - blocked, blocked });
+    await store.creativeBriefFinish(briefId, 'done', { variants: chosen.length, drafts: rows.length - blocked, blocked, ...(rewritten ? { rewritten } : {}) });
     if (rows.length > blocked) await store.enqueue(task.agentKey, 'creative.render', `creative:render:${briefId}`, { priority: 4, sourceKind: 'agent', sourceRef: 'creative.request' });
-    return { result: { briefId, variants: chosen.length, drafts: rows.length - blocked, blocked, saved: saved.length, provider } };
+    return { result: { briefId, variants: chosen.length, drafts: rows.length - blocked, blocked, saved: saved.length, provider, ...(rewritten ? { rewritten } : {}) } };
   }
 
   // ---- Render ----------------------------------------------------------------------------------------------------------------------
