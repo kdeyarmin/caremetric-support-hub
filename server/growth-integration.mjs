@@ -571,7 +571,8 @@ try {
         assert.ok(await overdue() <= before);
         const off = await overdue();
         await admin.query("update private.hub_settings set value='true'::jsonb where key='growth.hub_cold_email'");
-        assert.equal(await overdue(), off + 1, 'held cold email counts again once Hub cold email is on');
+        // Other tests (and this script's first run) can leave held outreach plans of their own, which count again too.
+        assert.ok(await overdue() >= off + 1, 'held cold email counts again once Hub cold email is on');
         // Nothing left to close: the second call changes nothing and writes no audit row.
         const audits = Number((await row("select count(*) as n from private.audit_events where action='growth.plans_settled'")).n);
         const again = await call('private.growth_plans_settle', [500]);
@@ -579,6 +580,8 @@ try {
         assert.equal(Number((await row("select count(*) as n from private.audit_events where action='growth.plans_settled'")).n), audits);
       } finally { await admin.query("update private.hub_settings set value=$1 where key='growth.hub_cold_email'", [savedCold]); }
     } finally {
+      // This block's plans that stayed open are closed, so the script's second run starts from the same counts.
+      await admin.query("update private.customer_success_plans set status='cancelled' where id = any($1::uuid[]) and status='open'", [Object.values(plans)]);
       await admin.query('delete from private.state_launch_targets where launch_id=$1', [launch]);
       await admin.query('delete from private.state_launches where id=$1', [launch]);
     }
