@@ -147,6 +147,32 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
       }));
     },
     /**
+     * The newest inbox placement test with results (AI workforce review, 2026-12-09; read only: the Hub never creates or runs a test).
+     * Instantly's tests are listed newest first (GET /inbox-placement-tests) and their results read in one call
+     * (POST /inbox-placement-analytics/stats-by-test-id): { id, name, createdAt, emails, inbox, spam, other, inboxPercent, spamPercent }
+     * for the newest one Instantly has results for, else null (no test, or none with results). Percents are whole numbers. A test's status
+     * is not read: one paused at its daily limit still has the results of what it sent.
+     */
+    async placement({ signal, recent = 10 } = {}) {
+      const answer = await call('GET', `/inbox-placement-tests?limit=${Math.min(Math.max(Number(recent) || 10, 1), 20)}&sort_order=desc`, undefined, { signal });
+      const tests = (Array.isArray(answer?.items) ? answer.items : [])
+        .filter(item => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(item?.id ?? '')))
+        .map(item => ({ id: item.id, name: typeof item.name === 'string' ? item.name.slice(0, 120) : '', createdAt: Number.isNaN(Date.parse(item.timestamp_created)) ? null : new Date(item.timestamp_created).toISOString() }))
+        .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+      if (!tests.length) return null;
+      const stats = await call('POST', '/inbox-placement-analytics/stats-by-test-id', { test_ids: tests.map(test => test.id) }, { signal });
+      const rows = Array.isArray(stats) ? stats : Array.isArray(stats?.result) ? stats.result : Array.isArray(stats?.items) ? stats.items : [];
+      const n = value => (Number.isFinite(Number(value)) && Number(value) >= 0 ? Math.round(Number(value)) : 0);
+      for (const test of tests) {
+        const row = rows.find(item => item?.test_id === test.id);
+        const emails = n(row?.count);
+        if (!emails) continue;
+        const inbox = Math.min(n(row.inbox_count), emails), spam = Math.min(n(row.spam_count), emails - inbox);
+        return { ...test, emails, inbox, spam, other: emails - inbox - spam, inboxPercent: Math.round(inbox / emails * 100), spamPercent: Math.round(spam / emails * 100) };
+      }
+      return null;
+    },
+    /**
      * The sending mailboxes' warm-up: [{ email, status, warmupStartedAt, dailyLimit, health }]. `health` is Instantly's warm-up health
      * score (0 to 100) from its warm-up analytics, else the account's own score; null when Instantly has none yet.
      */

@@ -91,7 +91,8 @@ export function agentTeam({
     ads: features?.has?.('platform.agents.ads.v1') === true, watchdog: features?.has?.('platform.agents.watchdog.v1') === true,
     handover: features?.has?.(handoverFeature) === true, strategist: strategistDeclared(features), workRecovery: features?.has?.(workRecoveryFeature) === true,
     reach: features?.has?.(reachFeature) === true, summary: features?.has?.(summaryFeature) === true,
-    honestScoreboard: features?.has?.('platform.agents.honest-scoreboard.v1') === true, ceiling: features?.has?.(ceilingFeature) === true });
+    honestScoreboard: features?.has?.('platform.agents.honest-scoreboard.v1') === true, ceiling: features?.has?.(ceilingFeature) === true,
+    instantlyLearning: features?.has?.('platform.agents.instantly-learning.v1') === true });
   // What the team markets: the owner's switches on the AI team page, read when each marketing task starts (marketing.mjs). Until the
   // database declares them, CareMetric Intel only. A caller (a test) may pass its own list or reader.
   const marketedSource = marketed ?? (marketing && typeof store.marketedProducts === 'function' ? () => store.marketedProducts() : [...defaultMarketed]);
@@ -143,7 +144,7 @@ export function agentTeam({
     ...creativeWork.handlers({ store, notifier, model: runtime, meta: socialWork.meta, linkedin: socialWork.linkedin, publicOrigin, marketed: marketedSource, log }),
     ...adsWork.handlers({ store, notifier, model: runtime, meta: socialWork.meta, linkedin: socialWork.linkedin, social: socialWork.ads?.settings ?? {}, marketed: marketedSource, creative: creativeLink, publicOrigin, log }),
     ...scorecardHandlers({ store, notifier, publicOrigin, features, growth, ads: socialWork.ads, googleAds: adsWork.declared ? adsWork.google : null, fetchImpl, searchConsoleSites, visitors: visitorMetrics ? input => visitorMetrics.read(input) : null, log,
-      strategist: strategistDeclared(features) ? strategist : false, toolkit: toolkitNow, watchdogIdleDays }),
+      strategist: strategistDeclared(features) ? strategist : false, toolkit: toolkitNow, watchdogIdleDays, instantly }),
     ...strategistHandlers({ store, model: runtime, features, enabled: strategist, instantly, log }), ...builtInHandlers(shared, { publicOrigin, fetchImpl, log, communications, features, guides, customerTextToAi, autoAcknowledge, leadSecrets, lifecycle: customerEmail, marketed: marketedSource, searchConsoleSites, inboundFollowup, toolkit: toolkitNow, watchdogIdleDays, services: senderServices(sms, email),
       feed: growth?.roster?.feed ?? null, rosterStates: growth?.roster?.states ?? null, contentCountyTopics, summary: summarySettings,
       visitors: visitorMetrics ? input => visitorMetrics.read(input) : null,

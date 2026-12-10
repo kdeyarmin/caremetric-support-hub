@@ -25,7 +25,7 @@ export const reachFeature = 'platform.agents.reach.v1';
  */
 export const ceilingFeature = 'platform.agents.pause-and-ceiling.v1';
 
-export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, organicRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false, honestScoreboard = false, ceiling = false } = {}) {
+export function sqlAgentStore(pool, { fenced = false, growthPriority = false, trialPath = false, growth = false, social = false, socialVideo = false, intelPaidVideo = false, intelPaidRelease = false, organicRelease = false, marketing = false, scorecard = false, creative = false, creativeData = false, creativeReview = false, ads = false, watchdog = false, handover = false, workRecovery = false, strategist = false, reach = false, summary = false, honestScoreboard = false, ceiling = false, instantlyLearning = false } = {}) {
   const call = (operation, args = []) => transaction(pool, async client =>
     (await client.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result);
   return {
@@ -158,6 +158,8 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
       /** Each agent's period, for the scorecard's table of the team: jobs done and failed, actions carried out and failed, AI runs and
        *  spend (platform.agents.honest-scoreboard.v1). Counts only. */
       ...(honestScoreboard ? { scorecardTeam: ({ since, until }) => call('private.agent_scorecard_team', [since, until]) } : {}),
+      // Each state launch campaign's state and kind of organization (20261210140000_instantly_learning.sql) for the Monday scorecard.
+      ...(instantlyLearning ? { scorecardCampaigns: () => call('private.state_launch_campaign_map') } : {}),
     } : {}),
     // The weekly strategist (platform.agents.strategist.v1): the week's Intel funnel, counts only, and one note per reported week.
     ...(strategist ? {

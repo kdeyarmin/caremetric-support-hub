@@ -63,6 +63,7 @@ const shift = (date, days) => { const [year, month, day] = date.split('-').map(N
 export function scorecardHandlers({
   store, notifier, publicOrigin = null, features = null, growth = null, ads = null, googleAds = null, searchConsole = undefined, searchConsoleSites = undefined, env = process.env, fetchImpl = fetch,
   sites = defaultSites, audit = auditSite, visitors = null, log = line => console.warn(line), strategist = false, toolkit = null, watchdogIdleDays = 3,
+  instantly = null,
 }) {
   // Team review 2026-11-17, stage 5 (platform.agents.support-truth.v1): the watchdog read with the brief's options, cost per trial from
   // the Marketing Manager's spend and the ads, and CareBase (not marketed) as one pilot line.
@@ -173,7 +174,10 @@ export function scorecardHandlers({
       return { status: 'queued', retryAt: new Date(moment.getTime() + strategyWaitMs), result: { deferred: 'strategy_pending', week: thisWeek } };
     }
 
-    const [current, previous, brief, snapshot, pipeline, adFigures, search, urgent, seen, team] = await Promise.all([
+    // Instantly (AI workforce review, 2026-12-09): its state launch campaigns by state and kind of organization
+    // (platform.agents.instantly-learning.v1), and its newest inbox placement test with results. Not connected: nothing is shown.
+    const connected = instantly?.configured === true;
+    const [current, previous, brief, snapshot, pipeline, adFigures, search, urgent, seen, team, coldEmail, placement] = await Promise.all([
       store.scorecardFacts({ since, until }),
       store.scorecardFacts({ since: before, until: since }),
       optional('brief', () => store.briefFacts(), signal),
@@ -185,6 +189,12 @@ export function scorecardHandlers({
       visitors ? optional('visitors', () => visitors({ before, since, until, signal }), signal).then(value => value ?? { state: 'unavailable' }) : null,
       // Each agent's week (platform.agents.honest-scoreboard.v1): undefined while the database has none, null when it can't be read.
       typeof store.scorecardTeam === 'function' ? optional('team', () => store.scorecardTeam({ since, until }), signal) : undefined,
+      connected && typeof store.scorecardCampaigns === 'function' && typeof instantly.analytics === 'function'
+        ? optional('instantly_campaigns', async () => {
+          const [campaigns, analytics] = await Promise.all([store.scorecardCampaigns(), instantly.analytics({ signal })]);
+          return { campaigns, analytics };
+        }, signal) : undefined,
+      connected && typeof instantly.placement === 'function' ? optional('instantly_placement', async () => ({ test: await instantly.placement({ signal }) }), signal) : undefined,
     ]);
     // The weekly strategist's note for the reported week (strategist/index.mjs), written at 07:35; none when it is missing or unread.
     const strategy = typeof store.strategyNote === 'function' ? await optional('strategy', () => store.strategyNote(week), signal) : null;
@@ -208,7 +218,7 @@ export function scorecardHandlers({
       liveEvaluationNote(evaluated),
     ].filter(Boolean);
     const card = composeScorecard({
-      week, facts: { current, previous }, billing: billingFigures(snapshot, { now: moment }), search, ads: adFigures, visitors: seen, publicOrigin, notes, strategy, team,
+      week, facts: { current, previous }, billing: billingFigures(snapshot, { now: moment }), search, ads: adFigures, visitors: seen, publicOrigin, notes, strategy, team, instantly: coldEmail, placement,
       ...(truth ? { marketingCost: true, pilots: ['carebase'] } : {}),
       verifiedLifecycle: features instanceof Set ? features.has('platform.agents.app-growth.v1') : Array.isArray(features) && features.includes('platform.agents.app-growth.v1'),
       needs: {

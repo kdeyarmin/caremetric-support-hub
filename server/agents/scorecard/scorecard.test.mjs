@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { account, item, subscription } from '../accounts/fixtures.mjs';
-import { billingFigures, composeScorecard, payingAt, rankNeeds, searchFigures, searchOpportunityBlocks, teamRows } from './compose.mjs';
+import { billingFigures, composeScorecard, instantlyRows, payingAt, placementWords, rankNeeds, searchFigures, searchOpportunityBlocks, teamRows } from './compose.mjs';
 import { scorecardFeature, scorecardHandlers } from './index.mjs';
 
 const origin = 'https://hub.example.test';
@@ -37,6 +37,7 @@ const fakeReader = (properties = [
 function fixture({
   features = new Set([scorecardFeature]), deliveries = [{ channel: 'email', delivery: 'sent' }], status = null, brief = { approvals: { count: 2, oldestAt: at(-1) }, incidents: [] },
   snapshot = book(), pipeline = null, ads = null, googleAds = null, searchConsole = null, audit = async site => ({ key: site.key, findings: [] }), store: extra = {}, strategist = false,
+  instantly = null,
 } = {}) {
   const logs = [];
   const store = {
@@ -50,7 +51,7 @@ function fixture({
   };
   const notifier = { send: vi.fn(async () => deliveries) };
   const growth = pipeline ? { store: { snapshot: vi.fn(async offset => ({ total: pipeline.length, items: offset ? [] : pipeline })) } } : null;
-  const handlers = scorecardHandlers({ store, notifier, publicOrigin: origin, features, growth, ads, googleAds, searchConsole, env: {}, sites: [{ key: 'intel', label: 'Intel', origin: 'https://caremetricintel.com', variants: ['https://www.caremetricintel.com'] }], audit, log: line => logs.push(line), strategist });
+  const handlers = scorecardHandlers({ store, notifier, publicOrigin: origin, features, growth, ads, googleAds, searchConsole, env: {}, sites: [{ key: 'intel', label: 'Intel', origin: 'https://caremetricintel.com', variants: ['https://www.caremetricintel.com'] }], audit, log: line => logs.push(line), strategist, instantly });
   return { store, notifier, logs, handlers, run: (over, now = monday, signal) => handlers['scorecard.weekly'](task(over), { now: () => now, signal }) };
 }
 
@@ -110,6 +111,55 @@ describe('the Monday scorecard task', () => {
     expect(without.result.sources.team).toBe('not_configured');
     expect(teamRows(null)).toEqual([]);
     expect(teamRows([{ name: 'Idle', tasksDone: -3, runs: 'x' }])).toEqual([]);
+  });
+
+  it('shows Instantly\'s replies by state and kind of organization, and the newest placement test, only when Instantly is connected', async () => {
+    const id = n => `00000000-0000-4000-8000-00000000000${n}`;
+    const campaigns = [
+      { id: id(1), state: 'TX', segment: 'agency', reportOpeners: 2 }, { id: id(2), state: 'TX', segment: 'agency', reportOpeners: 1 },
+      { id: id(3), state: 'FL', segment: 'snf', reportOpeners: 0 }, { id: id(4), state: 'PA', segment: 'chain', reportOpeners: 0 },
+      { id: id(5), state: 'NC', segment: 'snf' },
+    ];
+    const analytics = { [id(1)]: { contacted: 200, replies: 1, bounced: 1 }, [id(2)]: { contacted: 57, replies: 1, bounced: 0 },
+      [id(3)]: { contacted: 40, replies: 2, bounced: 0 }, [id(4)]: { contacted: 9, replies: 0 } };
+    const instantly = { configured: true, analytics: vi.fn(async () => analytics),
+      placement: vi.fn(async () => ({ id: id(9), name: 'Plain text', createdAt: '2026-12-08T02:01:06.000Z', emails: 168, inbox: 109, spam: 59, other: 0, inboxPercent: 65, spamPercent: 35 })) };
+    const { run, notifier } = fixture({ instantly, store: { scorecardCampaigns: vi.fn(async () => campaigns) } });
+    const outcome = await run();
+    const words = JSON.stringify(notifier.send.mock.calls[0][0].blocks);
+    expect(words).toContain('Cold email in Instantly, by state and kind of organization');
+    // Best reply rate first; one campaign's two rows (a state built again) are one group; groups under 20 people are only counted.
+    expect(words).toContain('"FL, Skilled nursing administrators","40 emailed, 2 replied (5%), 0 bounces, 0 opened their county report"');
+    expect(words).toContain('"TX, Home health & hospice owners","257 emailed, 2 replied (0.8%), 1 bounce, 3 opened their county report"');
+    expect(words.indexOf('FL, Skilled')).toBeLessThan(words.indexOf('TX, Home'));
+    expect(words).toContain('1 smaller group under 20 people emailed is not shown.');
+    expect(words).toContain('65% of 168 test emails reached the inbox and 35% went to spam. One in five or more in spam costs replies.');
+    expect(outcome.result.sources).toMatchObject({ instantly: 'read', placement: 'read' });
+    // Never in the stored body.
+    expect(notifier.send.mock.calls[0][0].body).not.toContain('Instantly');
+
+    const failing = { configured: true, analytics: vi.fn(async () => { throw Object.assign(new Error('no'), { code: 'instantly_refused' }); }), placement: vi.fn(async () => null) };
+    const unread = fixture({ instantly: failing, store: { scorecardCampaigns: vi.fn(async () => campaigns) } });
+    const partial = await unread.run();
+    const unreadWords = JSON.stringify(unread.notifier.send.mock.calls[0][0].blocks);
+    expect(unreadWords).toContain('Instantly\'s campaigns could not be read this morning.');
+    expect(unreadWords).toContain('no placement test in Instantly has results yet');
+    expect(partial.result.sources).toMatchObject({ instantly: 'unavailable', placement: 'none' });
+
+    const off = fixture({ instantly: { configured: false, analytics: vi.fn(), placement: vi.fn() }, store: { scorecardCampaigns: vi.fn() } });
+    const quiet = await off.run();
+    expect(JSON.stringify(off.notifier.send.mock.calls[0][0].blocks)).not.toContain('Instantly');
+    expect(quiet.result.sources).toMatchObject({ instantly: 'not_configured', placement: 'not_configured' });
+    expect(off.store.scorecardCampaigns).not.toHaveBeenCalled();
+  });
+
+  it('words Instantly\'s figures safely', () => {
+    expect(instantlyRows(null, null)).toEqual({ rows: [], fewer: 0 });
+    expect(instantlyRows([{ id: 'x', state: 'Texas', segment: 'agency' }, { id: 'y', state: 'TX', segment: 'Bad Segment' }], { x: { contacted: 50 }, y: { contacted: 50 } })).toEqual({ rows: [], fewer: 0 });
+    expect(placementWords(undefined)).toBeNull();
+    expect(placementWords(null)).toContain('could not be read');
+    expect(placementWords({ test: { name: '', createdAt: 'never', emails: 10, inboxPercent: 90, spamPercent: 10 } })).toBe(
+      'Inbox placement, the newest test with results (unnamed, an unknown day): 90% of 10 test emails reached the inbox and 10% went to spam.');
   });
 
   it('opens with the weekly strategist\'s note for the reported week, its words only in the blocks', async () => {
