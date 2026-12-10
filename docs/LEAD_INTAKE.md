@@ -178,7 +178,8 @@ The Hub's Platform Engineer checks each product's main lead endpoint every few h
   the ad conversions reported to Google, Meta and LinkedIn, and the growth pipeline's follow-up (whose capture also
   refuses such an address, reason `internal`). A demo or contact request from our address still opens its conversation,
   so the inbox can be tried. Before this, the owner's own county report requests were followed up as prospects and
-  counted in the scorecard (funnel review of December 3, 2026).
+  counted in the scorecard (funnel review of December 3, 2026). Since December 10, 2026 a mailbox a lead was already marked a
+  test from, with any +tag, is one of our addresses as well (`20261210200000_owner_test_mailboxes.sql`).
 - **Conversations.** A `demo_request`, `consultation` or `contact` that is not a test opens a `web_form` conversation
   whose source is `carebase.web`, `intel.web` or `advisors.web` ("CareBase website", "Intel website", "Advisors
   website" in Communications), keyed by the externalId. Its subject is "Demo request: …", "Consultation request: …"
