@@ -208,8 +208,9 @@ select is((select array_agg(tenant order by tenant) from lifecycle_rows), array[
 select ok(not exists (select 1 from lifecycle_rows where tenant = 'lifecycle-iota'),
   'An account that first paid long ago is not made new by a newer subscription');
 select is((select array_agg(k order by k) from lifecycle_rows, jsonb_object_keys(a) k where tenant = 'lifecycle-alpha'),
-  -- The trial path's facts (20261117230000_trial_path.sql): activeAt, cardConfirmedAt, countyChosen and firstValueAt.
-  array['activeAt', 'cancelling', 'cardConfirmedAt', 'countyChosen', 'created', 'emails', 'firstPaidAt', 'firstValueAt', 'hasEmail', 'hasUsage', 'industry', 'openUrgentCases', 'product', 'productName', 'status', 'suppressed', 'tenant', 'tenantName', 'trialEnd', 'trialStart'],
+  -- The trial path's facts (20261117230000_trial_path.sql): activeAt, cardConfirmedAt, countyChosen and firstValueAt; Intel's other two
+  -- trial milestones (20261210150000_trial_next_step.sql): activated and agencySaved.
+  array['activated', 'activeAt', 'agencySaved', 'cancelling', 'cardConfirmedAt', 'countyChosen', 'created', 'emails', 'firstPaidAt', 'firstValueAt', 'hasEmail', 'hasUsage', 'industry', 'openUrgentCases', 'product', 'productName', 'status', 'suppressed', 'tenant', 'tenantName', 'trialEnd', 'trialStart'],
   'Each row has exactly the whitelisted facts');
 select is((select a -> 'industry' from lifecycle_rows where tenant = 'lifecycle-alpha'), 'null'::jsonb,
   'A non-Intel snapshot row exposes only a null industry');
