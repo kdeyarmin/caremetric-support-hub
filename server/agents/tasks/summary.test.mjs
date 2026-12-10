@@ -236,6 +236,19 @@ describe('the end-of-day summary task', () => {
     expect(outcome.result.launch.instantly).toBe('partial');
   });
 
+  it('reads the launched campaigns\' status in Instantly for the State launches block, and says what the Hub recorded when it cannot', async () => {
+    const id = 'a1b2c3d4-0000-4000-8000-000000000009';
+    const outreach = vi.fn(async () => [{ state: 'PA', status: 'launched', inCampaign: 5, bounced: 0, hunterCredits: 4, creditsSaved: 0, campaignIds: [id], tracked: true }]);
+    const analytics = vi.fn(async ({ since } = {}) => (since ? {} : { [id]: { status: 2 } }));
+    const { run, notifier } = fixture({ handlerOptions: { outreach, instantly: { configured: true, analytics } } });
+    await run(scheduled, new Date('2026-11-18T22:00:05Z'));
+    expect(analytics).toHaveBeenCalledWith(expect.not.objectContaining({ since: expect.anything() }));
+    expect(notifier.send.mock.calls[0][0].body).toContain('- Pennsylvania is paused in Instantly: 5 people in the campaigns, 0 bounced, 4 Hunter credits');
+    const down = fixture({ handlerOptions: { outreach, instantly: { configured: true, analytics: vi.fn(async ({ since } = {}) => (since ? {} : Promise.reject(new Error('down')))) } } });
+    await down.run(scheduled, new Date('2026-11-18T22:00:05Z'));
+    expect(down.notifier.send.mock.calls[0][0].body).toContain('- Pennsylvania is sending: 5 people in the campaigns, 0 bounced');
+  });
+
   it('leaves the Instantly lines out when this server has no Instantly key', async () => {
     const analytics = vi.fn();
     const { run, notifier } = fixture({ storeOverrides: { scorecardFacts: vi.fn(async bounds => launchFacts(bounds)) },
