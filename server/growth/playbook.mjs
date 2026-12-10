@@ -11,7 +11,7 @@
 import { founder, intelPriceSummary, products as facts, productPages } from '../agents/content/facts.mjs';
 import { legacyIntelSetting, legacyIntelKinds, legacyIntelLabel } from './legacy-intel-setting.mjs';
 
-export const playbookVersion = 'sales-playbook.14';
+export const playbookVersion = 'sales-playbook.15';
 
 /**
  * How CareMetric sells (owner decision 2026-11-08): entirely self-serve. Nobody offers a demo, a sales call or a meeting. A prospect gets
@@ -232,7 +232,7 @@ export const reasonNowRule = 'When "reasonNow" is set, say its supported fact on
  */
 export const sequencePlan = deepFreeze([
   { touch: 1, angle: `Introduce yourself: for CareMetric Intel, the founder's story in one or two sentences, as written on the fact sheet. Then one likely problem for this kind of organization, named in a plain sentence (not a question for them to answer), one sentence on how the product helps, and the free trial as the one next step. Ask for nothing else. No price. ${reasonNowRule}` },
-  { touch: 2, angle: 'Bring a different angle from touch 1: one useful free resource page or one concrete capability, and the current Founders Sale terms if relevant. Do not repeat touch 1\'s opening. Ask one qualifying question.' },
+  { touch: 2, angle: 'Bring a different angle from touch 1: one useful free resource page or one concrete capability, and, only if cost is relevant, the product\'s prices exactly as the fact sheet states them (for CareMetric Intel: "Plans start at $99 a month."). Do not repeat touch 1\'s opening. Ask one qualifying question.' },
   { touch: 3, angle: 'A short, polite close-the-loop note: ask whether the topic is a priority this year or whether someone else handles it. Make it easy to say "not now". No new pitch.' },
 ]);
 export const touchAngle = touch => sequencePlan[Math.min(Math.max(Number(touch) || 1, 1), sequencePlan.length) - 1].angle;

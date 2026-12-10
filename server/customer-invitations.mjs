@@ -60,7 +60,7 @@ export const invitationProfiles = Object.freeze({
   'caremetric-intel': Object.freeze({
     name: 'CareMetric Intel', short: 'Intel', theme: 'intel', site: INTEL_SITE, siteLabel: 'caremetricintel.com',
     signupSetting: 'billing.invite_intel_signup', defaultSignup: 'https://www.caremetricintel.com/login?signup=true',
-    summary: 'Intel brings targeted marketing, marketing analysis and territory analysis from Medicare, Census and other healthcare data together with a marketing CRM that keeps outreach, follow-up and the referrals your organization records in one place.',
+    summary: 'Intel shows your team the physicians, hospitals and other referral sources in your counties, and where you stand among the providers you compete with. Your team plans its visits, logs them and tracks the referrals they bring, all in one place.',
     highlights: Object.freeze([
       'Find the physicians, hospitals and facilities that matter in your territory, from Medicare data',
       'Know who serves each county, with an alert when a competitor\'s rating, owner or service area changes',

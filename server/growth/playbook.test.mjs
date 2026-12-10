@@ -119,7 +119,7 @@ describe('sales playbook', () => {
   });
 
   it('gives a CareMetric Intel agency three marketing emails around its market report, and asks the writer for the opening of each (owner direction 2026-11-17)', () => {
-    expect(playbookVersion).toBe('sales-playbook.14');
+    expect(playbookVersion).toBe('sales-playbook.15');
     expect(shortFormLimits).toEqual({ words: 120, questions: 1, firstQuestions: 0 });
     // Six plans, each its own job.
     const plans = [reportTouchAngle, reviewTouchAngle, viewedTouchAngle, unviewedTouchAngle, reviewFollowupAngle, reportCloseAngle];
