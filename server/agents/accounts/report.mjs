@@ -7,8 +7,12 @@
  * tables, the notification log and the run summary hold no customer name and no amount. No billing contact address is ever in the
  * snapshot, let alone the report.
  *
- * The revenue figures come from the same functions as the Billing screen (money.mjs), so the two always agree: paying and
- * past-due subscriptions after discounts count as MRR, trials are counted separately, and ARR is MRR times twelve.
+ * The revenue figures come from the same functions as the Billing screen (money.mjs): paying and past-due subscriptions after
+ * discounts count as MRR, trials are counted separately, and ARR is MRR times twelve.
+ *
+ * Our own accounts (tests and demos: `internal`, private.growth_internal_tenant) are left out of everything the report counts,
+ * revenue included, and the report says how many (review 2026-12-10: every account it read was ours). A snapshot from before that
+ * field leaves nothing out.
  */
 import { plural } from '../tasks/shared.mjs';
 import { assess, cancellationDate, endingTrial, healthVersion, liveStatuses, reasonWords, renewingSubscriptions } from './health.mjs';
@@ -54,7 +58,9 @@ function section(title, rows, extra = '') {
  */
 export function composeAccountsReport({ snapshot, now = new Date(), publicOrigin = null }) {
   const coupons = snapshot.coupons ?? [];
-  const everyone = snapshot.accounts ?? [];
+  const read = snapshot.accounts ?? [];
+  const ours = read.filter(account => account.internal === true).length;
+  const everyone = read.filter(account => account.internal !== true);
   // A closed tenant with nothing live has nothing to report; a closed tenant that still bills is itself a finding.
   const accounts = everyone.filter(account => !(account.status === 'closed' && !(account.subscriptions ?? []).some(subscription => liveStatuses.includes(subscription.status))));
   const assessed = accounts.map(account => ({ account, health: assess(account, now), mrrCents: monthlyTotals(account.subscriptions ?? [], coupons).mrrCents }));
@@ -79,9 +85,10 @@ export function composeAccountsReport({ snapshot, now = new Date(), publicOrigin
   const counts = {
     accounts: accounts.length, needsYou: needs.length, healthy: byBand('healthy'), unknown: byBand('unknown'), watch: byBand('watch'), atRisk: byBand('at_risk'),
     newAccounts: byBand('new'), inactive: byBand('inactive'), renewals: renewals.length, expansion: growing.length, trialsEnding, truncated: snapshot.truncated === true,
+    ours,
   };
 
-  const headline = counts.accounts === 0 ? 'There are no accounts to report yet.'
+  const headline = counts.accounts === 0 ? (ours ? 'There are no customer accounts to report yet.' : 'There are no accounts to report yet.')
     : counts.needsYou === 0 && counts.unknown ? `Adoption evidence is missing for ${plural(counts.unknown, 'account')}. Review the activity feed.`
     : counts.needsYou === 0 ? `Nothing needs you this week across ${plural(counts.accounts, 'account')}.`
       : `${plural(counts.needsYou, 'account')} ${counts.needsYou === 1 ? 'needs' : 'need'} you this week, out of ${counts.accounts}.`;
@@ -90,7 +97,7 @@ export function composeAccountsReport({ snapshot, now = new Date(), publicOrigin
   const blocks = [
     ...(snapshot.mode === 'test' ? [{ type: 'callout', tone: 'warning', title: 'Test data.', text: 'These figures come from Stripe test mode, not from customers.' }] : []),
     ...(snapshot.mode === 'unverified' ? [{ type: 'callout', tone: 'warning', title: 'Stripe mode not verified.', text: 'The Hub has not verified which Stripe mode it is reading, so test and live data may be mixed.' }] : []),
-    ...(snapshot.truncated ? [{ type: 'callout', tone: 'info', title: 'Partial list.', text: `Showing ${everyone.length} of ${snapshot.total ?? everyone.length} accounts. The figures below cover only these.` }] : []),
+    ...(snapshot.truncated ? [{ type: 'callout', tone: 'info', title: 'Partial list.', text: `Showing ${read.length} of ${snapshot.total ?? read.length} accounts. The figures below cover only these.` }] : []),
     { type: 'callout', tone: counts.needsYou || counts.unknown ? 'warning' : 'success', title: counts.needsYou ? 'Heads up.' : counts.unknown ? 'Usage evidence needed.' : 'Account summary.', text: headline },
     ...section('Needs you', needs.map(entry => [clip(entry.account.name, nameLimit), reasonLine(entry.account, entry.health, now)])),
     ...section('Renewing in the next 30 days', renewals.map(entry => {
@@ -110,6 +117,7 @@ export function composeAccountsReport({ snapshot, now = new Date(), publicOrigin
       ['No live subscription', String(counts.inactive)],
     ] },
     { type: 'paragraph', text: `Revenue uses the same figures as the Billing screen: paying and past-due subscriptions after discounts, with trials counted apart.${currencies.size > 1 ? ' Some amounts are in more than one currency and are added as if equal.' : ''}` },
+    ...(ours ? [{ type: 'paragraph', text: `${plural(ours, 'account')} of our own (tests and demos) ${ours === 1 ? 'is' : 'are'} left out of this report, revenue included, so the Billing screen can show more.` }] : []),
     { type: 'paragraph', text: `${plural(evidenceGaps, 'account')} ${evidenceGaps===1?'lacks':'lack'} fresh adoption evidence. Missing activity is not proof of inactivity. Scores are advice only and never change a plan, a price or anyone's access. Scoring version ${healthVersion}.` },
     ...(needs.length && origin ? [{ type: 'button', label: 'Open the AI team', url: `${origin}/admin/team` }] : []),
   ];
