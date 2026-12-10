@@ -576,7 +576,7 @@ try {
         // Nothing left to close: the second call changes nothing and writes no audit row.
         const audits = Number((await row("select count(*) as n from private.audit_events where action='growth.plans_settled'")).n);
         const again = await call('private.growth_plans_settle', [500]);
-        assert.equal(Number(again.researched) + Number(again.sent) + Number(again.leftPipeline) + Number(again.instantly) + Number(again.movedOn), 0);
+        assert.equal(Number(again.researched) + Number(again.sent) + Number(again.leftPipeline) + Number(again.instantly) + Number(again.movedOn) + Number(again.internal), 0);
         assert.equal(Number((await row("select count(*) as n from private.audit_events where action='growth.plans_settled'")).n), audits);
       } finally { await admin.query("update private.hub_settings set value=$1 where key='growth.hub_cold_email'", [savedCold]); }
     } finally {
@@ -586,6 +586,33 @@ try {
       await admin.query('delete from private.state_launches where id=$1', [launch]);
     }
     await assert.rejects(admin.query('select private.growth_plans_settle(10)'), e => e.code === '42501');
+  }
+
+  // Internal test accounts (20261210170000_growth_internal_plans.sql): an overdue plan of an internal organization is never counted,
+  // and the next settle cancels it; the same plan of an ordinary organization is counted and left open.
+  {
+    const account = async (name, internal) => {
+      const org = (await row("insert into private.growth_organizations(name,domain,internal) values($1,$2,$3) returning id", [`${name} ${run}`, `${name}-${run}.example.org`, internal])).id;
+      regressionOrganizations.push(org);
+      const opportunity = (await row("insert into private.growth_opportunities(organization_id,product,stage,owner_agent,activated_at) values($1,'caremetric-intel','activated','account_manager',now()-interval '17 days') returning id", [org])).id;
+      return (await row("insert into private.customer_success_plans(opportunity_id,trigger_key,kind,action,success_criterion,owner_agent,due_at) values($1,'adoption:test','adoption','Ask the champion about the stalled workflow and resolve the blocker.','Meaningful product activity resumes and persists.','account_manager',now()-interval '10 days') returning id", [opportunity])).id;
+    };
+    const counts = async () => call('private.growth_brief_counts');
+    const before = await counts();
+    const test = await account('internal-trial', true);
+    const real = await account('real-trial', false);
+    try {
+      const after = await counts();
+      assert.equal(Number(after.overdue), Number(before.overdue) + 1, 'only the ordinary account\'s overdue plan is counted');
+      assert.equal(Number(after.activated), Number(before.activated) + 1, 'an internal account is not counted as activated');
+      const settled = await call('private.growth_plans_settle', [500]);
+      assert.ok(Number(settled.internal) >= 1);
+      const status = async id => (await row('select status,outcome from private.customer_success_plans where id=$1', [id]));
+      assert.deepEqual(await status(test), { status: 'cancelled', outcome: 'An internal test account: nobody is followed up.' });
+      assert.equal((await status(real)).status, 'open');
+    } finally {
+      await admin.query("update private.customer_success_plans set status='cancelled' where id = any($1::uuid[]) and status='open'", [[test, real]]);
+    }
   }
 
   // Deployment declaration catches missing functions, grants, owner checks, and disabled RLS.
