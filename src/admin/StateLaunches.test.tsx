@@ -227,3 +227,17 @@ it('offers "Find people with Instantly" on a launched state with facilities not 
   await screen.findByRole('region', { name: 'Campaigns' });
   expect(screen.queryByRole('button', { name: 'Find people with Instantly' })).toBeNull();
 });
+
+// Owner, 2026-12-09: "Auto for launched states". A later batch in a state already launched starts on its own; the Launch button stays.
+it('says a later batch in a state already launched starts on its own, or what it waits for', async () => {
+  const batch = { ...pa, summary: { leads: 37 }, autoStart: true };
+  api({ launches: entry({ mailboxes: warm, launches: [batch] }) });
+  render(<StateLaunchesPanel revision={0} />);
+  const campaigns = within(await screen.findByRole('region', { name: 'Campaigns' }));
+  expect(campaigns.getByText(/Ready: 37 people\. You launched this state before, so its new campaigns start sending on their own within ten minutes\./)).toBeTruthy();
+  expect(campaigns.getByRole('button', { name: 'Launch Pennsylvania' })).toBeTruthy();
+  cleanup();
+  api({ launches: entry({ mailboxes: warm, launches: [{ ...batch, progress: { autoWaiting: 'paused' } }] }) });
+  render(<StateLaunchesPanel revision={0} />);
+  expect((await screen.findByText(/Ready: 37 people/)).textContent).toContain('once none of the state\'s campaigns is paused. Click Launch to start them now.');
+});

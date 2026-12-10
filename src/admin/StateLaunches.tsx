@@ -74,6 +74,13 @@ const num = (value: unknown) => (typeof value === 'number' ? value : Number(valu
 const day = (iso: string | null | undefined) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '');
 const ok = (value: boolean) => (value ? '✓' : '✗');
 
+// Why a later batch in a state already launched waits instead of starting on its own (server/outreach/readiness.mjs autoStartClears).
+const autoWaitWords: Record<string, string> = {
+  instantly: 'the Hub can reach Instantly again', webhook: 'Instantly\'s webhook is set up', senders: 'sending mailboxes are listed in Settings',
+  mailboxes: 'every sending mailbox has finished its warm-up', intel: 'Intel shows the state as ready again',
+  paused: 'none of the state\'s campaigns is paused', unreadable: 'Instantly\'s figures can be read again',
+};
+
 function stateOf(l: Launch) {
   const p = l.progress as Record<string, unknown>;
   const looked = num(p.looked);
@@ -88,6 +95,10 @@ function stateOf(l: Launch) {
   if (l.status === 'ready') {
     const summary = l.summary as Record<string, unknown>;
     const credits = typeof summary.hunterCredits === 'number' ? ` ${num(summary.hunterCredits)} Hunter credits${num(summary.creditsSaved) ? `, ${num(summary.creditsSaved)} from the facilities' own sites` : ''}.` : '';
+    if (l.autoStart) {
+      const waiting = typeof p.autoWaiting === 'string' ? autoWaitWords[p.autoWaiting] ?? 'its checks pass' : null;
+      return `Ready: ${num(summary.leads)} people.${credits} You launched this state before, so its new campaigns start sending on their own ${waiting ? `once ${waiting}. Click Launch to start them now.` : 'within ten minutes.'}`;
+    }
     return `Ready: ${num(summary.leads)} people in draft campaigns${summary.builtByHand ? ', built by hand on November 28' : ''}.${credits} Nothing is sent until you click Launch.`;
   }
   if (l.status === 'launching') return 'Starting the campaigns in Instantly';
@@ -302,7 +313,7 @@ export function StateLaunches() {
   const [revision, setRevision] = useState(0);
   const location = useLocation();
   return <div className="admin-workspace growth-workspace"><header className="admin-page-header"><h1>State launches</h1>
-    <p>Choose a state, and the Marketing Manager builds its cold email in Instantly: its facilities, a decision-maker with a checked address at each, and your campaigns. Check it here, launch it with one click, and watch its campaigns. Nothing is sent until you click Launch. A "yes" gets its county report; a "no thanks" goes on the do-not-contact list; every other reply is emailed to you.</p>
+    <p>Choose a state, and the Marketing Manager builds its cold email in Instantly: its facilities, a decision-maker with a checked address at each, and your campaigns. Check it here, launch it with one click, and watch its campaigns. A new state sends nothing until you click Launch; a later batch in a state you already launched starts on its own after the same checks. A "yes" gets its county report; a "no thanks" goes on the do-not-contact list; every other reply is emailed to you.</p>
     <Link to="/admin/growth">Customer growth</Link></header>
     <button className="button" onClick={() => setRevision(n => n + 1)}>Refresh</button>
     <StateLaunchesPanel key={location.key} revision={revision} initialSearch={ownerSearchText(location.state)} />

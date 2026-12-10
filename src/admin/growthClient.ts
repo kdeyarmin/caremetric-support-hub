@@ -104,7 +104,7 @@ export type LaunchBoardRow=z.infer<typeof launchBoardRowSchema>;
 export const launchListSchema=z.object({enabled:z.boolean(),
  launches:z.array(z.object({id,state:z.string(),status:z.string(),stage:z.string(),progress:z.record(z.string(),z.unknown()),summary:z.record(z.string(),z.unknown()),
   campaigns:z.record(z.string(),launchCampaign),error:z.string().nullable(),createdAt:z.string(),readyAt:z.string().nullable(),launchedAt:z.string().nullable(),
-  counts:z.record(z.string(),count)})),
+  counts:z.record(z.string(),count),autoStart:z.boolean().optional()})),
  services:z.object({declared:z.boolean(),instantly:z.boolean(),hunter:z.boolean(),feed:z.boolean(),senders:z.number(),webhook:z.boolean(),subscribed:z.boolean(),
   controls:z.boolean().default(false),people:z.boolean().default(false),warmupDays:z.number().default(14),
   optOuts:z.object({on:z.boolean(),blocked:z.number(),waiting:z.number(),failing:z.number()}).nullable().default(null)}),

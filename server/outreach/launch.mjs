@@ -20,11 +20,17 @@
  * one is launched or cancelled. Pennsylvania, built by hand, is the first launch, ready with its five campaigns.
  * The next state on its own (owner, 2026-12-06: "Send it to code to build"): while Settings → Customer growth → "Build the next state on
  * its own" is on and nothing is open, the first state of "States to build next" that never had a launch and that Intel has verified is
- * queued, as if the owner had chosen it (`autoQueue`). It is built like any other and waits for his Launch click; Launch is never automatic.
+ * queued, as if the owner had chosen it (`autoQueue`). It is built like any other and waits for his Launch click: a new state is never started
+ * on its own.
+ * Later batches on their own (owner, 2026-12-09: "Auto for launched states"): a launch that becomes ready in a state the owner launched
+ * before (the state chosen again for a kind of organization it did not reach, or a new campaign from "Find people with Instantly" or the
+ * website pass) starts after the Launch button's own checks and one more, that none of the state's campaigns is paused in Instantly
+ * (`autoStart`, 20261210110000_state_launch_auto_start.sql). One that waits says why once, and starts on a later run once that clears.
  * Instantly's replies and opt-outs come back through webhook.mjs, for every campaign of the workspace, and the Sales Executive answers the
  * replies (replies.mjs) while Settings → Customer growth → "Answer Instantly replies with the AI team" is on; with it off, every reply a
  * person must answer alerts the owner. Either way unanswered.mjs reminds the owner, every half hour, of each reply still without an
- * answer in Instantly's Unibox (owner, 2026-11-28: "make sure all emails and replies are answered"). Nothing is sent before Launch.
+ * answer in Instantly's Unibox (owner, 2026-11-28: "make sure all emails and replies are answered"). Nothing of a new state is sent before
+ * Launch.
  * An opt-out through any Hub email reaches Instantly's blocklist within five minutes (optouts.mjs), the hand-built campaigns included.
  */
 import { live } from '../live.mjs';
@@ -36,7 +42,7 @@ import { findPerson } from './people.mjs';
 import { directoryPerson, licenseKey, nursingHomeOwners } from './owners.mjs';
 import { businessKey, hunterMisses } from './supersearch.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
-import { campaignStatusWords, defaultWarmupDays, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
+import { autoStartClears, campaignStatusWords, defaultWarmupDays, intelAllows, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
 import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchTargets, residentialMarkets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
@@ -50,6 +56,8 @@ const outreachGuardsFeature = 'platform.agents.outreach-guards.v1';
 export const stateLaunchControlsFeature = 'platform.agents.state-launch-controls.v1';
 /** Instantly's people search for the facilities Hunter could not place (20261208020000_state_launch_instantly.sql; supersearch.mjs). */
 export const stateLaunchInstantlyFeature = 'platform.agents.state-launch-instantly.v1';
+/** Later batches in a state the owner already launched start on their own (20261210110000_state_launch_auto_start.sql). */
+export const stateLaunchAutoStartFeature = 'platform.agents.state-launch-auto-start.v1';
 export const defaultHunterPerLaunch = 400;
 /** Settings → Customer growth → Most Instantly email lookups a month: a lookup is an Instantly credit when it finds an address. */
 export const defaultInstantlyLookups = 300;
@@ -91,6 +99,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
+  const autoStarting = () => declared() && has(stateLaunchAutoStartFeature) && typeof store?.autoCandidate === 'function' && typeof store?.autoStart === 'function';
   const webhookKey = webhookKeyFor(signingKey);
   const hookUrl = () => (/^https:\/\//.test(publicOrigin ?? '') ? `${String(publicOrigin).replace(/\/+$/, '')}/api/growth/instantly` : null);
   let notifier = null;
@@ -546,6 +555,21 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         dedupeKey: `state-launch:more:${launch.id}:${summary.leads}` }, task);
       return { ready: summary.leads, added };
     }
+    // A later batch in a state the owner already launched starts on its own after the Launch button's checks; the owner hears of it when
+    // its campaigns start (activate). One that waits says why, once, and starts on a later run once that clears (run).
+    let auto = null;
+    if (summary.leads) {
+      try { auto = await autoStart({ signal }); } catch (error) { if (signal?.aborted) throw error; log(`[state launch] ${state} auto start: ${String(error?.code ?? 'failed').slice(0, 60)}`); }
+    }
+    if (auto?.id === launch.id && auto.started) return { ready: summary.leads, autoStarted: true };
+    if (auto?.id === launch.id && auto.waiting) {
+      const fresh = summary.campaigns.filter(c => c.started !== true);
+      const people = fresh.reduce((sum, c) => sum + (Number(c.leads) || 0), 0);
+      await tell({ severity: 'info', attention: 'decision', subject: `${stateNames[state]}: ${people} more people are ready`,
+        body: `The next ${stateNames[state]} batch is built: ${people} ${people === 1 ? 'person' : 'people'} in ${fresh.map(c => c.name).join('; ')}. You launched ${stateNames[state]} before, so it starts sending on its own once ${autoStartClears[auto.waiting] ?? 'its checks pass'}. To start it now, open State launches and click Launch.`,
+        dedupeKey: `state-launch:ready:${launch.id}:${summary.leads}` }, task);
+      return { ready: summary.leads, waiting: auto.waiting };
+    }
     const lines = summary.campaigns.map(c => `- ${c.name}: ${c.leads} people`);
     await tell({ severity: 'info', attention: summary.leads ? 'decision' : 'update',
       subject: summary.leads ? `${stateNames[state]} is ready to launch (${summary.leads} people)` : `${stateNames[state]}: nobody to email yet`,
@@ -556,7 +580,48 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     return { ready: summary.leads };
   }
 
+  // The Launch button's checks (readiness.mjs stateBoard: Instantly and its webhook set up, the sending mailboxes warmed up, Intel not
+  // blocking the state), and one the owner makes by eye: none of the state's campaigns paused in Instantly, by him, by the bounce guard
+  // (guard.mjs) or by Instantly itself. Null when the batch may start, else the reason it waits (readiness.mjs autoStartClears).
+  async function startBlocked(candidate) {
+    if (!instantly?.configured) return 'instantly';
+    if (!webhookKey || !hookUrl()) return 'webhook';
+    const boxes = list(senders);
+    if (!boxes.length) return 'senders';
+    if (typeof instantly.mailboxes !== 'function' || typeof instantly.analytics !== 'function') return 'unreadable';
+    let rows; let figures;
+    try {
+      [rows, figures] = await Promise.all([cachedRead(`mailboxes:${boxes.join(',')}`, 60_000, () => instantly.mailboxes(boxes)),
+        cachedRead('analytics', 60_000, () => instantly.analytics())]);
+    } catch { return 'unreadable'; }
+    if (!mailboxesState(rows ?? [], { now: now(), warmupDays: number(warmupDays, defaultWarmupDays, 0, 60) }).ready) return 'mailboxes';
+    const stopped = id => { const status = figures?.[id]?.status; return status === 2 || (Number.isFinite(status) && status < 0); };
+    if ((Array.isArray(candidate.sending) ? candidate.sending : []).some(stopped)) return 'paused';
+    let intel = null;
+    if (feed?.configured && typeof feed.stateReadiness === 'function') {
+      try { intel = await cachedRead('intel', intelKeptMs, () => feed.stateReadiness(), { waitMs: intelWaitMs }); } catch { intel = null; }
+    }
+    return intelAllows(intelFor(candidate.state, intel).status) ? null : 'intel';
+  }
+
+  // Later batches on their own (owner, 2026-12-09: "Auto for launched states"): the open ready launch of a state the owner launched before
+  // moves to launching, as his Launch click would, once startBlocked finds nothing; otherwise it stays ready and the database keeps why.
+  // { id, state, started } or { id, state, waiting }, or null when there is nothing to start (or before its migration).
+  async function autoStart({ signal } = {}) {
+    if (!autoStarting()) return null;
+    const candidate = await store.autoCandidate();
+    if (!candidate?.id) return null;
+    signal?.throwIfAborted();
+    const waiting = await startBlocked(candidate);
+    if (waiting && waiting === candidate.waiting) return { id: candidate.id, state: candidate.state, waiting };
+    const answer = await store.autoStart(candidate.id, waiting);
+    if (answer?.started === true) return { id: candidate.id, state: candidate.state, started: true };
+    return { id: candidate.id, state: candidate.state, waiting: answer?.reason ?? waiting ?? 'not_ready' };
+  }
+
   async function activate(launch, { signal, task }) {
+    // Started on its own (autoStart) rather than by the owner's Launch click.
+    const auto = launch.progress?.autoStarted === true;
     const started = [];
     for (const segment of segments) {
       const campaign = launch.campaigns?.[segment];
@@ -568,7 +633,16 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       started.push(campaign.name);
       await store.save(launch.id, { campaigns: launch.campaigns });
     }
-    await store.save(launch.id, { status: 'launched', stage: 'done' });
+    const progress = { ...(launch.progress ?? {}) };
+    const cleared = 'autoStarted' in progress || 'autoWaiting' in progress;
+    delete progress.autoStarted; delete progress.autoWaiting;
+    await store.save(launch.id, { status: 'launched', stage: 'done', ...(cleared ? { progress } : {}) });
+    if (auto) {
+      await tell({ severity: 'info', attention: 'update', subject: `${stateNames[launch.state]}: the next batch is sending`,
+        body: `You launched ${stateNames[launch.state]} before, so its new ${started.length === 1 ? 'campaign' : 'campaigns'} started on ${started.length === 1 ? 'its' : 'their'} own after the same checks as the Launch button: ${started.join('; ') || 'already sending in Instantly'}. They send within each mailbox's daily limit, and the bounce guard watches them like the rest. To stop one, pause it on State launches.`,
+        dedupeKey: `state-launch:auto:${launch.id}:${started.join(',')}` }, task);
+      return { launched: started.length, autoStarted: true };
+    }
     await tell({ severity: 'info', attention: 'update', subject: `${stateNames[launch.state]} is sending`,
       body: `Started in Instantly: ${Object.values(launch.campaigns).map(c => c.name).join('; ')}. Replies arrive in Instantly's Unibox; a "yes" gets its county report from Intel, and a "no thanks" goes on the do-not-contact list.`,
       dedupeKey: `state-launch:launched:${launch.id}` }, task);
@@ -638,6 +712,15 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     const seen = { ...(replies ? { replies } : {}), ...(opens?.updated?.length || opens?.error ? { openTracking: opens } : {}), ...(links ? { reportLinks: links } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {
+      // A later batch that waited (a campaign paused, a mailbox still warming) starts once its checks pass; its campaigns start next run.
+      try {
+        const auto = await autoStart({ signal });
+        if (auto?.started) return { result: { autoStarted: auto.state, ...seen } };
+        if (auto?.waiting) return { result: { idle: true, autoWaiting: auto.waiting, ...seen } };
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return { result: { idle: true, autoStartError: String(error?.code ?? 'failed').slice(0, 60), ...seen } };
+      }
       // Facilities already gathered, one launched state at a time, before a new state is queued.
       if (live(websitePass) !== false && typeof store.websiteOpen === 'function') {
         try {

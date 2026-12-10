@@ -17,6 +17,21 @@ describe('the state launches in the end-of-day summary', () => {
     expect(picture.body).not.toContain('Ohio');
   });
 
+  // Owner, 2026-12-09: "Auto for launched states". A later batch in a state he already launched starts on its own; he is asked only
+  // about one that waits, and told what it waits for.
+  it('asks nothing about a later batch that starts on its own, and names what holds one back', () => {
+    const starting = composeOutreach([{ state: 'PA', status: 'ready', leads: 610, waitingLeads: 37, autoStart: true, autoWaiting: null, hunterCredits: 12, creditsSaved: 3 }]);
+    expect(starting.needs).toEqual([]);
+    expect(starting.body).toContain('Pennsylvania\'s next batch is built (37 people, 12 Hunter credits, 3 from the facilities\' own sites) and starts sending on its own within ten minutes.');
+    const held = composeOutreach([{ state: 'PA', status: 'ready', leads: 610, waitingLeads: 1, autoStart: true, autoWaiting: 'paused' }]);
+    expect(held.needs.map(([, text]) => text)).toEqual([
+      'Pennsylvania\'s next batch (1 person) starts on its own once none of the state\'s campaigns is paused in Instantly (resume it on State launches). To start it now, open State launches and click Launch.',
+    ]);
+    expect(held.body).toContain('and starts on its own once none of the state\'s campaigns is paused');
+    // A new state still waits for the Launch click, whatever the database says about others.
+    expect(composeOutreach([{ state: 'GA', status: 'ready', leads: 40, autoStart: false }]).needs[0][1]).toContain('Open State launches and click Launch. Nothing is sent until you do.');
+  });
+
   it('names a state whose people are bouncing at the pause line, and says nothing when no state is open', () => {
     const hot = composeOutreach([{ state: 'CA', status: 'launched', inCampaign: 40, bounced: 3, hunterCredits: 193, creditsSaved: 0 }], { pausePercent: 5 });
     expect(hot.needs[0][1]).toContain('3 of 40 people');
