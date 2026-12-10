@@ -143,10 +143,16 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
    launches is approximate, because Apple Mail and spam filters can open mail on their own. Links are not tracked. The Marketing
    Manager sets this on campaigns it creates and on the ones already built, Pennsylvania's included, and again when you change the
    setting. Nothing else on those campaigns is changed.
-   A new campaign also keeps Google mailboxes off Microsoft inboxes (Instantly's Provider Matching → ESP Routing): a Google mailbox
-   writes only to people on Google or another provider, and a mailbox that is neither Google nor Microsoft (AirMail) writes only
-   to people on Microsoft. Until a campaign has such a mailbox in **Instantly mailboxes for state launches**, its people on Microsoft wait. The Hub
-   sets these rules only when it creates a campaign; rules you change in Instantly stay as you left them.
+   A new campaign also keeps Google mailboxes off Microsoft inboxes (Instantly's Campaign Settings → Advanced Settings → Sending
+   Rules → Provider Matching): Provider Matching is on, a "Do Not Send" rule stops a Google mailbox from writing to anyone on
+   Microsoft, a Google mailbox writes to people on Google or another provider, and a mailbox that is neither Google nor Microsoft
+   writes to people on Microsoft. Until a campaign has such a mailbox in **Instantly mailboxes for state launches**, its people on
+   Microsoft wait. Instantly's free starter mailbox can't be that mailbox: Instantly allows it only in its AI Sales Agent campaigns.
+   The Hub sets these rules only when it creates a campaign; rules you change in Instantly stay as you left them.
+   Until December 10, 2026 the Hub sent the rules without turning Provider Matching on and without the "Do Not Send" rule, so
+   Instantly ignored them: it sends from whatever mailbox a campaign has when none matches a person's provider. Every campaign
+   built before then, the drafts included, was corrected in Instantly that day. A follow-up goes from the mailbox that sent the
+   person's first email, so check a campaign's first follow-ups after any change to these rules.
 
 The first and second emails offer the free county report two ways: reply "yes", or click **open it here** (your request on December
 8, 2026: "so they can at least click on it if they don't want to send an email"). The link opens the lead's own county's report as a
