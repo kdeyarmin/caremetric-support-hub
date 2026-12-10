@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { lifecycleExecutor, lifecycleExecutors } from './executor.mjs';
 import { lifecycleFeature, lifecycleInput, lifecycleWording, trialPathFeature, unsubscribeLabel } from './lifecycle.mjs';
+import { LAYOUT_MARKER } from '../../email-layout.mjs';
 
 const canary = 'canary.billing@example.test';
 const postal = 'CareMetric, 100 Example Street, Altoona, PA 16601';
@@ -59,14 +60,16 @@ describe('sending an approved customer email', () => {
     const intel = { product: 'caremetric-intel', productName: 'CareMetric Intel', industry: 'Home health' };
     const named = fixture({ facts: [fact(intel)], begun: { state: 'ready', to: canary, name: 'TIM ROGERS' } });
     expect(await named.send(execution({ input: input('welcome', intel) }))).toEqual({ outcome: 'sent', template: 'welcome' });
-    expect(named.sent[0].text.startsWith('Hi Tim,\n\n')).toBe(true);
+    expect(named.sent[0].text).toContain('\n\nHi Tim,\n\n');
+    expect(named.sent[0].html).toContain(`${LAYOUT_MARKER}="branded"`);
     expect(named.sent[0].html).toContain('Hi Tim,');
     expect(named.sent[0].text).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric Intel');
-    expect(named.sent[0].text.replace(/^Hi Tim,/, 'Hello,').startsWith(lifecycleWording(input('welcome', intel)).replace(/^Subject: [^\n]+\n\n/, ''))).toBe(true);
+    expect(named.sent[0].text.replace('\n\nHi Tim,\n\n', '\n\nHello,\n\n').startsWith(lifecycleWording(input('welcome', intel)).replace(/^Subject: [^\n]+\n\n/, ''))).toBe(true);
     for (const name of [undefined, '', '<b>', 'Dr.', 'x'.repeat(41)]) {
       const plain = fixture({ facts: [fact(intel)], begun: { state: 'ready', to: canary, ...(name === undefined ? {} : { name }) } });
       await plain.send(execution({ input: input('welcome', intel) }));
-      expect(plain.sent[0].text.startsWith('Hello,\n\n'), String(name)).toBe(true);
+      expect(plain.sent[0].text, String(name)).toContain('\n\nHello,\n\n');
+      expect(plain.sent[0].text, String(name)).not.toMatch(/^Hi |\n\nHi /);
     }
     // A branded notice (CareBase's welcome) greets the same way.
     const branded = fixture({ begun: { state: 'ready', to: canary, name: 'Jane Doe' } });

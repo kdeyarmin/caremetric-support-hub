@@ -146,8 +146,9 @@ export const intelFounderSignature = site => Object.freeze([founder.signOff[0], 
 // The founder's story as the fact sheet tells it (facts.mjs `founder.story`), in two sentences: nothing added.
 const story = productName => `I'm Kevin, the founder. I manage a home health and hospice company, and I built ${productName} to research my competitors and find referral sources. I still use it every day.`;
 /**
- * One Intel trial email: a letter from the founder (`layout: 'letter'`), greeted at sending by the reader's first name (executor.mjs);
- * the greeting is not part of the wording approved and hashed.
+ * One Intel trial email: written by the founder and sent in Intel's branded layout like every other customer email (owner,
+ * 2026-12-10: everything the software sends is professionally branded), greeted at sending by the reader's first name
+ * (executor.mjs); the greeting is not part of the wording approved and hashed.
  */
 export function intelTrialEmail({template,tenantName,productName,intelSegment,intelStep}, {help,site}) {
   if (!intelOnboardingTemplates.includes(template)) throw new TypeError('Unknown Intel onboarding email.');
@@ -187,7 +188,7 @@ export function intelTrialEmail({template,tenantName,productName,intelSegment,in
         paragraph('If something was missing or hard to find, reply and tell us what you were looking for. We\'ll send written steps.'),
         paragraph('If you stay on, your lists, accounts and logged visits stay exactly as they are. Your plan is on the Billing page.')]; break;
   }
-  return {subject,preheader,heading,blocks,signature,layout:'letter'};
+  return {subject,preheader,heading,blocks,signature};
 }
 /** General words used by the existing lifecycle product descriptor; no home-health default. */
 export const intelDefaultLifecycleWords = Object.freeze({firstSteps:paths.general.steps, setup:paths.general.setup, firstWin:paths.general.firstWin, midtrial:paths.general.mid, next:paths.general.next});

@@ -17,8 +17,9 @@ for (const [segment,label,expected] of examples) {
     assert.deepEqual(email,render(segment,template));
     assert.ok(email.subject && email.heading && email.preheader);
     assert.doesNotMatch(body,/\$\d|75%|50%|\b249\b|\b199\b|lifetime|founders sale|12 paid months|\bguarantee\b|\bcredit card\b|highest-ranked physicians|<script>/i);
-    // Owner, 2026-12-10: the trial emails are the founder's letter, signed by him (never "Dr."), with no disclaimer.
-    assert.equal(email.layout,'letter');
+    // Owner, 2026-12-10: the trial emails are written and signed by the founder (never "Dr."), with no disclaimer, and sent in
+    // Intel's branded layout like every other customer email.
+    assert.equal(email.layout,undefined);
     assert.deepEqual(email.signature.slice(0,2),['Kevin Deyarmin, ND, MSW, CHPCA, NCG','Founder, CareMetric Intel']);
     assert.doesNotMatch(body,/\bDr\.|coverage vary|vary by plan|not confirmed referrals|subscription agreement|where (data is )?available|\bAI\b/i);
     // Every sentence the reader sees is 30 words or fewer.

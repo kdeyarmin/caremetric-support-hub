@@ -196,7 +196,7 @@ describe('the emails', () => {
     });
     expect(() => lifecycleEmail(lifecycleInput(trial(), 'value_followup'))).toThrow('Unknown customer email.');
     const words = template => lifecycleWording(lifecycleInput(trial({ product: 'caremetric-intel', productName: 'CareMetric Intel' }), template));
-    // Intel's trial emails are the founder's letter (owner, 2026-12-10): plain steps named as Intel shows them, no disclaimer.
+    // Intel's trial emails are written by the founder (owner, 2026-12-10): plain steps named as Intel shows them, no disclaimer.
     expect(words('welcome')).toContain('1. Open Get started and press Set up your book.');
     expect(lifecycleEmail(lifecycleInput(trial({ product: 'caremetric-intel', productName: 'CareMetric Intel' }), 'welcome')).subject).toBe('Welcome to CareMetric Intel: where I\'d start');
     // Each email says what the customer gets (email review 2026-11-17): where the first steps lead, and what stays when the plan starts.
@@ -210,7 +210,7 @@ describe('the emails', () => {
     expect(words('trial_checkin')).toContain('so I wanted to ask how it went');
     expect(words('trial_checkin')).toContain('If something was missing or hard to find');
     for (const template of ['welcome', 'setup_nudge', 'midtrial_nudge', 'value_followup', 'trial_checkin']) {
-      expect(words(template), template).toMatch(/^Subject: .+\n\nHello,\n\n/);
+      expect(words(template), template).toMatch(/^Subject: .+\n\n.+\n\nHello,\n\n/);
       expect(words(template), template).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric Intel');
       expect(words(template), template).not.toMatch(/coverage vary|not confirmed referrals|subscription agreement|The CareMetric Intel team|\bDr\./);
     }
@@ -302,13 +302,13 @@ describe('the sent email', () => {
       expect(preview.startsWith(lifecycleWording(input))).toBe(true);
       // The branded layout in the theme of the product's app, with its inbox preview: Intel's Emberline header (its logo, tagline
       // and fire image), or CareBase's logo on white over its blue rule; the images are the Hub's copies on the sending domain.
-      // Intel's trial emails are the founder's letter (owner, 2026-12-10), in Intel's colors with no header band.
-      const letter = isIntelOnboarding(input.product, input.template);
-      expect(email.html).toContain(`${LAYOUT_MARKER}="${letter ? 'letter' : 'branded'}"`);
+      // Every one is branded (owner, 2026-12-10: everything the software sends is professionally branded), the founder's included.
+      expect(email.html).toContain(`${LAYOUT_MARKER}="branded"`);
       if (input.product === 'caremetric-intel') {
         expect(email.html).toContain('data-theme="intel"');
-        expect(email.html.includes('https://help.caremetric.ai/email/intel-emberline-fire.png'), input.template).toBe(!letter);
-        expect(email.html.includes('Set your marketing on FIRE!'), input.template).toBe(!letter);
+        expect(email.html, input.template).toContain('https://help.caremetric.ai/email/intel-emberline-fire.png');
+        expect(email.html, input.template).toContain('Set your marketing on FIRE!');
+        if (isIntelOnboarding(input.product, input.template)) expect(email.text).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG\nFounder, CareMetric Intel');
       } else {
         expect(email.html).toContain('data-theme="carebase"');
         expect(email.html).toContain('https://help.caremetric.ai/email/carebase-lockup.png');

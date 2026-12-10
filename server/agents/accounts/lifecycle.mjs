@@ -420,17 +420,13 @@ const footerLines = (input, unsubscribe, postalAddress) => [
 /**
  * The email in its layout. `firstName` is the reader's, or null: it changes only the greeting ("Hi Tim," for "Hello,"), and never the
  * wording that is approved and hashed (lifecycleWording passes none), so a send can greet by name without its approval going stale.
- * An Intel trial email is the founder's letter (intel-onboarding.mjs, owner 2026-12-10), greeted on its first line; the others are
- * branded notices.
+ * Every one is in the product's branded layout (owner, 2026-12-10: everything the software sends is professionally branded), Intel's
+ * trial emails included, which the founder signs (intel-onboarding.mjs).
  */
 const text = (input, footer, firstName = null) => {
-  const { subject, preheader, heading, blocks, signature: signOff, layout = 'branded' } = lifecycleEmail(input);
+  const { subject, preheader, heading, blocks, signature: signOff } = lifecycleEmail(input);
   const name = greetingName(firstName);
   // In the theme of the product's app, so a customer's emails from the Hub look like the ones the app sends (Intel's Emberline).
-  if (layout === 'letter') {
-    const greeting = { type: 'paragraph', text: name ? `Hi ${name},` : 'Hello,' };
-    return { subject, ...renderEmail({ layout: 'letter', theme: themeFor(input.product), title: subject, preheader, blocks: [greeting, ...blocks], signature: signOff, footer }) };
-  }
   return { subject, ...renderEmail({ layout: 'branded', theme: themeFor(input.product), brand: input.productName, title: subject, preheader, heading, recipientName: name, blocks, signature: signOff, footer }) };
 };
 

@@ -1104,8 +1104,8 @@ preview line, a headline, a greeting, numbered first steps
 with a button to the product's help, the consent terms in a highlighted box in the testimonial request, and a sign-off
 from the product's team with its website. Intel's five trial emails (welcome, setup nudge, mid-trial nudge, follow-up and
 check-in; `server/agents/accounts/intel-onboarding.mjs`) are the exception (owner decision, December 10, 2026): each is the
-founder's own letter (`renderEmail` with `layout: 'letter'`), in plain words that name Intel's screens as Intel shows them,
-with no disclaimer, and signed "Kevin Deyarmin, ND, MSW, CHPCA, NCG", "Founder, CareMetric Intel" and the website (prospect
+founder's own words, in Intel's branded layout like every other customer email (owner, December 10, 2026: everything the
+software sends is professionally branded), in plain words that name Intel's screens as Intel shows them, with no disclaimer, and signed "Kevin Deyarmin, ND, MSW, CHPCA, NCG", "Founder, CareMetric Intel" and the website (prospect
 outreach is signed the same way; see "What each product does"). Every lifecycle email greets the reader by first name
 ("Hi Tim,") when the sign-up gave one, else "Hello,"; the name is read at send time and is never part of the approved
 wording. Each has a plain-text part that says the same. They say nothing about AI, quote no price, promise no time or outcome, never
