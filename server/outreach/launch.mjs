@@ -565,10 +565,15 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     if (auto?.id === launch.id && auto.waiting) {
       const fresh = summary.campaigns.filter(c => c.started !== true);
       const people = fresh.reduce((sum, c) => sum + (Number(c.leads) || 0), 0);
-      // Asked only when the owner is the one who can clear it (a paused campaign, a broken connection); otherwise told.
+      // Asked only when the owner is the one who can clear it (a paused campaign, a broken connection); otherwise told. When every campaign
+      // of the state is paused, the batch waits with them: he is told, and not asked to resume what he stopped.
       const itself = autoStartClearsItself.has(auto.waiting);
-      await tell({ severity: 'info', attention: itself ? 'update' : 'decision', subject: `${stateNames[state]}: ${people} more people are ready`,
-        body: `The next ${stateNames[state]} batch is built: ${people} ${people === 1 ? 'person' : 'people'} in ${fresh.map(c => c.name).join('; ')}. You launched ${stateNames[state]} before, so it starts sending on its own once ${autoStartClears[auto.waiting] ?? 'its checks pass'}. ${itself ? 'Nothing is needed from you.' : 'To start it now, open State launches and click Launch.'}`,
+      const held = auto.held === true;
+      const until = held
+        ? `every one of its campaigns is paused in Instantly, so this batch waits with them and starts sending on its own once they are resumed`
+        : `it starts sending on its own once ${autoStartClears[auto.waiting] ?? 'its checks pass'}`;
+      await tell({ severity: 'info', attention: itself || held ? 'update' : 'decision', subject: `${stateNames[state]}: ${people} more people are ready`,
+        body: `The next ${stateNames[state]} batch is built: ${people} ${people === 1 ? 'person' : 'people'} in ${fresh.map(c => c.name).join('; ')}. You launched ${stateNames[state]} before${held ? ', and' : ', so'} ${until}. ${itself || held ? 'Nothing is needed from you.' : 'To start it now, open State launches and click Launch.'}`,
         dedupeKey: `state-launch:ready:${launch.id}:${summary.leads}` }, task);
       return { ready: summary.leads, waiting: auto.waiting };
     }
@@ -585,6 +590,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   // The Launch button's checks (readiness.mjs stateBoard: Instantly and its webhook set up, the sending mailboxes warmed up, Intel not
   // blocking the state), and one the owner makes by eye: none of the state's campaigns paused in Instantly, by him, by the bounce guard
   // (guard.mjs) or by Instantly itself. Null when the batch may start, else the reason it waits (readiness.mjs autoStartClears).
+  const sendingOf = candidate => (Array.isArray(candidate?.sending) ? candidate.sending : []);
+  const stoppedIn = figures => id => { const status = figures?.[id]?.status; return status === 2 || (Number.isFinite(status) && status < 0); };
   async function startBlocked(candidate) {
     if (!instantly?.configured) return 'instantly';
     if (!webhookKey || !hookUrl()) return 'webhook';
@@ -596,9 +603,10 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       [rows, figures] = await Promise.all([cachedRead(`mailboxes:${boxes.join(',')}`, 60_000, () => instantly.mailboxes(boxes)),
         cachedRead('analytics', 60_000, () => instantly.analytics())]);
     } catch { return 'unreadable'; }
+    // A paused campaign is named before the mailboxes: a state whose campaigns the owner stopped waits on that, whatever else is not
+    // ready yet, so nothing says it starts once the warm-up ends (review 2026-12-10).
+    if (sendingOf(candidate).some(stoppedIn(figures))) return 'paused';
     if (!mailboxesState(rows ?? [], { now: now(), warmupDays: number(warmupDays, defaultWarmupDays, 0, 60) }).ready) return 'mailboxes';
-    const stopped = id => { const status = figures?.[id]?.status; return status === 2 || (Number.isFinite(status) && status < 0); };
-    if ((Array.isArray(candidate.sending) ? candidate.sending : []).some(stopped)) return 'paused';
     let intel = null;
     if (feed?.configured && typeof feed.stateReadiness === 'function') {
       try { intel = await cachedRead('intel', intelKeptMs, () => feed.stateReadiness(), { waitMs: intelWaitMs }); } catch { intel = null; }
@@ -608,17 +616,23 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
 
   // Later batches on their own (owner, 2026-12-09: "Auto for launched states"): the open ready launch of a state the owner launched before
   // moves to launching, as his Launch click would, once startBlocked finds nothing; otherwise it stays ready and the database keeps why.
-  // { id, state, started } or { id, state, waiting }, or null when there is nothing to start (or before its migration).
+  // { id, state, started } or { id, state, waiting, held }, or null when there is nothing to start (or before its migration). `held`: every
+  // campaign the state has sending is paused in Instantly, so the batch waits with them and the owner is not asked to resume what he stopped.
   async function autoStart({ signal } = {}) {
     if (!autoStarting()) return null;
     const candidate = await store.autoCandidate();
     if (!candidate?.id) return null;
     signal?.throwIfAborted();
     const waiting = await startBlocked(candidate);
-    if (waiting && waiting === candidate.waiting) return { id: candidate.id, state: candidate.state, waiting };
+    const held = async reason => {
+      if (reason !== 'paused' || !sendingOf(candidate).length) return false;
+      try { return sendingOf(candidate).every(stoppedIn(await cachedRead('analytics', 60_000, () => instantly.analytics()))); } catch { return false; }
+    };
+    if (waiting && waiting === candidate.waiting) return { id: candidate.id, state: candidate.state, waiting, held: await held(waiting) };
     const answer = await store.autoStart(candidate.id, waiting);
     if (answer?.started === true) return { id: candidate.id, state: candidate.state, started: true };
-    return { id: candidate.id, state: candidate.state, waiting: answer?.reason ?? waiting ?? 'not_ready' };
+    const reason = answer?.reason ?? waiting ?? 'not_ready';
+    return { id: candidate.id, state: candidate.state, waiting: reason, held: await held(reason) };
   }
 
   async function activate(launch, { signal, task }) {

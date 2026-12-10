@@ -49,8 +49,9 @@ When they pass, the batch moves to starting and its campaigns start within ten m
 campaign keeps its mailboxes' daily limits, and the bounce guard watches it like the rest. When a check fails, the batch stays ready and
 you get one email saying what it waits for. It starts on its own once that clears; to start it sooner, click **Launch**. You are asked
 only about what only you can clear: a paused campaign, or Instantly or its webhook not reachable. Those are listed under what needs you
-in the end-of-day email, except when you paused every campaign of the state: then the batch waits with them, and the email says so
-without asking you to resume them. A mailbox still warming up, Intel's next check or a failed read clears without you, so you are only told (your
+in the end-of-day email, except when you paused every campaign of the state: then the batch waits with them, and both emails say so
+without asking you to resume them. A paused campaign is named before the mailboxes, so a batch in a state you paused never reads as
+starting once the warm-up ends: it waits for you to resume them, then for anything else that is not ready yet. A mailbox still warming up, Intel's next check or a failed read clears without you, so you are only told (your
 words on December 10, 2026: "I want them to be autonomous with little input from me"). A brand-new state still waits for your click.
 
 - The list is in order, two-letter codes. The default is Intel's own rollout order (the ten largest states by Medicare Advantage
