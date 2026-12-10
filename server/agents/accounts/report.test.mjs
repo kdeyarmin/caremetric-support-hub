@@ -113,6 +113,7 @@ describe('the weekly account report', () => {
     expect(report.body).toBe('9 accounts: 3 healthy, 3 watch, 0 at risk, 2 new. 4 need you.');
     expect(report.result).toEqual({
       accounts: 9, needsYou: 4, healthy: 3, unknown: 0, watch: 3, atRisk: 0, newAccounts: 2, inactive: 1, renewals: 1, expansion: 1, trialsEnding: 1, truncated: false,
+      ours: 0,
     });
     const stored = JSON.stringify([report.subject, report.body, report.result]);
     for (const secret of ['Maple Grove', 'Cedar Ridge', 'Birch Hollow', 'Oak Meadow', 'Pine Court', 'Elm Street', 'Walnut', 'Hickory', '$', '443', '98.00', 'carebase']) expect(stored, secret).not.toContain(secret);
@@ -129,6 +130,27 @@ describe('the weekly account report', () => {
     const empty = compose([]);
     expect(empty.result.accounts).toBe(0);
     expect(empty.blocks[0].text).toBe('There are no accounts to report yet.');
+  });
+
+  // Review 2026-12-10: every account the report read was ours, and the scorecard's "1 customer account needs attention" was a test.
+  it('leaves our own accounts (tests and demos) out of everything it counts, revenue included, and says how many', () => {
+    const ourTrial = account({ slug: 'zz-test', name: 'ZZ TEST Trial Probe', internal: true, createdAt: iso(-5),
+      subscriptions: [subscription({ status: 'trialing', trial_end: iso(2), created: iso(-5) })] });
+    const ourDemo = account({ slug: 'demo', name: 'Demo Facility', internal: true, subscriptions: [subscription({ status: 'past_due' })], invoices: { open: 1, overdue: 1, remainingCents: 4900 } });
+    const mixed = compose([...book, ourTrial, ourDemo]);
+    expect(mixed.result).toEqual({ ...compose().result, ours: 2 });
+    expect(rowsOf(mixed, 'Revenue')).toEqual(rowsOf(compose(), 'Revenue'));
+    expect(JSON.stringify(mixed.blocks)).not.toContain('ZZ TEST Trial Probe');
+    expect(JSON.stringify(mixed.blocks)).not.toContain('Demo Facility');
+    expect(mixed.blocks.find(block => block.type === 'paragraph' && block.text.includes('of our own'))?.text)
+      .toBe('2 accounts of our own (tests and demos) are left out of this report, revenue included, so the Billing screen can show more.');
+
+    // Only our own accounts: nothing to report, so the weekly email is skipped and the scorecard shows no account line.
+    const onlyOurs = compose([ourTrial, ourDemo]);
+    expect(onlyOurs.result).toMatchObject({ accounts: 0, needsYou: 0, ours: 2 });
+    expect(onlyOurs.blocks.find(block => block.type === 'callout').text).toBe('There are no customer accounts to report yet.');
+    // A snapshot from before the field leaves nothing out.
+    expect(compose(book.map(entry => ({ ...entry, internal: undefined }))).result).toEqual(compose().result);
   });
 
   it('warns about test and unverified Stripe data and about a partial list', () => {

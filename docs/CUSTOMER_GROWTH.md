@@ -21,7 +21,7 @@ The Growth workspace at `/admin/growth` adds a Marketing Manager and customer-su
 
 The weekly account report combines native activity and usage reports per product and metric, keeping the newest valid observation when both cover the same metric. Telemetry gaps are counted separately from financial health bands. The Growth preview refuses backend reads and mutations.
 
-The existing Billing and weekly account report remain the source of MRR/ARR. The Growth screen reports observed outcomes, not predicted churn or invented attribution. Revenue expansion, acquisition cost allocation, search-demand performance and campaign effectiveness need measured production data before targets or automatic promotion are justified.
+The weekly account report, and the Monday scorecard's "customer accounts need attention", leave our own accounts out (tests and demos: an internal growth organization or our own billing address, `private.growth_internal_tenant`), revenue included, and say how many (2026-12-10: every account they read was ours). The Billing screen still shows every account. The existing Billing and weekly account report remain the source of MRR/ARR. The Growth screen reports observed outcomes, not predicted churn or invented attribution. Revenue expansion, acquisition cost allocation, search-demand performance and campaign effectiveness need measured production data before targets or automatic promotion are justified.
 
 ## Apply and configure
 
