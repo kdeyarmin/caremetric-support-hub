@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chainPerson, launchExecutors, launchHandlers, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, stateLaunchInstantlyFeature, webhookEvents } from './launch.mjs';
+import { chainPerson, launchExecutors, launchHandlers, stateLaunchAutoStartFeature, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, stateLaunchInstantlyFeature, webhookEvents } from './launch.mjs';
 import { hunterMisses } from './supersearch.mjs';
 import { webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { repliesFeature } from './replies.mjs';
@@ -1092,5 +1092,134 @@ describe('open tracking on campaigns the Hub already built', () => {
     expect((await run()).result.openTracking.updated).toEqual(['PA chains']);
     expect(instantly.setOpenTracking).toHaveBeenCalledTimes(1);
     expect(instantly.setOpenTracking).toHaveBeenCalledWith(tracked, false, expect.anything());
+  });
+});
+
+// Owner, 2026-12-09: "Auto for launched states". A later batch in a state he launched before starts after the Launch button's checks;
+// a new state still waits for his click.
+describe('later batches in a state the owner already launched', () => {
+  function autoSetup({ declared = true, warm = true, intel = 'verified' } = {}) {
+    const store = memoryStore({ blocked: new Set(['ann.adams@maplegrovenursing.org']) });
+    // The database's rule (20261210110000_state_launch_auto_start.sql): the states with a launch the owner approved that reached launched.
+    store.ownerLaunched = new Set();
+    store.autoCandidate = vi.fn(async () => {
+      const l = [...store.launches.values()].find(x => x.status === 'ready' && Object.keys(x.campaigns).length);
+      if (!l || !store.ownerLaunched.has(l.state)) return null;
+      const sending = [...store.launches.values()].filter(x => x.state === l.state).flatMap(x => Object.values(x.campaigns).filter(c => c.started === true).map(c => c.id));
+      return { id: l.id, state: l.state, waiting: l.progress.autoWaiting ?? null, sending };
+    });
+    store.autoStart = vi.fn(async (id, waiting) => {
+      const l = store.launches.get(id);
+      if (l.status !== 'ready') return { id, started: false, reason: 'not_ready' };
+      if (!store.ownerLaunched.has(l.state)) return { id, started: false, reason: 'new_state' };
+      if (waiting) { l.progress = { ...l.progress, autoWaiting: waiting }; return { id, started: false, reason: waiting }; }
+      const progress = { ...l.progress, autoStarted: true };
+      delete progress.autoWaiting;
+      Object.assign(l, { status: 'launching', progress });
+      return { id, started: true, status: 'launching' };
+    });
+    const instantly = instantlyFake();
+    instantly.createCampaign = async function (body) { const id = crypto.randomUUID(); this.created.push({ id, ...body }); return { id, name: body.name }; };
+    instantly.analytics = vi.fn(async () => Object.fromEntries(instantly.created.map(c => [c.id, { status: instantly.statuses[c.id] ?? (instantly.activated.includes(c.id) ? 1 : 0), sent: 0 }])));
+    instantly.mailboxes = vi.fn(async emails => emails.map(email => ({ email, found: true, status: 1, warmup: true,
+      warmupStartedAt: warm ? '2026-11-01T00:00:00Z' : '2026-12-08T00:00:00Z', dailyLimit: 30, health: 99 })));
+    let clock = Date.parse('2026-12-10T15:00:00Z');
+    const stateReadiness = vi.fn(async () => ({ checkedAt: '2026-12-10T15:00:00Z', unreadable: false, states: { OH: { status: intel, gaps: [] } } }));
+    const launches = stateLaunches({ store, feed: { ...feed, stateReadiness }, hunter: hunter(), instantly,
+      features: new Set([stateLaunchesFeature, ...(declared ? [stateLaunchAutoStartFeature] : [])]), senders: ['kevin@getcaremetricintel.com'], signingKey,
+      publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0, now: () => clock, intelWaitMs: 20 });
+    const notifier = notifierFake();
+    const handlers = launchHandlers({ launches, notifier });
+    const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    // Ohio built, then launched by the owner's click.
+    async function launched() {
+      const id = store.queue('OH');
+      await run(); await run(); await run();
+      expect(store.launches.get(id).status).toBe('ready');
+      expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Ohio is ready to launch (2 people)', attention: 'decision' });
+      store.launches.get(id).status = 'launching';
+      await run();
+      expect(store.launches.get(id).status).toBe('launched');
+      store.ownerLaunched.add('OH');
+      return id;
+    }
+    return { store, instantly, notifier, run, launched, tick: ms => { clock += ms; } };
+  }
+
+  it('starts the next batch after the Launch button\'s checks, and tells the owner once when it sends', async () => {
+    const { store, instantly, notifier, run, launched } = autoSetup();
+    await launched();
+    const next = store.queue('OH');
+    await run(); await run();
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', ready: 2, autoStarted: true });
+    expect(store.launches.get(next)).toMatchObject({ status: 'launching', progress: { autoStarted: true } });
+    expect(notifier.sent.filter(message => message.attention === 'decision')).toHaveLength(1);
+    expect(store.autoStart).toHaveBeenCalledWith(next, null);
+
+    expect((await run()).result).toMatchObject({ state: 'OH', stage: 'launch', launched: 2, autoStarted: true });
+    expect(store.launches.get(next).status).toBe('launched');
+    expect(store.launches.get(next).progress.autoStarted).toBeUndefined();
+    expect(instantly.activated).toHaveLength(4);
+    expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Ohio: the next batch is sending', attention: 'update' });
+    expect(notifier.sent.at(-1).body).toContain('You launched Ohio before');
+  });
+
+  it('waits while one of the state\'s campaigns is paused, says why once, and starts once it is resumed', async () => {
+    const { store, instantly, notifier, run, launched, tick } = autoSetup();
+    await launched();
+    instantly.statuses[instantly.activated[0]] = 2;
+    const next = store.queue('OH');
+    await run(); await run();
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', waiting: 'paused' });
+    expect(store.launches.get(next)).toMatchObject({ status: 'ready', progress: { autoWaiting: 'paused' } });
+    expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Ohio: 2 more people are ready', attention: 'decision' });
+    expect(notifier.sent.at(-1).body).toContain('starts sending on its own once none of the state\'s campaigns is paused');
+    const told = notifier.sent.length;
+
+    // Still paused: it waits, and nothing more is said or written.
+    tick(61_000);
+    const writes = store.autoStart.mock.calls.length;
+    expect((await run()).result).toMatchObject({ idle: true, autoWaiting: 'paused' });
+    expect(store.autoStart.mock.calls.length).toBe(writes);
+    expect(notifier.sent).toHaveLength(told);
+
+    // Instantly's own stop counts as a pause too; resumed, it starts on the next run and sends on the one after.
+    instantly.statuses[instantly.activated[0]] = -2;
+    tick(61_000);
+    expect((await run()).result).toMatchObject({ idle: true, autoWaiting: 'paused' });
+    instantly.statuses[instantly.activated[0]] = 1;
+    tick(61_000);
+    expect((await run()).result).toMatchObject({ autoStarted: 'OH' });
+    expect(store.launches.get(next)).toMatchObject({ status: 'launching' });
+    expect(store.launches.get(next).progress.autoWaiting).toBeUndefined();
+    expect((await run()).result).toMatchObject({ stage: 'launch', autoStarted: true });
+    expect(store.launches.get(next).status).toBe('launched');
+  });
+
+  it('waits for the mailboxes\' warm-up and for Intel, as the Launch button warns', async () => {
+    for (const [options, reason, words] of [[{ warm: false }, 'mailboxes', 'every sending mailbox has finished its warm-up'], [{ intel: 'blocked' }, 'intel', 'Intel shows the state as ready again']]) {
+      const { store, notifier, run, launched } = autoSetup(options);
+      await launched();
+      const next = store.queue('OH');
+      await run(); await run();
+      expect((await run()).result, reason).toMatchObject({ waiting: reason });
+      expect(store.launches.get(next).status, reason).toBe('ready');
+      expect(notifier.sent.at(-1).body, reason).toContain(words);
+      // Both clear without the owner: he is told, not asked.
+      expect(notifier.sent.at(-1), reason).toMatchObject({ attention: 'update' });
+      expect(notifier.sent.at(-1).body, reason).toContain('Nothing is needed from you.');
+    }
+  });
+
+  it('leaves a new state, and every batch before the migration, to the owner\'s Launch click', async () => {
+    const { store, notifier, run, launched } = autoSetup({ declared: false });
+    await launched();
+    const next = store.queue('OH');
+    await run(); await run();
+    expect((await run()).result).toEqual(expect.objectContaining({ stage: 'campaigns', ready: 2 }));
+    expect(store.launches.get(next).status).toBe('ready');
+    expect(store.autoCandidate).not.toHaveBeenCalled();
+    expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Ohio is ready to launch (2 people)', attention: 'decision' });
+    expect((await run()).result).toEqual({ idle: true });
   });
 });

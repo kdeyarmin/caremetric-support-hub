@@ -55,7 +55,25 @@ export function intelFor(code, intel) {
   return { status: known.status, gaps: Array.isArray(known.gaps) ? known.gaps : [], partial: known.partial ?? null, reviewDue: known.reviewDue ?? null,
     counties: known.counties ?? null, homes: known.homes ?? null, reviews: known.reviews ?? null };
 }
-const intelAllows = status => ['verified', 'unknown', 'unreachable'].includes(status);
+/** Whether Intel's answer lets a state be built or launched: verified, or a read that failed (said as a warning, never a stop). */
+export const intelAllows = status => ['verified', 'unknown', 'unreachable'].includes(status);
+
+/**
+ * Why a later batch in a state the owner already launched waits instead of starting on its own (launch.mjs autoStart), as what has to
+ * happen for it to start, in the owner's words: "It starts on its own once …". The first five are the Launch button's checks.
+ */
+export const autoStartClears = Object.freeze({
+  instantly: 'the Hub can reach Instantly again',
+  webhook: 'Instantly\'s webhook is set up, so replies and opt-outs reach the Hub',
+  senders: 'sending mailboxes are listed in Settings → Customer growth',
+  mailboxes: 'every sending mailbox has finished its warm-up with good health',
+  intel: 'Intel shows the state as ready again',
+  paused: 'none of the state\'s campaigns is paused in Instantly (resume it on State launches)',
+  unreadable: 'Instantly\'s figures can be read again',
+});
+/** The reasons that clear without the owner (a mailbox finishing its warm-up, Intel's next check, Instantly answering again): the owner
+ * is told, never asked (owner, 2026-12-10: "I want them to be autonomous with little input from me"). */
+export const autoStartClearsItself = Object.freeze(new Set(['mailboxes', 'intel', 'unreadable']));
 
 /**
  * Every state, for the checker: { code, name, intel, launch, release, next }.

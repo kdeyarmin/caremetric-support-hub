@@ -3,7 +3,8 @@
 You choose the next state on **State launches** (`/admin/launches`, in the sidebar under Administration). The Marketing Manager builds that state's cold email in Instantly the
 way Pennsylvania was built by hand on November 27 and 28, 2026. It finds the facilities, a decision-maker and a checked address at
 each, your five campaigns with your copy, and the do-not-contact checks. When it is ready you are told, and nothing is sent until
-you click **Launch**.
+you click **Launch**. A later batch in a state you already launched starts on its own after the same checks
+([Later batches start on their own](#later-batches-start-on-their-own)).
 
 This was your decision on November 28, 2026: "I'd prefer this to be fully automated so that I can just choose the next state and
 all of this is automatically done". Your choices were:
@@ -13,7 +14,8 @@ all of this is automatically done". Your choices were:
 - Replies and opt-outs come back to the Hub's do-not-contact list, and an opt-out through any Hub email reaches Instantly's blocklist.
 - The AI team answers the replies (your decision the same day: "My ai workforce should handle all of that").
 - Pennsylvania is Instantly's too.
-- Nothing goes out until you click Launch.
+- Nothing goes out until you click Launch. Since December 9, 2026 that is true of a new state; a later batch in a state you already
+  launched starts on its own.
 
 ## One state at a time
 
@@ -27,7 +29,28 @@ Your request on December 6, 2026, once Pennsylvania was sending and nothing was 
 While **Settings → Customer growth → Build the next state on its own** is on (the default) and no state is open, the Marketing Manager
 queues the first state in **States to build next** that never had a launch and that Intel has verified, as if you had chosen it, and
 tells you. It is built like any other state and waits for
-your **Launch** click: nothing is sent on its own.
+your **Launch** click: a new state is never started on its own.
+
+### Later batches start on their own
+
+Your decision on December 9, 2026 ("Auto for launched states"): a batch that becomes ready in a state you already launched starts
+sending without your click. A batch is the state chosen again for a kind of organization it did not reach, or a campaign for a new kind
+that **Find people with Instantly** or the website pass made. "Already launched" means you launched the state before, with the Launch
+button or by asking a session to do it for you; a batch that started on its own does not count as an approval of its own.
+
+Before it starts, the Marketing Manager makes the Launch button's checks and one more:
+
+- Instantly is reachable and its webhook is set up, so replies and opt-outs reach the Hub.
+- Every sending mailbox has finished its warm-up with a health score of 90 or more.
+- Intel does not block the state.
+- None of the state's campaigns is paused in Instantly, by you, by the bounce guard or by Instantly itself.
+
+When they pass, the batch moves to starting and its campaigns start within ten minutes. You get one update when it sends. Each
+campaign keeps its mailboxes' daily limits, and the bounce guard watches it like the rest. When a check fails, the batch stays ready and
+you get one email saying what it waits for. It starts on its own once that clears; to start it sooner, click **Launch**. You are asked
+only about what only you can clear: a paused campaign, or Instantly or its webhook not reachable. Those are listed under what needs you
+in the end-of-day email. A mailbox still warming up, Intel's next check or a failed read clears without you, so you are only told (your
+words on December 10, 2026: "I want them to be autonomous with little input from me"). A brand-new state still waits for your click.
 
 - The list is in order, two-letter codes. The default is Intel's own rollout order (the ten largest states by Medicare Advantage
   enrollment after Pennsylvania): Texas, Florida, California, New York, Ohio, Michigan, North Carolina, Georgia, Illinois, Tennessee.
@@ -109,7 +132,8 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
 3. **Building the campaigns.** It checks every person again against the do-not-contact list, keeping one person per address and
    one per business domain (a chain's or group's buildings may share its domain). It then creates one draft campaign per segment in Instantly, with your copy word for word and the
    people as leads. You get an email saying the state is ready, with the count in each campaign.
-4. **Launch.** Click **Launch** on the state, and the next run starts each campaign in Instantly. Emails go out on weekdays from
+4. **Launch.** Click **Launch** on the state, and the next run starts each campaign in Instantly (a later batch in a state you
+   already launched starts on its own: [Later batches start on their own](#later-batches-start-on-their-own)). Emails go out on weekdays from
    8:00 to 16:00 in the state's time zone, ten minutes apart, at most **Most emails a day from each Instantly mailbox** per
    mailbox. Each lead gets three emails, on days 1, 4 and 9 of its sequence; one that falls on a weekend goes out the next weekday.
    A lead stops at its first reply. **Track opens in Instantly campaigns** is off unless you turn it on: the tracking image can
@@ -325,7 +349,8 @@ left.
 **Find people with Instantly**, on a ready or launched state with facilities not found, looks up the facilities Hunter could not place
 in a build that came before the people search, without spending Hunter searches again. A launched state is built again (one state at a
 time: no other may be open), the people found join its campaigns, which are already sending, and it is launched again on its own. A
-campaign made for a kind of organization it did not have waits for your Launch click. When the month's lookups run out, the facilities
+campaign made for a kind of organization it did not have starts on its own after the Launch button's checks
+([Later batches start on their own](#later-batches-start-on-their-own)). When the month's lookups run out, the facilities
 not yet asked about go back to "Not found" and the button asks about them next month. A facility Instantly also could not place is
 marked so ("Not found in Instantly's people search either") and is not asked about again.
 
@@ -477,4 +502,5 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 | Next state on its own | `20261207010000_state_launch_next_states.sql` adds **Build the next state on its own** (`outreach.auto_next_state`), **States to build next** (`outreach.next_states`) and `private.state_launch_auto_request`, which queues the first listed, verified state that never had a launch (audited with `auto: true`). `launch.mjs` `autoQueue` calls it when `outreach.launch` finds nothing open, reading Intel's verdict from the same ten-minute copy as the page. Before the migration the call fails with 42883 and nothing is queued. |
 | Assisted living | `20261207020000_state_launch_assisted_living.sql` widens the facilities' kinds (`assisted_living`, and `personal_care` for later) and campaigns (`residential`), takes each kind in turn in `private.state_launch_pending`, and adds `private.state_launch_covered` (the campaigns earlier launched launches of the state built). `segment.mjs` `residentialTargets` sorts the homes Intel's `company_directory` gives (`residentialMarkets`: assisted living only); `copy.mjs` has the sequence. Before the migration, `covered` answers nothing and a home is refused by the table's check, so apply it before the deploy. |
 | Personal care homes and bed counts | `20261208080000_state_launch_personal_care.sql` adds the setting `outreach.residential_min_beds` and the campaign `personal_care`. `segment.mjs` `residentialTargets` leaves out a home under the fewest beds or with no bed count (`too_few_beds`, `beds_unknown`) and puts a personal care home in its own campaign; `launch.mjs` `segmentSettings` lets a state chosen again gather them. Before the migration, a personal care home is refused by the table's check, so apply it before the deploy. |
+| Later batches on their own | `20261210110000_state_launch_auto_start.sql` adds `private.state_launch_owner_launched` (a launch of the state reached launched with an approver, or an audited `growth.state_launch_approved`), `private.state_launch_auto_candidate` (the open ready launch of such a state, with the state's started campaigns) and `private.state_launch_auto_start` (ready to launching, audited `growth.state_launch_auto_started` with no actor; or, given a reason, keeps it ready with `progress.autoWaiting`), and adds `autoStart`, `autoWaiting` and `waitingLeads` to `private.state_launch_picture` and `autoStart` to `hub.state_launches`. `20261210110100_state_launch_auto_start_contract.sql` declares `platform.agents.state-launch-auto-start.v1`. `launch.mjs` `startBlocked` makes the checks (`readiness.mjs` `autoStartClears` words them) and `autoStart` runs after a build and on each idle run; `activate` sends the one update. Before the contract every ready launch waits for Launch. |
 | Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |

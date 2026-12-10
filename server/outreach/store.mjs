@@ -51,6 +51,10 @@ export function stateLaunchStore(pool) {
     picture: () => server('private.state_launch_picture').catch(error => (error?.code === '42883' ? null : Promise.reject(error))),
     // Campaigns the Hub built, so open tracking can be set on them (20261208220000). Before that migration, none.
     campaignIds: () => server('private.state_launch_campaign_ids').catch(error => (error?.code === '42883' ? [] : Promise.reject(error))),
+    // Later batches in a state the owner already launched (20261210110000_state_launch_auto_start.sql): the open ready launch that may
+    // start on its own, and starting it, or keeping why it waits. Before that migration, none.
+    autoCandidate: () => server('private.state_launch_auto_candidate').catch(error => (error?.code === '42883' ? null : Promise.reject(error))),
+    autoStart: (id, waiting = null) => server('private.state_launch_auto_start', [id, waiting]),
     websites: (token, id) => owner(token, 'hub.state_launch_websites', [id]),
     cancel: (token, id) => owner(token, 'hub.state_launch_cancel', [id]),
     campaign: (token, id, campaign, action) => owner(token, 'hub.state_launch_campaign', [id, campaign, action]),
