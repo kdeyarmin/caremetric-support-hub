@@ -13,14 +13,20 @@ export const leadsPerRequest = 500;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * Which mailboxes may write to which recipients (Instantly's ESP routing, `provider_routing_rules`), as the owner's campaigns were set
- * on December 9, 2026: a Google mailbox writes only to recipients on Google or another provider, and a mailbox that is neither Google
- * nor Microsoft (AirMail) writes only to recipients on Microsoft. Instantly's inbox placement test of December 8, 2026 put 53 of 53
- * emails from the Google mailboxes in Outlook's junk folder, with SPF, DKIM and DMARC passing on every one. A lead on Microsoft waits
- * until a campaign has a mailbox that may write to it. Sent only when a campaign is created: rules changed in Instantly stay as they are.
+ * Which mailboxes may write to which recipients (Instantly's Provider Matching: `match_lead_esp` on, with `provider_routing_rules`):
+ * a Google mailbox never writes to a recipient on Microsoft and writes to recipients on Google or another provider, and a mailbox that
+ * is neither Google nor Microsoft writes to recipients on Microsoft. Instantly's inbox placement tests of December 8 to 10, 2026 put
+ * all 132 emails from the Google mailboxes in Outlook's junk folder, with SPF, DKIM and DMARC passing on every one.
+ * Two things are needed for the rules to count, both from Instantly's help article "Email Service Providers Matching" and both missing
+ * until December 10, 2026, when follow-ups went from Google mailboxes to Microsoft recipients. The rules do nothing while
+ * `match_lead_esp` is off. And a "send" rule alone keeps no mailbox off a recipient: when no mailbox of the campaign matches a lead's
+ * provider, Instantly sends from whatever mailbox the campaign has. Only a "do_not_send" rule leaves the lead uncontacted, so a lead on
+ * Microsoft waits until a campaign has a mailbox that may write to it. Sent only when a campaign is created: rules changed in Instantly
+ * stay as they are.
  */
 export function providerRouting() {
   return [
+    { action: 'do_not_send', sender_esp: ['google'], recipient_esp: ['outlook'] },
     { action: 'send', sender_esp: ['google'], recipient_esp: ['google', 'other'] },
     { action: 'send', sender_esp: ['other'], recipient_esp: ['outlook'] },
   ];
@@ -37,7 +43,7 @@ export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezo
   return {
     name: String(name).slice(0, 200), sequences, email_list: senders, daily_limit: dailyLimit, email_gap: 10,
     stop_on_reply: true, stop_on_auto_reply: false, open_tracking: openTracking === true, link_tracking: false, text_only: false,
-    provider_routing_rules: providerRouting(),
+    match_lead_esp: true, provider_routing_rules: providerRouting(),
     campaign_schedule: { schedules: [{ name: 'Weekdays', timing: { from: '08:00', to: '16:00' },
       days: { 0: false, 1: true, 2: true, 3: true, 4: true, 5: true, 6: false }, timezone }] },
   };

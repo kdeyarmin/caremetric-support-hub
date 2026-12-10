@@ -96,8 +96,12 @@ describe('Instantly', () => {
     // Opens are not tracked unless the owner turns the setting on (Outlook junked these emails, December 2026).
     expect(body).toMatchObject({ email_list: ['kevin@getcaremetricintel.com'], daily_limit: 30, email_gap: 10, stop_on_reply: true, open_tracking: false, link_tracking: false, text_only: false });
     expect(campaignBody({ name: 'Tracked', sequences: [], senders: ['kevin@getcaremetricintel.com'], openTracking: true }).open_tracking).toBe(true);
-    // Google mailboxes write only to Google and other providers; a mailbox that is neither Google nor Microsoft takes Microsoft's.
+    // Google mailboxes never write to Microsoft recipients; a mailbox that is neither Google nor Microsoft takes Microsoft's. Provider
+    // Matching must be on for the rules to count, and only the "do_not_send" rule keeps a Google mailbox off a Microsoft recipient
+    // when the campaign has no other mailbox (December 10, 2026: follow-ups went from Google mailboxes to Microsoft recipients).
+    expect(body.match_lead_esp).toBe(true);
     expect(body.provider_routing_rules).toEqual([
+      { action: 'do_not_send', sender_esp: ['google'], recipient_esp: ['outlook'] },
       { action: 'send', sender_esp: ['google'], recipient_esp: ['google', 'other'] },
       { action: 'send', sender_esp: ['other'], recipient_esp: ['outlook'] },
     ]);
