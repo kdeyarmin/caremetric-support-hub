@@ -431,6 +431,11 @@ export const topics = Object.freeze([
 ]);
 
 const rejectedCoolOffDays = 90;
+/**
+ * A topic whose drafts the checks rejected (the first draft and its rewrite) waits this long while other topics are written
+ * (December 10, 2026: one topic was drafted on four writing days running, November 27 to December 8, and nothing was offered).
+ */
+export const checkFailureCoolOffDays = 28;
 /** A topic whose article was published this long ago may be written again, as a new article for the quarter (team review 2026-11-17, stage 6). */
 export const rewriteAfterDays = 91;
 const openStatuses = new Set(['proposed', 'approved', 'auto_approved', 'executing']);
@@ -481,8 +486,12 @@ export const queryMatches = (item, queries) => item.keywords.reduce((total, keyw
  * `queries`: recent search queries people made (Search Console), lowercased; a topic whose keywords they hold is nudged up.
  * `rewrite` (reach, team review 2026-11-17, stage 6): a topic published more than a quarter ago is written again, as a new article under
  * the quarter's own address (before, every topic was written once and the backlog ran dry in six or seven weeks).
+ * `checkFailures`: when a weekly run last ended with a topic's drafts rejected by the checks ({ topic, at }). Such a topic, unless an
+ * article of it was proposed since, steps aside for `checkFailureCoolOffDays` while any other topic can be written; when none can, the
+ * choice is made among all of them as before.
  */
-export function chooseTopic({ backlog = topics, articles = [], takenSlugs = [], questions = [], queries = [], now = new Date(), rewrite = false } = {}) {
+export function chooseTopic({ backlog = topics, articles = [], takenSlugs = [], questions = [], queries = [], now = new Date(), rewrite = false,
+  checkFailures = [] } = {}) {
   const latest = new Map(articles.map(article => [article.topic, article]));
   const slugs = new Set(takenSlugs);
   for (const article of articles) if (article.status === 'executed' || openStatuses.has(article.status)) slugs.add(article.slug);
@@ -502,6 +511,21 @@ export function chooseTopic({ backlog = topics, articles = [], takenSlugs = [], 
     return !(last.status === 'rejected' && new Date(last.at).getTime() > coolOff);
   });
   if (eligible.length === 0) return null;
+  const failed = new Map();
+  for (const entry of Array.isArray(checkFailures) ? checkFailures : []) {
+    const at = new Date(entry?.at).getTime();
+    if (typeof entry?.topic === 'string' && Number.isFinite(at) && at > (failed.get(entry.topic) ?? -Infinity)) failed.set(entry.topic, at);
+  }
+  const checkCoolOff = now.getTime() - checkFailureCoolOffDays * 86_400_000;
+  const steppingAside = item => {
+    const at = failed.get(item.key);
+    if (at === undefined || at <= checkCoolOff) return false;
+    const last = latest.get(item.key);
+    // An article of the topic proposed (or published) after the failed run settles it.
+    return !(last && new Date(last.at).getTime() > at);
+  };
+  const ready = eligible.filter(item => !steppingAside(item));
+  const candidates = ready.length ? ready : eligible;
 
   const byProduct = new Map();
   const byInquiry = new Map();
@@ -524,7 +548,7 @@ export function chooseTopic({ backlog = topics, articles = [], takenSlugs = [], 
     return item.priority + Math.log2(1 + asked) * 0.5 + Math.log2(1 + matching) * 0.5 + searched * 0.5 - (recent && recent.product === slug ? 1 : 0);
   };
   // Highest score first; the backlog's own order breaks ties, so the choice is deterministic.
-  return eligible.map((item, index) => ({ item, index, value: score(item) }))
+  return candidates.map((item, index) => ({ item, index, value: score(item) }))
     .sort((a, b) => b.value - a.value || a.index - b.index)[0].item;
 }
 

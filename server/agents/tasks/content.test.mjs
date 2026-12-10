@@ -210,6 +210,16 @@ describe('the weekly help article', () => {
     expect((await afterCareBase.handlers['content.weekly'](task(), { now: () => tuesday })).result.topic).toBe('county-market-data-outreach');
   });
 
+  it('writes the next topic when the last one\'s drafts were rejected by the checks this month', async () => {
+    const { handlers } = fixture({ answer: () => completion(referralDraft), marketed: ['caremetric-intel'] });
+    const first = await handlers['content.weekly'](task(), { now: () => tuesday });
+    const stuck = fixture({ answer: () => completion(referralDraft), marketed: ['caremetric-intel'],
+      state: { checkFailures: [{ topic: first.result.topic, at: new Date(tuesday.getTime() - 4 * 86_400_000).toISOString() }] } });
+    const next = await stuck.handlers['content.weekly'](task(), { now: () => tuesday });
+    expect(next.result.topic).not.toBe(first.result.topic);
+    expect(topics.find(topic => topic.key === next.result.topic)?.product).toBe('intel');
+  });
+
   it('uses the topic the inbox counts point to', async () => {
     const { handlers, requests } = fixture({ answer: () => completion(referralDraft), state: { questions: [{ product: 'caremetric-intel', inquiryType: 'sales', conversations: 9 }] } });
     const outcome = await handlers['content.weekly'](task(), { now: () => tuesday });

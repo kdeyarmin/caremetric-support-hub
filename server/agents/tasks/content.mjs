@@ -124,7 +124,8 @@ export function contentHandlers({ store, notifier, model = null, features = null
     if (!topics.length) return { result: { skipped: 'no_marketed_product' } };
     const state = await store.contentState(topics.map(item => item.slug));
     const queries = reach ? await recentQueries(signal, moment) : [];
-    const topic = chooseTopic({ backlog: topics, articles: state?.articles ?? [], takenSlugs: state?.takenSlugs ?? [], questions: state?.questions ?? [], queries, now: moment, rewrite: reach });
+    const topic = chooseTopic({ backlog: topics, articles: state?.articles ?? [], takenSlugs: state?.takenSlugs ?? [], questions: state?.questions ?? [], queries, now: moment, rewrite: reach,
+      checkFailures: state?.checkFailures ?? [] });
     if (!topic) return { result: { skipped: 'no_topic' } };
 
     const draft = async (note = '') => {

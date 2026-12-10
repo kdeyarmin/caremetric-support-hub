@@ -1417,7 +1417,11 @@ financial auditor) cannot be rewritten and rejects the draft. Regulation article
 not legal advice. A draft that fails is written once more in the same task, told only which checks it failed (never its own
 text); when the second draft fails too, nothing is proposed, and the task's result (`reasons`, `firstReasons`) and the two runs'
 summaries name the checks (`compliance_assurance, unlisted_number`), never the draft. A second draft that passes is proposed
-as usual, with `revised: true` in the result.
+as usual, with `revised: true` in the result. A topic whose two drafts both failed steps aside for four weeks
+(`checkFailureCoolOffDays`, read from `private.agent_content_state`'s `checkFailures`,
+`20261210210000_content_check_failures.sql`) while any other topic can be written, unless an article of it was proposed since:
+before December 10, 2026 the same topic was drafted on four writing days running (November 27 to December 8) and nothing was
+offered from November 24 on.
 
 **What the owner approves.** A `content.publish` action ("Publish a help article") whose preview is the whole article: the
 address it will live at (for an Intel article, its address on Intel's website, then its help-center copy), the product, the
