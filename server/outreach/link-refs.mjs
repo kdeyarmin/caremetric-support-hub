@@ -101,26 +101,31 @@ export function reportPathClaims(path) {
  * or another lead's, is signed again for the county it already opens (a form link with a county becomes the one-click link); the lead's
  * other variables are sent with it, as report-links.mjs does. A lead with no county, or no reference yet (the growth attribution pass mints
  * them a page at a time), keeps its link until a later run. Leads with nothing more to send, finished campaigns and the held batch are
- * left. At most `maxLeads` leads are changed a run; a campaign found all signed is read again after `signedRecheckMs`.
- * Nothing is done without the feed secret and the database's references (store.linkRefsFor).
+ * left. At most `maxLeads` leads are changed and `budgetMs` spent a run; a campaign stopped part-way is read again on the next run,
+ * one found all signed after `signedRecheckMs`. Nothing is done while County report attribution is off (`enabled`,
+ * growth.county_report_views), or without the feed secret and the database's references (store.linkRefsFor).
  */
-export function linkRefSigner({ instantly = null, store = null, secret = '', now = () => Date.now(), maxLeads = 150, budgetMs = 90_000 } = {}) {
+export function linkRefSigner({ instantly = null, store = null, secret = '', enabled = false, now = () => Date.now(), maxLeads = 150, budgetMs = 90_000 } = {}) {
   const signedAt = new Map();
 
   async function run({ signal } = {}) {
     const key = String(live(secret) ?? '').trim();
-    if (key.length < 32 || !instantly?.configured || typeof instantly.campaigns !== 'function' || typeof instantly.campaignLeads !== 'function'
+    if (live(enabled) !== true || key.length < 32 || !instantly?.configured || typeof instantly.campaigns !== 'function' || typeof instantly.campaignLeads !== 'function'
       || typeof instantly.updateLeadVariables !== 'function' || typeof store?.linkRefsFor !== 'function') return null;
     const started = now();
     const result = { signed: 0, waiting: 0 };
+    const spent = () => result.signed >= maxLeads || now() - started > budgetMs;
     for (const campaign of await instantly.campaigns({ signal })) {
       if (!uuid.test(String(campaign?.id ?? '')) || campaign.id === heldCampaign || !sendingCampaign.has(campaign.status)) continue;
       if (now() - (signedAt.get(campaign.id) ?? -Infinity) < signedRecheckMs) continue;
-      if (result.signed >= maxLeads || now() - started > budgetMs) { result.waiting += 1; continue; }
-      let after = null; let complete = true;
-      for (let page = 0; page < 100; page += 1) {
+      if (spent()) { result.waiting += 1; continue; }
+      let after = null; let complete = true; let pages = 0;
+      do {
         signal?.throwIfAborted();
+        // The budget holds between pages too, signed or not: a campaign stopped here is read again on the next run.
+        if (pages > 0 && spent()) { complete = false; break; }
         const { items, next } = await instantly.campaignLeads(campaign.id, { after, signal });
+        pages += 1;
         const leads = items.filter(lead => uuid.test(String(lead?.id ?? '')) && !finishedLead.has(lead?.status));
         const refs = leads.length ? (await store.linkRefsFor(leads.map(lead => String(lead.id).toLowerCase()))) ?? {} : {};
         for (const lead of leads) {
@@ -130,15 +135,15 @@ export function linkRefSigner({ instantly = null, store = null, secret = '', now
           if (!fips) continue;
           if (!ref) { complete = false; continue; }
           if (carried === ref) continue;
-          if (result.signed >= maxLeads || now() - started > budgetMs) { complete = false; break; }
+          if (spent()) { complete = false; break; }
           const path = countyReportPath({ countyFips: fips, secret: key, ref, now: now() });
           await instantly.updateLeadVariables(lead.id, { ...leadVariables(payload), report_path: path }, { signal });
           result.signed += 1;
         }
-        if (!complete && (result.signed >= maxLeads || now() - started > budgetMs)) break;
-        if (!next) break;
-        after = next;
-      }
+        if (!complete && spent()) break;
+        after = next ?? null;
+      } while (after && pages < 100);
+      if (after && pages >= 100) complete = false;
       if (complete) signedAt.set(campaign.id, now());
       else result.waiting += 1;
     }

@@ -96,7 +96,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = () => true, nextStates = [], autoNext = true, websitePass = true,
-  reportSecret = '', openTracking = false, log = line => console.info(line) }) {
+  reportSecret = '', linkRefs = false, openTracking = false, log = line => console.info(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -117,7 +117,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   // The county report link for the campaigns built before it (report-links.mjs; owner, 2026-12-08: "yes"), a little each run.
   const reportLinks = reportLinkBackfill({ instantly, store, secret: reportSecret, now });
   // Each lead's report link signed with its own reference, so Intel credits its opens (link-refs.mjs; owner, 2026-12-10), a little each run.
-  const refLinks = linkRefSigner({ instantly, store, secret: reportSecret, now });
+  // Only while County report attribution is on (growth.county_report_views): off, no lead's link is given a reference.
+  const refLinks = linkRefSigner({ instantly, store, secret: reportSecret, enabled: linkRefs, now });
 
   const tell = (message, task = null) => (notifier ? notifier.send({ agentKey: task?.agentKey ?? 'marketing_manager', taskId: task?.id ?? null, ...message })
     .catch(() => {}) : Promise.resolve());

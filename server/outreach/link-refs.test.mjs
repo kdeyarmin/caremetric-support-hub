@@ -82,7 +82,7 @@ describe('signing each lead\'s report link with its reference', () => {
       { id: id(4), status: 1, payload: { ...variables, report_path: `/${countyReportToken({ countyFips: '48201', expires: 1_900_000_000, ref: refC }, secret)}` } },
     ] };
     const { instantly, store } = harness({ leads, refs: { [id(1)]: refA, [id(2)]: refB, [id(3)]: refA, [id(4)]: refC } });
-    const signer = linkRefSigner({ instantly, store, secret, now: () => at });
+    const signer = linkRefSigner({ instantly, store, secret, enabled: true, now: () => at });
     expect(await signer.run()).toEqual({ signed: 2, waiting: 0 });
     expect(store.linkRefsFor).toHaveBeenCalledWith([id(1), id(2), id(3), id(4)]);
     const [first, second] = instantly.updateLeadVariables.mock.calls;
@@ -104,7 +104,7 @@ describe('signing each lead\'s report link with its reference', () => {
     const refs = {};
     const { instantly, store } = harness({ leads, refs });
     let now = at;
-    const signer = linkRefSigner({ instantly, store, secret, now: () => now });
+    const signer = linkRefSigner({ instantly, store, secret, enabled: true, now: () => now });
     expect(await signer.run()).toEqual({ signed: 0, waiting: 1 });
     expect(instantly.updateLeadVariables).not.toHaveBeenCalled();
     refs[id(5)] = refA;
@@ -132,7 +132,7 @@ describe('signing each lead\'s report link with its reference', () => {
     };
     const refs = Object.fromEntries([1, 2, 3, 4, 8, 9].map(n => [id(n), `${'R'.repeat(21)}${n}`]));
     const { instantly, store } = harness({ campaigns: [done, held, tx], leads, refs });
-    const signer = linkRefSigner({ instantly, store, secret, now: () => at, maxLeads: 2 });
+    const signer = linkRefSigner({ instantly, store, secret, enabled: true, now: () => at, maxLeads: 2 });
     expect(await signer.run()).toEqual({ signed: 2, waiting: 1 });
     expect(instantly.campaignLeads).toHaveBeenCalledTimes(1);
     expect(instantly.updateLeadVariables.mock.calls.map(call => call[0])).toEqual([id(1), id(2)]);
@@ -142,10 +142,34 @@ describe('signing each lead\'s report link with its reference', () => {
     expect(await signer.run()).toBeNull();
   });
 
-  it('does nothing without the feed secret or the database\'s references', async () => {
+  it('stops at its time budget between pages, even when every lead it read was already signed', async () => {
+    const signedPath = `/${countyReportToken({ countyFips: '48029', expires: 1_900_000_000, ref: refA }, secret)}`;
+    const pages = [1, 2, 3, 4].map(n => ({ id: id(n), status: 1, payload: { ...variables, report_path: signedPath } }));
+    const { instantly, store } = harness({ refs: Object.fromEntries(pages.map(lead => [lead.id, refA])) });
+    let now = at;
+    // Each page takes 40 seconds to read; four pages would be 160 seconds against a 90-second budget.
+    instantly.campaignLeads.mockImplementation(async (campaignId, { after }) => {
+      now += 40_000;
+      const page = after === null ? 0 : Number(after);
+      return { items: [pages[page]], next: page < 3 ? String(page + 1) : null };
+    });
+    const signer = linkRefSigner({ instantly, store, secret, enabled: true, now: () => now });
+    expect(await signer.run()).toEqual({ signed: 0, waiting: 1 });
+    expect(instantly.campaignLeads).toHaveBeenCalledTimes(3);
+    // Stopped part-way, the campaign is read again on the next run rather than after the recheck.
+    await signer.run();
+    expect(instantly.campaignLeads.mock.calls.length).toBeGreaterThan(3);
+    expect(instantly.updateLeadVariables).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while County report attribution is off, or without the feed secret or the database\'s references', async () => {
     const { instantly, store } = harness({ leads: { [tx.id]: [{ id: id(1), status: 1, payload: { report_path: `/${unsigned}` } }] }, refs: { [id(1)]: refA } });
-    expect(await linkRefSigner({ instantly, store, secret: 'short' }).run()).toBeNull();
-    expect(await linkRefSigner({ instantly, store: {}, secret }).run()).toBeNull();
+    expect(await linkRefSigner({ instantly, store, secret }).run()).toBeNull();
+    expect(await linkRefSigner({ instantly, store, secret, enabled: () => false }).run()).toBeNull();
+    expect(await linkRefSigner({ instantly, store, secret: 'short', enabled: true }).run()).toBeNull();
+    expect(await linkRefSigner({ instantly, store: {}, secret, enabled: true }).run()).toBeNull();
     expect(instantly.campaigns).not.toHaveBeenCalled();
+    // Turned on, the same lead is signed.
+    expect(await linkRefSigner({ instantly, store, secret, enabled: () => true }).run()).toEqual({ signed: 1, waiting: 0 });
   });
 });
