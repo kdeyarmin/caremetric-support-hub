@@ -163,16 +163,16 @@ grant execute on function private.agent_scorecard_team(timestamptz, timestamptz)
 with described(key, before, after) as (values
   ('account_manager',
    'Reads the Hub''s own billing mirror, the applications'' usage reports and the support cases, scores how each account is doing, emails you every Monday who needs attention, and proposes short welcome, setup and check-in emails to customers for you to approve.',
-   'Reads the Hub''s billing mirror, the products'' usage reports and the support cases, and scores how each account is doing. Sends customers short welcome, setup, trial and check-in emails and applies saved offers on its own, within its sending rules. Every Monday it emails you who needs attention.'),
+   'Reads the Hub''s billing mirror, the products'' usage reports and the support cases, and scores how each account is doing. Sends customers short welcome, setup, trial and check-in emails and applies saved offers within its sending rules: on its own where you handed them over, otherwise after your approval. Every Monday it emails you who needs attention.'),
   ('chief_of_staff',
    'Writes the morning brief: what needs the owner today, what the team did, and what to watch.',
    'Sends you one end-of-day email: what needs you, what the team did, the day''s launch figures and the state launches. Writes the Monday scorecard and the week''s strategy note, and watches the team for work that has stopped.'),
   ('content_marketer',
    'Writes one help-center article a week from a curated list of topics, checked against the CareMetric fact sheet, for you to approve before it is published. Once a month it emails you directory listings and partnership pitches to send yourself.',
-   'Writes one help-center article a week from a curated list of topics, checks it against the CareMetric fact sheet and publishes it once it passes. Once a month it emails you directory listings and partnership pitches to send yourself.'),
+   'Writes one help-center article a week from a curated list of topics and checks it against the CareMetric fact sheet. It publishes the article once it passes, or waits for your approval if you have not handed publishing over. Once a month it emails you directory listings and partnership pitches to send yourself.'),
   ('creative_director',
    'Turns marketing plans into finished, on-brand, compliant ad creative (images and short videos) for your approval, hands what you approve to the Social Media Manager, and learns from how it performs. Nothing is published until you approve it.',
-   'Turns marketing plans into finished, on-brand, compliant images and short videos. Each one''s words and picture are checked before it can be used; what passes goes to the Social Media Manager. It learns from how its creative performs.'),
+   'Turns marketing plans into finished, on-brand, compliant images and short videos. Each one''s words and picture are checked before it can be used, and it waits for your approval unless you handed that over. What is approved goes to the Social Media Manager. It learns from how its creative performs.'),
   ('growth_manager',
    'Makes sure no website lead waits: emails you each new trial at once, reminds you about any lead conversation nobody has answered, adds yesterday''s leads to the morning brief, and every Monday reports where leads came from with three suggestions. Sends nothing to customers.',
    'Makes sure no website lead waits: tells you about each new trial at once, reminds you about any lead conversation nobody has answered, puts the day''s leads in the end-of-day email, and every Monday reports where leads came from with three suggestions. Sends nothing to customers.'),
@@ -181,13 +181,13 @@ with described(key, before, after) as (values
    'Runs CareMetric Intel''s cold email through Instantly, one state at a time: finds the agencies, homes and people, builds the campaigns and watches bounces. Follows up website leads and prospects who replied. The Hub''s own cold email is off unless you turn it on in Settings.'),
   ('sales_executive',
    'Answers CareBase and Intel prospects with fact-checked drafts, moves each one to a free trial and a paid plan, and reviews the pipeline every week. Every reply waits for your approval.',
-   'Answers Intel and CareBase prospects, including replies to the Instantly campaigns, with fact-checked emails that go out once they pass their checks. Moves each one toward a free trial and a paid plan, and reviews the pipeline every week.'),
+   'Answers Intel and CareBase prospects, including replies to the Instantly campaigns, with fact-checked emails: on its own where you handed replies over, otherwise after your approval. Moves each one toward a free trial and a paid plan, and reviews the pipeline every week.'),
   ('social_manager',
    'Plans and drafts posts for Facebook, Instagram and LinkedIn, drafts replies to comments and messages, evaluates the ads every day and proposes changes, and reports weekly. Every post, reply and ad change waits for your approval until you hand it over.',
-   'Plans and publishes posts on Facebook, Instagram and LinkedIn, answers comments and messages, evaluates the ads every day and makes changes within the ad budget, and reports weekly. Each post, reply and ad change passes its checks before it goes out.'),
+   'Plans posts for Facebook, Instagram and LinkedIn, answers comments and messages, evaluates the ads every day and changes them within the ad budget, and reports weekly. Each post, reply and ad change passes its checks, then goes out on its own where you handed it over or waits for your approval.'),
   ('support_concierge',
    'Notices every new conversation in the Communications inbox within minutes, screens it for patient information, alerts you (by text when it looks urgent) and offers a fixed acknowledgment for you to approve. With model drafting switched on it also drafts answers from the published guides.',
-   'Notices every new conversation in the Communications inbox within minutes, screens it for patient information and alerts you (by text when it looks urgent). It sends a fixed acknowledgment, and with model drafting on it answers from the published guides once the answer passes its checks.')
+   'Notices every new conversation in the Communications inbox within minutes, screens it for patient information and alerts you (by text when it looks urgent). It sends a fixed acknowledgment and, with model drafting on, answers from the published guides: on its own where you handed that over, otherwise after your approval.')
 )
 update private.agents a set role_summary = d.after, updated_at = now()
   from described d where a.key = d.key and a.role_summary = d.before;
