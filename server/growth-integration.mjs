@@ -535,15 +535,19 @@ try {
   // The honest scoreboard (20261210100000_honest_scoreboard.sql): finished plans are closed, a business Instantly already emails is
   // left to Instantly, the end-of-day count leaves out cold email held while Hub cold email is off, and a second call changes nothing.
   {
-    const settleOrg = (await row("insert into private.growth_organizations(name,domain) values($1,$2) returning id", [`Settle ${run}`, `settle-${run}.example.org`])).id;
-    const coveredOrg = (await row("insert into private.growth_organizations(name,domain) values($1,$2) returning id", [`Covered ${run}`, `covered-${run}.example.org`])).id;
-    regressionOrganizations.push(settleOrg, coveredOrg);
-    const opportunity = async (org, stage, memory = {}) => (await row("insert into private.growth_opportunities(organization_id,product,stage,owner_agent,memory) values($1,'caremetric-intel',$2,'marketing_manager',$3) returning id", [org, stage, memory])).id;
+    // One opportunity per organization and product, so each case is its own business; the covered one is on the launch's domain.
+    const orgs = {};
+    const opportunity = async (name, stage, memory = {}) => {
+      const org = (await row("insert into private.growth_organizations(name,domain) values($1,$2) returning id", [`${name} ${run}`, `${name}-${run}.example.org`])).id;
+      regressionOrganizations.push(org);
+      orgs[name] = org;
+      return (await row("insert into private.growth_opportunities(organization_id,product,stage,owner_agent,memory) values($1,'caremetric-intel',$2,'marketing_manager',$3) returning id", [org, stage, memory])).id;
+    };
     const plan = async (id, key, kind) => (await row("insert into private.customer_success_plans(opportunity_id,trigger_key,kind,action,success_criterion,owner_agent,due_at) values($1,$2,$3,'Do it.','Done.','marketing_manager',now()-interval '1 day') returning id", [id, key, kind])).id;
-    const researched = await opportunity(settleOrg, 'researched'), sent = await opportunity(settleOrg, 'contacted'), lost = await opportunity(settleOrg, 'lost');
-    const held = await opportunity(settleOrg, 'qualified'), lead = await opportunity(settleOrg, 'qualified', { lead: { kind: 'county_report' } }), covered = await opportunity(coveredOrg, 'qualified');
-    const contact = (await row("insert into private.growth_contacts(organization_id,email) values($1,$2) returning id", [settleOrg, `settle-${run}@settle-${run}.example.org`])).id;
-    await admin.query("insert into private.growth_messages(opportunity_id,contact_id,purpose,subject,body,opportunity_version,contact_version,policy_version,unsubscribe_hash,status,attempted_at) values($1,$2,'marketing','Hello','Hello there.',1,1,1,$3,'delivered',now())", [sent, contact, 'a'.repeat(64)]);
+    const researched = await opportunity('researched', 'researched'), sent = await opportunity('sent', 'contacted'), lost = await opportunity('lost', 'lost');
+    const held = await opportunity('held', 'qualified'), lead = await opportunity('lead', 'qualified', { lead: { kind: 'county_report' } }), covered = await opportunity('covered', 'qualified');
+    const contact = (await row("insert into private.growth_contacts(organization_id,email) values($1,$2) returning id", [orgs.sent, `settle-${run}@sent-${run}.example.org`])).id;
+    await admin.query("insert into private.growth_messages(opportunity_id,contact_id,purpose,subject,body,opportunity_version,contact_version,policy_version,unsubscribe_hash,status,attempted_at) values($1,$2,'marketing','Hello','Hello there.',1,1,1,$3,'delivered',now())", [sent, contact, digest(`settle-${run}`)]);
     const plans = { researched: await plan(researched, 'research', 'research'), sent: await plan(sent, 'outreach:0', 'outreach'), lost: await plan(lost, 'outreach:1', 'outreach'),
       held: await plan(held, 'outreach:0', 'outreach'), lead: await plan(lead, 'outreach:0', 'outreach'), covered: await plan(covered, 'outreach:0', 'outreach') };
     const launch = (await row("insert into private.state_launches(state,status,stage,launched_at) values('ZZ','launched','done',now()) returning id")).id;
