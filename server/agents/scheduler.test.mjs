@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { agentScheduler } from './scheduler.mjs';
+import { agentScheduler, monthNotice } from './scheduler.mjs';
+import { attemptFor } from './task-context.mjs';
 
 const task = (overrides = {}) => ({ id: 't1', agentKey: 'platform_engineer', kind: 'probe.sweep', attempts: 1, ...overrides });
 const fixture = ({ tasks = [], handlers = {}, waiting = [], claimable = {}, ...options } = {}) => {
@@ -20,6 +21,60 @@ const fixture = ({ tasks = [], handlers = {}, waiting = [], claimable = {}, ...o
 };
 
 describe('agent scheduler', () => {
+  // AI workforce review, 2026-12-09: Settings → AI team → Most the AI team may spend a month.
+  it('words the month\'s notices: news at 80%, at once when the ceiling is reached, nothing under 80% or when unread', () => {
+    const month = { budgetCents: 30000, monthStart: '2026-12-01T05:00:00.000Z' };
+    expect(monthNotice({ ...month, spentCents: 23999 })).toBeNull();
+    expect(monthNotice(null)).toBeNull();
+    expect(monthNotice({ ...month, spentCents: 'lots' })).toBeNull();
+    expect(monthNotice({ ...month, spentCents: 24000 })).toMatchObject({ level: 'near', severity: 'info', attention: 'update',
+      dedupeKey: 'agents:month-budget:2026-12:near:30000', subject: 'The AI team has used 80% of this month\'s AI budget' });
+    const reached = monthNotice({ ...month, spentCents: 30012.5 });
+    expect(reached).toMatchObject({ level: 'reached', severity: 'warning', attention: 'now', dedupeKey: 'agents:month-budget:2026-12:reached:30000' });
+    expect(reached.body).toContain('$300.13 on AI in December 2026, its ceiling of $300.00');
+    expect(reached.body).toContain('Settings → AI team → Most the AI team may spend a month');
+    // A raised ceiling is a new ceiling: reaching it again is told again.
+    expect(monthNotice({ ...month, budgetCents: 50000, spentCents: 50000 }).dedupeKey).toBe('agents:month-budget:2026-12:reached:50000');
+  });
+
+  it('reads the month at most every ten minutes, tells each notice once, and prunes old tasks at most hourly', async () => {
+    const notifier = { send: vi.fn(async () => [{ delivery: 'held' }]) };
+    let at = new Date('2026-12-20T15:00:00Z');
+    const { scheduler, store } = fixture({ notifier, now: () => at });
+    store.teamBudget = vi.fn(async () => ({ budgetCents: 30000, spentCents: 25000, monthStart: '2026-12-01T05:00:00.000Z' }));
+    store.pruneTasks = vi.fn(async () => 0);
+    await scheduler.tick();
+    await scheduler.tick();
+    expect(store.teamBudget).toHaveBeenCalledTimes(1);
+    expect(store.pruneTasks).toHaveBeenCalledTimes(1);
+    expect(store.pruneTasks).toHaveBeenCalledWith(500);
+    expect(notifier.send).toHaveBeenCalledTimes(1);
+    expect(notifier.send.mock.calls[0][0]).toMatchObject({ attention: 'update', dedupeKey: 'agents:month-budget:2026-12:near:30000' });
+    at = new Date(at.getTime() + 11 * 60_000);
+    await scheduler.tick();
+    expect(store.teamBudget).toHaveBeenCalledTimes(2);
+    expect(notifier.send).toHaveBeenCalledTimes(1);
+    expect(store.pruneTasks).toHaveBeenCalledTimes(1);
+    store.teamBudget.mockResolvedValue({ budgetCents: 30000, spentCents: 30000, monthStart: '2026-12-01T05:00:00.000Z' });
+    at = new Date(at.getTime() + 60 * 60_000);
+    await scheduler.tick();
+    expect(notifier.send).toHaveBeenCalledTimes(2);
+    expect(notifier.send.mock.calls[1][0]).toMatchObject({ severity: 'warning', attention: 'now' });
+    expect(store.pruneTasks).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs a handler as the attempt its task was claimed under', async () => {
+    const seen = [];
+    const { scheduler } = fixture({ tasks: [task({ id: 't7', attempts: 3 })], handlers: { 'probe.sweep': async () => {
+      await Promise.resolve();
+      seen.push([attemptFor('t7'), attemptFor('t8')]);
+      return {};
+    } } });
+    await scheduler.tick();
+    expect(seen).toEqual([[3, null]]);
+    expect(attemptFor('t7')).toBeNull();
+  });
+
   // Review of November 29, 2026 (AI team runtime 2): housekeeping settles a post cut off mid-flight as failed instead of running it again,
   // and the owner is told to look before approving it again.
   it('tells the owner about each social action housekeeping settled as unconfirmed', async () => {

@@ -131,6 +131,7 @@ const marketingConnectionContracts=await Promise.all([
   ['platform.agents.state-launch-instantly.v1','20261208020000_state_launch_instantly.sql'],
   ['platform.agents.honest-scoreboard.v1','20261210100100_honest_scoreboard_contract.sql'],
   ['platform.agents.state-launch-auto-start.v1','20261210110100_state_launch_auto_start_contract.sql'],
+  ['platform.agents.pause-and-ceiling.v1','20261210120100_pause_and_ceiling_contract.sql'],
 ].map(async([feature,file])=>({feature,sql:await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8').then(sql=>
   feature==='platform.agents.intel-industry-sync.v1'?sql.slice(sql.indexOf('-- Only advertise the additive contract'))
   :feature==='platform.agents.intel-paid-video-ledger.v1'?sql.slice(sql.indexOf('-- Advertise only the ledger capability'))

@@ -107,11 +107,14 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
       const session=owner && cookieSession && path.startsWith('/api/') && path!=='/api/auth/logout' && !(await owner.allows(cookieSession)) ? undefined : cookieSession;
       if (path.startsWith('/api/')) {
         res.setHeader('Cache-Control','no-store');
-        // Public liveness for uptime probes: whether this process can reach its database. It reveals nothing else.
+        // Public liveness for uptime probes: whether this process can reach its database, and when the AI team's scheduler last ran
+        // (an ISO time, or absent before its first tick). It never answers 503 for a stale tick, and reveals nothing else.
         if(path==='/api/health') {
           if(!['GET','HEAD'].includes(req.method)) throw new HttpError(405,'Method not allowed.');
-          if(health) { try { await health(); } catch { throw new HttpError(503,'Unavailable.'); } }
-          return json({ok:true});
+          let details=null;
+          if(health) { try { details=await health(); } catch { throw new HttpError(503,'Unavailable.'); } }
+          const ranAt=typeof details?.schedulerLastRanAt==='string'&&!Number.isNaN(Date.parse(details.schedulerLastRanAt))?new Date(details.schedulerLastRanAt).toISOString():null;
+          return json({ok:true,...(ranAt?{schedulerLastRanAt:ranAt}:{})});
         }
         // A product's public help articles as JSON for its own website (server/public-articles.mjs): read-only, no session, cacheable.
         // Answered only when the database declares content.public-articles.v1; otherwise the address does not exist.

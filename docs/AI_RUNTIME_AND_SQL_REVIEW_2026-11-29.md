@@ -50,9 +50,13 @@ redefinitions.
 - **R3. A research round's spend bound leaves out what the web tools bring in.** The bound is the prompt, every output token and each
   search. Fetched pages (up to 8,000 tokens each) and search results come back inside the same call and are billed as input. Counting them
   would stop some research runs at today's ceilings: three searches and two fetches add about 28,000 input tokens. So it waits for a
-  decision on the ceilings.
+  decision on the ceilings. **Done 2026-12-10** (AI workforce review): a round's worst case counts 4,000 tokens a search and 8,000 a page,
+  and one round of them (about 11 cents for a website search, 16 for a prospect's research, on the top model) is allowed on top of
+  each research ceiling, so research is not stopped and the budget reservation covers what it can cost.
 - **R5. A task that timed out can still propose actions under its retry.** The fix passes the task's attempt to `agent_action_propose`.
-  That changes the RPC every agent calls, so it needs a contract gate the server checks first.
+  That changes the RPC every agent calls, so it needs a contract gate the server checks first. **Done 2026-12-10**
+  (`20261210120000_pause_and_ceiling.sql`, `platform.agents.pause-and-ceiling.v1`): the scheduler runs each handler as its attempt
+  (`server/agents/task-context.mjs`) and the store proposes through `agent_action_propose_current`, which refuses a replaced attempt.
 - **S5. Six owner writes sit behind the read gate:** `create_email_campaign`, `save_email_campaign`, `add_email_audience_page`,
   `cancel_email_campaign`, `import_communications` and `save_phone_number` call `authorize_app_admin()` rather than
   `authorize_app_command()`. Corrected in batch 5 (`SIGNIN_AGENTS_CONTRACTS_REVIEW_2026-11-29.md`, G2): this record said moving them would

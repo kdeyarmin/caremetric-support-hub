@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { aiModels } from '../../ai-assistance.mjs';
 import { anthropicClient } from './client.mjs';
-import { costCents, searchCents, worstCaseCents } from './pricing.mjs';
-import { inputTokenBound, minResearchRoundTokens, modelRunner, thinkingRoomTokens } from './run.mjs';
+import { costCents, inputOnlyCents, searchCents, worstCaseCents } from './pricing.mjs';
+import { fitResearchRound, inputTokenBound, minResearchRoundTokens, modelRunner, researchCeilingCents, thinkingRoomTokens, toolInputTokens } from './run.mjs';
 import { serverTools, sourcesOf } from './tools.mjs';
 
 const usage = (over = {}) => ({ input_tokens: 2000, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, server_tool_use: { web_search_requests: 2, web_fetch_requests: 1 }, ...over });
@@ -99,9 +99,11 @@ describe('a research run', () => {
     expect(worst).toBeLessThanOrEqual(6);
     expect(sent.max_tokens).toBeLessThan(3000);
     expect(sent.max_tokens).toBeGreaterThanOrEqual(minResearchRoundTokens);
-    // A ceiling that cannot cover one search and the fewest output tokens makes no call at all.
+    // A ceiling that cannot cover the prompt, one search and the fewest output tokens makes no call at all, even with one round of the web
+    // tools' pages allowed on top of it.
     const tiny = fixture();
-    expect(await tiny.runner.research(task(), request({ ceilingCents: 1 }))).toMatchObject({ outcome: 'stopped', stopped: 'ceiling', rounds: 0, text: '', costCents: 0 });
+    expect(await tiny.runner.research(task(), request({ ceilingCents: 1, user: JSON.stringify({ organization: 'Valley Hospice', notes: 'x'.repeat(60_000) }) })))
+      .toMatchObject({ outcome: 'stopped', stopped: 'ceiling', rounds: 0, text: '', costCents: 0 });
     expect(tiny.seen).toHaveLength(0);
     // When the full caps fit, the round is asked for its text and the room for the model's reasoning, and the tool definitions are sent
     // exactly as configured.
@@ -156,7 +158,31 @@ describe('a research run', () => {
     await expect(f.runner.research(task(), request({ tools: ['code_execution'] }))).rejects.toMatchObject({ code: 'request_rejected' });
     expect(f.seen).toHaveLength(0);
     const poor = fixture({ remaining: 10 });
-    expect(await poor.runner.research(task(), request())).toMatchObject({ outcome: 'budget_exhausted', neededCents: 30 });
+    // The run reserves the caller's ceiling and one round of what the web tools can bring in.
+    const needed = Math.ceil(researchCeilingCents(aiModels.draft, request()));
+    expect(needed).toBeGreaterThan(30);
+    expect(await poor.runner.research(task(), request())).toMatchObject({ outcome: 'budget_exhausted', neededCents: needed });
     expect(poor.seen).toHaveLength(0);
+  });
+
+  it('counts the search results and pages a round can read as input, and allows one round of them on top of the ceiling (review R3)', () => {
+    const spec = { system: [{ text: 'Find the site.' }], tools: ['web_search', 'web_fetch'], maxSearches: 3, maxFetches: 2, maxTokens: 600, ceilingCents: 10 };
+    // Three searches at 4,000 tokens and two pages at the fetch tool's 8,000: 28,000 tokens, about 11 cents on the top model.
+    expect(toolInputTokens(spec, 3)).toBe(28_000);
+    expect(toolInputTokens({ ...spec, tools: ['web_search'] }, 3)).toBe(12_000);
+    const allowance = inputOnlyCents(aiModels.draft, 28_000);
+    expect(researchCeilingCents(aiModels.draft, spec)).toBeCloseTo(10 + allowance, 6);
+    const fit = fitResearchRound(aiModels.draft, spec, 1000, 10 + allowance);
+    expect(fit.worst).toBeCloseTo(worstCaseCents(aiModels.draft, { inputTokens: 1000, maxTokens: fit.maxTokens }) + fit.searches * searchCents
+      + inputOnlyCents(aiModels.draft, toolInputTokens(spec, fit.searches)), 6);
+    expect(fit.worst).toBeLessThanOrEqual(10 + allowance);
+    // What the old bound said the full round could cost no longer covers it: the round is trimmed, or not made.
+    const oldBound = worstCaseCents(aiModels.draft, { inputTokens: 1000, maxTokens: 600 }) + 3 * searchCents;
+    const trimmed = fitResearchRound(aiModels.draft, spec, 1000, oldBound);
+    expect(trimmed === null || trimmed.searches < 3 || trimmed.maxTokens < 600).toBe(true);
+    // Fewer searches are chosen when the results of more would not fit.
+    const perSearch = searchCents + inputOnlyCents(aiModels.draft, 4000);
+    const roomForOne = worstCaseCents(aiModels.draft, { inputTokens: 1000, maxTokens: 600 }) + inputOnlyCents(aiModels.draft, 16_000) + 1.5 * perSearch;
+    expect(fitResearchRound(aiModels.draft, spec, 1000, roomForOne)).toMatchObject({ maxTokens: 600, searches: 1 });
   });
 });

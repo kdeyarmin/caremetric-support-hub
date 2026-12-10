@@ -344,7 +344,9 @@ const creativePublicFile=token=>team.store.creativePublicFile(token);
 const paidLinkedin=rebuilt(()=>socialConfig(connections.resolvedEnv(),connections.getSetting).linkedin,input=>linkedinClient(input));
 const creativeWeb=features.has('platform.agents.creative.v1')?{admin:creativeAdmin({pool,kick:()=>team.tick(),paidVideoEnabled:features.has('platform.agents.intel-paid-video-release.v1'),paidStartAmendmentEnabled:features.has('platform.agents.intel-paid-start-amendment.v1'),paidCampaignRetryEnabled:features.has('platform.agents.intel-paid-campaign-retry.v1'),paidReleaseCloseEnabled:features.has('platform.agents.intel-paid-release-close.v1'),paidLinkedin,paidActions:team.actions}),publicFile:creativePublicFile,publicJpeg:creativeJpegFiles({publicFile:creativePublicFile})}:null;
 const organicRelease=organicReleaseAdmin({pool,features,publicOrigin,uploadVideo:creativeWeb?.admin.video,resolveClient:intelOrganicClients({social:()=>socialConfig(connections.resolvedEnv(),connections.getSetting)})});
-const server=appServer({auth:smsAuth({pool,provider}),password:passwordAuth({pool}),owner:ownerAccess(pool),gateway:api,delegations:capabilities,publications:publicationService,aiCases,readiness,integrationSetup:setup,settings,socialConnections:connections,communications:messaging,bulkEmail:announcements,billing,selfService:customerSelfService,agents:team.admin,growth,leads,leadAdmin:leadDesk,mediaImport,health:async()=>{await pool.query({text:'select 1',query_timeout:2000});},origins:['https://support-hub-web-production.up.railway.app','https://help.caremetric.ai'],helpCenter:help,publicArticles,creative:creativeWeb,organicRelease,invitations});
+// When the AI team's scheduler last finished a tick, for /api/health (AI workforce review, 2026-12-09): nothing else watched the scheduler itself.
+let schedulerLastRanAt=null;
+const server=appServer({auth:smsAuth({pool,provider}),password:passwordAuth({pool}),owner:ownerAccess(pool),gateway:api,delegations:capabilities,publications:publicationService,aiCases,readiness,integrationSetup:setup,settings,socialConnections:connections,communications:messaging,bulkEmail:announcements,billing,selfService:customerSelfService,agents:team.admin,growth,leads,leadAdmin:leadDesk,mediaImport,health:async()=>{await pool.query({text:'select 1',query_timeout:2000});return {schedulerLastRanAt};},origins:['https://support-hub-web-production.up.railway.app','https://help.caremetric.ai'],helpCenter:help,publicArticles,creative:creativeWeb,organicRelease,invitations});
 let cleanupRunning=false;
 const cleanup=async()=>{
   if(cleanupRunning) return;
@@ -363,7 +365,7 @@ const checkCourses=()=>failures.guard('learning.course_observer','Course availab
 const courseTimer=setInterval(()=>void checkCourses(),5*60*1000);courseTimer.unref();void checkCourses();
 const sweepAi=()=>failures.guard('support.ai_automation','AI case automation',()=>automation.tick());
 const aiTimer=setInterval(()=>void sweepAi(),60*1000);aiTimer.unref();void sweepAi();
-const runAgents=()=>failures.guard('agents.tick','The AI team\'s tick',()=>team.tick());
+const runAgents=()=>failures.guard('agents.tick','The AI team\'s tick',async()=>{const outcome=await team.tick();schedulerLastRanAt=new Date().toISOString();return outcome;});
 const agentTimer=setInterval(()=>void runAgents(),60*1000);agentTimer.unref();void runAgents();
 tellOwner=message=>team.notifier.send({agentKey:'marketing_manager',...message});
 const blockOptOuts=()=>failures.guard('outreach.instantly_optouts','Telling Instantly about opt-outs',async()=>{const result=await optOuts.tick();if(result.blocked||result.failed)console.info(`Opt-outs told to Instantly: ${result.blocked} blocked, ${result.already} already there, ${result.failed} refused.`);});

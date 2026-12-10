@@ -1,4 +1,5 @@
 import { live } from '../live.mjs';
+import { runForTask } from './task-context.mjs';
 /**
  * The AI team's clock. One tick, once a minute: housekeeping, turn due schedules into tasks,
  * claim a few tasks under a lease, run each through its handler, and carry out any approved
@@ -26,8 +27,33 @@ const codeOf = error => (databaseCode.test(error?.code ?? '') ? error.code : err
 const stepLabels = Object.freeze({
   finish: 'Recording the AI team\'s task results', actions: 'Carrying out approved AI team actions', maintenance: 'The AI team\'s housekeeping',
   fire: 'Starting the AI team\'s scheduled tasks', claim: 'Claiming the AI team\'s tasks', session_tasks: 'Reading the tasks you started',
-  session_claim: 'Starting a task you started',
+  session_claim: 'Starting a task you started', month: 'Reading the AI team\'s spend this month', prune: 'Removing old AI team tasks',
 });
+
+const dollars = cents => `$${(Math.max(Number(cents) || 0, 0) / 100).toFixed(2)}`;
+const easternMonth = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'long' });
+const monthKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit' });
+
+/**
+ * The owner's notices about the team's month (Settings → AI team → Most the AI team may spend a month): one at 80%, held for the end-of-day
+ * summary, and one when the ceiling is reached, at once. Null while under 80% or when the month cannot be read.
+ */
+export function monthNotice(month) {
+  const budget = Number(month?.budgetCents), spent = Number(month?.spentCents), start = new Date(month?.monthStart ?? NaN);
+  if (!Number.isFinite(budget) || budget <= 0 || !Number.isFinite(spent) || Number.isNaN(start.getTime())) return null;
+  const level = spent >= budget ? 'reached' : spent >= budget * 0.8 ? 'near' : null;
+  if (!level) return null;
+  const name = easternMonth.format(start), setting = 'Settings → AI team → Most the AI team may spend a month';
+  return level === 'reached'
+    ? { level, severity: 'warning', attention: 'now', dedupeKey: `agents:month-budget:${monthKey.format(start)}:reached:${budget}`,
+      subject: 'The AI team has reached this month\'s AI budget',
+      body: `The AI team has spent ${dollars(spent)} on AI in ${name}, its ceiling of ${dollars(budget)}. No agent makes another AI call until the month ends, `
+        + `unless you raise ${setting}. Work that needs no AI call goes on.` }
+    : { level, severity: 'info', attention: 'update', dedupeKey: `agents:month-budget:${monthKey.format(start)}:near:${budget}`,
+      subject: 'The AI team has used 80% of this month\'s AI budget',
+      body: `The AI team has spent ${dollars(spent)} on AI in ${name}, of its ${dollars(budget)} ceiling. Once it reaches ${dollars(budget)}, no agent makes another AI call `
+        + `until the month ends. Nothing is needed from you; to allow more, raise ${setting}.` };
+}
 
 export function agentScheduler({
   store, handlers = {}, actions = null, enabled = false, leaseSeconds = 600, claimLimit = 3, maxConcurrent = 10, heartbeatMs = 60_000,
@@ -35,6 +61,8 @@ export function agentScheduler({
   // high effort thinks before it writes), and a handler makes up to three in a row. The lease is renewed every minute while it works.
   taskTimeoutMs = 10 * 60_000, retryDelayMs = 5 * 60_000, maxRetryDelayMs = 30 * 60_000, maxPermanentAttempts = 3,
   now = () => new Date(), log = line => console.warn(line), failures = null, notifier = null,
+  // How often the month's spend is read for its notices, and how often old tasks are pruned (platform.agents.pause-and-ceiling.v1).
+  monthCheckMs = 10 * 60_000, pruneEveryMs = 60 * 60_000,
 }) {
   // Claiming is one at a time; running is not. Tasks a tick started keep running while the next ticks claim more, up to the number of
   // tasks allowed at once (Settings → AI team → Tasks at once, `claimLimit`), so one slow task no longer holds up the whole team.
@@ -85,7 +113,8 @@ export function agentScheduler({
     let timer;
     try {
       const outcome = await Promise.race([
-        Promise.resolve().then(() => handler(task, { signal: controller.signal, now, ...context })),
+        // The handler runs as this attempt of the task, so a proposal it makes after the task was handed out again is refused.
+        Promise.resolve().then(() => runForTask(task, () => handler(task, { signal: controller.signal, now, ...context }))),
         gone,
         new Promise((_, reject) => {
           timer = setTimeout(() => {
@@ -140,6 +169,30 @@ export function agentScheduler({
     }
   }
 
+  // The month's notices already given by this process (the notifier's key also keeps a restart from repeating one), and when the
+  // month was last read and old tasks last pruned.
+  const told = new Set();
+  let monthReadAt = -Infinity, prunedAt = -Infinity;
+  async function watchMonth() {
+    if (typeof store.teamBudget !== 'function' || typeof notifier?.send !== 'function') return;
+    const at = now().getTime();
+    if (at - monthReadAt < monthCheckMs) return;
+    monthReadAt = at;
+    const notice = monthNotice(await guarded('month', () => store.teamBudget()));
+    if (!notice || told.has(notice.dedupeKey)) return;
+    try {
+      await notifier.send({ severity: notice.severity, attention: notice.attention, subject: notice.subject, body: notice.body, dedupeKey: notice.dedupeKey });
+      told.add(notice.dedupeKey);
+    } catch { log(JSON.stringify({ event: 'hub_agent_month_notice_unsent', level: notice.level })); }
+  }
+  async function prune() {
+    if (typeof store.pruneTasks !== 'function') return;
+    const at = now().getTime();
+    if (at - prunedAt < pruneEveryMs) return;
+    prunedAt = at;
+    await guarded('prune', () => store.pruneTasks(500));
+  }
+
   /** Approved actions, carried out by one caller at a time. */
   async function drain() {
     if (!actions || draining) return undefined;
@@ -158,6 +211,8 @@ export function agentScheduler({
     try {
       const housekeeping = await guarded('maintenance', () => store.maintenance());
       await tellUnconfirmed(housekeeping?.unconfirmedActions);
+      await watchMonth();
+      await prune();
       fired = await guarded('fire', () => store.fireSchedules(kinds()));
       const room = capacity() - inFlight.size;
       if (room > 0) tasks = (await guarded('claim', () => store.claim(room, leaseSeconds))) ?? [];

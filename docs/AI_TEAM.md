@@ -1618,19 +1618,28 @@ working. The Hub server uses the new operations only when the database declares
 - **The brief** counts incidents from the probe tasks (which exist whether or not the on-call agent records
   actions) on the day the incident began or closed, and treats an urgent alert as undelivered only when no
   channel of it, whenever it was sent, reached the owner.
+- **Pause means pause** (`platform.agents.pause-and-ceiling.v1`, `20261210120000_pause_and_ceiling.sql`, AI workforce review
+  of 2026-12-09). While an agent is paused, nothing it was trusted to do on its own is listed or started: `agent_actions_ready`
+  and `agent_action_execution` hold an action nobody decided by hand until the agent is resumed, so a customer email, offer or
+  support answer approved automatically no longer goes out after you press Pause. What you approved yourself still runs. Moving
+  an agent off Act stops new automatic approvals; one approved before the move still runs unless its kind checks the hand-over
+  again when it is carried out (posts, replies and ads do).
+- **A replaced attempt proposes nothing** (review of 2026-11-29, R5). The scheduler runs each handler as the attempt its task was
+  claimed under (`server/agents/task-context.mjs`), and a proposal from inside it quotes that attempt
+  (`agent_action_propose_current`). A handler that timed out and kept running after its task was handed out again is refused.
 
 ## Operations
 
 Server (`hub_app_server` only): `agent_schedule_fire`, `agent_maintenance`, `agent_task_enqueue`,
 `agent_task_claim` (lease based, with crash recovery), `agent_task_heartbeat`, `agent_task_finish`,
 `agent_session_tasks`, `agent_session_task_claim`, `agent_run_start`, `agent_run_finish`,
-`agent_budget`, `agent_action_propose`, `agent_actions_ready`, `agent_action_execution`,
+`agent_budget`, `agent_team_budget`, `agent_action_propose`, `agent_action_propose_current`, `agent_actions_ready`, `agent_action_execution`,
 `agent_action_executed`, `agent_action_release`, `agent_notify_begin`, `agent_notify_finish`, `owner_contact`, `agent_probe_record`, `agent_brief_facts`,
 `agent_concierge_pending`, `agent_communication_snapshot`, `agent_notification_count`, `agent_accounts_snapshot`,
 `agent_growth_pending`, `agent_growth_lead`, `agent_growth_mark_seen`, `agent_growth_unanswered`, `agent_growth_facts`,
 `agent_lead_probe_seen`,
 `agent_lifecycle_snapshot`, `agent_lifecycle_begin_send`, `agent_lifecycle_finish_send`,
-`agent_content_state`, `agent_content_publish`, `agent_individual_reports`, `agent_scorecard_facts`.
+`agent_content_state`, `agent_content_publish`, `agent_individual_reports`, `agent_scorecard_facts`, `agent_tasks_prune`.
 
 Owner (current administrator session): `get_agent_team`, `list_agent_activity`,
 `list_audit_events` (reads) and `set_agent_status`, `set_agent_autonomy`, `set_agent_budget`,
@@ -1642,7 +1651,10 @@ Owner (current administrator session): `get_agent_team`, `list_agent_activity`,
 `server/agents/` is wired into `server/main.mjs` as one timer, once a minute (`team.tick()`):
 
 1. **Housekeeping**: expired proposals, executions the server never finished, session tasks that lost
-   their lease, tasks waiting on approval that have nothing left open, notifications never settled.
+   their lease, tasks waiting on approval that have nothing left open, notifications never settled. Every ten minutes it reads
+   the team's month for the budget notices (below), and once an hour it removes old scheduled tasks: up to 500 that finished
+   done over 45 days ago, cost nothing and left nothing that names them (no action, reservation, notice or creative). Spend
+   history is never removed, and the Monday scorecard reads at most 35 days.
 2. **Fire schedules**: due schedules of active agents become tasks, but only for task kinds that have a
    handler in this server. A schedule for a kind with no handler stays due, so a schedule seeded ahead of
    its code never fires tasks nobody can run.
@@ -1673,7 +1685,9 @@ carries counts, names and references, never inbound customer text.
 
 **The Hub cannot watch itself.** A probe that runs inside the Hub reports a database or network problem
 from the Hub's point of view, but nothing inside a stopped process can notice that it stopped. Keep one
-external check on `GET /api/health` (an uptime monitor, or a scheduled workflow that opens an issue).
+external check on `GET /api/health` (an uptime monitor, or a scheduled workflow that opens an issue). Its answer also
+says when the AI team's scheduler last finished a tick (`schedulerLastRanAt`, absent before the first one), so the same
+monitor can alert when that is more than a few minutes old; the check never answers 503 for a late tick.
 
 ## Budgets
 
@@ -1682,11 +1696,20 @@ are checked against it where the tokens are spent, so a budget that is used up s
 model calls until the next day without holding back model-free work such as health probes.
 The rules the check follows are under "The model runtime".
 
+**The team's month** (`platform.agents.pause-and-ceiling.v1`, AI workforce review of 2026-12-09): Settings → AI team → "Most the
+AI team may spend a month" ($300 by default, $10 to $10,000) caps all agents together over the calendar month, Eastern time. What
+an agent is told it may still spend (`agent_budget`) is the smaller of its day's remainder and the month's, and the database
+refuses a reservation that would take the month past the ceiling, counting every agent's reservations. You get one notice at 80%
+(in the end-of-day summary) and one at once when the ceiling is reached; from then no agent makes a model call until the month
+ends or you raise the setting. A refused call's run says which budget stopped it.
+
 ## The model runtime
 
 `server/agents/runtime/` is how an agent calls a model. Every agent that writes or reads with a model goes through it (`run` for one
 answer against a schema, `research` for web search and page reading within a cost ceiling; every research round, the first included,
-is trimmed to what the ceiling leaves, with fewer output tokens and searches, or not made, and the text of paused turns is kept):
+is trimmed to what the ceiling leaves, with fewer output tokens and searches, or not made, and the text of paused turns is kept.
+A round's worst case counts the search results and pages it may read as input, 4,000 tokens a search and the fetch tool's 8,000 a
+page, and one round of them is allowed on top of the caller's ceiling (review of 2026-11-29, R3)):
 an agent's handler asks for it (`model.run(task, request, { signal })`), so the Concierge's drafted answers,
 the Account Manager and the Content Marketer can be built on one metered path. It adds the official
 Anthropic SDK (`@anthropic-ai/sdk`, pinned to an exact version) beside the Hub's older case assistant,

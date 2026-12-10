@@ -40,7 +40,7 @@
 import { agentModels } from '../../ai-assistance.mjs';
 import { aiError, classify, permanentCodes, transientCodes } from './errors.mjs';
 import { costCents, inputOnlyCents, prices, searchCents, worstCaseCents } from './pricing.mjs';
-import { researchToolNames, serverTools, sourcesOf } from './tools.mjs';
+import { fetchContentTokens, researchToolNames, serverTools, sourcesOf } from './tools.mjs';
 import { schemaDefects, schemaProblems } from './schema.mjs';
 
 const versionPattern = /^[a-z0-9.-]{1,20}$/;
@@ -223,6 +223,20 @@ function checkResearch(request, agent) {
 // The fewest output tokens a research round is worth making with: below this the model cannot both search and write down what it found.
 export const minResearchRoundTokens = 1024;
 
+// What one search's results can add to a round's input. Search results and fetched pages come back inside the same call and are billed
+// as input (review of November 29, 2026, R3): a round's worst case counts each search the round may make at this size and each page it
+// may read at the fetch tool's own cap (`fetchContentTokens`).
+export const searchResultTokens = 4000;
+/** The most input the web tools can bring into one round that may make `searches` searches. */
+export const toolInputTokens = (spec, searches) => searches * searchResultTokens + (spec.tools.includes('web_fetch') ? (Number(spec.maxFetches) || 0) * fetchContentTokens : 0);
+/**
+ * What a research run may spend: the caller's ceiling, plus one round of what the web tools bring in at their caps. Research is for
+ * reading the web, so the pages one round reads are allowed on top of the caller's number (about 11 cents for three searches and two
+ * page reads on the top model), and every round, the first included, must fit what is left of the whole.
+ */
+export const researchCeilingCents = (model, spec) =>
+  spec.ceilingCents + inputOnlyCents(model, toolInputTokens(spec, spec.tools.includes('web_search') ? spec.maxSearches : 0));
+
 /**
  * What one research round may use so that the most it could cost (its prompt bound, every output token, every search it may make) fits
  * in `leftCents`: the full caps when they fit, otherwise fewer output tokens (down to `minResearchRoundTokens`), and fewer searches
@@ -232,14 +246,17 @@ export const minResearchRoundTokens = 1024;
 export function fitResearchRound(model, spec, inputTokens, leftCents, lockedSearches = null) {
   const cached = cacheOf(spec);
   const searching = spec.tools.includes('web_search');
-  const worst = (maxTokens, searches) => worstCaseCents(model, { inputTokens, maxTokens, cached }) + searches * searchCents;
+  const worst = (maxTokens, searches) => worstCaseCents(model, { inputTokens, maxTokens, cached }) + searches * searchCents
+    + inputOnlyCents(model, toolInputTokens(spec, searches));
   // After the first round the tool definitions are fixed (lockedSearches): a later round may only ask for fewer output tokens. Changing
   // a tool's max_uses mid-conversation would change the request's prefix, so the cached system prompt and the conversation's earlier
   // turns would be read again at full price, and models that bind thinking to the tool list could refuse the turn.
   const wanted = searching ? (Number.isInteger(lockedSearches) ? lockedSearches : spec.maxSearches) : 0;
   if (worst(spec.maxTokens, wanted) <= leftCents) return { maxTokens: spec.maxTokens, searches: wanted, worst: worst(spec.maxTokens, wanted) };
   const floor = Math.min(spec.maxTokens, minResearchRoundTokens);
-  const searches = searching ? (Number.isInteger(lockedSearches) ? lockedSearches : Math.min(wanted, Math.floor((leftCents - worst(floor, 0)) / searchCents))) : 0;
+  // Each search costs its fee and the results it brings back.
+  const perSearch = searchCents + inputOnlyCents(model, searchResultTokens);
+  const searches = searching ? (Number.isInteger(lockedSearches) ? lockedSearches : Math.min(wanted, Math.floor((leftCents - worst(floor, 0)) / perSearch))) : 0;
   if ((searching && searches < 1) || worst(floor, searches) > leftCents) return null;
   let low = floor, high = spec.maxTokens;
   while (low < high) {
@@ -391,13 +408,13 @@ export function modelRunner({
       await settleOwed(agentKey);
       const budget = await store.budget(agentKey);
       const left = Number(budget?.remainingCents ?? 0) - heldFor(agentKey) - owedFor(agentKey);
-      return left >= reserve ? { admitted: true, remaining: left, release: hold(agentKey, reserve) } : { admitted: false, remaining: left };
+      return left >= reserve ? { admitted: true, remaining: left, release: hold(agentKey, reserve) } : { admitted: false, remaining: left, month: budget?.limitedBy === 'month' };
     });
     const remaining = admission.remaining;
     if (!admission.admitted) {
       try {
         const runId = await store.startRun(task.id, model, spec.promptVersion);
-        await store.finishRun(runId, 'budget_exhausted', {}, 'Today\'s budget does not cover this call, so it was not made.', null);
+        await store.finishRun(runId, 'budget_exhausted', {}, `${admission.month ? 'The AI team\'s budget for this month' : 'Today\'s budget'} does not cover this call, so it was not made.`, null);
       } catch { log(JSON.stringify({ event: 'hub_agent_run_unrecorded', agent: agentKey, kind: task.kind })); }
       return { outcome: 'budget_exhausted', neededCents: reserve, remainingCents: Math.max(remaining, 0) };
     }
@@ -506,17 +523,18 @@ export function modelRunner({
       tools: fit.searches === spec.maxSearches ? tools : serverTools(model, { ...spec, maxSearches: Math.max(fit.searches, 1) }),
       output_config: { effort: spec.effort },
     });
-    const reserve = Math.ceil(spec.ceilingCents);
+    const ceiling = researchCeilingCents(model, spec);
+    const reserve = Math.ceil(ceiling);
     const admission = await exclusive(agentKey, async () => {
       await settleOwed(agentKey);
       const budget = await store.budget(agentKey);
       const left = Number(budget?.remainingCents ?? 0) - heldFor(agentKey) - owedFor(agentKey);
-      return left >= reserve ? { admitted: true, release: hold(agentKey, reserve) } : { admitted: false, remaining: left };
+      return left >= reserve ? { admitted: true, release: hold(agentKey, reserve) } : { admitted: false, remaining: left, month: budget?.limitedBy === 'month' };
     });
     if (!admission.admitted) {
       try {
         const runId = await store.startRun(task.id, model, spec.promptVersion);
-        await store.finishRun(runId, 'budget_exhausted', {}, 'Today\'s budget does not cover this research, so it was not started.', null);
+        await store.finishRun(runId, 'budget_exhausted', {}, `${admission.month ? 'The AI team\'s budget for this month' : 'Today\'s budget'} does not cover this research, so it was not started.`, null);
       } catch { log(JSON.stringify({ event: 'hub_agent_run_unrecorded', agent: agentKey, kind: task.kind })); }
       return { outcome: 'budget_exhausted', neededCents: reserve, remainingCents: Math.max(admission.remaining, 0) };
     }
@@ -556,7 +574,7 @@ export function modelRunner({
       for (let round = 0; round < spec.maxRounds; round++) {
         // Every round, the first included, fits what the ceiling leaves (the size of the untrimmed body is the larger one).
         const size = await promptTokens(bodyNow(), signal);
-        const fit = fitResearchRound(model, sized, size, spec.ceilingCents - totals.cents, lockedSearches);
+        const fit = fitResearchRound(model, sized, size, ceiling - totals.cents, lockedSearches);
         if (!fit) { stopped = 'ceiling'; break; }
         if (lockedSearches === null) lockedSearches = fit.searches;
         const body = bodyNow(fit);
