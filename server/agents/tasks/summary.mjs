@@ -277,6 +277,19 @@ export function summaryHandlers({ store, notifier, publicOrigin, services = {}, 
       instantly: readsInstantly ? { current: sentToday, previous: sentBefore } : undefined });
   }
 
+  // The state launches' Instantly campaigns as Instantly has them now (paused, sending, finished), for the State launches block
+  // (outreach-picture.mjs). Read only when a launch started a campaign; null when Instantly is not set up or cannot be read, and the
+  // block then says what the Hub recorded, as before.
+  async function launchCampaigns(rows, signal) {
+    const started = (Array.isArray(rows) ? rows : []).some(row => Array.isArray(row?.campaignIds) && row.campaignIds.length);
+    if (!started || instantly?.configured !== true || typeof instantly.analytics !== 'function') return null;
+    try { return await instantly.analytics({ signal }) ?? null; } catch (error) {
+      if (signal?.aborted) throw error;
+      log(JSON.stringify({ event: 'hub_agent_summary_launch_campaigns_unread' }));
+      return null;
+    }
+  }
+
   const week = 7 * 24 * 3_600_000;
   async function windowStart(until, fallback) {
     let cutoff = null;
@@ -309,7 +322,10 @@ export function summaryHandlers({ store, notifier, publicOrigin, services = {}, 
     const [facts, growth, findings, launch, stateLaunches] = await Promise.all([store.briefFacts(), growthFacts(since, until), watchdog(moment), launchFacts(until, signal),
       (async () => {
         if (typeof outreach !== 'function') return null;
-        try { return composeOutreach(await outreach()); }
+        try {
+          const rows = await outreach();
+          return composeOutreach(rows, { campaigns: await launchCampaigns(rows, signal) });
+        }
         catch (error) {
           if (signal?.aborted) throw error;
           log(JSON.stringify({ event: 'hub_agent_summary_launches_unread' }));

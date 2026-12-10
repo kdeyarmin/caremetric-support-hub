@@ -430,6 +430,12 @@ through the day. Now, while **Settings → AI team → One end-of-day summary** 
   Instantly or its webhook not reachable; it names what), when a launch stopped, or when people already in a campaign are bouncing at or over **Pause cold email at this
   bounce rate** (then do not raise **Most Hunter searches for one state** until Instantly's own bounce rate is under that line).
   Each sending or building state also shows Hunter credits spent and how many addresses came from the facilities' own sites.
+  Since December 10, 2026 (`20261210190000_state_launch_picture_states.sql`) a state is one line, its batches added up, and the line
+  says what Instantly shows now: "is paused in Instantly" when every one of its campaigns is paused, how many are paused when some are,
+  and "has sent every step" when all are finished (the email of December 9 listed Pennsylvania three times and called every state
+  sending after you had paused them all). A batch from before the team recorded each person it added counts the people its summary
+  gave. When you paused every campaign of a state, its next batch waits with them and you are not asked to resume them. When Instantly
+  cannot be read, the line says what the Hub recorded.
 - **Every message the team sends you says how much of your attention it needs** (`attention` in `server/agents/notify.mjs`):
   - *Right away, always:* an urgent customer message (also texted), a lead still unanswered after hours, something only you can
     fix (a product down and back up, Meta or LinkedIn refusing the team, the model key refused, cold email paused by the bounce
