@@ -1216,6 +1216,28 @@ describe('later batches in a state the owner already launched', () => {
     expect(store.launches.get(next).status).toBe('launched');
   });
 
+  it('waits on the owner\'s pause before the warm-up, and does not ask him to resume a state he paused', async () => {
+    // Review 2026-12-10: Pennsylvania's batch read "starts on its own once every sending mailbox has finished its warm-up" while the owner had
+    // paused every Pennsylvania campaign, so it would not have started then either.
+    const { store, instantly, notifier, run, launched, tick } = autoSetup({ warm: false });
+    await launched();
+    for (const id of instantly.activated) instantly.statuses[id] = 2;
+    const next = store.queue('OH');
+    await run(); await run();
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', waiting: 'paused' });
+    expect(store.launches.get(next)).toMatchObject({ status: 'ready', progress: { autoWaiting: 'paused' } });
+    expect(notifier.sent.at(-1)).toMatchObject({ subject: 'Ohio: 2 more people are ready', attention: 'update' });
+    expect(notifier.sent.at(-1).body).toContain('every one of its campaigns is paused in Instantly, so this batch waits with them');
+    expect(notifier.sent.at(-1).body).toContain('Nothing is needed from you.');
+    expect(notifier.sent.at(-1).body).not.toContain('warm-up');
+
+    // Resumed, the batch then waits for the warm-up, which clears on its own.
+    for (const id of instantly.activated) instantly.statuses[id] = 1;
+    tick(61_000);
+    expect((await run()).result).toMatchObject({ idle: true, autoWaiting: 'mailboxes' });
+    expect(store.launches.get(next)).toMatchObject({ status: 'ready', progress: { autoWaiting: 'mailboxes' } });
+  });
+
   it('waits for the mailboxes\' warm-up and for Intel, as the Launch button warns', async () => {
     for (const [options, reason, words] of [[{ warm: false }, 'mailboxes', 'every sending mailbox has finished its warm-up'], [{ intel: 'blocked' }, 'intel', 'Intel shows the state as ready again']]) {
       const { store, notifier, run, launched } = autoSetup(options);
