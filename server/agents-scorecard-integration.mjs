@@ -75,7 +75,7 @@ try {
   // Each agent's week (platform.agents.honest-scoreboard.v1): one row an agent, counts and spend only, and a period of at most 35 days.
   assert.ok((await admin.query('select hub.get_backend_contract() as c')).rows[0].c.features.includes('platform.agents.honest-scoreboard.v1'));
   const team = await store.scorecardTeam({ since: new Date(Date.now() - 7 * 86_400_000), until: new Date() });
-  const agentKeys = (await admin.query('select key from private.agents order by key')).rows.map(entry => entry.key);
+  const agentKeys = (await admin.query('select key from private.agents')).rows.map(entry => entry.key).sort();
   assert.deepEqual(team.map(entry => entry.agent).sort(), agentKeys);
   for (const entry of team) {
     for (const name of ['tasksDone', 'tasksFailed', 'actionsExecuted', 'actionsFailed', 'runs', 'spentCents']) assert.ok(Number.isInteger(Number(entry[name])) && Number(entry[name]) >= 0, `${entry.agent} ${name}`);
