@@ -1,29 +1,26 @@
--- The owner's test mailboxes are ours, and our own test accounts get no offer (December 10, 2026).
+-- The owner's reviewed test mailboxes are his, and our own test accounts get no offer (December 10, 2026).
 --
 -- Why. Of the nine live Intel trials in production on December 10, 2026, every one is the owner's own test: five from addresses the
 -- check already knew, and four from mailboxes it did not (two outside test services, his other work address, and a +tag of one of
--- them). Each of those four mailboxes had already been marked a test by the owner's review of December 6
--- (20261206130000_owner_test_addresses.sql marked the leads by id), but private.growth_internal_address reads only the owner's settings
--- and our domains, never those marks. So:
+-- them). The owner's review of December 6 had found each of those four mailboxes and marked its leads as tests by id
+-- (20261206130000_owner_test_addresses.sql), expecting his other addresses to go into Settings → AI team → "Your other email
+-- addresses", which stayed empty. So private.growth_internal_address never knew them, and:
 --   - the Account Manager sent welcome emails on December 6 and 8 to two of them ("ZZ TEST Sprint1 Verify", "ZZ TEST SNF Verify"),
 --   - the end-of-day email and the growth figures counted them as trials, two of them as activated customers,
---   - a trial sign-up of December 7 from a +tag of a reviewed test mailbox was stored as a lead.
+--   - a trial sign-up of December 7 from a +tag of one of them was stored as a lead.
 -- Separately, the Account Manager's offers never looked at whether an account is ours: on December 5, 7 and 8 it gave "14 more trial
 -- days" to three test trials ("CareMetric Demo", "ZZ TEST E2E 2026-11-14 (delete)", "Three Rivers Health Partners (Demo)"), three of
 -- the month's ten places under the cap.
 --
 -- What.
--- 1. private.growth_internal_address(p_email) also recognises a mailbox a lead was marked a test from, with any +tag (the same rule the
---    owner's own addresses follow). Intel sends a lead as a test only for its own probes; every other test mark is the owner's review
---    or one of our own addresses, so a test lead's mailbox is one of ours. A partial index keeps the lookup to one probe. Leads are
---    kept twelve months (private.lead_retention_batch), so a test mailbox is known for a year after its last test lead. Every reader of
---    the check follows, unchanged: customer emails (private.agent_lifecycle_json and the send check), the growth figures, the
---    strategist's facts, Intel's evidence, lead capture, the leads trigger and cold email's exclusions.
+-- 1. The mailboxes of the test sign-ups that review marked (by lead id, as it did: no address is written here) and that the check does
+--    not already know are added to "Your other email addresses" (agents.owner_other_emails), without their +tag, so every +tag of
+--    them is the owner's too. The owner sees them on the Settings page and can remove any. Audited as the page audits a setting.
 -- 2. private.growth_internal_tenant(p_tenant): an account is ours when its growth organization is internal or its live billing
---    contact's address is ours.
+--    contact's address is ours (private.growth_internal_address).
 -- 3. The Account Manager's offers leave such an account out: private.agent_offer_candidates never proposes one, and
 --    private.agent_offer_begin refuses one proposed before (not_eligible).
--- 4. What is already recorded follows: leads from such a mailbox become tests, and the growth organization of a customer whose live
+-- 4. What is already recorded follows: leads from those addresses become tests, and the growth organization of a customer whose live
 --    billing contact's address is ours is marked internal and its unsent messages cancelled, as private.growth_ensure_customer does at
 --    its next signal (audited growth.marked_internal, reason own_address). The sweep then cancels their open plans
 --    (20261210170000_growth_internal_plans.sql).
@@ -32,37 +29,44 @@
 set local lock_timeout = '10s';
 
 -- 1. -----------------------------------------------------------------------------------------------------------------------------
-create index if not exists leads_test_mailbox_idx on private.leads ((regexp_replace(lower(btrim(contact_email)), '\+[^@]*@', '@')))
-  where test and contact_email is not null;
-
-create or replace function private.growth_internal_address(p_email text) returns boolean
-language sql stable security definer set search_path = '' as $$
-  with a as (select lower(btrim(coalesce(p_email, ''))) as email, split_part(lower(btrim(coalesce(p_email, ''))), '@', 2) as domain),
-  -- The owner's addresses: the alerts address and "Your other email addresses".
-  owner as (
-    select lower(btrim(s.value #>> '{}')) as email from private.hub_settings s
-     where s.key = 'agents.owner_email' and jsonb_typeof(s.value) = 'string'
-    union all
-    select lower(btrim(x.value)) from private.hub_settings s cross join lateral jsonb_array_elements_text(s.value) as x(value)
-     where s.key = 'agents.owner_other_emails' and jsonb_typeof(s.value) = 'array'
-  )
-  select coalesce(a.email <> '' and exists (
-           select 1 from owner o
-            where o.email like '%_@_%'
-              -- The address itself, or the same mailbox with a +tag (owner+trial3@… is owner@…).
-              and (a.email = o.email or regexp_replace(a.email, '\+[^@]*@', '@') = regexp_replace(o.email, '\+[^@]*@', '@'))), false)
-      or a.domain ~ '(^|\.)(caremetric\.ai|caremetricai\.com|caremetricintel\.com|cmcarebase\.com|caremetricadvisors\.com|caremetrictrain\.com)$'
-      -- Amazon SES's mailbox simulator: never a person.
-      or a.domain = 'simulator.amazonses.com'
-      or private.outreach_sender_domain(a.domain)
-      -- A mailbox a lead was marked a test from (our probes, and the owner's test sign-ups his reviews marked), with any +tag.
-      or coalesce(a.email like '%_@_%' and exists (
-           select 1 from private.leads l
-            where l.test and l.contact_email is not null
-              and regexp_replace(lower(btrim(l.contact_email)), '\+[^@]*@', '@') = regexp_replace(a.email, '\+[^@]*@', '@')), false)
-  from a;
-$$;
-revoke all on function private.growth_internal_address(text) from public, anon, authenticated, service_role, hub_app_server;
+do $$
+declare
+  v_now jsonb;
+  v_add text[];
+  v_merged jsonb;
+begin
+  select coalesce(array_agg(m order by m), array[]::text[]) into v_add from (
+    select distinct regexp_replace(lower(btrim(l.contact_email)), '\+[^@]*@', '@') as m
+      from private.leads l
+     where l.test and l.contact_email is not null and not private.growth_internal_address(l.contact_email)
+       and l.id in (
+         '05ca0ecc-bac1-47ae-80ba-68fed4e2d227', '233306dd-8005-4c3e-954f-3c33f7b1df2d', '95b58890-2f00-49c7-bc71-e570d007fde7',
+         '72d986ab-9c53-4cdc-9734-2403f2933c3d', 'e754ca0d-37b6-4de0-8ac7-8367ca292446', 'a9c26c1e-5071-492e-86f7-c13e1c50b973',
+         '6bbececf-9e6c-446c-adb3-cf65e19cb582', 'cd51593b-bece-4764-9b86-31f9168d2075')) x
+   where m ~ '^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$' and char_length(m) <= 320;
+  if cardinality(v_add) = 0 then
+    return;
+  end if;
+  insert into private.hub_settings (key, kind) values ('agents.owner_other_emails', 'list') on conflict (key) do nothing;
+  select value into v_now from private.hub_settings where key = 'agents.owner_other_emails' for update;
+  v_now := case when jsonb_typeof(v_now) = 'array' then v_now else '[]'::jsonb end;
+  -- What the owner saved stays first; the reviewed mailboxes follow, up to the setting's twenty addresses.
+  select coalesce(jsonb_agg(e order by o), '[]'::jsonb) into v_merged from (
+    select e, o from (
+      select e, min(o) as o from (
+        select v.value as e, v.ordinality as o from jsonb_array_elements_text(v_now) with ordinality as v(value, ordinality)
+        union all
+        select a.value, 1000 + a.ordinality from unnest(v_add) with ordinality as a(value, ordinality)
+      ) u group by e
+    ) d order by o limit 20) z;
+  if v_merged = v_now then
+    return;
+  end if;
+  update private.hub_settings set value = v_merged, changed_at = now(), changed_by = null where key = 'agents.owner_other_emails';
+  insert into private.audit_events (actor_id, action, entity_type, metadata)
+  values (null, 'hub.setting', 'settings', jsonb_build_object('key', 'agents.owner_other_emails', 'set', true,
+    'added', jsonb_array_length(v_merged) - jsonb_array_length(v_now), 'reason', 'owner_test_review'));
+end $$;
 
 -- 2. -----------------------------------------------------------------------------------------------------------------------------
 create or replace function private.growth_internal_tenant(p_tenant uuid) returns boolean
@@ -128,7 +132,7 @@ begin
       from private.growth_opportunities o
      where m.opportunity_id = o.id and o.organization_id = any(v_orgs) and m.status in ('draft', 'proposed');
     insert into private.audit_events(action, entity_type, entity_id, tenant_id, metadata)
-    select 'growth.marked_internal', 'growth_organization', g.id, g.tenant_id, jsonb_build_object('reason', 'own_address', 'source', 'test_mailbox')
+    select 'growth.marked_internal', 'growth_organization', g.id, g.tenant_id, jsonb_build_object('reason', 'own_address', 'source', 'owner_test_review')
       from private.growth_organizations g where g.id = any(v_orgs);
   end if;
 end $$;

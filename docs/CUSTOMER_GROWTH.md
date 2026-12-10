@@ -592,12 +592,12 @@ minutes; migration `20261205150000_growth_audience.sql`):
   not count it and no customer email is drafted for it. A trial from another address of yours on a personal mail domain is marked by
   hand on Growth ("Internal account; exclude from outreach"). By your decision of 2026-11-16 the three Intel trials open that day were
   marked once.
-- **A test mailbox stays ours (2026-12-10).** A mailbox a lead was marked a test from, with any +tag, is one of our addresses too
-  (`20261210200000_owner_test_mailboxes.sql`). Intel marks only its own probes as tests, so every other test lead is one of our
-  addresses or one the owner's review marked. Before this, the four test mailboxes the review of 2026-12-06 marked kept signing up
-  as customers: welcome emails went to two of them, the growth figures counted four test trials (two as activated) and a later
-  sign-up from one of them was stored as a lead. Leads are kept twelve months, so a test mailbox is known for a year after its last
-  test lead. The trials and leads already recorded from such a mailbox were marked once.
+- **The reviewed test mailboxes are yours (2026-12-10).** The four mailboxes the review of 2026-12-06 found the owner testing with
+  (two outside test services, his other work address and the reserved test domain) were marked only on their leads, and Settings →
+  AI team → "Your other email addresses" stayed empty, so they kept signing up as customers: welcome emails went to two of them, the
+  growth figures counted four test trials (two as activated) and a later sign-up from a +tag of one was stored as a lead.
+  `20261210200000_owner_test_mailboxes.sql` adds them to that setting (by the reviewed leads' ids; the page shows them and any can be
+  removed), and the trials and leads already recorded from them were marked once.
 
 ## Finding decision-makers and their addresses
 

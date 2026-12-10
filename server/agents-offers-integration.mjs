@@ -91,12 +91,12 @@ try {
   await account('test', { livemode: false });
   await account('later', { trialDays: 20 });
   const paying = await account('paying', { status: 'active' });
-  // Our own test accounts (20261210200000_owner_test_mailboxes.sql): one whose billing contact has a CareMetric address, and one signed
-  // up from a +tag of a mailbox a lead was marked a test from. Neither qualifies.
+  // Our own test accounts (20261210200000_owner_test_mailboxes.sql): one whose billing contact has a CareMetric address, and one whose
+  // growth organization is internal. Neither qualifies.
   await account('own', { email: `own-${run}@caremetric.ai` });
-  await admin.query("insert into private.leads(source, kind, external_id, test, occurred_at, contact_email) values ('intel', 'trial_signup', $1, true, now(), $2)",
-    [`offers-tester-${run}`, `tester-${run}@example.test`]);
-  const tester = await account('tester', { email: `tester-${run}+trial2@example.test` });
+  const tester = await account('tester');
+  await admin.query('insert into private.growth_organizations(name, domain, tenant_id, internal) values ($1, $2, $3, true)',
+    ['Offer tester', `customer-${tester.id}.invalid`, tester.id]);
 
   // Who qualifies: live trials of the offer's products that end within its window. A test-mode trial, one ending later, a paying account
   // and our own test accounts do not.
@@ -332,7 +332,7 @@ try {
   await admin.query('delete from private.agent_runs where task_id = any($1::uuid[])', [tasks]);
   await admin.query('delete from private.agent_tasks where id = any($1::uuid[])', [tasks]);
   await admin.query("delete from private.audit_events where (action in ('agent.offer') and tenant_id = any($1::uuid[])) or (action = 'agent.offer_menu' and actor_id = $2) or actor_id = $2", [ids, owner]);
-  await admin.query("delete from private.leads where source = 'intel' and external_id = $1", [`offers-tester-${run}`]);
+  await admin.query('delete from private.growth_organizations where tenant_id = any($1::uuid[])', [ids]);
   await admin.query('delete from private.billing_subscriptions where tenant_id = any($1::uuid[])', [ids]);
   await admin.query('delete from private.billing_customers where tenant_id = any($1::uuid[])', [ids]);
   await admin.query('delete from hub.tenants where id = any($1::uuid[])', [ids]);
