@@ -395,6 +395,9 @@ export const settingsCatalog = Object.freeze([
     label: 'Have a model look at each image before you see it', help: 'A model reads each finished ad image as a person in a feed would. Cut-off, overlapping, unreadable or garbled text, or a wrong figure, is never shown to you; a weak image comes with a warning and the model\'s note. About a cent an image, from the Creative Director\'s budget.' },
   { key: 'creative.vision_min_score', group: 'creative', kind: 'number', input: 'number', default: 3, min: 1, max: 5, unit: 'points', env: null, valid: wholeNumber(1, 5),
     label: 'Least score from the image review', help: 'The image review scores each image 1 to 5 as its audience would. Below this, the image comes to you with a warning, so it is never approved on its own (1 to 5).' },
+  // AI workforce review, 2026-12-09 (20261210130000_creative_stock.sql).
+  { key: 'creative.stock_weeks', group: 'creative', kind: 'number', input: 'number', default: 2, min: 0, max: 8, unit: 'weeks', env: null, valid: wholeNumber(0, 8),
+    label: 'Weeks of creative to keep ready', help: 'How many weeks of approved, unused images the Creative Director keeps ready for each product and platform, counted from the week\'s planned posts (0 to 8). While that much is ready it opens no new brief for the week\'s posts; ads are always made. 0 means it makes creative for the posts only when none is ready.' },
   { key: 'creative.video_provider', group: 'creative', kind: 'text', input: 'choice', default: 'internal', env: null,
     choices: [{ value: 'internal', label: 'Made by the Hub' }, { value: 'heygen', label: 'HeyGen presenter videos' }], valid: value => value === 'internal' || value === 'heygen',
     label: 'How videos are made', help: 'HeyGen presenter videos need HUB_HEYGEN_API_KEY in Railway and an avatar and voice in the product\'s brand kit; without them, videos are made by the Hub.' },

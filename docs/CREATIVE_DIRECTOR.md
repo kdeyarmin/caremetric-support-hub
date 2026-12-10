@@ -37,7 +37,7 @@ CareBase is off while it is in its pilot.
 
 | Task | When | What |
 | --- | --- | --- |
-| `creative.plan` | 08:30 every morning, and as soon as the Social Media Manager writes its weekly plan | Reads marketing plan output that has no creative yet (this week's proposed or published social posts, the Marketing Manager's approved content briefs), opens one brief per product and pillar, and queues a `creative.request` for each |
+| `creative.plan` | 08:30 every morning, and as soon as the Social Media Manager writes its weekly plan | Reads marketing plan output that has no creative yet (this week's proposed or published social posts, the Marketing Manager's approved content briefs), opens one brief per product and pillar, and queues a `creative.request` for each. A brief of the week's posts waits while enough approved creative is ready ([below](#enough-creative-ready-2026-12-10)) |
 | `creative.request` | Per brief: the plan's, the owner's **New brief**, a winner's refresh, a rejection note's revision | Writes the concept and the final copy on the **quality** tier (Opus), then two to four more variants on the **draft** tier (Sonnet), each on a different hook, so a brief yields three to five variants; checks every word; stores one draft per variant and placement |
 | `creative.render` | Every 10 minutes | Proposes rendered assets, collects finished HeyGen renders, renders drafts (at most Settings → Creative → "Most renders a day", default 40, across every server), checks each finished asset in full and proposes it, or blocks it |
 | `creative.refresh` | 09:30, once a week (Monday, after the Social Media Manager's report) | Reads the ad results, joined to assets by `utm_content`, proposes retiring tired creative and briefs new variants of the winners. Emails the owner only when it proposed something or an ad platform could not be read (since 2026-11-17) |
@@ -50,6 +50,18 @@ server interruption cannot leave a new brief without work queued. If the Creativ
 Observe, the brief's task waits 30 minutes before trying again under the normal task retry limit. A model refusal is recorded as failed
 work instead of a completed task with an undrafted brief.
 
+### Enough creative ready (2026-12-10)
+
+In the two weeks to December 9, 2026 the Creative Director made 183 assets and 10 went live
+(AI workforce review, December 9, 2026): the week's posts take approved creative first, and it still opened new briefs
+for every week's posts. Now `creative.plan` opens a brief of the week's posts only while what is ready for one of its platforms is less
+than **Settings → Creative → Weeks of creative to keep ready** (default 2, 0 to 8) times that platform's planned posts this week, and at
+most 20, the most the Social Media Manager reads. Ready means approved and unused, a feed image of that platform (never a story image or
+a video), with a public link and wording that still holds today (the check [below](#checked-again-before-it-is-used-2026-11-28)). With 0,
+a brief of the week's posts is opened only while nothing is ready. An approved content brief (an ad) is always made, and so are the
+owner's **New brief**, revisions and refreshes. When the ready creative cannot be read, the brief is opened as before. The plan's run
+summary says how many briefs were not opened.
+
 ### Briefs and copy
 
 A brief names the product, a goal, an audience (organizations and roles, never a health condition: the database refuses one), the
@@ -58,6 +70,13 @@ product's own pages (by id), the brand kit's voice, banned phrases and required 
 product's learnings and its recent headlines (not to repeat), and, for a revision, the asset it replaces and the owner's note. Its system
 prompts (`server/agents/creative/copy.mjs`, versions `creative-concept.11` and `creative-variants.11`) carry the fact sheet and the sales
 playbook (the Sales Executive's fact source) and are cached. The answers are closed JSON schemas.
+
+**One rewrite before giving up (since 2026-12-10).** Every variant's words are checked before anything is drawn. Until December 10, 2026 a
+variant a check blocked was simply dropped (28 for plain language in the two weeks to December 9). Now the blocked variants go back once
+to the variants prompt (run `creative-rewrite.1`), each with its own copy and the checks' own words for what it failed, and without the
+hero, so it keeps its hook. A rewrite replaces its variant only when none of its placements is blocked; a second failure, a refusal, no
+answer or no budget left keeps the first result, so a brief is never held back. The brief's result and the task's say how many were
+`rewritten`.
 
 **What each product does** (`server/agents/content/features.mjs`, data in `intel-features.json` and `carebase-features.json`). Each brief's
 model calls carry its product's published catalog as a second cached block after the prompt:
