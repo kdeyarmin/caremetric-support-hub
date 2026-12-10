@@ -469,8 +469,14 @@ Sales Executive left to you, or one whose webhook never reached the Hub.
 
 A reply waits for you when it is the newest email a lead sent in its thread in the last 14 days and it is not:
 
-- an automatic reply (Instantly's own flag, or an out-of-office or "no longer with the company");
-- a "no thanks" (Instantly stops the lead and it goes on the do-not-contact list, so an answer would be one more email they asked not to get);
+- an automatic reply (Instantly's own flag, or an out-of-office, a "no longer with the company" or a notice that the person retired or
+  that you should update your contact);
+- a "no thanks" (Instantly stops the lead and it goes on the do-not-contact list, so an answer would be one more email they asked not to
+  get), in its words or by Instantly's own reading of the email as not interested. The email's own reading comes first, so a question a
+  lead asks after saying no is still listed.
+
+Since December 10, 2026: from December 7 two replies were listed twice a day that needed no answer, a polite "at this time, we are no
+interested" the Sales Executive had already read and opted out, and a notice that the contact had retired.
 - a short "yes" to the county report, which the report answers.
 
 It is answered once its thread holds an email you sent, or scheduled, from the Unibox after it. A reply still waiting four hours after it
