@@ -8,7 +8,8 @@
  * - from a lead (an email with a lead or a campaign; the mailboxes' warm-up and other mail have neither);
  * - not an automatic reply (Instantly's `is_auto_reply`, or an out-of-office or "has left" by the Hub's own reading);
  * - not a "no thanks" (Instantly stops the lead and the Hub's do-not-contact list takes it: an answer would be one more email they
- *   asked not to get);
+ *   asked not to get), by the Hub's reading of its words or by Instantly's own reading of the email (`ai_interest_value`, else the lead's
+ *   `i_status`, -1: not interested, which Instantly also sends as the lead_not_interested event the Hub takes as an opt-out);
  * - not a short "yes" to the county report, which the report itself answers.
  * It is answered once the thread holds an email sent from the Unibox (`ue_type` 3) or scheduled there (4) after it.
  *
@@ -31,10 +32,18 @@ const textOf = email => String(email?.body?.text ?? email?.content_preview ?? ''
 const fromLead = email => Boolean(email?.lead || email?.campaign_id);
 const automatic = email => Number(email?.is_auto_reply) === 1 || classifyReply(textOf(email)) === 'auto';
 const received = email => email?.ue_type === undefined || email?.ue_type === null || Number(email.ue_type) === 2;
+// Instantly's reading of this email, else of its lead: -1 is not interested. A polite no the Hub's words miss ("at this time, we are no
+// interested") is still a no: one was listed twice a day from December 7, 2026, after the Sales Executive had read it and opted the lead
+// out. The email's own reading comes first, so a question a lead sends after saying no is still listed.
+const interest = email => {
+  for (const value of [email?.ai_interest_value, email?.i_status]) if (value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value))) return Number(value);
+  return null;
+};
+const notInterested = email => interest(email) === -1;
 
 /** Whether this reply, the newest a lead sent in its thread, waits for a person's answer. */
 export function needsAnswer(email) {
-  if (!received(email) || !fromLead(email) || automatic(email)) return false;
+  if (!received(email) || !fromLead(email) || automatic(email) || notInterested(email)) return false;
   const answer = classifyReply(textOf(email));
   return answer !== 'no' && answer !== 'yes';
 }

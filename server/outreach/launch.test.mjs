@@ -584,6 +584,26 @@ describe('replies waiting for the owner in Instantly', () => {
     expect(notifier.sent.at(-1).body).not.toContain('lee@arcadia.com');
   });
 
+  // December 7 to 10, 2026: a polite no the Hub's words missed ("at this time, we are no interested"), which the Sales Executive had
+  // already read and opted out, and a retirement notice were listed twice a day as waiting for the owner's answer.
+  it('leaves out a reply Instantly reads as not interested and a notice that the person has gone, but not a later question', async () => {
+    const at = offset => new Date(start - offset).toISOString();
+    const inbox = [
+      email('polite', { lead: 'pat@cove.org', timestamp_email: at(30 * hour), ai_interest_value: -1, i_status: -1,
+        body: { text: 'It is great to see your accomplishments. I appreciate you reaching out but at this time, we are no interested.' } }),
+      email('gone', { lead: 'cathy@palms.org', timestamp_email: at(20 * hour), ai_interest_value: -2, i_status: -2,
+        body: { text: 'As of March 2025 Cathy retired from Park of the Palms. Please visit our website to update your contact appropriately.' } }),
+      // A lead marked not interested who then asks something: the email's own reading comes first.
+      email('later', { lead: 'lee@arcadia.com', timestamp_email: at(6 * hour), ai_interest_value: 1, i_status: -1, body: { text: 'Actually, what does it cost?' } }),
+    ];
+    const clock = { now: start };
+    const { notifier, run } = watcher(unibox(inbox), clock);
+    expect((await run()).result.replies).toMatchObject({ waiting: 1 });
+    const reminder = notifier.sent.at(-1);
+    expect(reminder.body).toContain('lee@arcadia.com');
+    for (const left of ['pat@cove.org', 'cathy@palms.org']) expect(reminder.body).not.toContain(left);
+  });
+
   it('carries on with the launch when the Unibox cannot be read, and reads it again on the next run', async () => {
     const clock = { now: start };
     let reads = 0;

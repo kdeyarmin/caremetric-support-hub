@@ -12,7 +12,12 @@ describe('what a reply says', () => {
     for (const text of ['Yes', 'yes please!', 'Sure, send it', 'Please send', 'ok', 'Yes, I would like the Hamilton report']) expect(classifyReply(text), text).toBe('yes');
     for (const text of ['No thanks', 'not interested', 'Please remove me from your list', 'Unsubscribe', 'STOP', 'no']) expect(classifyReply(text), text).toBe('no');
     for (const text of ['Who are you?', 'Yes but not now', 'Can we talk next week?', '', 'Call me']) expect(classifyReply(text), text).toBe('other');
-    for (const text of ['I am out of the office until Monday', 'Automatic reply: thank you for your email', 'Jane is no longer with the company']) expect(classifyReply(text), text).toBe('auto');
+    for (const text of ['I am out of the office until Monday', 'Automatic reply: thank you for your email', 'Jane is no longer with the company',
+      // December 8, 2026: a retirement notice was listed as waiting for the owner's answer twice a day.
+      'Hello,\nAs of March 2025 Jane Smith retired from Valley Home. If you are reaching out to this email as a main contact please visit our website to update your contact appropriately.',
+      'Bob no longer works at Arcadia Manor.', 'Our administrator has retired; please update your records.']) expect(classifyReply(text), text).toBe('auto');
+    // A question that only mentions retirement is not a notice.
+    for (const text of ['Do you work with retired nurses?', 'Is this for retirement communities too?']) expect(classifyReply(text), text).toBe('other');
     // A quoted "no thanks" from the email itself is never the sender's answer.
     expect(classifyReply('What does it cost?\n\nOn Mon Kevin wrote:\n> Not a fit? Reply "no thanks"')).toBe('other');
   });

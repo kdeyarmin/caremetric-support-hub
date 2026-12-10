@@ -45,7 +45,9 @@ export function ownWords(text) {
 export function classifyReply(text) {
   const words = ownWords(text).toLowerCase();
   if (!words) return 'other';
-  if (/\b(out of (the )?office|automatic reply|auto-?reply|autoreply|on (vacation|leave|holiday)|away from (the|my) (office|desk)|limited access to (e-?mail|my email)|no longer (with|employed)|has left the (company|organization))\b/.test(words)) return 'auto';
+  // A notice that the person has gone ("As of March 2025 Cathy Milligan retired from Park of the Palms. ... please update your contact")
+  // is automatic too: nobody there reads an answer (December 8, 2026: one was listed as waiting for the owner twice a day).
+  if (/\b(out of (the )?office|automatic reply|auto-?reply|autoreply|on (vacation|leave|holiday)|away from (the|my) (office|desk)|limited access to (e-?mail|my email)|no longer (with|employed|at|works? (at|for|here))|has left (the|our) (company|organization|facility|agency|practice)|retired from|(has|have) retired|please update your (contact|records))\b/.test(words)) return 'auto';
   if (/\b(no thanks|no thank you|not interested|unsubscribe|remove me|take me off|stop (emailing|e-mailing|contacting|sending)|do not (email|contact)|don'?t (email|contact)|please remove|opt(ed)? out)\b/.test(words)
     || /^(no|nope|stop|remove)[.!]*$/.test(words)) return 'no';
   if (words.length <= 160 && /^(yes|yes please|yes,? please|sure|sure thing|ok(ay)?|yep|yeah|please( do)?|please send( it)?|send( it)?( please)?|i('| woul)d (like|love) (it|one|that|the report)|absolutely|definitely)\b/.test(words)
