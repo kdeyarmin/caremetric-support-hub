@@ -227,3 +227,16 @@ describe('the trial path (team review 2026-11-17, stage 4)', () => {
     expect(Object.keys(lifecycleExecutors({ store: {}, features: new Set([lifecycleFeature, trialPathFeature]) }))).toEqual(['email.send']);
   });
 });
+
+describe('the next step an Intel trial email names (AI workforce review 2026-12-09)', () => {
+  it('sends the welcome while its step is still the next one, and not once the customer has done it', async () => {
+    const intel = over => fact({ product: 'caremetric-intel', productName: 'CareMetric Intel', industry: 'home health', cardConfirmedAt: null,
+      countyChosen: false, agencySaved: false, activated: false, ...over });
+    const welcome = execution({ input: lifecycleInput(intel(), 'welcome') });
+    expect(welcome.input.intelStep).toBe('setup');
+    const { sent, send } = fixture({ facts: [intel()], trialPath: true });
+    expect(await send(welcome)).toEqual({ outcome: 'sent', template: 'welcome' });
+    expect(sent[0].text).toContain('Set up your book');
+    await expect(fixture({ facts: [intel({ countyChosen: true })], trialPath: true }).send(welcome)).rejects.toSatisfy(refusal('no_longer_applies'));
+  });
+});

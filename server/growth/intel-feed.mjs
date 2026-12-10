@@ -113,6 +113,11 @@ const matchSchema = z.object({ contract: z.literal(intelFeedContract), action: z
 // agency_brief (Intel 2026-11-16): one agency's market report as data, for research only. Never physician names, NPIs or the SSVI. The
 // agency's own share, rank, ratings and patient counts are never quoted to it: the Hub keeps them in a brief's research part.
 const share = z.number().finite().nullable();
+// Intel's Help as a customer reads it (Intel's server/lib/helpTopics.ts): static product documentation, never customer data.
+const helpSchema = z.object({ contract: z.literal(intelFeedContract), action: z.literal('help_topics'), product: z.literal('caremetric-intel'),
+  canonical_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  sections: z.array(z.object({ id: z.string().min(1).max(80), title: z.string().min(1).max(200),
+    topics: z.array(z.object({ heading: z.string().min(1).max(300), summary: z.string().max(1000).optional(), text: z.string().min(1).max(20_000) })).max(100) })).max(60) });
 const briefSchema = z.object({ contract: z.literal(intelFeedContract), action: z.literal('agency_brief'), ccn: z.string().regex(/^[0-9A-Z]{6}$/),
   source_line: z.string().max(1000).optional(), found: z.boolean(),
   brief: z.object({
@@ -233,6 +238,8 @@ export function intelFeedReader({ features = null, enabled = false, key = '', fe
     agencyFacts: ({ ccns, signal } = {}) => call({ action: 'agency_facts', ccns }, factsSchema, { signal }),
     /** One agency's market report as data (share, rank, county leaders, hospitals, ratings, moves): research only, never quoted to it. */
     agencyBrief: ({ ccn, signal } = {}) => call({ action: 'agency_brief', ccn }, briefSchema, { signal }),
+    /** Intel's Help guide as a customer reads it, for the Hub's guide search (concierge/knowledge.mjs, intelHelpGuides). */
+    helpTopics: ({ signal } = {}) => call({ action: 'help_topics' }, helpSchema, { signal }),
     /** One page of the report opens Intel recorded after `afterId`: { views: [{ id, ref, ccn, viewed_at }], next_after_id }. */
     reportViews: ({ afterId = 0, limit = 200, signal } = {}) => call({ after_id: afterId, limit }, viewsSchema, { signal, target: viewsUrl }),
     /**

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { guideLibrary } from './knowledge.mjs';
+import { guideLibrary, intelHelpGuides } from './knowledge.mjs';
 
 const rows = [
   { kind: 'article', title: 'Export the staff roster', summary: 'Download the roster for a month.', body_markdown: 'Open Reports and select Export.' },
@@ -112,4 +112,38 @@ it('retrieves a late answer from the correct product and retains its revision',a
 it('expires cached evidence after the maximum stale interval despite repeated refresh failures',async()=>{
  const h=library({maxStaleMs:700000});await h.instance.top('roster');h.load.mockRejectedValue(new Error('offline'));h.advance(701000);
  expect(await h.instance.top('roster')).toEqual([]);
+});
+
+describe('Intel\'s Help in the guide search', () => {
+  const help = { sections: [{ id: 'accounts', title: 'Accounts', topics: [
+    { heading: 'Merge two accounts', summary: 'Keep one account and move the other\'s history to it.', text: 'Open the account, choose Merge and pick the duplicate.' },
+    { heading: 'Claim an account', text: 'Press Claim on an unclaimed account.' }] }] };
+
+  it('adds Intel\'s topics as Intel guides with no link, read at most every six hours, keeping them when a read fails', async () => {
+    let clock = 0;
+    const feed = { configured: true, helpTopics: vi.fn(async () => help) };
+    const logs = [];
+    const extra = intelHelpGuides(feed, { now: () => clock, log: line => logs.push(line) });
+    const library = guideLibrary({ load: async () => rows, loadExtra: extra, now: () => clock });
+    const found = await library.top('How do I merge duplicate accounts?', { productSlug: 'caremetric-intel' });
+    expect(found[0]).toMatchObject({ title: 'Merge two accounts', summary: 'Keep one account and move the other\'s history to it.' });
+    expect(found[0]).not.toHaveProperty('url');
+    // Another product's conversation does not read Intel's Help.
+    expect(await library.top('How do I merge duplicate accounts?', { productSlug: 'carebase' })).toEqual([]);
+    clock += 3_600_000;
+    await extra();
+    expect(feed.helpTopics).toHaveBeenCalledTimes(1);
+    clock += 6 * 3_600_000;
+    feed.helpTopics.mockRejectedValueOnce(Object.assign(new Error('down'), { code: 'feed_unavailable' }));
+    expect((await extra()).map(guide => guide.title)).toEqual(['Merge two accounts', 'Claim an account']);
+    expect(logs.some(line => line.includes('hub_agent_intel_help_unavailable'))).toBe(true);
+  });
+
+  it('reads nothing while the feed is not configured, and a failing Intel read never drops the Hub\'s own guides', async () => {
+    const off = { configured: false, helpTopics: vi.fn() };
+    expect(await intelHelpGuides(off)()).toEqual([]);
+    expect(off.helpTopics).not.toHaveBeenCalled();
+    const library = guideLibrary({ load: async () => rows, loadExtra: async () => { throw new Error('down'); } });
+    expect((await library.top('How do I export the staff roster?')).map(guide => guide.title)).toContain('Export the staff roster');
+  });
 });

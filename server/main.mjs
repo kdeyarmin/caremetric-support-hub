@@ -24,7 +24,7 @@ import { chosenMail, sesBulkMail, sesMail, snsReceiver, snsTopicPattern } from '
 import { platformBilling } from './billing.mjs';
 import { selfService } from './self-service.mjs';
 import { agentTeam } from './agents/index.mjs';
-import { guideLibrary } from './agents/concierge/knowledge.mjs';
+import { guideLibrary, intelHelpGuides } from './agents/concierge/knowledge.mjs';
 import { leadAdmin, leadFeature, leadIntake, leadSecrets } from './leads.mjs';
 import { leadRetention } from './lead-retention.mjs';
 import { helpCenter } from './help-center.mjs';
@@ -222,7 +222,7 @@ const customerMail=bulkSender({from:supportFrom,replyTo:supportReplyTo,category:
 // row of one job, once a job a day, through the AI team's notifier, and again when it works. The
 // AI team's scheduler steps are counted too (they swallow their errors); the notifier is read only once a job has run.
 const failures=backgroundFailures({notify:message=>team.notifier.send({agentKey:null,...message})});
-const team=agentTeam({failures,instantly,pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products')}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
+const team=agentTeam({failures,instantly,pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products'),loadExtra:intelHelpGuides(intelFeedReader({features,enabled:true,key:intelFeedSecret}))}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
   leadSecrets:leadSecrets(process.env),
   // Website leads followed up by email (Settings → Customer growth → Follow up website leads by email).
   inboundFollowup:setting('growth.inbound_followup'),

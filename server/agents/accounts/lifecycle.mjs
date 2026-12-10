@@ -29,6 +29,9 @@
  * - Days 10 to 16 of a trial with more than 5 days left: `midtrial_nudge` when the trial has not reached first value (the one step
  *   that shows what the product does), else `value_followup` (what teams do next, and that what they built stays when they keep the plan) for a product
  *   that has those words (Intel).
+ * - Intel's welcome, setup offer and mid-trial email name the trial's one next step (`intelNextStep`, AI workforce review
+ *   2026-12-09): guided setup while no county or state is chosen, then saving the organization's own provider; its setup offer is
+ *   also due while no county is chosen. The step is checked again just before sending, and an email whose step is done is not sent.
  * A refused email (the day's cap, or the growth contact gap) then waits and is tried again rather than ending (executor.mjs).
  *
  * The last two (`saveTemplates`) are proposed only while the database declares `lifecycleSaveFeature` and the owner has turned on
@@ -50,7 +53,7 @@
 import { createHash } from 'node:crypto';
 import { renderEmail, themeFor } from '../../email-layout.mjs';
 import { intelFoundingOffered, intelIntroOfferSummary } from '../content/facts.mjs';
-import { intelDefaultLifecycleWords, intelOnboardingSegment, isIntelOnboarding, validIntelSegment, intelTrialEmail, intelCardReminderDays } from './intel-onboarding.mjs';
+import { intelDefaultLifecycleWords, intelOnboardingSegment, isIntelOnboarding, validIntelSegment, intelTrialEmail, intelCardReminderDays, intelNextStep, intelStepTemplates, validIntelStep } from './intel-onboarding.mjs';
 
 export const lifecycleFeature = 'platform.agents.lifecycle.v1';
 export const lifecycleTemplates = Object.freeze(['card_reminder', 'welcome', 'setup_nudge', 'midtrial_nudge', 'value_followup', 'trial_checkin',
@@ -158,6 +161,9 @@ const cardMissing = fact => lifecycleProducts[fact.product]?.cardToKeep === true
 export const cardReminderDays = intelCardReminderDays;
 const usedIt = fact => lifecycleProducts[fact.product]?.value === 'events' ? at(fact.activeAt) !== null : fact.hasUsage === true;
 const reachedValue = fact => lifecycleProducts[fact.product]?.value === 'events' ? at(fact.firstValueAt) !== null : fact.hasUsage === true;
+// The setup offer: while the product has not been used, and for Intel also while no county or state is chosen (its next step is
+// guided setup, AI workforce review 2026-12-09), however much else the trial has opened.
+const needsSetup = fact => !usedIt(fact) || intelNextStep(fact) === 'setup';
 
 /** The templates due under the trial path (see the module's comment), most pressing first. */
 function trialPathDue(fact, now) {
@@ -176,7 +182,7 @@ function trialPathDue(fact, now) {
     if (cardMissing(fact) && left !== null && left > cardReminderDays.until && left <= cardReminderDays.from) due.push('card_reminder');
     if (trialDay !== null && trialDay >= 0 && trialDay <= 2) due.push('welcome');
     if (left !== null && left > 2 && left <= 5) due.push('trial_checkin');
-    if (trialDay !== null && trialDay >= 3 && trialDay <= 6 && !usedIt(fact)) due.push('setup_nudge');
+    if (trialDay !== null && trialDay >= 3 && trialDay <= 6 && needsSetup(fact)) due.push('setup_nudge');
     if (trialDay !== null && trialDay >= 10 && trialDay <= 16 && (left === null || left > 5)) {
       if (!reachedValue(fact)) due.push('midtrial_nudge');
       else if (lifecycleProducts[fact.product]?.next) due.push('value_followup');
@@ -196,7 +202,7 @@ export function stillApplies(template, fact, { trialPath = false } = {}) {
   if (trialPath) {
     // Until the trial ends, and only while no card is confirmed: a card added since the reminder was proposed ends its moment.
     if (template === 'card_reminder') return fact.status === 'trialing' && fact.cancelling !== true && cardMissing(fact);
-    if (template === 'setup_nudge') return fact.status === 'trialing' && fact.cancelling !== true && !usedIt(fact);
+    if (template === 'setup_nudge') return fact.status === 'trialing' && fact.cancelling !== true && needsSetup(fact);
     if (template === 'midtrial_nudge') return fact.status === 'trialing' && fact.cancelling !== true && !reachedValue(fact);
     if (template === 'value_followup') return fact.status === 'trialing' && fact.cancelling !== true && reachedValue(fact);
   } else if (trialPathTemplates.includes(template)) return false;
@@ -263,12 +269,12 @@ export const offerCallout = (product, productName) => (product === 'caremetric-i
  * One customer email, from the facts kept on its action: the subject, the inbox preview, the headline, the message blocks and the
  * sign-off. It is sent in the branded layout under the product's own name, and greets "Hello," before the blocks.
  */
-export function lifecycleEmail({ template, tenantName, productName, product, helpUrl, intelSegment }) {
+export function lifecycleEmail({ template, tenantName, productName, product, helpUrl, intelSegment, intelStep }) {
   const words = lifecycleProducts[product];
   if (!words || !lifecycleTemplates.includes(template)) throw new TypeError('Unknown customer email.');
   const help = { type: 'button', label: words.helpLabel, url: helpUrl };
   const signature = signatureFor(productName, words.site);
-  if (isIntelOnboarding(product, template)) return intelTrialEmail({ template, tenantName, productName, intelSegment }, { help, signature });
+  if (isIntelOnboarding(product, template)) return intelTrialEmail({ template, tenantName, productName, intelSegment, intelStep }, { help, signature });
   if (template === 'card_reminder') {
     // A trial with no card confirmed, in its last week (owner decision 2026-11-23): Intel's own terms, word for word (`cardTermsWords`).
     return {
@@ -450,6 +456,8 @@ export function lifecycleInput(fact, template) {
     // Kept as null: the database's shape for this action still has the key, and no email offers a booking page any more.
     bookingUrl: null,
     ...(isIntelOnboarding(fact.product, template) ? { intelSegment: intelOnboardingSegment(fact.industry) } : {}),
+    // The next step, where the facts carry every milestone: rechecked just before sending (intelOnboardingFactsMatch).
+    ...(isIntelOnboarding(fact.product, template) && intelStepTemplates.includes(template) && intelNextStep(fact) ? { intelStep: intelNextStep(fact) } : {}),
     periodKey: periodKey({ template, tenant: fact.tenant, product: fact.product }),
   };
   return { ...input, textHash: wordingHash(input) };
@@ -466,8 +474,10 @@ export function parseLifecycleInput(input) {
   // Old actions remain parseable for recorded-send replay, but cannot send outdated wording.
   const segmented = Object.hasOwn(input, 'intelSegment');
   if (segmented && (!isIntelOnboarding(product, template) || !validIntelSegment(input.intelSegment))) return null;
+  const stepped = Object.hasOwn(input, 'intelStep');
+  if (stepped && (!segmented || !intelStepTemplates.includes(template) || !validIntelStep(input.intelStep))) return null;
   return { template, tenant, tenantName, product, productName, helpUrl, bookingUrl, periodKey: key, textHash,
-    ...(segmented ? { intelSegment: input.intelSegment } : {}) };
+    ...(segmented ? { intelSegment: input.intelSegment } : {}), ...(stepped ? { intelStep: input.intelStep } : {}) };
 }
 
 /**

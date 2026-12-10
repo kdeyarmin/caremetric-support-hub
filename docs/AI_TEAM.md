@@ -643,6 +643,10 @@ Without the migration every message is handled as before.
 - **Drafts for every conversation.** Every published guide is tagged to a product, and the 17 conversations of the two weeks before
   had none, so no answer could be drafted. A conversation with no product now reads every product's guides; one with a product still
   reads its own.
+- **Intel's own Help in the guide search** (AI workforce review, December 9, 2026). The guides an answer is drafted from include the
+  topics of Intel's Help as a customer reads it, read every six hours from Intel's signed marketing feed (`help_topics`; topics only a
+  CareMetric admin sees are left out). They carry no link, because Intel's Help needs a sign-in. When Intel can't be read the Hub's own
+  guides are still searched, the topics read last are kept, and the next try is ten minutes later.
 - **The acknowledgment can go out on its own.** With **Settings → AI team → Send the support acknowledgment on its own** on, the
   standard acknowledgment to a person who wrote by email or chat is its own action, `communication.acknowledge`. The database admits
   only its exact text. The support answers step hands it over with the answers, so it is approved on its own. It is sent without your
@@ -1040,6 +1044,15 @@ approves the exact text on the Team screen, or, for an agent on **Act**, when th
   value (for Intel: a real provider list was populated; the guidance depends on the recorded industry), or **what to do next** once it has (Intel only: three next steps,
   and that everything built stays when the plan is kept after the trial).
 - **Industry-specific Intel onboarding** (owner-approved proposal, December 1 UTC): home health, hospice, skilled nursing, personal care and assisted living each have their own welcome, setup, mid-trial, value follow-up and conversion wording. The private lifecycle snapshot exposes only an allowlisted industry from the billing tenant; unknown and ambiguous values use general healthcare wording. The shared PCH/assisted living service-line code alone is not enough to distinguish them. The check-in refers to the existing agreement, not a catalog-wide introductory offer. Recorded delivery wins on replay; unsent actions with stale wording, a changed segment or expired trial cannot send. No new schedule, permissions, auto-send templates or billing change. Review old pending actions and the six grandfathered Team trials before authorizing release or sending.
+- **Intel's trial emails name the next step** (AI workforce review, December 9, 2026; `platform.agents.trial-next-step.v1`,
+  `20261210150000_trial_next_step.sql`). The facts now carry Intel's three trial milestones (`countyChosen`, `agencySaved`,
+  `activated`). The welcome, setup help and mid-trial next step name one step, in fixed words: guided setup (**Set up your book** on
+  **Get started**) while no county or state is chosen, then saving the organization's own provider on **Reports › My organization**.
+  Once both are done, or Intel has recorded its own activation, the email names no step, and the welcome leaves out the "choose your
+  territory" step it no longer needs. A personal care or assisted living home is saved from its state's licensing file, which Intel
+  does not report as a milestone, so those trials are never asked to save one. Setup help is also due on days 3 to 6 while no county
+  is chosen, even for a trial that has opened Intel. The step is checked again just before sending: an email whose step the customer
+  has since done is not sent.
 - **A refused email waits.** Before, an email refused for the day's cap of 20 or because the address got a growth email in the last
   72 hours ended there, and its template was never proposed again, so a prospect who signed up within three days of a cold email never
   got a welcome. Now it waits (`private.agent_lifecycle_defer`: 9 AM Eastern the next day, or a day) and is checked again when it is tried.
