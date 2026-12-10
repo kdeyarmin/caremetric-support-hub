@@ -1330,6 +1330,9 @@ run, so a change applies within a minute).
   refreshes are always made (since December 10, 2026: in the two weeks before, 183 assets were made and 10 went live).
 - A variant a text check blocks goes back to the model once with the checks' own words for what it failed; the rewrite is kept only if it
   passes, else the first result stands (since December 10, 2026).
+- An image the image review could not look at because the budget was spent goes back to the render queue instead of being blocked, and
+  no new render starts until the next budget day; images blocked for this before then go back once (since December 10, 2026:
+  `20261210160000_creative_review_retry.sql`).
 - Every asset passes the code's compliance checks (no PHI or named patients, Meta's personal-attributes rule, no unsubstantiated claims
   unless in the fact source, no implied CMS or government endorsement, offers and prices matching billing, exact brand and product names,
   the brand kit's banned phrases and disclaimers, WCAG AA contrast, captions on video, a text-heavy warning, the platform's own limits). A

@@ -101,6 +101,10 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
   const effort = task => (['low', 'medium', 'high'].includes(task.agent?.config?.effort) ? task.agent.config.effort : 'high');
   const origin = /^https:\/\//i.test(publicOrigin ?? '') ? publicOrigin.replace(/\/+$/, '') : null;
   const useHeygen = kit => settings.videoProvider === 'heygen' && heygen?.configured === true && Boolean(kit?.videoAvatarId) && Boolean(kit?.videoVoiceId);
+  // When the image review last found the budget spent (the agent's day or the team's month): until the next budget day, no new render
+  // starts while the review is on, since an image the review cannot look at is never used (AI workforce review, 2026-12-09: four images
+  // were rendered and blocked on December 5 only because the review had no budget left). Held in this process; a restart costs one render.
+  let reviewBudgetBackAt = 0;
 
   async function runModel(task, request, signal) {
     try {
@@ -373,7 +377,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     return context?.brief?.facts?.stat ? context.brief.facts : null;
   }
 
-  async function renderOne(task, asset, signal, counts = null) {
+  async function renderOne(task, asset, signal, counts = null, now = () => new Date()) {
     const kit = asset.brandKit ?? {};
     const content = contentOf(asset);
     // The same checks the draft passed: a county snapshot's figure against its data, the copy rules on the words around it (review
@@ -419,13 +423,19 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     // The vision review (vision.mjs), while it is on: a model looks at a finished image that passed every coded check, before the owner does.
     if (verdict.verdict !== 'block' && asset.kind === 'static' && visionNow()) {
       if (signal?.aborted) throw aborted();
-      // Never retried here: an image the model could not look at is shown with a warning that it was not reviewed.
+      // An image the model could not look at is never used (vision.mjs). When the budget was what stopped it, the image goes back to the
+      // queue, rendered again on a later budget day (its third render that finds no budget fails it, private.creative_render_finish).
       const run = async request => {
         if (!model?.configured) return { outcome: 'unavailable', code: 'model_not_configured' };
         try { return await model.run(task, request, { signal }); }
         catch (error) { if (signal?.aborted) throw aborted(); return { outcome: 'unavailable', code: /^[a-z][a-z_]{0,59}$/.test(error?.code ?? '') ? error.code : 'ai_error' }; }
       };
       const reviewed = await reviewImage({ run, asset, png: file, report, minScore: visionMinScore() });
+      if (reviewed.review?.skipped === 'budget_exhausted') {
+        reviewBudgetBackAt = nextBudgetDay(task, now()).getTime();
+        await store.creativeRenderFinish(asset.id, 'retry', null, null, null, { error: 'review_budget' });
+        return 'reviewDeferred';
+      }
       verdict = { ...verdictOf([...findings, ...reviewed.findings]), review: reviewed.review };
       if (verdict.verdict === 'block') log(JSON.stringify({ event: 'hub_creative_vision_blocked', asset: asset.id, layout: asset.layout, placement: asset.placement,
         defects: (reviewed.review.defects ?? []).map(item => item.kind) }));
@@ -528,11 +538,13 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     let renderedToday = 0;
     while (ready.length && Date.now() - started < renderBudgetMs) {
       signal?.throwIfAborted();
+      // The review's budget is spent until the next budget day: render nothing it would have to look at (videos wait with the images).
+      if (visionNow() && now().getTime() < reviewBudgetBackAt) { counts.reviewWaits = true; break; }
       const claim = await store.creativeRenderClaim(1, cap, ready);
       renderedToday = claim.renderedToday;
       const asset = claim.claimed?.[0];
       if (!asset) break;
-      const outcome = await renderOne(task, asset, signal, counts);
+      const outcome = await renderOne(task, asset, signal, counts, now);
       if (outcome === 'proposed') { counts.rendered += 1; counts.proposed += 1; }
       else if (outcome === 'ready') counts.rendered += 1;
       else if (outcome === 'submitted') counts.submitted += 1;
@@ -545,8 +557,9 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
         dedupeKey: `creative:ready:${easternDate(now())}`, agentKey: task.agentKey, taskId: task.id, attention: 'decision' });
       if (!sent.some(delivered) && !sent.some(item => item.delivery === 'duplicate')) log(JSON.stringify({ event: 'hub_creative_ready_unsent' }));
     }
-    if (Object.entries(counts).some(([key, value]) => key !== 'legacyDeferred' && Boolean(value))) {
-      await recordRun({ store, log }, task, { promptVersion: 'creative-render.1', summary: `Rendered ${plural(counts.rendered, 'asset')}, proposed ${counts.proposed}, blocked ${counts.blocked}, failed ${counts.failed}${counts.submitted ? `, ${counts.submitted} sent to HeyGen` : ''}${counts.requeued ? `, ${plural(counts.requeued, 'blocked image')} queued again` : ''}${counts.rechecked ? `, ${plural(counts.rechecked, 'legacy image')} checked again` : ''}; ${renderedToday} of ${cap} renders today.` });
+    // A run that only waited for the review's budget records nothing: it would every few minutes until the next budget day.
+    if (Object.entries(counts).some(([key, value]) => key !== 'legacyDeferred' && key !== 'reviewWaits' && Boolean(value))) {
+      await recordRun({ store, log }, task, { promptVersion: 'creative-render.1', summary: `Rendered ${plural(counts.rendered, 'asset')}, proposed ${counts.proposed}, blocked ${counts.blocked}, failed ${counts.failed}${counts.submitted ? `, ${counts.submitted} sent to HeyGen` : ''}${counts.requeued ? `, ${plural(counts.requeued, 'blocked image')} queued again` : ''}${counts.rechecked ? `, ${plural(counts.rechecked, 'legacy image')} checked again` : ''}${counts.reviewDeferred ? `, ${plural(counts.reviewDeferred, 'image')} back in the queue until the budget allows its review` : ''}; ${renderedToday} of ${cap} renders today.` });
     }
     return { result: { ...counts, renderedToday, cap } };
   }

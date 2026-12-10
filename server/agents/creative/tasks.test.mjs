@@ -479,6 +479,45 @@ describe('the work', () => {
     expect(seen.run.mock.calls[0][1].images[0].data).toBe(Buffer.from(shown.finish[2]).toString('base64'));
   }, 60_000);
 
+  // AI workforce review, 2026-12-09: four images were rendered and blocked on December 5 only because the review had no budget left.
+  it('puts an image the review had no budget for back in the queue, and starts no render until the next budget day', async () => {
+    const asset = { id: assetId, product: 'caremetric-intel', platform: 'meta', placement: 'meta.feed_square', kind: 'static', layout: 'checklist', width: 1080, height: 1080,
+      variantLabel: 'A', hookType: 'proof', ...copyOf('proof'), overlay: copyOf('proof').overlay, offerCode: null, brandKit: fullKit, landingUrl: 'https://www.caremetricintel.com/?utm_content=x' };
+    const h = harness({ claimed: [asset, { ...asset, id: '00000000-0000-4000-8000-0000000000b2' }] });
+    const model = { configured: true, run: vi.fn(async () => ({ outcome: 'budget_exhausted', neededCents: 12, remainingCents: 3 })) };
+    const handlers = creativeHandlers({ store: h.store, notifier: h.notifier, model, settings: { dailyRenderCap: 40, videoProvider: 'internal', visionReview: true },
+      publicOrigin: 'https://help.caremetric.ai', log: () => {} });
+    const dayStart = '2026-11-09T05:00:00.000Z';
+    const first = await handlers['creative.render'](h.task('creative.render', { budget: { dayStart } }), { now });
+    expect(h.store.creativeRenderFinish).toHaveBeenCalledWith(assetId, 'retry', null, null, null, { error: 'review_budget' });
+    expect(h.store.creativeRenderFinish.mock.calls.some(([, outcome]) => outcome === 'blocked')).toBe(false);
+    expect(first.result).toMatchObject({ reviewDeferred: 1, reviewWaits: true, blocked: 0 });
+    // The second image is not claimed: the review could not look at it either.
+    expect(h.store.creativeRenderClaim).toHaveBeenCalledTimes(1);
+    expect(model.run).toHaveBeenCalledTimes(1);
+    expect(h.store.finishRun.mock.calls.at(-1)[3]).toContain('1 image back in the queue until the budget allows its review');
+
+    // Later the same budget day: nothing is claimed, and nothing is recorded.
+    const runs = h.store.finishRun.mock.calls.length;
+    const later = await handlers['creative.render'](h.task('creative.render', { budget: { dayStart } }), { now: () => new Date('2026-11-10T04:00:00Z') });
+    expect(later.result).toMatchObject({ reviewWaits: true });
+    expect(h.store.creativeRenderClaim).toHaveBeenCalledTimes(1);
+    expect(h.store.finishRun.mock.calls.length).toBe(runs);
+    // With the review off, the wait does not apply: nothing needs the review's budget.
+    const plain = creativeHandlers({ store: h.store, notifier: h.notifier, model, settings: { dailyRenderCap: 40, videoProvider: 'internal', visionReview: false },
+      publicOrigin: 'https://help.caremetric.ai', log: () => {} });
+    await plain['creative.render'](h.task('creative.render', { budget: { dayStart } }), { now: () => new Date('2026-11-10T04:00:00Z') });
+    expect(h.store.creativeRenderClaim.mock.calls.length).toBeGreaterThan(1);
+
+    // The next budget day (five minutes after it starts), the review is tried again.
+    const next = harness({ claimed: [asset] });
+    const again = creativeHandlers({ store: next.store, notifier: next.notifier, model, settings: { dailyRenderCap: 40, videoProvider: 'internal', visionReview: true },
+      publicOrigin: 'https://help.caremetric.ai', log: () => {} });
+    await again['creative.render'](next.task('creative.render', { budget: { dayStart } }), { now });
+    await again['creative.render'](next.task('creative.render', { budget: { dayStart: '2026-11-10T05:00:00.000Z' } }), { now: () => new Date('2026-11-10T05:06:00Z') });
+    expect(next.store.creativeRenderClaim).toHaveBeenCalledTimes(2);
+  }, 60_000);
+
   it('renders a product whose brand kit is blank in its own brand theme', async () => {
     const blank = { product: 'carebase', logoFileId: null, screenshots: [], requiredDisclaimers: [], bannedPhrases: [], captionsDefault: true };
     const asset = { id: assetId, product: 'carebase', platform: 'meta', placement: 'meta.feed_square', kind: 'static', layout: 'headline', width: 1080, height: 1080,

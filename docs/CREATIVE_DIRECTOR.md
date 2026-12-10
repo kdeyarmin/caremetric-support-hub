@@ -295,10 +295,16 @@ shown to a model (`server/agents/creative/vision.mjs`, prompt `creative-vision.1
    sentence on what they take from it and the one change that would most make them stop.
 
 A defect a reader would see blocks the image, so it is never shown to you (`vision_defect`; the server logs the defects and the layout so
-a layout that keeps failing can be fixed). A softer one, or a score below **Least score from the image review** (default 3), is a warning
-beside the image, and the database never approves an image with a warning on its own. When the review cannot run (today's budget is
-spent, the model is unavailable or not set up, the file is over 5 MB) the image is shown with a warning that it was not reviewed, never
-passed unseen. The Creative screen
+a layout that keeps failing can be fixed). A softer one is a note beside the image. Since December 2, 2026 (nothing waits for you) a score
+below **Least score from the image review** (default 3) blocks the image (`vision_weak`), and so does a review that could not run (the
+model is unavailable or not set up, the file is over 5 MB: `vision_unreviewed`), since nobody else will look at it either.
+
+**When the budget is what stopped the review** (the Creative Director's day, or the team's month: **Settings → AI team → Most the AI team
+may spend a month**), the image is not blocked: it goes back to the render queue (AI workforce review, 2026-12-09: four images were
+rendered and blocked on December 5 only because the review had no budget left). No new render starts while the review is on until the
+next budget day, so at most one image a day waits this way; its third render that finds no budget fails it. Images blocked for this
+before the change go back to the queue once, on a later budget day (`private.creative_render_requeue`,
+`20261210160000_creative_review_retry.sql`). The Creative screen
 shows the score and the reader's sentence on the card. The model's answer is kept in the asset's compliance result (`review`); the
 picture is not kept anywhere else. Videos are not reviewed this way: their captions and frames are checked by code.
 
