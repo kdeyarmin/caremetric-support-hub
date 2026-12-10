@@ -46,12 +46,14 @@ describe("Leads screen", () => {
     const row = rowOf("Jordan Rivera");
     for (const text of ["CareBase", "Demo request", "Administrator", "Sunrise Assisted Living Facility", "jordan@sunrise.example", "(202) 555-0101"]) expect(within(row).getByText(text)).toBeTruthy();
     expect(within(row).getByText("Facility count: 3 · Trial requested: Yes")).toBeTruthy();
+    expect(within(row).getByText("Google search ad")).toBeTruthy();
     expect(within(row).getByText("google / cpc (fall) · from www.google.com · landed on /pricing")).toBeTruthy();
     expect((within(row).getByLabelText("Status for Jordan Rivera") as HTMLSelectElement).value).toBe("new");
     expect(within(row).getByRole("link", { name: "Open CM-1042" }).getAttribute("href")).toBe("/communications?search=CM-1042&status=all");
     const quiet = rowOf("reader@agency.example");
     expect(within(quiet).getByText("Intel")).toBeTruthy();
     expect(within(quiet).getByText("Newsletter sign-up")).toBeTruthy();
+    expect(within(quiet).getByText("No source recorded")).toBeTruthy();
     expect(within(quiet).getByText("Direct or not recorded")).toBeTruthy();
     expect(within(quiet).getByText("None")).toBeTruthy();
     expect(screen.getByText("Showing 1–2 of 2")).toBeTruthy();

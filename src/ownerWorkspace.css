@@ -15,9 +15,16 @@
 .owner-dashboard .owner-attention{display:grid;gap:.5rem;padding:0;list-style:none}
 .owner-dashboard .owner-attention a{display:flex;gap:.6rem;align-items:center;justify-content:space-between;padding:.7rem 0;border-bottom:1px solid var(--border,#cbd5e1);text-decoration:none;color:inherit}
 .owner-dashboard .owner-attention a span:last-child{text-align:right}
+.owner-dashboard .owner-leads{display:grid;gap:.75rem;padding:0;margin:0;list-style:none}
+.owner-dashboard .owner-lead{display:grid;gap:.4rem;padding:.75rem 0;border-bottom:1px solid var(--border,#cbd5e1);min-width:0}
+.owner-dashboard .owner-lead-head{display:flex;flex-wrap:wrap;gap:.5rem;align-items:baseline;justify-content:space-between;overflow-wrap:anywhere}
+.owner-dashboard .owner-lead dl{display:grid;gap:.3rem;margin:0}
+.owner-dashboard .owner-lead dl>div{display:grid;grid-template-columns:minmax(9rem,12rem) minmax(0,1fr);gap:.6rem}
+.owner-dashboard .owner-lead dt{font-size:.82rem;font-weight:600}
+.owner-dashboard .owner-lead dd{margin:0;overflow-wrap:anywhere}
 .owner-settings-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;margin-bottom:1rem}
 .owner-settings-tools input{width:min(100%,28rem);min-width:0;padding:.55rem .7rem;border:1px solid var(--border,#cbd5e1);border-radius:.4rem;background:inherit;color:inherit}
-@media(max-width:600px){.owner-dashboard .owner-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.owner-dashboard .owner-metric{padding:.7rem}.owner-search{max-width:100%}.owner-dashboard .owner-attention a{align-items:flex-start}.owner-workspace-tabs a{padding:.5rem .6rem}}
+@media(max-width:600px){.owner-dashboard .owner-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.owner-dashboard .owner-metric{padding:.7rem}.owner-search{max-width:100%}.owner-dashboard .owner-attention a{align-items:flex-start}.owner-workspace-tabs a{padding:.5rem .6rem}.owner-dashboard .owner-lead dl>div{grid-template-columns:1fr;gap:.1rem}}
 
 .owner-workspace-tabs{flex-wrap:wrap;overflow:visible;align-items:flex-start}
 .owner-more{font-size:.86rem;max-width:100%;min-width:0}

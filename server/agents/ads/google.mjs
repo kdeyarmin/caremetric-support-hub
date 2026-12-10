@@ -174,6 +174,39 @@ const searchRefusal = data => {
   return null;
 };
 
+const clickText = value => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null);
+const clickEnum = (value, allowed) => (allowed.includes(value) ? value : null);
+
+/**
+ * The Google ad behind each click of one day (owner, 2026-12-10: see how each lead found the website on the dashboard): from the day's
+ * click_view rows, by gclid, the campaign, ad group, keyword and its match type, and the device; and from keyword_view, what that keyword
+ * had that day in clicks and cost (cents), which is the click's own cost only when the keyword had one click. Exported for tests. A row
+ * whose gclid is not a gclid is skipped; a keyword Google does not name is null, never guessed.
+ */
+export function clicksFromRows({ clicks = [], keywords = [] } = {}) {
+  const spent = new Map();
+  for (const row of keywords) {
+    const key = `${row?.adGroup?.id ?? ''}~${row?.adGroupCriterion?.criterionId ?? ''}`;
+    const before = spent.get(key) ?? { clicks: 0, micros: 0 };
+    spent.set(key, { clicks: before.clicks + (Number(row?.metrics?.clicks) || 0), micros: before.micros + (Number(row?.metrics?.costMicros) || 0) });
+  }
+  const found = {};
+  for (const row of clicks) {
+    const gclid = row?.clickView?.gclid;
+    if (typeof gclid !== 'string' || !/^[A-Za-z0-9_-]{10,200}$/.test(gclid)) continue;
+    const criterion = /\/adGroupCriteria\/([0-9]{1,20})~([0-9]{1,20})$/.exec(String(row?.clickView?.keyword ?? ''));
+    const keyword = criterion ? spent.get(`${criterion[1]}~${criterion[2]}`) : undefined;
+    found[gclid] = {
+      campaign: clickText(row?.campaign?.name), adGroup: clickText(row?.adGroup?.name), keyword: clickText(row?.clickView?.keywordInfo?.text),
+      matchType: clickEnum(row?.clickView?.keywordInfo?.matchType, ['EXACT', 'PHRASE', 'BROAD']),
+      device: clickEnum(row?.segments?.device, ['DESKTOP', 'MOBILE', 'TABLET', 'CONNECTED_TV']),
+      keywordClicks: keyword && Number.isSafeInteger(keyword.clicks) ? keyword.clicks : null,
+      keywordCostCents: keyword && Number.isFinite(keyword.micros) ? Math.round(keyword.micros / 10_000) : null,
+    };
+  }
+  return found;
+}
+
 /**
  * The read-back of the account's running campaigns (review 2026-11-18): the raw rows of deliveryReport's searches, keyed by campaign id.
  * Exported for tests. `rows` is { account, campaigns, metrics, ads, locations }, each the `results` of one search.
@@ -501,6 +534,31 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
         rows.locations = await search(`SELECT campaign.id, campaign_criterion.location.geo_target_constant FROM campaign_criterion WHERE ${which} AND campaign_criterion.type = 'LOCATION' AND campaign_criterion.negative = FALSE`, token, signal);
       }
       return { since, until, ...deliveryFromRows(rows) };
+    },
+
+    /** The account's own time zone: Google reports every day, and keeps every click, in it. */
+    async accountTimeZone({ signal } = {}) {
+      if (!configured) throw failure('google_not_configured');
+      const rows = await search('SELECT customer.time_zone FROM customer LIMIT 1', await accessToken(signal), signal);
+      const zone = rows[0]?.customer?.timeZone;
+      if (typeof zone !== 'string' || !/^[A-Za-z_]{1,30}(\/[A-Za-z0-9_+-]{1,30}){0,2}$/.test(zone)) throw failure('google_response_invalid', true);
+      return zone;
+    },
+
+    /**
+     * Every Google ad click of one day (YYYY-MM-DD, the account's day) by gclid, with its ad group, keyword and the keyword's clicks and
+     * cost that day (clicksFromRows). Read only, two searches; Google keeps clicks for 90 days and reports one day at a time.
+     */
+    async clickDay(day, { signal } = {}) {
+      if (!configured) throw failure('google_not_configured');
+      if (!calendarDay(day)) throw failure('google_invalid_request');
+      const token = await accessToken(signal);
+      const clicks = await search('SELECT click_view.gclid, click_view.keyword, click_view.keyword_info.text, click_view.keyword_info.match_type, '
+        + `campaign.name, ad_group.id, ad_group.name, segments.device FROM click_view WHERE segments.date = '${day}'`, token, signal);
+      const keywords = clicks.length
+        ? await search(`SELECT ad_group.id, ad_group_criterion.criterion_id, metrics.clicks, metrics.cost_micros FROM keyword_view WHERE segments.date = '${day}'`, token, signal)
+        : [];
+      return { day, clicks: clicksFromRows({ clicks, keywords }) };
     },
 
     /**

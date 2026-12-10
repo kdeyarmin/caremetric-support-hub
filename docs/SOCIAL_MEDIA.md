@@ -241,6 +241,18 @@ marked `skipped` (`no_click`), as for Meta and LinkedIn.
 the outcome in Google Ads (Goals → Conversions → the conversion action → Diagnostics): a click too recent, not found or expired shows
 there, not in the Hub. An answer that confirms nothing waits for the next run (`waiting` on the result).
 
+**The keyword behind each lead's click (2026-12-10).** So the dashboard can say which Google ad brought each person who asked for
+information (`docs/LEAD_INTAKE.md`, "How each person found the website"), each `ads.conversions` run first looks up, read only, up to
+25 leads with a `gclid` that have no answer yet (`private.lead_ad_clicks_due`). It needs only the Google Ads sign-in in Settings → Paid
+ads, so it runs whether or not "Report leads to the ad platforms" is on, and sends nothing. For each day those clicks happened, in the
+Google Ads account's time zone (`customer.time_zone`), it reads the day's clicks (`click_view`: the `gclid`, its campaign, ad group,
+keyword and match type, and the device) and, only when there were clicks, the day's clicks and cost by keyword (`keyword_view`), and
+saves what it found for each lead (`private.lead_ad_click_save`). Google keeps clicks for 90 days, so a lead older than 85 days is not
+looked up. A click Google has no record of yet (its click data can lag a few hours) is saved as not found and looked up again an hour
+later while the click is under three days old. A refusal or failure stops the lookups for that run, is logged
+(`hub_ads_lead_clicks_stopped`) and counted on the result (`adClicks.stopped`), and never stops the conversions after it. The result
+counts the lookups as `adClicks: { found, missing }`.
+
 ## Approved video posts
 
 The weekly plan selects approved MP4 creative for the same product and platform when video publication is installed. Facebook accepts

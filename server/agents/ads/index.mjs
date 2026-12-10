@@ -96,6 +96,13 @@ const identityVerified = (identity, readiness) => {
 const easternWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' });
 const failure = code => Object.assign(new Error('The ad action was not carried out.'), { code, transient: false });
 const codeOf = error => (/^[a-z][a-z_]{0,59}$/.test(error?.code ?? '') ? error.code : 'ads_error');
+/** A moment's day (YYYY-MM-DD) in the Google Ads account's time zone, the day Google files its click under; null when either can't be read. */
+export function accountDay(moment, zone) {
+  const time = Date.parse(moment ?? '');
+  if (!Number.isFinite(time)) return null;
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(time)); }
+  catch { return null; }
+}
 /** Each platform's least daily budget here, in cents: LinkedIn's is $10; Meta's and Google's $5. */
 export const leastDailyCents = Object.freeze({ linkedin: 1000, meta: 500, google: 500 });
 const platformNames = { linkedin: 'LinkedIn', meta: 'Meta', google: 'Google search' };
@@ -595,8 +602,10 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
 
       async function conversions(task, { signal } = {}) {
         const settings = config();
-        if (!settings.serverConversions) return { result: { skipped: 'off' } };
-        const counts = { sent: 0, skipped: 0, failed: 0 };
+        // Which Google ad each lead clicked, for the dashboard: read whatever "Report leads to the ad platforms" says, because it sends nothing.
+        const looked = await leadClicks(signal);
+        if (!settings.serverConversions) return { result: { skipped: 'off', ...(looked ? { adClicks: looked } : {}) } };
+        const counts = { sent: 0, skipped: 0, failed: 0, ...(looked ? { adClicks: looked } : {}) };
         const platforms = [
           ['meta', meta?.configured?.ads && /^[0-9]{5,30}$/.test(settings.metaPixelId) && typeof meta.sendConversion === 'function'],
           ['linkedin', linkedin?.configured?.ads && /^[0-9]{3,30}$/.test(settings.linkedinConversionId) && typeof linkedin.sendConversion === 'function'],
@@ -630,6 +639,39 @@ export function adsTeam({ ads = null, features = null, fetchImpl = fetch, google
           await googleConversions(task, settings.googleConversionAction, client, counts, signal);
         }
         return { result: counts };
+      }
+
+      /**
+       * The Google ad behind each lead with a gclid (owner, 2026-12-10: "I want to see all that detail on the people requested info on my
+       * dashboard"): its ad group, keyword and the keyword's cost that day, read from Google Ads one day of clicks at a time and kept on the
+       * lead (private.lead_ad_click_save). A click Google has no record of yet is kept as not found and asked again an hour later while it
+       * is under three days old (the database decides what is due). Read only. A failure stops the lookups for this run and is counted; it
+       * never stops the conversions after it. Null when there is nothing to look up or the Google Ads API is not set up.
+       */
+      async function leadClicks(signal) {
+        const client = google();
+        if (!client.configured || typeof client.clickDay !== 'function' || typeof client.accountTimeZone !== 'function' || typeof store.leadAdClicksDue !== 'function') return null;
+        const due = (await store.leadAdClicksDue(25)) ?? [];
+        if (!due.length) return null;
+        const counts = { found: 0, missing: 0 };
+        try {
+          const zone = await client.accountTimeZone({ signal });
+          const days = new Map();
+          for (const lead of due) {
+            signal?.throwIfAborted();
+            const day = accountDay(lead.clickedAt, zone);
+            if (!day) continue;
+            if (!days.has(day)) days.set(day, (await client.clickDay(day, { signal })).clicks);
+            const click = days.get(day)[lead.gclid];
+            await store.leadAdClickSave(lead.id, click ? { found: true, day, ...click } : { found: false, day });
+            counts[click ? 'found' : 'missing'] += 1;
+          }
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          counts.stopped = codeOf(error);
+          log(JSON.stringify({ event: 'hub_ads_lead_clicks_stopped', code: counts.stopped }));
+        }
+        return counts;
       }
 
       // A refusal of the request itself, the same for every lead: stop for this run and record no lead, so each is sent once it is fixed.

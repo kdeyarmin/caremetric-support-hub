@@ -86,6 +86,10 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
       ...(ads ? {
         adsConversionCandidates: (platform, limit) => call('private.ads_conversion_candidates', [platform, limit]),
         adsConversionRecord: (lead, platform, status, code) => call('private.ads_conversion_record', [lead, platform, status, code]),
+        // How each lead found the website (20261210230000_lead_ad_clicks.sql): leads whose Google ad click is not looked up yet, and what
+        // Google Ads reported for one. Before that migration, none.
+        leadAdClicksDue: limit => call('private.lead_ad_clicks_due', [limit]).catch(error => (error?.code === '42883' ? [] : Promise.reject(error))),
+        leadAdClickSave: (lead, click) => call('private.lead_ad_click_save', [lead, JSON.stringify(click)]),
         socialCampaignProposed: (kind, target) => call('private.social_campaign_proposed', [kind, target]),
         // 20261117120000_ads_flights.sql: read only while flights are on, which needs that migration's setting.
         adsMonthCampaigns: month => call('private.ads_month_campaigns', [month]),

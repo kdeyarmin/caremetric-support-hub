@@ -278,7 +278,7 @@ select is((select count(*) from private.communication_messages where position('L
 
 -- ---- The owner's view ------------------------------------------------------------------------------------------------
 select is((select array_agg(k order by k) from jsonb_object_keys(private.lead_json((select (result ->> 'id')::uuid from recorded where label = 'demo'))) k),
-  array['attribution', 'contact', 'conversation', 'createdAt', 'details', 'externalId', 'id', 'kind', 'occurredAt', 'productId', 'receivedAt', 'source', 'status', 'test', 'updatedAt'],
+  array['adClick', 'attribution', 'clickIds', 'contact', 'conversation', 'createdAt', 'details', 'externalId', 'id', 'kind', 'occurredAt', 'productId', 'receivedAt', 'source', 'status', 'test', 'updatedAt'],
   'The owner''s view of a lead has a fixed shape');
 select is((select private.lead_json((select (result ->> 'id')::uuid from recorded where label = 'demo')) -> 'conversation' ->> 'reference'),
   (select result ->> 'conversation' from recorded where label = 'demo'), 'It links the lead''s conversation by reference');

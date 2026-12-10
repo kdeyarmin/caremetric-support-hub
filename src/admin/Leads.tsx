@@ -8,7 +8,7 @@ import { mailtoHref } from "../lib/mailto";
 import { LeadsApiError, leadsClient } from "./leadsClient";
 import type { LeadsClient } from "./leadsClient";
 import {
-  attributionSummary, detailLabel, detailValue, leadKindLabels, leadKinds, leadSourceLabels, leadSources, leadStatusLabels, leadStatuses,
+  attributionSummary, detailLabel, detailValue, howFound, leadKindLabels, leadKinds, leadSourceLabels, leadSources, leadStatusLabels, leadStatuses,
 } from "./leadsProtocol";
 import type { Lead, LeadKind, LeadPage, LeadSource, LeadStatus } from "./leadsProtocol";
 import "./admin.css";
@@ -57,6 +57,7 @@ function Pager({ data, onPage }: { data: LeadPage; onPage: (offset: number) => v
 
 function LeadRow({ lead, busy, onStatus }: { lead: Lead; busy: string; onStatus: (lead: Lead, status: LeadStatus) => void }) {
   const facts = Object.entries(lead.details).map(([key, value]) => `${detailLabel(key)}: ${detailValue(value)}`).join(" · ");
+  const found = howFound(lead);
   return <tr>
     <td>{timeLabel(lead.receivedAt)}</td>
     <td>{leadSourceLabels[lead.source]}{lead.test && <> <span className="admin-status admin-status-muted">Test</span></>}</td>
@@ -64,7 +65,8 @@ function LeadRow({ lead, busy, onStatus }: { lead: Lead; busy: string; onStatus:
     <td>{lead.contact.name ?? "—"}{lead.contact.role && <small>{lead.contact.role}</small>}</td>
     <td>{lead.contact.organization ?? "—"}</td>
     <td><a href={mailtoHref(lead.contact.email)}>{lead.contact.email}</a>{lead.contact.phone && <small>{lead.contact.phone}</small>}</td>
-    <td className="team-wide">{attributionSummary(lead.attribution)}</td>
+    <td className="team-wide"><strong>{found.channel}</strong>{found.detail.length > 0 && <> · {found.detail.join(" · ")}</>}
+      <small className="leads-facts">{attributionSummary(lead.attribution)}</small></td>
     <td>
       <select value={lead.status} disabled={Boolean(busy)} aria-label={`Status for ${who(lead)}`}
         onChange={event => onStatus(lead, event.target.value as LeadStatus)}>
