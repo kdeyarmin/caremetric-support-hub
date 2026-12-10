@@ -2,7 +2,10 @@
  * `sales.review`: the Sales Executive's weekly pipeline review for the owner. It reads the growth pipeline (every page of the
  * server-only private.growth_snapshot), leaves out internal organizations, and says, per product, where every deal stands, what moved
  * this week, and which deals need the owner now and why: a prospect waiting for a reply, a conversation gone quiet, a trial ending
- * without first value or ended with no decision, a yes that has not become a trial, a qualified prospect with no permitted contact.
+ * without first value or ended with no decision, a yes that has not become a trial, a qualified prospect whose contact waits for the
+ * owner's review. A qualified prospect with no contact yet is the Marketing Manager's people finder's work, not the owner's: it is
+ * counted, never listed as needing him (December 10, 2026: 62 of the Monday scorecard's 64 "deals waiting on you" were such
+ * prospects, while Hub cold email was off and nothing would be written to them).
  *
  * It uses no model and sends nothing to a customer. The schedule fires every morning and every run in an Eastern week shares one alert
  * key, so the first sends and later ones find it sent; "Run now" always reports, under a key of its own. The stored body carries counts
@@ -41,9 +44,12 @@ export function attention(o, now) {
   if (['engaged', 'demo'].includes(o.stage) && due !== null && time - due >= day) return { rank: 4, key: 'reply_waiting', words: `Next step overdue by ${plural(days(time - due), 'day')}` };
   const moved = at(o.updated_at);
   if (['engaged', 'demo'].includes(o.stage) && moved !== null && time - moved >= 14 * day) return { rank: 5, key: 'stalled', words: `No movement for ${plural(days(time - moved), 'day')}` };
-  if (o.stage === 'qualified' && (!o.contact_id || o.eligibility !== 'permitted')) return { rank: 6, key: 'blocked', words: 'Qualified, but no permitted contact to write to' };
+  if (o.stage === 'qualified' && o.contact_id && o.eligibility === 'review') return { rank: 6, key: 'blocked', words: 'Qualified, and its contact waits for your review on Growth' };
   return null;
 }
+
+/** A qualified prospect the people finder is still finding someone to write to: no contact, or one that may not be written to. */
+export const lookingForContact = o => o.stage === 'qualified' && (!o.contact_id || !['permitted', 'review'].includes(o.eligibility));
 
 export function composeReview({ items, now = new Date(), publicOrigin = null }) {
   const open = (items ?? []).filter(o => !o.internal && productNames[o.product]);
@@ -51,6 +57,7 @@ export function composeReview({ items, now = new Date(), publicOrigin = null }) 
   const perProduct = Object.keys(productNames).map(product => {
     const deals = open.filter(o => o.product === product);
     const counts = Object.fromEntries(Object.entries(groups).map(([group, stages]) => [group, deals.filter(o => stages.includes(o.stage)).length]));
+    counts.lookingForContact = deals.filter(lookingForContact).length;
     const week = kind => deals.reduce((sum, o) => sum + (o.events ?? []).filter(event => event.kind === kind && (at(event.occurred_at) ?? 0) >= since).length, 0);
     // No meetings row: CareMetric does no demos, calls or meetings with anyone (owner decision 2026-11-09).
     const moved = { replies: week('positive_reply') + week('reply'), trials: week('trial_started'), paid: week('paid') };
@@ -60,7 +67,8 @@ export function composeReview({ items, now = new Date(), publicOrigin = null }) 
   const total = key => perProduct.reduce((sum, entry) => sum + entry.counts[key], 0);
   const counts = {
     prospects: total('prospects'), conversations: total('conversations'), trials: total('trials'), customers: total('customers'), nurture: total('nurture'),
-    closed: total('closed'), needsYou: needs.length, trialsAtRisk: needs.filter(entry => ['trial_ending', 'trial_expired'].includes(entry.why.key)).length,
+    closed: total('closed'), lookingForContact: total('lookingForContact'), needsYou: needs.length,
+    trialsAtRisk: needs.filter(entry => ['trial_ending', 'trial_expired'].includes(entry.why.key)).length,
     warm: needs.filter(entry => entry.why.key === 'warm').length,
   };
   const origin = /^https:\/\//i.test(publicOrigin ?? '') ? publicOrigin.replace(/\/+$/, '') : null;
@@ -74,7 +82,9 @@ export function composeReview({ items, now = new Date(), publicOrigin = null }) 
     ...perProduct.flatMap(({ product, counts: c, moved }) => [
       { type: 'paragraph', text: productNames[product] },
       { type: 'details', rows: [
-        ['Prospects (researched or qualified)', String(c.prospects)], ['In conversation', String(c.conversations)], ['In a free trial', String(c.trials)],
+        ['Prospects (researched or qualified)', String(c.prospects)],
+        ...(c.lookingForContact ? [['Qualified, the Marketing Manager still finding someone to write to', String(c.lookingForContact)]] : []),
+        ['In conversation', String(c.conversations)], ['In a free trial', String(c.trials)],
         ['Customers', String(c.customers)], ['Not now (nurture)', String(c.nurture)], ['Closed or lost', String(c.closed)],
         ['This week: replies', String(moved.replies)], ['This week: trials started', String(moved.trials)], ['This week: became paying', String(moved.paid)],
       ] },
