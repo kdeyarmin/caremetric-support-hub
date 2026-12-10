@@ -14,8 +14,9 @@
  * A defect a reader would see on the content blocks the image (it is never shown); a softer one on small print or the furniture is a note
  * kept beside the image. Since December 2, 2026 (owner direction: "I don't want to approve anything") nothing here waits for the owner: an
  * image scored below the owner's line (Settings → Creative → "Least score from the image review") is not used, and neither is one the
- * review could not look at (today's budget is spent, the model is unavailable, the file is too large), since nobody else will look at it
- * either. Both used to be warnings the owner decided. The model's answer is kept with the compliance result (`review`), never its picture.
+ * review could not look at (the model is unavailable, the file is too large), since nobody else will look at it either. Both used to be
+ * warnings the owner decided. One it could not look at because the budget was spent goes back to the render queue instead (tasks.mjs,
+ * since December 10, 2026). The model's answer is kept with the compliance result (`review`), never its picture.
  */
 import { productNames } from './layouts.mjs';
 

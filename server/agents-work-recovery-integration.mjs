@@ -92,6 +92,24 @@ try {
   assert.deepEqual([(await statusOf(vision)).status, (await statusOf(snapshot)).status], ['blocked', 'blocked'], 'blocked again under the new versions: never queued twice');
   assert.ok((await row("select count(*) n from private.audit_events where action='creative.requeued' and created_at >= $1", [runStart])).n > 0);
 
+  // An image the review could not look at for want of budget (AI workforce review, 2026-12-09), blocked before today's budget day began:
+  // queued again once, only while the review is on, and only when that was its one block.
+  const unreviewed = (extra = {}) => ({ verdict: 'block', version: 'creative-compliance.5', review: { version: 'creative-vision.2', skipped: 'budget_exhausted' },
+    reasons: [{ rule: 'vision_unreviewed', level: 'block', message: 'x' }, { rule: 'text_heavy', level: 'note', message: 'y' }], ...extra });
+  const noBudget = await asset(ordinary, { layout: 'headline', compliance: unreviewed() });
+  const noBudgetToday = await asset(ordinary, { layout: 'headline', compliance: unreviewed() });
+  const noBudgetAndContrast = await asset(ordinary, { layout: 'headline', compliance: unreviewed({ reasons: [{ rule: 'vision_unreviewed', level: 'block', message: 'x' }, { rule: 'contrast', level: 'block', message: 'y' }] }) });
+  const tooLarge = await asset(ordinary, { layout: 'headline', compliance: unreviewed({ review: { version: 'creative-vision.2', skipped: 'image_too_large' } }) });
+  await admin.query("update private.creative_assets set updated_at = private.creative_today_start() - interval '1 hour' where id = any($1::uuid[])", [[noBudget, noBudgetAndContrast, tooLarge]]);
+  await server('private.creative_render_requeue', [false]);
+  assert.equal((await statusOf(noBudget)).status, 'blocked', 'with the review off, an image it never looked at stays blocked');
+  assert.ok(await server('private.creative_render_requeue', [true]) >= 1);
+  assert.deepEqual(await statusOf(noBudget), { status: 'draft', render_attempts: 0 }, 'an image the review had no budget for is queued again on a later budget day');
+  for (const [id, why] of [[noBudgetToday, 'blocked today: the budget is still spent'], [noBudgetAndContrast, 'another check blocked it too'], [tooLarge, 'a look that cannot happen is not tried again']]) {
+    assert.equal((await statusOf(id)).status, 'blocked', why);
+  }
+  assert.ok((await row("select count(*) n from private.audit_events where action='creative.requeued' and (metadata ->> 'reviewBudget')::int >= 1 and created_at >= $1", [runStart])).n > 0);
+
   // ---- 3. The ad platforms' refusals, and their reconnects ----------------------------------------------------------------------------
   const plan = (await row("insert into private.agent_tasks (agent_key, kind, request_key, status, claimed_at, lease_until, attempts) values ('social_manager', 'ads.plan', $1, 'running', now(), now() + interval '10 minutes', 1) returning id", [`work-recovery-${tag}-plan`])).id;
   tasks.push(plan);
