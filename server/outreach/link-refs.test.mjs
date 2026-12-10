@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { linkRefLead, syncOutreachLinkRefs } from './link-refs.mjs';
+import { countyLinkDays, countyReportToken } from './county-link.mjs';
+import { heldCampaign, linkRefLead, linkRefSigner, reportPathClaims, signedRecheckMs, syncOutreachLinkRefs } from './link-refs.mjs';
 
 const campaign = { id: 'f00275f1-631f-4b7f-94e2-c121f78014a8', name: 'PA owners', status: 2, sequences: [] };
 const lead = { id: '11111111-1111-4111-8111-111111111111', email: 'Ada@Valley.Example', payload: { state: 'PA', county_fips: '42003' } };
@@ -34,5 +35,117 @@ describe('Instantly lead references', () => {
     expect(instantly.updateLeadVariables).not.toHaveBeenCalled();
     expect(instantly.setOpenTracking).not.toHaveBeenCalled();
     expect(instantly.updateSequences).not.toHaveBeenCalled();
+  });
+});
+
+describe('signing each lead\'s report link with its reference', () => {
+  const secret = 'x'.repeat(32);
+  const at = Date.UTC(2026, 11, 10);
+  const id = n => `22222222-2222-4222-8222-${String(n).padStart(12, '0')}`;
+  const claimsOf = path => JSON.parse(Buffer.from(path.slice(1).split('.')[0], 'base64url').toString());
+  const tx = { id: 'a878e21c-c8cc-4b20-baa3-c8742f6bfa62', name: 'Texas – Home health & hospice owners', status: 2 };
+  const unsigned = countyReportToken({ countyFips: '48029', expires: 1_900_000_000 }, secret);
+  const refA = 'AAAAAAAAAAAAAAAAAAAAAA';
+  const refB = 'BBBBBBBBBBBBBBBBBBBBBB';
+  const refC = 'CCCCCCCCCCCCCCCCCCCCCC';
+  const variables = { firstName: 'Ada', email: 'ada@tx.example', county: 'Bexar', state: 'TX', ccn: 'E21523' };
+  const harness = ({ campaigns = [tx], leads = {}, refs = {} } = {}) => {
+    const instantly = {
+      configured: true,
+      campaigns: vi.fn(async () => campaigns),
+      campaignLeads: vi.fn(async campaignId => ({ items: leads[campaignId] ?? [], next: null })),
+      // Instantly keeps what it is sent: the next read of the lead carries its new link.
+      updateLeadVariables: vi.fn(async (leadId, sent) => {
+        const lead = Object.values(leads).flat().find(item => item.id === leadId);
+        lead.payload = { ...lead.payload, ...sent };
+        return {};
+      }),
+    };
+    const store = { linkRefsFor: vi.fn(async ids => Object.fromEntries(ids.filter(leadId => refs[leadId]).map(leadId => [leadId, refs[leadId]]))) };
+    return { instantly, store };
+  };
+
+  it('reads the county and reference a link carries', () => {
+    expect(reportPathClaims(`/${unsigned}`)).toEqual({ fips: '48029', ref: null });
+    expect(reportPathClaims(`/${countyReportToken({ countyFips: '12099', expires: 1_900_000_000, ref: refA }, secret)}`)).toEqual({ fips: '12099', ref: refA });
+    expect(reportPathClaims('?state=FL&county=12099')).toEqual({ fips: '12099', ref: null });
+    expect(reportPathClaims('?state=FL')).toEqual({ fips: null, ref: null });
+    expect(reportPathClaims('')).toEqual({ fips: null, ref: null });
+    expect(reportPathClaims('/not-a-token')).toEqual({ fips: null, ref: null });
+  });
+
+  it('signs a link that carries no reference, or another one, for the same county, and keeps the lead\'s other variables', async () => {
+    const leads = { [tx.id]: [
+      { id: id(1), status: 1, payload: { ...variables, report_path: `/${unsigned}` } },
+      { id: id(2), status: 1, payload: { ...variables, county: 'Palm Beach', report_path: '?state=FL&county=12099' } },
+      { id: id(3), status: 1, payload: { ...variables, report_path: `/${countyReportToken({ countyFips: '48085', expires: 1_900_000_000, ref: refA }, secret)}` } },
+      { id: id(4), status: 1, payload: { ...variables, report_path: `/${countyReportToken({ countyFips: '48201', expires: 1_900_000_000, ref: refC }, secret)}` } },
+    ] };
+    const { instantly, store } = harness({ leads, refs: { [id(1)]: refA, [id(2)]: refB, [id(3)]: refA, [id(4)]: refC } });
+    const signer = linkRefSigner({ instantly, store, secret, now: () => at });
+    expect(await signer.run()).toEqual({ signed: 2, waiting: 0 });
+    expect(store.linkRefsFor).toHaveBeenCalledWith([id(1), id(2), id(3), id(4)]);
+    const [first, second] = instantly.updateLeadVariables.mock.calls;
+    expect(first[0]).toBe(id(1));
+    expect(first[1]).toEqual({ county: 'Bexar', state: 'TX', ccn: 'E21523', report_path: expect.stringMatching(/^\//) });
+    expect(claimsOf(first[1].report_path)).toEqual({ v: 1, f: '48029', e: Math.floor(at / 1000) + countyLinkDays * 86_400, r: refA });
+    expect(second[0]).toBe(id(2));
+    expect(claimsOf(second[1].report_path)).toMatchObject({ f: '12099', r: refB });
+    // Every lead is signed: the campaign is not read again until the recheck.
+    expect(await signer.run()).toBeNull();
+    expect(instantly.campaignLeads).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a lead\'s reference, and leaves a link with no county', async () => {
+    const leads = { [tx.id]: [
+      { id: id(5), status: 1, payload: { ...variables, report_path: `/${unsigned}` } },
+      { id: id(6), status: 1, payload: { ...variables, county: '', report_path: '?state=TX' } },
+    ] };
+    const refs = {};
+    const { instantly, store } = harness({ leads, refs });
+    let now = at;
+    const signer = linkRefSigner({ instantly, store, secret, now: () => now });
+    expect(await signer.run()).toEqual({ signed: 0, waiting: 1 });
+    expect(instantly.updateLeadVariables).not.toHaveBeenCalled();
+    refs[id(5)] = refA;
+    now += 60_000;
+    expect(await signer.run()).toEqual({ signed: 1, waiting: 0 });
+    expect(instantly.updateLeadVariables).toHaveBeenCalledTimes(1);
+    // A launch adds a lead later: read again once the recheck passes.
+    leads[tx.id].push({ id: id(7), status: 1, payload: { ...variables, report_path: `/${unsigned}` } });
+    refs[id(7)] = refB;
+    now += signedRecheckMs - 1;
+    await signer.run();
+    expect(instantly.updateLeadVariables).toHaveBeenCalledTimes(1);
+    now += 2;
+    expect(await signer.run()).toEqual({ signed: 1, waiting: 0 });
+    expect(instantly.updateLeadVariables.mock.calls[1][0]).toBe(id(7));
+  });
+
+  it('leaves the held batch, finished campaigns and finished leads, and stops at its limit', async () => {
+    const done = { id: '7a91e577-0000-4000-8000-000000000001', name: 'Finished', status: 3 };
+    const held = { id: heldCampaign, name: 'HOLD', status: 0 };
+    const leads = {
+      [tx.id]: [1, 2, 3, 4].map(n => ({ id: id(n), status: n === 4 ? 3 : 1, payload: { ...variables, report_path: `/${unsigned}` } })),
+      [done.id]: [{ id: id(8), status: 1, payload: { report_path: `/${unsigned}` } }],
+      [held.id]: [{ id: id(9), status: 1, payload: { report_path: `/${unsigned}` } }],
+    };
+    const refs = Object.fromEntries([1, 2, 3, 4, 8, 9].map(n => [id(n), `${'R'.repeat(21)}${n}`]));
+    const { instantly, store } = harness({ campaigns: [done, held, tx], leads, refs });
+    const signer = linkRefSigner({ instantly, store, secret, now: () => at, maxLeads: 2 });
+    expect(await signer.run()).toEqual({ signed: 2, waiting: 1 });
+    expect(instantly.campaignLeads).toHaveBeenCalledTimes(1);
+    expect(instantly.updateLeadVariables.mock.calls.map(call => call[0])).toEqual([id(1), id(2)]);
+    // The next run goes on where it stopped: the leads already signed are left.
+    expect(await signer.run()).toEqual({ signed: 1, waiting: 0 });
+    expect(instantly.updateLeadVariables.mock.calls.map(call => call[0])).toEqual([id(1), id(2), id(3)]);
+    expect(await signer.run()).toBeNull();
+  });
+
+  it('does nothing without the feed secret or the database\'s references', async () => {
+    const { instantly, store } = harness({ leads: { [tx.id]: [{ id: id(1), status: 1, payload: { report_path: `/${unsigned}` } }] }, refs: { [id(1)]: refA } });
+    expect(await linkRefSigner({ instantly, store, secret: 'short' }).run()).toBeNull();
+    expect(await linkRefSigner({ instantly, store: {}, secret }).run()).toBeNull();
+    expect(instantly.campaigns).not.toHaveBeenCalled();
   });
 });

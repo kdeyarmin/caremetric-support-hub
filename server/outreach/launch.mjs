@@ -48,6 +48,7 @@ import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchT
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { outreachReplies } from './replies.mjs';
 import { reportLinkBackfill } from './report-links.mjs';
+import { linkRefSigner } from './link-refs.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
 // The outreach guards (20261129110000_outreach_guards.sql), read where the launch needs them.
@@ -115,6 +116,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   const replies = outreachReplies({ instantly, store, feed, features, enabled: aiReplies, fetchImpl });
   // The county report link for the campaigns built before it (report-links.mjs; owner, 2026-12-08: "yes"), a little each run.
   const reportLinks = reportLinkBackfill({ instantly, store, secret: reportSecret, now });
+  // Each lead's report link signed with its own reference, so Intel credits its opens (link-refs.mjs; owner, 2026-12-10), a little each run.
+  const refLinks = linkRefSigner({ instantly, store, secret: reportSecret, now });
 
   const tell = (message, task = null) => (notifier ? notifier.send({ agentKey: task?.agentKey ?? 'marketing_manager', taskId: task?.id ?? null, ...message })
     .catch(() => {}) : Promise.resolve());
@@ -725,7 +728,11 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     // A step of the report link for the campaigns built before it; one that fails is tried again on the next run.
     let links = null;
     try { links = await reportLinks.run({ signal }); } catch (error) { if (signal?.aborted) throw error; links = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
-    const seen = { ...(replies ? { replies } : {}), ...(opens?.updated?.length || opens?.error ? { openTracking: opens } : {}), ...(links ? { reportLinks: links } : {}), ...(subscribeError ? { subscribeError } : {}) };
+    // And each lead's link signed with its reference; one that fails is tried again on the next run.
+    let refs = null;
+    try { refs = await refLinks.run({ signal }); } catch (error) { if (signal?.aborted) throw error; refs = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
+    const seen = { ...(replies ? { replies } : {}), ...(opens?.updated?.length || opens?.error ? { openTracking: opens } : {}), ...(links ? { reportLinks: links } : {}),
+      ...(refs ? { linkRefs: refs } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {
       // A later batch that waited (a campaign paused, a mailbox still warming) starts once its checks pass; its campaigns start next run.
