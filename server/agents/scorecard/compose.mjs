@@ -13,6 +13,7 @@ import { monthlyTotals } from '../accounts/money.mjs';
 import { plural } from '../tasks/shared.mjs';
 import { shownPage } from '../seo/insights.mjs';
 import { constraintLabels, watchLabels } from '../strategist/rules.mjs';
+import { segmentNames } from '../../outreach/copy.mjs';
 
 export const composeVersion = 'scorecard.1';
 export const products = Object.freeze([
@@ -214,8 +215,67 @@ export function teamRows(team) {
       + `${item.actionsFailed ? `, ${item.actionsFailed} failed` : ''}; AI ${dollars(item.spent)}${item.runs ? ` over ${plural(item.runs, 'run')}` : ''}`]);
 }
 
+// The weekly learning memo's own rule: a group is judged only past 20 people (growth/learning.mjs).
+export const learningMinPeople = 20;
+
+/**
+ * Instantly's state launch campaigns by state and kind of organization (AI workforce review, 2026-12-09; private.state_launch_campaign_map
+ * with Instantly's figures for each campaign, since it started): the people emailed, the people who replied, bounces, and the people who
+ * opened their county report. Only a group of at least 20 people emailed is shown, best reply rate first; `fewer` counts the others.
+ */
+export function instantlyRows(campaigns, analytics) {
+  const whole = value => (Number.isFinite(Number(value)) && Number(value) > 0 ? Math.trunc(Number(value)) : 0);
+  const groups = new Map();
+  for (const campaign of Array.isArray(campaigns) ? campaigns : []) {
+    if (!campaign || !/^[A-Z]{2}$/.test(String(campaign.state ?? '')) || !/^[a-z_]{1,40}$/.test(String(campaign.segment ?? ''))) continue;
+    const figures = analytics?.[campaign.id];
+    if (!figures) continue;
+    const key = `${campaign.state}:${campaign.segment}`;
+    const row = groups.get(key) ?? { state: campaign.state, segment: campaign.segment, people: 0, replied: 0, bounced: 0, openers: 0 };
+    row.people += whole(figures.contacted); row.replied += whole(figures.replies); row.bounced += whole(figures.bounced); row.openers += whole(campaign.reportOpeners);
+    groups.set(key, row);
+  }
+  const all = [...groups.values()].filter(row => row.people > 0);
+  const shown = all.filter(row => row.people >= learningMinPeople)
+    .sort((a, b) => b.replied / b.people - a.replied / a.people || b.people - a.people || a.state.localeCompare(b.state) || a.segment.localeCompare(b.segment));
+  const rate = row => `${Math.round(row.replied / row.people * 1000) / 10}%`;
+  return {
+    rows: shown.map(row => [`${row.state}, ${segmentNames[row.segment] ?? row.segment}`,
+      `${row.people} emailed, ${row.replied} replied (${rate(row)}), ${plural(row.bounced, 'bounce')}, ${row.openers} opened their county report`]),
+    fewer: all.length - shown.length,
+  };
+}
+
+/**
+ * Instantly's newest inbox placement test with results (instantly.mjs, placement), as one sentence. `placement` undefined: Instantly is not
+ * connected, nothing is said; null: it could not be read; { test: null }: no test has results.
+ */
+export function placementWords(placement) {
+  if (placement === undefined) return null;
+  if (placement === null) return 'Inbox placement: Instantly\'s placement tests could not be read this morning.';
+  const test = placement.test;
+  if (!test) return 'Inbox placement: no placement test in Instantly has results yet.';
+  const day = Number.isNaN(Date.parse(test.createdAt)) ? 'an unknown day' : shortDay.format(new Date(test.createdAt));
+  return `Inbox placement, the newest test with results (${test.name || 'unnamed'}, ${day}): ${test.inboxPercent}% of ${plural(test.emails, 'test email')} reached the inbox`
+    + ` and ${test.spamPercent}% went to spam.${test.spamPercent >= 20 ? ' One in five or more in spam costs replies.' : ''}`;
+}
+
+/** The cold email block: replies by state and kind of organization, then inbox placement (`instantly`: { campaigns, analytics } or null). */
+function coldEmailBlocks(instantly, placement) {
+  const words = placementWords(placement);
+  if (instantly === undefined && !words) return [];
+  const learned = instantly ? instantlyRows(instantly.campaigns, instantly.analytics) : null;
+  return [
+    { type: 'paragraph', text: 'Cold email in Instantly, by state and kind of organization, since each campaign started' },
+    ...(instantly === undefined ? [] : learned === null ? [{ type: 'paragraph', text: 'Instantly\'s campaigns could not be read this morning.' }]
+      : learned.rows.length ? [{ type: 'details', rows: learned.rows }] : [{ type: 'paragraph', text: `No campaign has emailed ${learningMinPeople} people yet.` }]),
+    ...(learned?.rows.length && learned.fewer ? [{ type: 'paragraph', text: `${plural(learned.fewer, 'smaller group')} under ${learningMinPeople} people emailed ${learned.fewer === 1 ? 'is' : 'are'} not shown.` }] : []),
+    ...(words ? [{ type: 'paragraph', text: words }] : []),
+  ];
+}
+
 export function composeScorecard({ week, facts, billing = null, search = null, ads = null, visitors = null, verifiedLifecycle = false, needs = {}, publicOrigin = null, notes = [], strategy = null,
-  marketingCost = false, pilots = [], team = undefined }) {
+  marketingCost = false, pilots = [], team = undefined, instantly = undefined, placement = undefined }) {
   const byProduct = list => Object.fromEntries((list ?? []).map(entry => [entry.product, entry]));
   const current = byProduct(facts?.current?.products);
   const previous = byProduct(facts?.previous?.products);
@@ -338,6 +398,7 @@ export function composeScorecard({ week, facts, billing = null, search = null, a
     ...(team === undefined ? [] : team === null ? [{ type: 'paragraph', text: 'The AI team: each agent\'s week could not be read this morning.' }]
       : [{ type: 'paragraph', text: 'The AI team' },
         ...(teamRows(team).length ? [{ type: 'details', rows: teamRows(team) }] : [{ type: 'paragraph', text: 'No agent did any work last week.' }])]),
+    ...coldEmailBlocks(instantly, placement),
     ...(changed.length ? [{ type: 'paragraph', text: 'What changed' }, ...changed.map(text => ({ type: 'paragraph', text }))] : [{ type: 'paragraph', text: 'Nothing changed from the week before.' }]),
     ...sourceNotes.map(text => ({ type: 'paragraph', text })),
   ];
@@ -367,6 +428,8 @@ export function composeScorecard({ week, facts, billing = null, search = null, a
         lifecycle: !verifiedLifecycle ? 'not_configured' : ['trialStarts', 'newPaying'].every(name => [0, 1].every(index => knownTotal(name, index) !== null)) ? 'read' : 'partial',
         search: searchOn ? 'connected' : search?.state ?? 'not_configured', ads: ads === null ? 'not_connected' : adsRead ? 'read' : 'unavailable',
         team: team === undefined ? 'not_configured' : team === null ? 'unavailable' : 'read',
+        instantly: instantly === undefined ? 'not_configured' : instantly === null ? 'unavailable' : 'read',
+        placement: placement === undefined ? 'not_configured' : placement === null ? 'unavailable' : placement.test ? 'read' : 'none',
       },
     },
   };

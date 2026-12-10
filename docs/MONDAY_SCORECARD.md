@@ -66,6 +66,17 @@ and the AI spend with its number of runs. Spend is `agent_runs.cost_cents` by th
 above. A paused agent is marked. The figures travel only in the email's blocks, never in the stored body. When they cannot be read,
 the email says so and still goes out.
 
+**Cold email in Instantly** (`platform.agents.instantly-learning.v1`, `private.state_launch_campaign_map`, since 2026-12-10; AI
+workforce review of December 9: the weekly learning memo reads the Hub's own cold email, which is off, so what the state launches taught
+had no reader). One line for each state and kind of organization a state launch campaign was built for, with Instantly's own figures
+since the campaign started: people emailed, people who replied with the reply rate, bounces, and the people who opened their county
+report. Only a group of 20 or more people emailed is shown (the learning memo's rule), best reply rate first; the smaller groups are
+counted. A campaign a later launch of the same state reused is counted once. Then the newest inbox placement test that has results in
+Instantly (`instantlyClient().placement`: the tests are read, never created or run by the Hub): the share of its test emails that
+reached the inbox and that went to spam, flagged when one in five or more went to spam. With no test, it says so; never 0. Nothing is
+shown while Instantly is not connected; what cannot be read is named and the email still goes out. The figures travel only in the
+email's blocks.
+
 **What changed** lists counts that moved from the week before, totalled over both products only when both periods are known.
 
 A source that cannot be read (billing, the pipeline, the ad accounts, the websites, the brief's facts) is named in the email and

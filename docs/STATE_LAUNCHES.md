@@ -408,6 +408,12 @@ it: two or more bounces, at least 20 sent, more than the percent (`server/outrea
 with its figures. Clean its list in Instantly, then resume it on State launches or in Instantly; while its last seven days stay over the
 line it is paused again, unless you raise or clear the setting. It runs whether or not the AI team runs, and never sends anything.
 
+### What the campaigns teach, on the Monday scorecard
+
+Since December 10, 2026 the Monday scorecard shows every state and kind of organization with 20 or more people emailed, with Instantly's
+replies, bounces and county report opens, best reply rate first, and the newest inbox placement test that has results
+([Monday scorecard](MONDAY_SCORECARD.md#what-it-says)). The Hub reads placement tests and never runs one: start one in Instantly.
+
 ## The AI team answers the replies
 
 Your decision on November 28, 2026: "I don't want to do that. My ai workforce should handle all of that". While **Settings →

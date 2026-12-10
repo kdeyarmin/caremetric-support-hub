@@ -275,9 +275,11 @@ export function launchSequences(state, { founders = true } = {}) {
   return all;
 }
 
+/** What each segment's campaign is for, as the owner named Pennsylvania's campaigns. */
+export const segmentNames = Object.freeze({ agency: 'Home health & hospice owners', snf: 'Skilled nursing administrators', local: 'Local nursing homes',
+  chain: 'Chains – corporate', regional: 'Regional groups – leadership', residential: 'Assisted living', personal_care: 'Personal care homes' });
+
 /** Each segment's campaign name in Instantly, as the owner named Pennsylvania's. */
 export function campaignName(state, segment, stateName = state) {
-  const names = { agency: 'Home health & hospice owners', snf: 'Skilled nursing administrators', local: 'Local nursing homes',
-    chain: 'Chains – corporate', regional: 'Regional groups – leadership', residential: 'Assisted living', personal_care: 'Personal care homes' };
-  return `${stateName} – ${names[segment] ?? segment}`;
+  return `${stateName} – ${segmentNames[segment] ?? segment}`;
 }
