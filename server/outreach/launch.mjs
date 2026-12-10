@@ -42,7 +42,7 @@ import { findPerson } from './people.mjs';
 import { directoryPerson, licenseKey, nursingHomeOwners } from './owners.mjs';
 import { businessKey, hunterMisses } from './supersearch.mjs';
 import { isState, sendingZone, stateNames } from './places.mjs';
-import { autoStartClears, campaignStatusWords, defaultWarmupDays, intelAllows, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
+import { autoStartClears, autoStartClearsItself, campaignStatusWords, defaultWarmupDays, intelAllows, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
 import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchTargets, residentialMarkets } from './segment.mjs';
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
@@ -565,8 +565,10 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     if (auto?.id === launch.id && auto.waiting) {
       const fresh = summary.campaigns.filter(c => c.started !== true);
       const people = fresh.reduce((sum, c) => sum + (Number(c.leads) || 0), 0);
-      await tell({ severity: 'info', attention: 'decision', subject: `${stateNames[state]}: ${people} more people are ready`,
-        body: `The next ${stateNames[state]} batch is built: ${people} ${people === 1 ? 'person' : 'people'} in ${fresh.map(c => c.name).join('; ')}. You launched ${stateNames[state]} before, so it starts sending on its own once ${autoStartClears[auto.waiting] ?? 'its checks pass'}. To start it now, open State launches and click Launch.`,
+      // Asked only when the owner is the one who can clear it (a paused campaign, a broken connection); otherwise told.
+      const itself = autoStartClearsItself.has(auto.waiting);
+      await tell({ severity: 'info', attention: itself ? 'update' : 'decision', subject: `${stateNames[state]}: ${people} more people are ready`,
+        body: `The next ${stateNames[state]} batch is built: ${people} ${people === 1 ? 'person' : 'people'} in ${fresh.map(c => c.name).join('; ')}. You launched ${stateNames[state]} before, so it starts sending on its own once ${autoStartClears[auto.waiting] ?? 'its checks pass'}. ${itself ? 'Nothing is needed from you.' : 'To start it now, open State launches and click Launch.'}`,
         dedupeKey: `state-launch:ready:${launch.id}:${summary.leads}` }, task);
       return { ready: summary.leads, waiting: auto.waiting };
     }

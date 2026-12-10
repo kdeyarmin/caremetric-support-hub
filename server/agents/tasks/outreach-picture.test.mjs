@@ -28,6 +28,10 @@ describe('the state launches in the end-of-day summary', () => {
       'Pennsylvania\'s next batch (1 person) starts on its own once none of the state\'s campaigns is paused in Instantly (resume it on State launches). To start it now, open State launches and click Launch.',
     ]);
     expect(held.body).toContain('and starts on its own once none of the state\'s campaigns is paused');
+    // A mailbox still warming clears on its own: the owner is told, not asked.
+    const warming = composeOutreach([{ state: 'PA', status: 'ready', leads: 610, waitingLeads: 1, autoStart: true, autoWaiting: 'mailboxes' }]);
+    expect(warming.needs).toEqual([]);
+    expect(warming.body).toContain('starts on its own once every sending mailbox has finished its warm-up');
     // A new state still waits for the Launch click, whatever the database says about others.
     expect(composeOutreach([{ state: 'GA', status: 'ready', leads: 40, autoStart: false }]).needs[0][1]).toContain('Open State launches and click Launch. Nothing is sent until you do.');
   });

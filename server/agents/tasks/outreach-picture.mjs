@@ -1,13 +1,14 @@
 import { stateNames } from '../../outreach/places.mjs';
-import { autoStartClears } from '../../outreach/readiness.mjs';
+import { autoStartClears, autoStartClearsItself } from '../../outreach/readiness.mjs';
 
 const count = value => (Number.isFinite(Number(value)) && Number(value) >= 0 ? Math.floor(Number(value)) : 0);
 const named = state => stateNames[state] ?? String(state ?? 'A state');
 
 /**
  * The state launches, in the owner's words, for the one end-of-day email (summary.mjs). The team keeps building and sending.
- * The owner is asked only to start a new state that is ready, to start over one that stopped, to clear what holds back a later batch
- * in a state he already launched (it starts on its own otherwise: launch.mjs autoStart), or to hold off raising Hunter searches when
+ * The owner is asked only to start a new state that is ready, to start over one that stopped, to clear what only he can clear for a
+ * later batch in a state he already launched (a paused campaign or a broken connection; it starts on its own otherwise: launch.mjs
+ * autoStart, readiness.mjs autoStartClearsItself), or to hold off raising Hunter searches when
  * people already in the campaigns are bouncing at or over Pause cold email at this bounce rate.
  * `rows` are private.state_launch_picture(): state, status, and the counts the launch stored; since 20261210110000_state_launch_auto_start.sql
  * also whether a ready launch starts on its own (autoStart), why it waits (autoWaiting) and its people not yet sending (waitingLeads).
@@ -32,7 +33,7 @@ export function composeOutreach(rows, { pausePercent = 5 } = {}) {
     const batch = row.waitingLeads == null ? leads : count(row.waitingLeads);
     const clears = autoStartClears[row.autoWaiting] ?? 'its checks pass';
     if (row.status === 'ready' && !auto) needs.push(['State launch', `${name} is ready (${leads} ${leads === 1 ? 'person' : 'people'}). Open State launches and click Launch. Nothing is sent until you do.`]);
-    if (auto && row.autoWaiting) needs.push(['State launch', `${name}'s next batch (${batch} ${batch === 1 ? 'person' : 'people'}) starts on its own once ${clears}. To start it now, open State launches and click Launch.`]);
+    if (auto && row.autoWaiting && !autoStartClearsItself.has(row.autoWaiting)) needs.push(['State launch', `${name}'s next batch (${batch} ${batch === 1 ? 'person' : 'people'}) starts on its own once ${clears}. To start it now, open State launches and click Launch.`]);
     if (row.status === 'failed') needs.push(['State launch', `${name} stopped. Open State launches and choose it again. Nothing new was sent.`]);
     if (row.status === 'launched' && inCampaign >= 20 && bounced / inCampaign * 100 >= pause) {
       needs.push(['State launch', `${name}: ${bounced} of ${inCampaign} people in the campaigns have bounced. Do not raise Most Hunter searches until Instantly's bounce rate is under Pause cold email at this bounce rate.`]);

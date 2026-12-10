@@ -418,8 +418,8 @@ through the day. Now, while **Settings → AI team → One end-of-day summary** 
   and no new research or cold email plan is opened for a prospect who never wrote to you while it is off. Those count again once you
   turn it on. "Growth mapping" counts only Intel's live billing customers, with test and internal accounts left out.
 - **State launches** are in the same email. The team keeps building and sending. The email asks you only when a new state is ready for
-  your Launch click, when a later batch in a state you already launched waits for something before it starts on its own (it names
-  what), when a launch stopped, or when people already in a campaign are bouncing at or over **Pause cold email at this
+  your Launch click, when a later batch in a state you already launched waits for something only you can clear (a paused campaign, or
+  Instantly or its webhook not reachable; it names what), when a launch stopped, or when people already in a campaign are bouncing at or over **Pause cold email at this
   bounce rate** (then do not raise **Most Hunter searches for one state** until Instantly's own bounce rate is under that line).
   Each sending or building state also shows Hunter credits spent and how many addresses came from the facilities' own sites.
 - **Every message the team sends you says how much of your attention it needs** (`attention` in `server/agents/notify.mjs`):

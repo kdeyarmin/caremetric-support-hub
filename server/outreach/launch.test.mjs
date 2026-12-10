@@ -1205,6 +1205,9 @@ describe('later batches in a state the owner already launched', () => {
       expect((await run()).result, reason).toMatchObject({ waiting: reason });
       expect(store.launches.get(next).status, reason).toBe('ready');
       expect(notifier.sent.at(-1).body, reason).toContain(words);
+      // Both clear without the owner: he is told, not asked.
+      expect(notifier.sent.at(-1), reason).toMatchObject({ attention: 'update' });
+      expect(notifier.sent.at(-1).body, reason).toContain('Nothing is needed from you.');
     }
   });
 

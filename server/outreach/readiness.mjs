@@ -71,6 +71,9 @@ export const autoStartClears = Object.freeze({
   paused: 'none of the state\'s campaigns is paused in Instantly (resume it on State launches)',
   unreadable: 'Instantly\'s figures can be read again',
 });
+/** The reasons that clear without the owner (a mailbox finishing its warm-up, Intel's next check, Instantly answering again): the owner
+ * is told, never asked (owner, 2026-12-10: "I want them to be autonomous with little input from me"). */
+export const autoStartClearsItself = Object.freeze(new Set(['mailboxes', 'intel', 'unreadable']));
 
 /**
  * Every state, for the checker: { code, name, intel, launch, release, next }.
