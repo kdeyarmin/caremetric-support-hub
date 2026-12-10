@@ -47,8 +47,11 @@ begin
   if cardinality(v_add) = 0 then
     return;
   end if;
-  insert into private.hub_settings (key, kind) values ('agents.owner_other_emails', 'list') on conflict (key) do nothing;
+  -- The setting's row is created by 20261206130000_owner_test_addresses.sql.
   select value into v_now from private.hub_settings where key = 'agents.owner_other_emails' for update;
+  if not found then
+    return;
+  end if;
   v_now := case when jsonb_typeof(v_now) = 'array' then v_now else '[]'::jsonb end;
   -- What the owner saved stays first; the reviewed mailboxes follow, up to the setting's twenty addresses.
   select coalesce(jsonb_agg(e order by o), '[]'::jsonb) into v_merged from (

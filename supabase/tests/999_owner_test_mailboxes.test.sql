@@ -3,7 +3,6 @@ select plan(7);
 
 -- December 10, 2026: our own test accounts get no offer. An account is ours when its growth organization is internal or its live
 -- billing contact's address is ours (the owner's addresses, "Your other email addresses" with any +tag, our domains).
-insert into private.hub_settings (key, kind) values ('agents.owner_other_emails', 'list') on conflict (key) do nothing;
 update private.hub_settings set value = '["qa.tester@mailbox.example"]'::jsonb where key = 'agents.owner_other_emails';
 
 insert into hub.tenants(id, slug, name, status)
