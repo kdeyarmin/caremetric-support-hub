@@ -346,6 +346,13 @@ const found = (domain, person, source, searches) => {
     title: person.title || null, source, searches };
 };
 
+/**
+ * The search provider turned the search away, whatever was asked: no credits left or a key it refuses (401, 402, 403), its rate or
+ * quota limit (429), or an outage (500 and up). growth/research.mjs puts the status on its error.
+ */
+export const searchRefused = error => error?.code === 'research_unavailable' && Number.isInteger(error.status)
+  && ([401, 402, 403, 429].includes(error.status) || error.status >= 500);
+
 // Hunter's notes on a facility it gave no domain of its own for: a web search may find the website (`webSite`).
 const noOwnDomain = Object.freeze(['no_domain', 'domain_mismatch', 'domain_elsewhere', 'site_unconfirmed', 'site_unreadable']);
 
@@ -354,6 +361,10 @@ const noOwnDomain = Object.freeze(['no_domain', 'domain_mismatch', 'domain_elsew
  * does not say it (roster.mjs resolutionQuery). The result that carries its name and clearly beats any other (roster.mjs chooseSite), an
  * operator's own site in the United States (never a directory, a page builder or a website abroad) that Hunter did not already give, is
  * kept only once one of its pages names the facility where it is (`site.identify`). The domain, or null. Nothing of a page is kept.
+ * A search the provider refuses (`searchRefused`) throws { code: 'search_unavailable' } instead: "no website" would be a wrong answer.
+ * On December 10, 2026 a search account with no credits left gave it for every New York facility (620 lookups, no website from the
+ * search; the first 23 looked up again with credits gave 4). Any other failed search (a time-out, a query the provider cannot read) is
+ * still no website for this one facility.
  */
 export async function webSite(target, { research, site, state, tried = new Set(), signal } = {}) {
   const setting = searchSettings[target?.setting];
@@ -361,7 +372,11 @@ export async function webSite(target, { research, site, state, tried = new Set()
   const subject = { name: target.name, city: target.city ?? null, state, setting };
   let rows;
   try { rows = await research.search('caremetric-intel', { query: resolutionQuery(subject), count: 10, signal }); }
-  catch (error) { if (signal?.aborted) throw error; return null; }
+  catch (error) {
+    if (signal?.aborted) throw error;
+    if (searchRefused(error)) throw Object.assign(new Error('The web search is not answering'), { code: 'search_unavailable', status: error.status });
+    return null;
+  }
   const choice = chooseSite(subject, rows);
   const host = String(choice?.domain ?? '').toLowerCase().replace(/^www\./, '');
   if (!host || tried.has(host) || hostedSite(host) || foreignHost(host)) return null;
@@ -374,7 +389,8 @@ export async function webSite(target, { research, site, state, tried = new Set()
 /**
  * Looks one facility's person up: { status: 'found', domain, email, personName, firstName, lastName, title, source, searches } or
  * { status: 'not_found', note, searches }; `web: true` when the domain came from the web search. Throws { code: 'hunter_refused' |
- * 'hunter_limited' } when Hunter refuses the key or the rate.
+ * 'hunter_limited' } when Hunter refuses the key or the rate, and { code: 'search_unavailable' } when the web search is refused before
+ * anything else was asked: the facility is then not looked up at all, and stays to look up.
  * `owners`: the agency's CMS owners (Intel's agency_facts); `npi`: npiOfficials(); `research`: the web search (growth/research.mjs);
  * `budget()`: the searches the launch may still use.
  */
@@ -506,7 +522,10 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
   }
   // A head office the company-name search could not place: its website by a web search, then the same free-then-Hunter order.
   if (headOffice && noOwnDomain.includes(note) && budget() - searches >= 1) {
-    const domain = await webSite(target, { research, site, state, tried, signal });
+    // Hunter was already asked here, so a refused web search does not undo the lookup: its searches are counted and the note stands.
+    let domain = null;
+    try { domain = await webSite(target, { research, site, state, tried, signal }); }
+    catch (error) { if (error?.code !== 'search_unavailable') throw error; }
     if (domain) return peopleOn(domain, { fromWeb: true, corporate: true });
   }
   return { status: 'not_found', note, searches };

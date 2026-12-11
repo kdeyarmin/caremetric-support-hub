@@ -67,6 +67,12 @@ export const defaultDailyLimit = 30;
 export const webhookEvents = Object.freeze(['reply_received', 'lead_unsubscribed', 'lead_not_interested', 'email_bounced', 'lead_interested']);
 const runBudgetMs = 3 * 60_000;
 const pendingPerRound = 25;
+/**
+ * The web search refusing (people.mjs `webSite`): a run tries a facility again this many times, a few seconds apart, then ends and leaves
+ * the facilities to look up. The owner is told once the search has refused this many runs in a row, about a quarter of an hour.
+ */
+const searchRefusalsPerRun = 3;
+const searchRefusedRuns = 3;
 const free = /(^|\.)(gmail|yahoo|aol|hotmail|outlook|live|msn|icloud|me|comcast|verizon|att|sbcglobal|bellsouth|charter|cox|earthlink|frontier|windstream|ymail|protonmail)\.(com|net)$/;
 
 const number = (value, fallback, min, max) => { const n = Number(live(value)); return Number.isInteger(n) && n >= min && n <= max ? n : fallback; };
@@ -298,6 +304,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     const nursingCache = new Map();
     let licensed = null;
     const started = now();
+    let refusals = 0;
     while (now() - started < runBudgetMs) {
       signal?.throwIfAborted();
       const pending = await store.pending(launch.id, pendingPerRound);
@@ -346,6 +353,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         return licensed?.get(licenseKey(target)) ?? null;
       };
       let handled = 0;
+      let refused = false;
       for (const target of pending) {
         if (now() - started >= runBudgetMs) break;
         const again = missed(target);
@@ -374,8 +382,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
                 dedupeKey: `state-launch:hunter-refused:${launch.id}` }, task);
               return done({ stoppedAt: 'hunter_refused' });
             }
+            // The web search turned the search away (no credits, a refused key, its limit, an outage). This facility has not been looked
+            // up, so nothing is saved for it: it is asked again below, and by the next run.
+            if (error?.code === 'search_unavailable') { refused = true; break; }
             throw error;
           }
+          if (progress.searchRefused || progress.waiting === 'web_search') { progress.searchRefused = 0; progress.waiting = null; }
           if (found.status === 'not_found' && found.note === 'search_limit' && !found.searches) return done({ stoppedAt: 'search_limit' });
         }
         // A facility Instantly already answered for (put back to be looked up again with the web search): Instantly is not asked again,
@@ -448,6 +460,19 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         handled += 1;
         if (paused) { await store.save(launch.id, { progress: { ...progress, lastError: paused } }); return { looked: progress.looked, waiting: paused }; }
         await sleep(paceMs);
+      }
+      if (refused) {
+        refusals += 1;
+        if (refusals < searchRefusalsPerRun) { await store.save(launch.id, { progress }); await sleep(Math.max(paceMs * 3, 0)); continue; }
+        const runs = (Number.isInteger(progress.searchRefused) ? progress.searchRefused : 0) + 1;
+        Object.assign(progress, { searchRefused: runs, waiting: 'web_search' });
+        await store.save(launch.id, { progress });
+        if (runs === searchRefusedRuns) {
+          await tell({ severity: 'warning', attention: 'now', subject: `${stateNames[launch.state]} is waiting for the web search`,
+            body: 'The web search that finds each facility\'s website (Brave Search) has turned every search away for about a quarter of an hour: it is out of credits, or its key (HUB_GROWTH_SEARCH_API_KEY in Railway) is refused. The facilities stay to look up, and none is marked as having no website. Add credits in your Brave Search account; the lookup goes on by itself once the search answers again.',
+            dedupeKey: `state-launch:web-search:${launch.id}` }, task);
+        }
+        return { looked: progress.looked, waiting: 'web_search' };
       }
       await store.save(launch.id, { progress });
       // Nothing in this round could be looked up (no Hunter search and no Instantly lookup left for any of them).

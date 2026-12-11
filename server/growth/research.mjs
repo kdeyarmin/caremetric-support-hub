@@ -38,7 +38,7 @@ export function growthResearch({ apiKey, fetchImpl=fetch, paceMs=1100 }) {
       headers:{Accept:'application/json','X-Subscription-Token':apiKey},redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000),
     });
     allowance=searchAllowance(response.headers)??allowance;
-    if (!response.ok) throw Object.assign(new Error('Research unavailable'),{code:'research_unavailable',transient:response.status===429||response.status>=500});
+    if (!response.ok) throw Object.assign(new Error('Research unavailable'),{code:'research_unavailable',status:response.status,transient:response.status===429||response.status>=500});
     const reader=response.body.getReader(); let bytes=0; const chunks=[];
     try { for(;;) {const {value,done}=await reader.read(); if(done)break; bytes+=value.byteLength; if(bytes>(size>10?600000:200000))throw new Error('Research response too large'); chunks.push(Buffer.from(value));} } finally {await reader.cancel().catch(()=>{});}
     const data=JSON.parse(Buffer.concat(chunks).toString());
