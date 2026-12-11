@@ -153,6 +153,9 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
    Instantly ignored them: it sends from whatever mailbox a campaign has when none matches a person's provider. Every campaign
    built before then, the drafts included, was corrected in Instantly that day. A follow-up goes from the mailbox that sent the
    person's first email, so check a campaign's first follow-ups after any change to these rules.
+   The rules still did not hold: on December 11, 2026, with Provider Matching on and the "Do Not Send" rule first, Texas – Home
+   health & hospice owners sent 12 of its first 23 emails from Google mailboxes to people Instantly marks as on Microsoft. So the
+   people on Microsoft are now taken out of the campaigns ([People on Microsoft are held](#people-on-microsoft-are-held)).
 
 The first and second emails offer the free county report two ways: reply "yes", or click **open it here** (your request on December
 8, 2026: "so they can at least click on it if they don't want to send an email"). The link opens the lead's own county's report as a
@@ -432,6 +435,30 @@ on State launches says how many opt-outs Instantly has and whether any are stuck
 Instantly has it; a block is audited (`growth.instantly_blocked`) without the address.
 
 An address that is later taken off a Hub list stays on Instantly's blocklist; remove it there by hand if that is ever wanted.
+
+### People on Microsoft are held
+
+Your mailboxes land in Outlook's junk folder (Instantly's placement tests, December 8 to 11, 2026), and Instantly's "Do Not Send" rule
+did not keep them off people on Microsoft. So, every five minutes, the Hub moves each person Instantly marks as on Microsoft (Outlook,
+Microsoft 365, a security filter in front of it included) out of the state launch campaigns into one Instantly lead list, where nothing
+is sent to them (your request on December 11, 2026: "Take the Microsoft users out of every campaign into a separate list"). The 709
+people in the campaigns that day were moved by hand to the list "Microsoft recipients – held (Google senders land in Outlook junk)",
+and the Hub keeps it so for the people added later (`server/outreach/microsoft-hold.mjs`).
+
+- Only the campaigns the Hub built are read: every state launch's, Pennsylvania's included. HOLD, the TEST campaign and anything you
+  made yourself in Instantly are not.
+- A person moves only while they still have email to come and have never replied. Anyone who replied, finished the sequence, bounced
+  or unsubscribed stays where they are, with their history.
+- A moved person keeps their name, county, report link and every other detail, so they can go back into a campaign (in Instantly:
+  the list's leads) once a placement test shows a mailbox reaching Outlook's inbox.
+- Instantly needs a few minutes to tell which provider a new person is on. A campaign the Hub has just added people to is read again
+  on the next run, and so is one with anyone Instantly has not placed yet; one found clear is read again half an hour later.
+- The Hub never re-adds someone already in Instantly, so a person on the list is not put back into a campaign by a later launch.
+
+It runs while **Settings → Customer growth → Hold Instantly recipients on Microsoft** is on (on by default) and
+**Instantly list for recipients on Microsoft** names the list, whether or not the AI team runs. Each move is logged
+(`instantly_microsoft_held`) with the campaign and how many moved. Off: people on Microsoft stay in the campaigns and are emailed from
+Google mailboxes.
 
 ### Bounces pause an Instantly campaign
 

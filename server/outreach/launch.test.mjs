@@ -1154,6 +1154,38 @@ describe('open tracking on campaigns the Hub already built', () => {
   });
 });
 
+// Owner, 2026-12-11: "yes" to taking the people on Microsoft out of every campaign, on every launch run (microsoft-hold.mjs).
+describe('people on Microsoft held on each run', () => {
+  const campaign = '01a22025-ddd5-70e2-97ec-decc9bca9484';
+  const list = 'da9f5357-f58c-4c5b-af69-eba9a43b9047';
+  const lead = '01a263bc-387b-71dc-a046-dc39350517c8';
+  const setup = ({ hold = true } = {}) => {
+    const store = memoryStore();
+    store.campaignIds = async () => [{ id: campaign, name: 'Ohio – Home health & hospice owners' }];
+    const instantly = { configured: true,
+      campaigns: vi.fn(async () => [{ id: campaign, name: 'Ohio – Home health & hospice owners', status: 1 }]),
+      campaignLeads: vi.fn(async () => ({ items: [{ id: lead, email: 'jane@valley.org', status: 1, esp_code: 2, email_reply_count: 0 }], next: null })),
+      moveLeads: vi.fn(async () => ({ job: 'job' })),
+      webhooks: async () => [], createWebhook: async () => {}, unibox: async () => ({ items: [] }) };
+    const launches = stateLaunches({ store, instantly, features: new Set([stateLaunchesFeature]), holdMicrosoft: () => hold, microsoftHoldList: () => list,
+      log: vi.fn(), sleep: async () => {}, paceMs: 0 });
+    const run = () => launchHandlers({ launches, notifier: notifierFake() })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    return { instantly, run };
+  };
+
+  it('moves them into the list and says so in the run\'s result', async () => {
+    const { instantly, run } = setup();
+    expect((await run()).result.microsoftHold).toEqual({ held: 1, waiting: 0, campaigns: [{ name: 'Ohio – Home health & hospice owners', held: 1 }] });
+    expect(instantly.moveLeads).toHaveBeenCalledWith({ campaignId: campaign, ids: [lead], listId: list }, expect.anything());
+  });
+
+  it('moves no one while Hold Instantly recipients on Microsoft is off', async () => {
+    const { instantly, run } = setup({ hold: false });
+    expect((await run()).result.microsoftHold).toBeUndefined();
+    expect(instantly.moveLeads).not.toHaveBeenCalled();
+  });
+});
+
 // Owner, 2026-12-09: "Auto for launched states". A later batch in a state he launched before starts after the Launch button's checks;
 // a new state still waits for his click.
 describe('later batches in a state the owner already launched', () => {

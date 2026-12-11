@@ -200,7 +200,9 @@ const growth=growthService({store:growthStore(pool),research,sites:hunterCompany
     senders:setting('outreach.instantly_senders'),dailyLimit:setting('outreach.instantly_daily_limit'),localCounties:setting('outreach.local_counties'),
     hunterPerLaunch:setting('outreach.hunter_per_launch'),residentialMinBeds:setting('outreach.residential_min_beds'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),nextStates:setting('outreach.next_states'),autoNext:setting('outreach.auto_next_state'),websitePass:setting('outreach.website_pass'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin,
     // Signs each lead's link to its county's report on Intel (outreach/county-link.mjs): the feed's shared secret.
-    reportSecret:intelFeedSecret??'',linkRefs:setting('growth.county_report_views'),openTracking:setting('outreach.instantly_open_tracking')}),
+    reportSecret:intelFeedSecret??'',linkRefs:setting('growth.county_report_views'),openTracking:setting('outreach.instantly_open_tracking'),
+    // Recipients on Microsoft moved out of the campaigns into one Instantly list (outreach/microsoft-hold.mjs).
+    holdMicrosoft:setting('outreach.hold_microsoft'),microsoftHoldList:setting('outreach.microsoft_hold_list')}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),
   // Settings → Customer growth → Hub cold email to prospects: off while Instantly sends all cold email (owner decision 2026-12-06).
   coldEmail:setting('growth.hub_cold_email'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY,eventKeys:{carebase:process.env.HUB_GROWTH_CAREBASE_EVENT_KEY,'caremetric-intel':process.env.HUB_GROWTH_INTEL_EVENT_KEY},webhookPublicKey:process.env.HUB_SENDGRID_EVENT_PUBLIC_KEY,

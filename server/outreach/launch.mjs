@@ -49,6 +49,7 @@ import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webho
 import { outreachReplies } from './replies.mjs';
 import { reportLinkBackfill } from './report-links.mjs';
 import { linkRefSigner } from './link-refs.mjs';
+import { microsoftHold } from './microsoft-hold.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
 // The outreach guards (20261129110000_outreach_guards.sql), read where the launch needs them.
@@ -102,7 +103,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = () => true, nextStates = [], autoNext = true, websitePass = true,
-  reportSecret = '', linkRefs = false, openTracking = false, log = line => console.info(line) }) {
+  reportSecret = '', linkRefs = false, openTracking = false, holdMicrosoft = true, microsoftHoldList = '', log = line => console.info(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -125,6 +126,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   // Each lead's report link signed with its own reference, so Intel credits its opens (link-refs.mjs; owner, 2026-12-10), a little each run.
   // Only while County report attribution is on (growth.county_report_views): off, no lead's link is given a reference.
   const refLinks = linkRefSigner({ instantly, store, secret: reportSecret, enabled: linkRefs, now });
+  // Recipients on Microsoft moved out of the Hub's campaigns into one Instantly list (microsoft-hold.mjs; owner, 2026-12-11: "yes"), each run.
+  const hold = microsoftHold({ instantly, store, enabled: holdMicrosoft, listId: microsoftHoldList, now, log });
 
   const tell = (message, task = null) => (notifier ? notifier.send({ agentKey: task?.agentKey ?? 'marketing_manager', taskId: task?.id ?? null, ...message })
     .catch(() => {}) : Promise.resolve());
@@ -556,6 +559,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         if (added.length) await store.mark(added.map(person => person.id), 'added', null, made[segment].id);
         if (already.length) await store.mark(already.map(person => person.id), 'skipped', 'already_in_instantly', null);
         made[segment].leads = (made[segment].leads ?? 0) + added.length;
+        // The campaign's new leads are looked at on the next run, for any on Microsoft to hold.
+        if (added.length) hold.touched(made[segment].id);
         await store.save(launch.id, { campaigns: made });
       }
       if (planFull) break;
@@ -749,6 +754,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     }
     let replies = null;
     try { replies = await watchReplies(signal, task); } catch (error) { if (signal?.aborted) throw error; replies = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
+    // Recipients on Microsoft held first, before a link is signed for them or a campaign starts; one that fails is tried again next run.
+    let held = null;
+    try { held = await hold.run({ signal }); } catch (error) { if (signal?.aborted) throw error; held = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
     let opens = null;
     try { opens = await syncOpenTracking(signal); } catch (error) { if (signal?.aborted) throw error; opens = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
     // A step of the report link for the campaigns built before it; one that fails is tried again on the next run.
@@ -758,7 +766,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     let refs = null;
     try { refs = await refLinks.run({ signal }); } catch (error) { if (signal?.aborted) throw error; refs = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
     const seen = { ...(replies ? { replies } : {}), ...(opens?.updated?.length || opens?.error ? { openTracking: opens } : {}), ...(links ? { reportLinks: links } : {}),
-      ...(refs ? { linkRefs: refs } : {}), ...(subscribeError ? { subscribeError } : {}) };
+      ...(refs ? { linkRefs: refs } : {}), ...(held ? { microsoftHold: held } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {
       // A later batch that waited (a campaign paused, a mailbox still warming) starts once its checks pass; its campaigns start next run.

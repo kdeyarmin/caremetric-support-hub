@@ -236,6 +236,13 @@ export const settingsCatalog = Object.freeze([
   // open tracking out of a first email. It was on by default for one day (December 8).
   { key: 'outreach.instantly_open_tracking', group: 'growth', kind: 'flag', input: 'toggle', default: false, env: null,
     label: 'Track opens in Instantly campaigns', help: 'Off is recommended: the tracking image can send cold email to spam, most of all at Outlook. On: new campaigns and the ones already built record when an email is opened. The count is approximate, because Apple Mail and spam filters can open mail on their own. Links in the email are not tracked. Nothing else on a campaign changes.' },
+  // On since December 11, 2026 (owner: "yes"): the Google mailboxes land in Outlook's junk, and Instantly's Do Not Send rule did not keep
+  // them off Microsoft recipients. The list is the one made that day for the 709 moved by hand (outreach/microsoft-hold.mjs).
+  { key: 'outreach.hold_microsoft', group: 'growth', kind: 'flag', input: 'toggle', default: true, env: null,
+    label: 'Hold Instantly recipients on Microsoft', help: 'Every five minutes the Hub moves people on Microsoft (Outlook, Microsoft 365) who have not replied out of the state launch campaigns into the Instantly list below, because your mailboxes land in Outlook\'s junk. Each keeps their details, so they can go back into a campaign once a placement test reaches the inbox. Off: they stay in the campaigns.' },
+  { key: 'outreach.microsoft_hold_list', group: 'growth', kind: 'text', input: 'text', default: 'da9f5357-f58c-4c5b-af69-eba9a43b9047', env: null,
+    valid: matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+    label: 'Instantly list for recipients on Microsoft', help: 'The id of the Instantly lead list that Hold Instantly recipients on Microsoft moves people to (in Instantly: Leads, the list, then the id in its address). Default: "Microsoft recipients – held (Google senders land in Outlook junk)", made on December 11, 2026.' },
   { key: 'outreach.instantly_optouts', group: 'growth', kind: 'flag', input: 'toggle', default: true, env: null,
     label: 'Tell Instantly about opt-outs', help: 'Every five minutes the Hub adds to Instantly\'s blocklist each address that unsubscribed, complained or bounced through any Hub email, each business on the do-not-contact list and each "no thanks" Instantly reported, so they stop getting email in every Instantly campaign, Pennsylvania\'s included. It only ever stops email. Off: Instantly keeps sending to them.' },
   { key: 'outreach.ai_replies', group: 'growth', kind: 'flag', input: 'toggle', default: true, env: null,
