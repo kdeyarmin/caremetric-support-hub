@@ -95,6 +95,37 @@ describe('holding people on Microsoft', () => {
     expect(instantly.moveLeads.mock.calls.map(call => call[0].ids.length)).toEqual([100, 30]);
   });
 
+  it('goes on from the page it stopped at when a run runs out of time, so later leads are reached', async () => {
+    const clock = { at: 0 };
+    const first = { items: [lead(1, { esp_code: 1 })], next: id(1) };
+    const second = { items: [lead(2)], next: id(2) };
+    const third = { items: [lead(3)], next: null };
+    const byCursor = { first, [id(1)]: second, [id(2)]: third };
+    const { instantly, store } = harness({ built: [tx], campaigns: [tx] });
+    // Each page takes 40 seconds to read: a run's 60 seconds covers two pages.
+    instantly.campaignLeads = vi.fn(async (campaignId, { after = null } = {}) => { clock.at += 40_000; return byCursor[after ?? 'first']; });
+    const hold = microsoftHold({ instantly, store, listId: list, now: () => clock.at, log: () => {} });
+    expect(await hold.run()).toEqual({ held: 1, waiting: 1, campaigns: [{ name: tx.name, held: 1 }] });
+    expect(instantly.campaignLeads.mock.calls.map(call => call[1].after)).toEqual([null, id(1)]);
+    expect(await hold.run()).toEqual({ held: 1, waiting: 0, campaigns: [{ name: tx.name, held: 1 }] });
+    expect(instantly.campaignLeads.mock.calls.map(call => call[1].after)).toEqual([null, id(1), id(2)]);
+    expect(instantly.moveLeads.mock.calls.map(call => call[0].ids)).toEqual([[id(2)], [id(3)]]);
+    // Finished and clear: not read again for half an hour.
+    expect(await hold.run()).toBeNull();
+    expect(instantly.campaignLeads).toHaveBeenCalledTimes(3);
+  });
+
+  it('runs once at a time', async () => {
+    let release;
+    const { instantly, hold } = harness({ built: [tx], campaigns: [tx] });
+    instantly.campaigns = vi.fn(() => new Promise(resolve => { release = () => resolve([]); }));
+    const first = hold.run();
+    expect(await hold.run()).toBeNull();
+    release();
+    expect(await first).toBeNull();
+    expect(instantly.campaigns).toHaveBeenCalledTimes(1);
+  });
+
   it('stops at the most a run may move and finishes on a later run', async () => {
     const { instantly, store } = harness();
     instantly.campaigns = vi.fn(async () => [tx, ga]);

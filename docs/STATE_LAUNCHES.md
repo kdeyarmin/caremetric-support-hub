@@ -453,7 +453,8 @@ and the Hub keeps it so for the people added later (`server/outreach/microsoft-h
 - A moved person keeps their name, county, report link and every other detail, so they can go back into a campaign (in Instantly:
   the list's leads) once a placement test shows a mailbox reaching Outlook's inbox.
 - Instantly needs a few minutes to tell which provider a new person is on. A campaign the Hub has just added people to is read again
-  on the next run, and so is one with anyone Instantly has not placed yet; one found clear is read again half an hour later.
+  on the next run, and so is one with anyone Instantly has not placed yet; one found clear is read again half an hour later. A run
+  stops after a minute or 500 people, and a campaign it did not finish goes on from where it stopped on the next run.
 - The Hub never re-adds someone already in Instantly, so a person on the list is not put back into a campaign by a later launch.
 
 It runs while **Settings → Customer growth → Hold Instantly recipients on Microsoft** is on (on by default) and

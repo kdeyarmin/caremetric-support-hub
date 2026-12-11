@@ -9,13 +9,14 @@
  * Instantly lead list (Settings → Customer growth → Instantly list for recipients on Microsoft), where nothing is sent to them. Instantly's
  * move keeps each lead's id and every variable, so a lead can be moved back into a campaign once a mailbox reaches Outlook's inbox.
  *
- * Each run of the state launch task reads the leads of the campaigns the Hub built (store.campaignIds: every state launch's, Pennsylvania's
- * included; never the HOLD batch, the TEST campaign or anything else made by hand) that are a draft, active or paused, and moves the ones
- * Instantly marks as Microsoft (`esp_code` 2) that still have email to come (lead status active or paused) and never replied (no reply
- * count, no interest status). A campaign found clear is read again after `holdRecheckMs`; one the launch just added leads to (`touched`),
- * or with a lead Instantly has not placed yet (`esp_code` 0, "In queue"), is read again on the next run, five minutes later. At most `maxLeads` leads are moved and
- * `budgetMs` spent a run. Nothing is done while Settings → Customer growth → Hold Instantly recipients on Microsoft is off, or without a
- * list id.
+ * Every five minutes (main.mjs, its own timer like the opt-out sweep, so whether or not the AI team runs) the Hub reads the leads of the
+ * campaigns it built (store.campaignIds: every state launch's, Pennsylvania's included; never the HOLD batch, the TEST campaign or
+ * anything else made by hand) that are a draft, active or paused, and moves the ones Instantly marks as Microsoft (`esp_code` 2) that
+ * still have email to come (lead status active or paused) and never replied (no reply count, no interest status). A campaign found clear
+ * is read again after `holdRecheckMs`; one the launch just added leads to (`touched`), or with a lead Instantly has not placed yet
+ * (`esp_code` 0, "In queue"), is read again on the next run. At most `maxLeads` leads are moved and `budgetMs` spent a run; a campaign
+ * stopped part-way goes on from that page on the next run. Nothing is done while Settings → Customer growth → Hold Instantly recipients
+ * on Microsoft is off, or without a list id.
  *
  * Not covered: a lead added to a campaign that is already sending can be emailed before Instantly places it and the next run moves it.
  * New leads wait behind the campaign's earlier ones, so in practice the next run (five minutes) comes first.
@@ -34,6 +35,8 @@ const waitingLead = new Set([1, 2]);
 export const holdIdsPerMove = 100;
 /** A campaign found with no lead to move is read again after this long. */
 export const holdRecheckMs = 30 * 60 * 1000;
+/** How often the Hub runs the hold (main.mjs), whether or not the AI team runs. */
+export const holdEveryMs = 5 * 60 * 1000;
 
 /** The ids, in one page of a campaign's leads, of the leads to hold: on Microsoft, email still to come, never replied. */
 export function leadsToHold(items) {
@@ -50,8 +53,18 @@ export function unplacedLead(lead) {
 export function microsoftHold({ instantly = null, store = null, enabled = true, listId = '', now = () => Date.now(), maxLeads = 500, budgetMs = 60_000,
   log = line => console.info(line) } = {}) {
   const checkedAt = new Map();
+  // Where a campaign's scan stopped: the page to read next, and whether a lead Instantly had not placed was seen before it.
+  const cursors = new Map();
+  // One run at a time: a slow Instantly can make one outlast the timer.
+  let running = false;
 
   async function run({ signal } = {}) {
+    if (running) return null;
+    running = true;
+    try { return await pass({ signal }); } finally { running = false; }
+  }
+
+  async function pass({ signal } = {}) {
     const list = String(live(listId) ?? '').trim().toLowerCase();
     if (live(enabled) !== true || !uuid.test(list) || !instantly?.configured || typeof instantly.campaigns !== 'function'
       || typeof instantly.campaignLeads !== 'function' || typeof instantly.moveLeads !== 'function' || typeof store?.campaignIds !== 'function') return null;
@@ -69,44 +82,48 @@ export function microsoftHold({ instantly = null, store = null, enabled = true, 
     const spent = () => result.held >= maxLeads || now() - started > budgetMs;
     for (const campaign of await instantly.campaigns({ signal })) {
       const id = String(campaign?.id ?? '').toLowerCase();
-      if (!ours.has(id) || !sendingCampaign.has(Number(campaign?.status))) continue;
-      if (now() - (checkedAt.get(id) ?? -Infinity) < holdRecheckMs) continue;
+      if (!ours.has(id) || !sendingCampaign.has(Number(campaign?.status))) { cursors.delete(id); continue; }
+      if (!cursors.has(id) && now() - (checkedAt.get(id) ?? -Infinity) < holdRecheckMs) continue;
       if (spent()) { result.waiting += 1; continue; }
-      const ids = [];
-      let after = null; let pages = 0; let complete = true;
-      do {
+      // A scan stopped part-way goes on from the page it stopped at, so leads past it are reached however long the campaign is.
+      const saved = cursors.get(id) ?? { after: null, unplaced: false };
+      let { after, unplaced } = saved;
+      let pages = 0; let finished = false; let moved = 0;
+      while (true) {
         signal?.throwIfAborted();
-        // The budget holds between pages too: a campaign stopped here is read again on the next run.
-        if (pages > 0 && now() - started > budgetMs) { complete = false; break; }
+        // The budget holds between pages too.
+        if (pages > 0 && spent()) break;
         const { items, next } = await instantly.campaignLeads(id, { after, signal });
         pages += 1;
-        ids.push(...leadsToHold(items));
-        if (items.some(unplacedLead)) complete = false;
-        after = next ?? null;
-      } while (after && pages < 100);
-      if (after) complete = false;
-      const take = ids.slice(0, Math.max(0, maxLeads - result.held));
-      if (take.length < ids.length) complete = false;
-      let moved = 0;
-      for (let at = 0; at < take.length; at += holdIdsPerMove) {
-        signal?.throwIfAborted();
-        const chunk = take.slice(at, at + holdIdsPerMove);
-        await instantly.moveLeads({ campaignId: id, ids: chunk, listId: list }, { signal });
-        moved += chunk.length;
+        if (items.some(unplacedLead)) unplaced = true;
+        const ids = leadsToHold(items);
+        const take = ids.slice(0, Math.max(0, maxLeads - result.held));
+        for (let at = 0; at < take.length; at += holdIdsPerMove) {
+          signal?.throwIfAborted();
+          const chunk = take.slice(at, at + holdIdsPerMove);
+          await instantly.moveLeads({ campaignId: id, ids: chunk, listId: list }, { signal });
+          moved += chunk.length; result.held += chunk.length;
+        }
+        // A page with more to move than this run may: read again next run (the ones moved are gone from it by then).
+        if (take.length < ids.length) break;
+        if (!next || next === after) { finished = true; break; }
+        after = next;
       }
       if (moved) {
-        result.held += moved;
         result.campaigns.push({ name: String(campaign?.name ?? '').slice(0, 200), held: moved });
         log(JSON.stringify({ event: 'instantly_microsoft_held', campaign: id, name: String(campaign?.name ?? '').slice(0, 200), held: moved }));
       }
-      if (complete) checkedAt.set(id, now());
-      else result.waiting += 1;
+      if (!finished) { cursors.set(id, { after, unplaced }); result.waiting += 1; continue; }
+      cursors.delete(id);
+      // A lead Instantly has not placed yet is looked at again from the first page on the next run.
+      if (unplaced) result.waiting += 1;
+      else checkedAt.set(id, now());
     }
     return result.held || result.waiting ? result : null;
   }
 
-  /** A campaign the launch just added leads to: read again on the next run, whenever it was last found clear. */
-  function touched(campaignId) { checkedAt.delete(String(campaignId ?? '').toLowerCase()); }
+  /** A campaign the launch just added leads to: read again from its first page on the next run, whenever it was last found clear. */
+  function touched(campaignId) { const id = String(campaignId ?? '').toLowerCase(); checkedAt.delete(id); cursors.delete(id); }
 
   return { run, touched };
 }

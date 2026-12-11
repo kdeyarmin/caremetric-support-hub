@@ -40,6 +40,7 @@ import { hunterSearch, launchSiteCheck, npiOfficials } from './outreach/people.m
 import { instantlyClient } from './outreach/instantly.mjs';
 import { instantlyPeople } from './outreach/supersearch.mjs';
 import { instantlyOptOuts, optOutEveryMs, optOutStore } from './outreach/optouts.mjs';
+import { holdEveryMs, microsoftHold as microsoftHolder } from './outreach/microsoft-hold.mjs';
 import { bounceGuardEveryMs, instantlyBounceGuard } from './outreach/guard.mjs';
 import { communicationsWaiting, waitingEveryMs, waitingStore } from './communications-waiting.mjs';
 import { intelRenewalNotices, renewalNoticeEveryMs, renewalNoticeStore } from './intel-renewal-notice.mjs';
@@ -150,6 +151,8 @@ const research=growthResearch({apiKey:process.env.HUB_GROWTH_SEARCH_API_KEY});
 let tellOwner=null;
 const optOuts=instantlyOptOuts({store:optOutStore(pool),instantly,features,enabled:setting('outreach.instantly_optouts'),
   notify:message=>tellOwner?tellOwner(message):Promise.resolve()});
+// Instantly recipients on Microsoft moved out of the Hub's campaigns into one Instantly list (outreach/microsoft-hold.mjs; owner, 2026-12-11).
+const microsoftHold=microsoftHolder({instantly,store:stateLaunchStore(pool),enabled:setting('outreach.hold_microsoft'),listId:setting('outreach.microsoft_hold_list')});
 // Websites for the LinkedIn company lists alone (Settings → Customer growth → Confirm websites for the LinkedIn company lists; growth/audience.mjs):
 // Intel's company directory read with the feed's secret, and the owner's markets, states and daily, monthly and Hunter numbers. Nobody it
 // confirms becomes a prospect.
@@ -201,8 +204,8 @@ const growth=growthService({store:growthStore(pool),research,sites:hunterCompany
     hunterPerLaunch:setting('outreach.hunter_per_launch'),residentialMinBeds:setting('outreach.residential_min_beds'),aiReplies:setting('outreach.ai_replies'),warmupDays:setting('outreach.warmup_days'),nextStates:setting('outreach.next_states'),autoNext:setting('outreach.auto_next_state'),websitePass:setting('outreach.website_pass'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY??'',publicOrigin,
     // Signs each lead's link to its county's report on Intel (outreach/county-link.mjs): the feed's shared secret.
     reportSecret:intelFeedSecret??'',linkRefs:setting('growth.county_report_views'),openTracking:setting('outreach.instantly_open_tracking'),
-    // Recipients on Microsoft moved out of the campaigns into one Instantly list (outreach/microsoft-hold.mjs).
-    holdMicrosoft:setting('outreach.hold_microsoft'),microsoftHoldList:setting('outreach.microsoft_hold_list')}),
+    // The campaigns it adds people to are looked at on the hold's next run (outreach/microsoft-hold.mjs).
+    microsoftHold}),
   importKey:process.env.HUB_GROWTH_IMPORT_SECRET,features:new Set(contract.features),enabled:setting('growth.send'),
   // Settings → Customer growth → Hub cold email to prospects: off while Instantly sends all cold email (owner decision 2026-12-06).
   coldEmail:setting('growth.hub_cold_email'),signingKey:process.env.HUB_GROWTH_SIGNING_KEY,eventKeys:{carebase:process.env.HUB_GROWTH_CAREBASE_EVENT_KEY,'caremetric-intel':process.env.HUB_GROWTH_INTEL_EVENT_KEY},webhookPublicKey:process.env.HUB_SENDGRID_EVENT_PUBLIC_KEY,
@@ -372,6 +375,10 @@ const agentTimer=setInterval(()=>void runAgents(),60*1000);agentTimer.unref();vo
 tellOwner=message=>team.notifier.send({agentKey:'marketing_manager',...message});
 const blockOptOuts=()=>failures.guard('outreach.instantly_optouts','Telling Instantly about opt-outs',async()=>{const result=await optOuts.tick();if(result.blocked||result.failed)console.info(`Opt-outs told to Instantly: ${result.blocked} blocked, ${result.already} already there, ${result.failed} refused.`);});
 const optOutTimer=setInterval(()=>void blockOptOuts(),optOutEveryMs);optOutTimer.unref();void blockOptOuts();
+// Instantly recipients on Microsoft held out of the state launch campaigns (server/outreach/microsoft-hold.mjs; owner, 2026-12-11): every
+// five minutes while Settings → Customer growth → Hold Instantly recipients on Microsoft is on, whether or not the AI team runs.
+const holdMicrosoftRecipients=()=>failures.guard('outreach.microsoft_hold','Holding Instantly recipients on Microsoft',async()=>{const result=await microsoftHold.run();if(result?.held)console.info(`Instantly recipients on Microsoft held: ${result.held} moved to the holding list.`);});
+const microsoftHoldTimer=setInterval(()=>void holdMicrosoftRecipients(),holdEveryMs);microsoftHoldTimer.unref();void holdMicrosoftRecipients();
 // Instantly's bounce guard (server/outreach/guard.mjs; owner decision 2026-12-05): every half hour, while Settings → Customer growth →
 // "Pause cold email at this bounce rate" holds a number, a sending campaign whose last seven days bounced past it is paused in Instantly
 // and the owner is told. It runs whether or not the AI team runs, like the opt-outs: protecting the sending domains is not a marketing choice.

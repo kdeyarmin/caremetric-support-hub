@@ -104,14 +104,14 @@ const fetchFor = (calls = [], { reportOk = true, reportTimeout = false } = {}) =
 const notifierFake = () => ({ sent: [], send: vi.fn(async function (message) { this.sent.push(message); return { delivery: 'sent' }; }) });
 
 function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false, foundersOffered = () => true,
-  reportSecret = 'x'.repeat(32) } = {}) {
+  reportSecret = 'x'.repeat(32), microsoftHold = null } = {}) {
   const store = memoryStore({ blocked });
   const instantly = instantlyFake();
   const calls = [];
   const features = new Set([stateLaunchesFeature, ...(guards ? ['platform.agents.outreach-guards.v1'] : [])]);
   const launches = stateLaunches({ store, feed, hunter: hunter(), instantly, features, senders, signingKey,
     publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk, reportTimeout }), sleep: async () => {}, paceMs: 0, hunterPerLaunch, foundersOffered,
-    reportSecret });
+    reportSecret, microsoftHold });
   const notifier = notifierFake();
   const handlers = launchHandlers({ launches, notifier });
   const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
@@ -1154,35 +1154,17 @@ describe('open tracking on campaigns the Hub already built', () => {
   });
 });
 
-// Owner, 2026-12-11: "yes" to taking the people on Microsoft out of every campaign, on every launch run (microsoft-hold.mjs).
-describe('people on Microsoft held on each run', () => {
-  const campaign = '01a22025-ddd5-70e2-97ec-decc9bca9484';
-  const list = 'da9f5357-f58c-4c5b-af69-eba9a43b9047';
-  const lead = '01a263bc-387b-71dc-a046-dc39350517c8';
-  const setup = ({ hold = true } = {}) => {
-    const store = memoryStore();
-    store.campaignIds = async () => [{ id: campaign, name: 'Ohio – Home health & hospice owners' }];
-    const instantly = { configured: true,
-      campaigns: vi.fn(async () => [{ id: campaign, name: 'Ohio – Home health & hospice owners', status: 1 }]),
-      campaignLeads: vi.fn(async () => ({ items: [{ id: lead, email: 'jane@valley.org', status: 1, esp_code: 2, email_reply_count: 0 }], next: null })),
-      moveLeads: vi.fn(async () => ({ job: 'job' })),
-      webhooks: async () => [], createWebhook: async () => {}, unibox: async () => ({ items: [] }) };
-    const launches = stateLaunches({ store, instantly, features: new Set([stateLaunchesFeature]), holdMicrosoft: () => hold, microsoftHoldList: () => list,
-      log: vi.fn(), sleep: async () => {}, paceMs: 0 });
-    const run = () => launchHandlers({ launches, notifier: notifierFake() })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
-    return { instantly, run };
-  };
-
-  it('moves them into the list and says so in the run\'s result', async () => {
-    const { instantly, run } = setup();
-    expect((await run()).result.microsoftHold).toEqual({ held: 1, waiting: 0, campaigns: [{ name: 'Ohio – Home health & hospice owners', held: 1 }] });
-    expect(instantly.moveLeads).toHaveBeenCalledWith({ campaignId: campaign, ids: [lead], listId: list }, expect.anything());
-  });
-
-  it('moves no one while Hold Instantly recipients on Microsoft is off', async () => {
-    const { instantly, run } = setup({ hold: false });
-    expect((await run()).result.microsoftHold).toBeUndefined();
-    expect(instantly.moveLeads).not.toHaveBeenCalled();
+// Owner, 2026-12-11: "yes" to taking the people on Microsoft out of every campaign (microsoft-hold.mjs, on its own timer in main.mjs).
+describe('people on Microsoft held out of the campaigns', () => {
+  it('has each campaign it adds people to looked at on the hold\'s next run', async () => {
+    const microsoftHold = { touched: vi.fn(), run: vi.fn() };
+    const { store, instantly, run } = setup({ microsoftHold });
+    store.queue('OH');
+    await run(); await run(); await run();
+    expect(instantly.leads.length).toBeGreaterThan(0);
+    expect(microsoftHold.touched.mock.calls.map(call => call[0])).toEqual(instantly.leads.map(batch => batch.id));
+    // The hold runs on its own timer, whether or not the AI team runs: never from the launch task.
+    expect(microsoftHold.run).not.toHaveBeenCalled();
   });
 });
 
