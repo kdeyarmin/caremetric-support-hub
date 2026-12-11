@@ -88,6 +88,7 @@ function stateOf(l: Launch) {
   if (l.status === 'building') {
     if (p.waiting === 'instantly') return 'Waiting for the Instantly API key in Railway';
     if (p.waiting === 'senders') return 'Waiting for Instantly mailboxes in Settings';
+    if (p.waiting === 'web_search') return `Waiting for the web search (Brave), which is out of credits or refusing its key: ${looked} looked up, ${num(p.found)} found. It goes on by itself once the search answers`;
     if (l.stage === 'gather') return 'Gathering the state\'s facilities';
     if (l.stage === 'contacts') return `Finding people: ${looked} looked up, ${num(p.found)} found, ${num(p.hunterSearches)} Hunter credits${num(p.creditsSaved) ? `, ${num(p.creditsSaved)} from the facilities' own sites` : ''}`;
     return 'Building the Instantly campaigns';

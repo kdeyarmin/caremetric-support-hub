@@ -963,6 +963,45 @@ describe('the facility\'s website by a web search where Hunter gives none', () =
   }
   const maple = store => store.targets.find(t => t.ccn === '365002');
 
+  // Owner, December 10, 2026: "I added Brave credits." The search account had run out, every search was turned away, and each facility
+  // was saved as having no website: New York's 620 lookups found no website through the search.
+  it('waits when the web search is turned away, saves nothing for the facility, tells the owner once, and goes on when it answers', async () => {
+    const store = memoryStore();
+    const hunterFake = hunterByDomain();
+    let down = true;
+    const search = { configured: true, search: vi.fn(async () => {
+      if (down) throw Object.assign(new Error('Research unavailable'), { code: 'research_unavailable', status: 402 });
+      return [mapleSite];
+    }) };
+    const notifier = notifierFake();
+    const launches = stateLaunches({ store, feed, hunter: hunterFake, site, research: search, instantly: instantlyFake(), features: new Set([stateLaunchesFeature]),
+      senders: ['kevin@getcaremetricintel.com'], signingKey, publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(), sleep: async () => {}, paceMs: 0 });
+    const run = () => launchHandlers({ launches, notifier })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
+    const waiting = () => notifier.sent.filter(message => /waiting for the web search/.test(message.subject));
+    const id = store.queue('OH');
+    await run();
+    await run();
+    // The head office is asked by its company name first, so it is looked up. The facilities are not: the same one is asked again, then left.
+    expect(store.launches.get(id)).toMatchObject({ status: 'building', stage: 'contacts', progress: { waiting: 'web_search', searchRefused: 1 } });
+    expect(maple(store)).toMatchObject({ status: 'pending' });
+    expect(store.targets.filter(t => t.status === 'not_found' && t.note === 'no_domain')).toEqual([]);
+    expect(hunterFake.company).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'Maple Grove Nursing' }));
+    expect(waiting()).toHaveLength(0);
+    await run();
+    expect(waiting()).toHaveLength(0);
+    await run();
+    expect(store.launches.get(id).progress).toMatchObject({ waiting: 'web_search', searchRefused: 3 });
+    expect(waiting()).toHaveLength(1);
+    expect(waiting()[0].body).toContain('none is marked as having no website');
+    await run();
+    expect(waiting()).toHaveLength(1);
+    expect(maple(store)).toMatchObject({ status: 'pending' });
+    down = false;
+    await run();
+    expect(maple(store)).toMatchObject({ status: 'found', domain: 'maplegrove-akron.org', email: 'ann.adams@maplegrove-akron.org' });
+    expect(store.launches.get(id).progress).toMatchObject({ waiting: null, searchRefused: 0, webSites: 1, webFound: 1 });
+  });
+
   it('finds the website, asks Hunter for its people, and the person joins the campaigns', async () => {
     const { store, instantly, hunter: hunterFake, search, peopleSearch, run } = build();
     const id = store.queue('OH');

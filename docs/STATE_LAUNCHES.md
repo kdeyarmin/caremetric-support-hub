@@ -311,6 +311,12 @@ The checks that follow still decide whether a domain and a person are the facili
    that names no other state. On December 8, 2026 Hunter had given no website for any of North Carolina's 175 misses, and a web
    search found it for most of 20 tried by hand. A website with nobody who decides is noted "Nobody who decides found". The launch
    counts both (`webSites`, `webFound`). A web search costs no Hunter credit.
+   **When the web search is turned away** (its account is out of credits, its key is refused, its limit is reached, or it is
+   down), the facility is not looked up at all and stays "To look up": it is never saved as having no website. The run asks again
+   a few times, then stops until the next run, and State launches says the state is waiting for the web search. After about a
+   quarter of an hour of refusals you get one email saying so. Add credits in your Brave Search account; the lookup goes on by
+   itself once the search answers. Until December 10, 2026 a refused search read as "no website": New York's 620 lookups that day
+   found no website through the search, and its facilities were looked up again once the account had credits.
 6. **The website pass.** For a facility the company-name search could not place, for one whose website named nobody who decides, and for a chain building an earlier gather left out, the web search comes first (Brave). Hunter is asked only about a domain a page of that site confirmed, and only up to **Most Hunter searches for one state**. A company-name search that returns another business does not spend that number. When nothing else is open, and **Look up websites for facilities already gathered** is on, the Marketing Manager starts this for the oldest launched state that still has such facilities. People it finds join the campaigns already sending. A website found after the Hunter number is used waits. Raise that number one step, and only while bounces stay under **Pause cold email at this bounce rate**, then choose **Look up websites** again.
 7. **A chain's or group's other buildings.** Since December 8, 2026 (owner: "yes chain and group") each building beside the head office
    is written to its own administrator or executive director, never an owner or chief executive, whom the chain's own email reaches.

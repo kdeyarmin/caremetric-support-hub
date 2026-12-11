@@ -217,6 +217,13 @@ describe('the facility\'s website by a web search', () => {
     expect(await webSite(target, { research: research([row('brookstoneliving.co.uk', 'Brookstone Living of Pembroke', 'Assisted living in Pembroke.')]), site: identify('confirmed'), state: 'NC' })).toBeNull();
     expect(await webSite(target, { research: research([brookstone, row('brookstonelivingnc.com', 'Brookstone Living of Pembroke | Assisted Living', 'Assisted living in Pembroke, North Carolina.')]), site: identify('confirmed'), state: 'NC' })).toBeNull();
     expect(await webSite(target, { research: { configured: true, search: async () => { throw Object.assign(new Error('x'), { code: 'research_unavailable' }); } }, site: identify('confirmed'), state: 'NC' })).toBeNull();
+    // A search the provider turns away is not "no website": out of credits (402), a refused key (401, 403), its limit (429), an outage.
+    const refused = status => ({ configured: true, search: async () => { throw Object.assign(new Error('x'), { code: 'research_unavailable', status }); } });
+    for (const status of [401, 402, 403, 429, 500, 503]) {
+      await expect(webSite(target, { research: refused(status), site: identify('confirmed'), state: 'NC' })).rejects.toMatchObject({ code: 'search_unavailable', status });
+    }
+    // A query the provider cannot read (422) is this facility's alone: no website for it.
+    expect(await webSite(target, { research: refused(422), site: identify('confirmed'), state: 'NC' })).toBeNull();
     expect(await webSite(target, { research: { configured: false, search: vi.fn() }, site: identify('confirmed'), state: 'NC' })).toBeNull();
     expect(await webSite({ ...target, setting: 'dialysis' }, { research: search, site: identify('confirmed'), state: 'NC' })).toBeNull();
   });
