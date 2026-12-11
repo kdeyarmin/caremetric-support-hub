@@ -379,9 +379,14 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     // Founder posts handed over (the owner's "Founder posts" step): they publish at their slot without waiting. Wording only; the database decides.
     const founderOnItsOwn = trustedWith(task.agent, 'social.founder_post');
     let proposed = 0, dataPosts = 0, founderPosts = 0;
-    for (const proposedDraft of result.output.posts ?? []) {
+    const drafts = result.output.posts ?? [];
+    // One founder post a week carries a link (owner request 2026-12-10, LinkedIn research: posts with an outside link reach fewer
+    // people): the week's offer, or else the first. The others go out without one and end with their question for the comments.
+    const founderDrafts = drafts.filter(item => item?.platform === 'founder' && offered.includes(item.product));
+    const linkedFounder = founderDrafts.find(item => item.pillar === 'offer') ?? founderDrafts[0] ?? null;
+    for (const proposedDraft of drafts) {
       signal?.throwIfAborted();
-      const draft = organicPostDraft(proposedDraft);
+      const draft = organicPostDraft(proposedDraft, { link: proposedDraft?.platform !== 'founder' || proposedDraft === linkedFounder });
       if (socialProducts.includes(draft.product) && !offered.includes(draft.product)) { rejected.not_marketed = (rejected.not_marketed ?? 0) + 1; continue; }
       // Every Intel post says who it is talking to in its opening (content.mjs postAudience); one that does not is not used.
       const { named, target } = postAudience(draft);

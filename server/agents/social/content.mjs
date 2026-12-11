@@ -35,7 +35,11 @@ import { namesAudience, postAudiences, postTarget, sharedAudience } from '../con
 // social-plan.16 (owner direction, 2026-12-05: "It needs to define who you are talking to"): each Intel post names its audience, the kind
 // of organization it speaks to, in its opening and in its "audience" field; code refuses one that does not, and gives it an image made
 // for the same audience.
-export const planPromptVersion = 'social-plan.16';
+// social-plan.17 (owner request, 2026-12-10: "Research successful LinkedIn marketing and implement those"): founder posts follow how
+// LinkedIn's feed ranks posts in 2026 (reading time and real comments; posts with an outside link reach fewer people): a first line
+// under 120 characters, short paragraphs, one linked offer a week (tasks.mjs keeps the link on that one only), and a question for
+// the comments on the rest; the founder's story at most once a week.
+export const planPromptVersion = 'social-plan.17';
 export const adPromptVersion = 'social-ads.9';
 export const replyPromptVersion = 'social-reply.7';
 
@@ -72,7 +76,8 @@ What makes a post work:
 - One idea per post, short paragraphs, useful before promotional, and one clear call to action at the end: answer in a comment, read the linked page, or take the next step. For CareMetric Intel the next step is its free county report (link id intel-county-report), never the trial first: the reader chooses a state and county and the report is emailed to them, and the trial comes after. For CareBase it is the free trial.
 - Mix the week: about two in five practical tips (from the playbook's likely problems, written as tips or questions, never as claims about readers), one in five product capability (the playbook's "what we may say"), one in five engagement (a question the audience can answer in a comment), one in five at most an offer (for CareMetric Intel the free county report; for CareBase the free trial or the Founders Sale, exactly as written), or a resource (one of the product's own guide pages).
 - Platform style: Facebook is conversational, 40 to 120 words, and may carry one link. Instagram is visual and warm, 50 to 150 words, and ends with three to six hashtags. A link in an Instagram caption cannot be tapped, so it carries none: name where to go in words instead, the product's site or one of its pages written without "https://" or "www." (for CareMetric Intel's free county report, caremetricintel.com/county-report; for CareBase, cmcarebase.com). Never say that a link is in the bio. LinkedIn is professional and practical, 80 to 200 words, may carry one link and two to four hashtags.
-- Founder posts (platform "founder", only when "postsToWrite" asks for them) are for the founder's own LinkedIn profile, written in the first person as CareMetric's founder: an observation about the home health, hospice or senior-care market drawn from the request's "events" or the fact sheet, a lesson from building CareMetric, or a new CMS data release. 80 to 200 words, professional and plain; useful first, the product mentioned at most once, near the end. Set product to the product it relates to. Like every post, it names in its opening the kind of organization it speaks to, and sets audience to it. One link at most, two or three hashtags. Never invite a call, a meeting, a message or a connection.
+- Founder posts (platform "founder", only when "postsToWrite" asks for them) are for the founder's own LinkedIn profile, written in the first person as CareMetric's founder: an observation about the home health, hospice or senior-care market drawn from the request's "events" or the fact sheet, a lesson from building CareMetric, or a new CMS data release. 80 to 200 words, professional and plain; useful first, the product mentioned at most once, near the end. Set product to the product it relates to. Like every post, it names in its opening the kind of organization it speaks to, and sets audience to it. Never invite a call, a meeting, a message or a connection.
+- How founder posts earn reach (LinkedIn's feed in 2026 rewards time spent reading and real comments, and shows posts with an outside link to fewer people): the first line is under 120 characters and makes sense alone, because LinkedIn shows about two lines before "see more"; it is a specific observation, question or lesson, never a greeting or credentials. Paragraphs are one or two short sentences. Exactly one founder post a week is the offer (pillar "offer", linkId "intel-county-report" for CareMetric Intel): it alone carries a link. Every other founder post has linkId "", no web address and no sign-up line in its text, and ends with one specific question the reader can answer from their own work in a comment. Tell the founder's story in at most one founder post a week, and never open two posts the same way. One to three hashtags.
 - Write only about the products listed in the request's "products"; the others are not marketed yet.
 - Learn from the performance data in the request: write more like the posts that earned engagement and less like those that did not, but never copy a post, and never repeat a recent post's opening. "postsThatBroughtLeads", when present, lists recent posts that brought people to the website to ask for a report or a trial: weigh them above engagement.
 - Links: only by id, from the list in the request for that post's product. The list may include articles the team published recently (ids starting "article-"): link one when a post is about its topic. Hashtags: plain words without the # sign, no spaces.
@@ -220,11 +225,15 @@ export function postAudience(draft) {
   return target && namesAudience(String(draft.text ?? '').slice(0, audienceOpening), target) ? { named: true, target } : { named: false, target: null };
 }
 
-/** Give routine Intel posts a county-report destination before normal link and copy validation. */
-export function organicPostDraft(draft) {
-  if (draft.product !== 'caremetric-intel') return draft;
+/**
+ * Give routine Intel posts a county-report destination before normal link and copy validation. With `link: false` (a founder post
+ * other than the week's one offer: LinkedIn shows posts with an outside link to fewer people) the post keeps no Intel landing link
+ * and gets no sign-up line; it ends as the model wrote it, with its question for the comments.
+ */
+export function organicPostDraft(draft, { link = true } = {}) {
+  if (draft.product !== 'caremetric-intel') return link ? draft : { ...draft, linkId: '' };
   const landingIds = ['', 'intel-home', 'intel-how-it-works', 'intel-pricing', 'intel-signup', 'intel-county-report'];
-  if (!landingIds.includes(draft.linkId || '')) return draft;
+  if (!landingIds.includes(draft.linkId || '')) return link ? draft : { ...draft, linkId: '' };
   const report = socialLinks(draft.product).find(page => page.id === 'intel-county-report');
   const address = report.url.replace('https://www.', '');
   let text = String(draft.text || '').trim();
@@ -238,6 +247,7 @@ export function organicPostDraft(draft) {
     return punctuation;
   }).trim();
   text = text.replace(/\b(?:start|try) (?:your |a |the )?(?:free )?(?:30[- ]day )?(?:free )?trial(?: here| today)?[.:!]?\s*$/i, '').trim();
+  if (!link) return { ...draft, text: text.replace(/\n*\s*get (?:your|a) free county report[^\n]*$/i, '').trim(), linkId: '' };
   if (draft.platform === 'instagram') {
     if (!text.includes(address)) text += '\n\nGet your free county report at ' + address + '.';
   } else if (!/county report/i.test(text)) {
