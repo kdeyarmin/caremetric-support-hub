@@ -62,7 +62,7 @@ describe('the weekly social plan', () => {
     const h = harness({ model });
     const outcome = await h.handlers['social.plan'](task('social.plan'), { now });
     const request = model.run.mock.calls[0][1];
-    expect(request.promptVersion).toBe('social-plan.16');
+    expect(request.promptVersion).toBe('social-plan.17');
     // Each marketed product's published catalog follows the prompt (content/features.mjs).
     expect(request.system.slice(1)).toEqual(catalogBlocks(JSON.parse(request.user).products));
     expect(request.system.length).toBeGreaterThan(1);
@@ -939,6 +939,23 @@ describe('posts for the founder\'s own profile', () => {
     expect(founder[0].input.message).not.toContain('https://');
     expect(founder[0].preview).toContain('once you approve it');
     expect(done.result.founder).toBe(2);
+    // Only one founder post a week carries a link: the second goes out without one or a county-report line.
+    expect(founder[1].input).toMatchObject({ message: `${texts[1]}\n\n#HomeHealth` });
+    expect(founder[1].input.link).toBeUndefined();
+  });
+
+  it('gives the week\'s link to its offer post, and strips Intel addresses and sign-up lines from the others', async () => {
+    const offer = 'Hospice marketers, the free county report shows who serves your county. Get your free county report.';
+    const tip = 'Home health agency leaders, which referral source did you see twice last month? Start your free trial: https://www.caremetricintel.com/start';
+    const model = modelReturning({ posts: [{ ...founderDraft(2, tip), linkId: 'intel-signup' }, { ...founderDraft(4, offer), pillar: 'offer', audience: 'hospice agencies', linkId: 'intel-county-report' }] });
+    const linkedin = linkedinOf({ configured: { page: true, ads: true, member: true }, member: vi.fn(async () => 'urn:li:person:founder') });
+    const h = harness({ model, linkedin, settings: { founderPosts: true, founderPostsPerWeek: 2 }, marketed: ['caremetric-intel'] });
+    await h.handlers['social.plan'](task('social.plan'), { now });
+    const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
+    expect(founder).toHaveLength(2);
+    expect(founder[0].input.link).toBeUndefined();
+    expect(founder[0].input.message).toBe('Home health agency leaders, which referral source did you see twice last month?\n\n#HomeHealth');
+    expect(founder[1].input.link).toBe('https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post');
   });
 
   it('says a post publishes on its own once the owner has handed founder posts over, and still emails them without the founder\'s token', async () => {

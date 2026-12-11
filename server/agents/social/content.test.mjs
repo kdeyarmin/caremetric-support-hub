@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adSystem, checkSocialText, planPromptVersion, planSystem, replySystem, replyUserMessage, socialLinks, withHashtags } from './content.mjs';
+import { adSystem, checkSocialText, organicPostDraft, planPromptVersion, planSystem, replySystem, replyUserMessage, socialLinks, withHashtags } from './content.mjs';
 
 import { intelContentMix, intelEditorialGuidance, intelWeeklyThemes } from '../content/intel-editorial.mjs';
 import { conceptSystem, variantsSystem } from '../creative/copy.mjs';
@@ -170,7 +170,7 @@ describe('where an Instagram post sends its reader', () => {
   const instagram = text => checkSocialText(`${opener}${text}${tags}`, { surface: 'instagram', product: 'caremetric-intel' });
 
   it('tells the planner to name the site in words and never the bio', () => {
-    expect(planPromptVersion).toBe('social-plan.16');
+    expect(planPromptVersion).toBe('social-plan.17');
     expect(planSystem).toContain('A link in an Instagram caption cannot be tapped, so it carries none: name where to go in words instead');
     expect(planSystem).toContain('caremetricintel.com/county-report');
     expect(planSystem).toContain('Never say that a link is in the bio.');
@@ -195,3 +195,20 @@ describe('where an Instagram post sends its reader', () => {
     expect(checkSocialText('Survey season is coming. See caremetricintel.com/county-report.', { surface: 'facebook', product: 'carebase' })).toEqual({ ok: false, reason: 'link' });
   });
 });
+
+describe('founder posts without the week\'s link (organicPostDraft with link: false)', () => {
+  const founder = (product, text, linkId = '') => ({ platform: 'founder', product, pillar: 'tip', audience: 'home health agencies', day: 2, text, linkId, hashtags: [] });
+
+  it('removes whole sentences that carry an address or invite the reader to a page, for any product', () => {
+    expect(organicPostDraft(founder('carebase', 'Personal care home administrators, which training do surveyors ask for first? Start a 30-day free trial: https://cmcarebase.com/signup'), { link: false }))
+      .toMatchObject({ text: 'Personal care home administrators, which training do surveyors ask for first?', linkId: '' });
+    expect(organicPostDraft(founder('caremetric-intel', 'Home health agency leaders, read our guide at https://www.caremetricintel.com/resources/visit-lists. Which list do you trust?', 'article-visit-lists'), { link: false }))
+      .toMatchObject({ text: 'Which list do you trust?', linkId: '' });
+  });
+
+  it('keeps the sentences after an invitation on the same line, so the question for the comments stays', () => {
+    const draft = organicPostDraft(founder('caremetric-intel', 'Home health agency leaders, a visit list needs reasons. Get your free county report to see who serves your county. Which referral source did you see twice last month?'), { link: false });
+    expect(draft.text).toBe('Home health agency leaders, a visit list needs reasons. Which referral source did you see twice last month?');
+  });
+});
+
