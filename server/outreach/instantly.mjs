@@ -23,6 +23,9 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * provider, Instantly sends from whatever mailbox the campaign has. Only a "do_not_send" rule leaves the lead uncontacted, so a lead on
  * Microsoft waits until a campaign has a mailbox that may write to it. Sent only when a campaign is created: rules changed in Instantly
  * stay as they are.
+ * The rules do not hold back a follow-up: on December 11, 2026, with Provider Matching on and these rules, Texas – Home health & hospice
+ * owners sent 12 second emails from Google mailboxes to people on Microsoft whose first email went out on December 7, before the rules.
+ * Whether they hold back a first email has not been seen. So those leads are also moved out of the campaigns (microsoft-hold.mjs).
  */
 export function providerRouting() {
   return [
@@ -260,6 +263,19 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
         { signal });
       return { items: Array.isArray(answer?.items) ? answer.items : [],
         next: typeof answer?.next_starting_after === 'string' && answer.next_starting_after ? answer.next_starting_after : null };
+    },
+    /**
+     * Moves leads of one campaign to a lead list (POST /leads/move; microsoft-hold.mjs). The ids are a filter inside the campaign, so a
+     * lead already gone from it is left alone, and nothing but the ids decides which leads move. Instantly moves them in the background
+     * and keeps each lead's id and variables. At most 100 ids a request. Returns { job }: Instantly's background job, or null.
+     */
+    async moveLeads({ campaignId, ids, listId } = {}, { signal } = {}) {
+      const leads = Array.isArray(ids) ? ids.map(id => String(id ?? '').toLowerCase()) : [];
+      if (!uuid.test(String(campaignId ?? '')) || !uuid.test(String(listId ?? '')) || !leads.length || leads.length > 100 || !leads.every(id => uuid.test(id))) {
+        throw Object.assign(new Error('Not leads to move'), { code: 'instantly_invalid' });
+      }
+      const job = await call('POST', '/leads/move', { campaign: campaignId, ids: leads, to_list_id: listId, copy_leads: false }, { signal });
+      return { job: typeof job?.id === 'string' ? job.id.slice(0, 100) : null };
     },
     /**
      * Sets a lead's custom variables (PATCH /leads/{id}). Every one of its variables is sent, not only the one that changes, so the lead

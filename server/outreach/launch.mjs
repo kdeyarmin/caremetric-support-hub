@@ -102,7 +102,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
   warmupDays = defaultWarmupDays, intelWaitMs = 8_000, optOuts = null, foundersOffered = () => true, nextStates = [], autoNext = true, websitePass = true,
-  reportSecret = '', linkRefs = false, openTracking = false, log = line => console.info(line) }) {
+  reportSecret = '', linkRefs = false, openTracking = false, microsoftHold = null, log = line => console.info(line) }) {
   const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
   const declared = () => has(stateLaunchesFeature) && typeof store?.next === 'function';
   const controls = () => declared() && has(stateLaunchControlsFeature) && typeof store?.campaign === 'function';
@@ -556,6 +556,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         if (added.length) await store.mark(added.map(person => person.id), 'added', null, made[segment].id);
         if (already.length) await store.mark(already.map(person => person.id), 'skipped', 'already_in_instantly', null);
         made[segment].leads = (made[segment].leads ?? 0) + added.length;
+        // The campaign's new leads are looked at on the hold's next run (microsoft-hold.mjs, its own five-minute timer), for any on
+        // Microsoft to move out.
+        if (added.length && typeof microsoftHold?.touched === 'function') microsoftHold.touched(made[segment].id);
         await store.save(launch.id, { campaigns: made });
       }
       if (planFull) break;
