@@ -22,8 +22,10 @@ comment asking about another product is left for the owner, and a losing ad for 
 >   comments, and shows posts with an outside link to fewer people (Socialinsider's 2026 benchmarks put link posts last of all
 >   formats). So each post for your profile opens with a line under 120 characters that makes sense before "see more", uses short
 >   paragraphs, and tells the founder's story at most once a week. **One founder post a week carries a link**: the week's offer
->   (the free county report for Intel), or the first post when none is an offer. The plan strips Intel's sign-up and county-report
->   lines and addresses from the others (`organicPostDraft(draft, { link: false })`), which end with a question for the comments.
+>   (the free county report for Intel), or the first post when none is an offer. From the others the plan removes every sentence
+>   that carries an address or invites the reader to the county report, a trial or a sign-up (`organicPostDraft(draft, { link: false })`),
+>   keeping the rest as written, so they end with their question for the comments; one whose opening goes with them no longer names
+>   its audience and is dropped.
 >   The free county report and the free trial stay one tap away in the Featured section of your profile.
 
 > **Since December 5, 2026** (owner decision: one library, one schedule):

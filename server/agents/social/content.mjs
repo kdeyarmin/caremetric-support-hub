@@ -225,15 +225,28 @@ export function postAudience(draft) {
   return target && namesAudience(String(draft.text ?? '').slice(0, audienceOpening), target) ? { named: true, target } : { named: false, target: null };
 }
 
+// A sentence that sends the reader somewhere: an address, or an invitation to the county report, a trial or a sign-up (Codex on #483).
+const invitation = /https?:\/\/|\bwww\.|\b(?:caremetricintel|cmcarebase|caremetricadvisors)\.com\b|\bcaremetric\.ai\b|\bfree county report\b|\b(?:free|30[- ]day) (?:\S+ )?trial\b|\bsign(?:ing)? up\b/i;
+
+/**
+ * The text without its sentences that invite the reader to a page or carry an address. Whole sentences go, so what is left reads as
+ * written; when the opening goes with them, the post no longer names its audience and the plan drops it (postAudience).
+ */
+function withoutInvitations(value) {
+  return String(value ?? '').split('\n').map(line => line.split(/(?<=[.!?])\s+/).filter(sentence => !invitation.test(sentence)).join(' ').trim())
+    .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /**
  * Give routine Intel posts a county-report destination before normal link and copy validation. With `link: false` (a founder post
- * other than the week's one offer: LinkedIn shows posts with an outside link to fewer people) the post keeps no Intel landing link
- * and gets no sign-up line; it ends as the model wrote it, with its question for the comments.
+ * other than the week's one offer: LinkedIn shows posts with an outside link to fewer people) the post keeps no link, and every
+ * sentence of it that carries an address or invites the reader to a page is removed; the rest ends with its question for the comments.
  */
 export function organicPostDraft(draft, { link = true } = {}) {
-  if (draft.product !== 'caremetric-intel') return link ? draft : { ...draft, linkId: '' };
+  if (!link) return { ...draft, text: withoutInvitations(draft.text), linkId: '' };
+  if (draft.product !== 'caremetric-intel') return draft;
   const landingIds = ['', 'intel-home', 'intel-how-it-works', 'intel-pricing', 'intel-signup', 'intel-county-report'];
-  if (!landingIds.includes(draft.linkId || '')) return link ? draft : { ...draft, linkId: '' };
+  if (!landingIds.includes(draft.linkId || '')) return draft;
   const report = socialLinks(draft.product).find(page => page.id === 'intel-county-report');
   const address = report.url.replace('https://www.', '');
   let text = String(draft.text || '').trim();
@@ -247,7 +260,6 @@ export function organicPostDraft(draft, { link = true } = {}) {
     return punctuation;
   }).trim();
   text = text.replace(/\b(?:start|try) (?:your |a |the )?(?:free )?(?:30[- ]day )?(?:free )?trial(?: here| today)?[.:!]?\s*$/i, '').trim();
-  if (!link) return { ...draft, text: text.replace(/\n*\s*get (?:your|a) free county report[^\n]*$/i, '').trim(), linkId: '' };
   if (draft.platform === 'instagram') {
     if (!text.includes(address)) text += '\n\nGet your free county report at ' + address + '.';
   } else if (!/county report/i.test(text)) {
