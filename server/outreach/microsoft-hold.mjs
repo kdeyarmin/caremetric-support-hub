@@ -2,9 +2,10 @@
  * Recipients on Microsoft held out of the state launch campaigns (owner, 2026-12-11: "yes" to "Take the Microsoft users out of every
  * campaign into a separate list, then resume the campaigns that are under the bounce limit?", and "yes" to doing it on every launch run).
  *
- * Why: Instantly's inbox placement tests of December 8 to 11, 2026 put the Google mailboxes' email to Outlook in junk (132 of 132), and on
- * December 11 the Do Not Send rule (instantly.mjs providerRouting) did not keep them off Microsoft: Texas – Home health & hospice owners
- * sent 12 of its first 23 emails to leads Instantly marks as Microsoft. So the leads themselves are moved out of the campaigns, into one
+ * Why: Instantly's inbox placement tests of December 8 to 11, 2026 put the Google mailboxes' email to Outlook in junk (132 of 132), and the
+ * Do Not Send rule (instantly.mjs providerRouting) does not hold back a follow-up: on December 11, Texas – Home health & hospice owners
+ * sent 12 second emails from Google mailboxes to people on Microsoft whose first email went out on December 7, before the rule. Whether it
+ * holds back a first email has not been seen. So the leads themselves are moved out of the campaigns, into one
  * Instantly lead list (Settings → Customer growth → Instantly list for recipients on Microsoft), where nothing is sent to them. Instantly's
  * move keeps each lead's id and every variable, so a lead can be moved back into a campaign once a mailbox reaches Outlook's inbox.
  *

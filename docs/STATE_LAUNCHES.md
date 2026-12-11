@@ -153,9 +153,10 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
    Instantly ignored them: it sends from whatever mailbox a campaign has when none matches a person's provider. Every campaign
    built before then, the drafts included, was corrected in Instantly that day. A follow-up goes from the mailbox that sent the
    person's first email, so check a campaign's first follow-ups after any change to these rules.
-   The rules still did not hold: on December 11, 2026, with Provider Matching on and the "Do Not Send" rule first, Texas – Home
-   health & hospice owners sent 12 of its first 23 emails from Google mailboxes to people Instantly marks as on Microsoft. So the
-   people on Microsoft are now taken out of the campaigns ([People on Microsoft are held](#people-on-microsoft-are-held)).
+   The rules do not hold back a follow-up: on December 11, 2026, with Provider Matching on and the "Do Not Send" rule first, Texas –
+   Home health & hospice owners sent 12 second emails from Google mailboxes to people on Microsoft whose first email had gone out on
+   December 7, before the rules. Whether they hold back a first email has not been seen. So the people on Microsoft are now taken out
+   of the campaigns ([People on Microsoft are held](#people-on-microsoft-are-held)).
 
 The first and second emails offer the free county report two ways: reply "yes", or click **open it here** (your request on December
 8, 2026: "so they can at least click on it if they don't want to send an email"). The link opens the lead's own county's report as a
@@ -439,7 +440,7 @@ An address that is later taken off a Hub list stays on Instantly's blocklist; re
 ### People on Microsoft are held
 
 Your mailboxes land in Outlook's junk folder (Instantly's placement tests, December 8 to 11, 2026), and Instantly's "Do Not Send" rule
-did not keep them off people on Microsoft. So, every five minutes, the Hub moves each person Instantly marks as on Microsoft (Outlook,
+does not hold back a follow-up to someone a Google mailbox already wrote to. So, every five minutes, the Hub moves each person Instantly marks as on Microsoft (Outlook,
 Microsoft 365, a security filter in front of it included) out of the state launch campaigns into one Instantly lead list, where nothing
 is sent to them (your request on December 11, 2026: "Take the Microsoft users out of every campaign into a separate list"). The 709
 people in the campaigns that day were moved by hand to the list "Microsoft recipients – held (Google senders land in Outlook junk)",

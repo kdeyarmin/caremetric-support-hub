@@ -23,9 +23,9 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * provider, Instantly sends from whatever mailbox the campaign has. Only a "do_not_send" rule leaves the lead uncontacted, so a lead on
  * Microsoft waits until a campaign has a mailbox that may write to it. Sent only when a campaign is created: rules changed in Instantly
  * stay as they are.
- * The rules alone are not enough: on December 11, 2026, with Provider Matching on and these rules, Texas – Home health & hospice owners
- * sent 12 of its first 23 emails from Google mailboxes to leads Instantly marks as Microsoft. So those leads are also moved out of the
- * campaigns (microsoft-hold.mjs).
+ * The rules do not hold back a follow-up: on December 11, 2026, with Provider Matching on and these rules, Texas – Home health & hospice
+ * owners sent 12 second emails from Google mailboxes to people on Microsoft whose first email went out on December 7, before the rules.
+ * Whether they hold back a first email has not been seen. So those leads are also moved out of the campaigns (microsoft-hold.mjs).
  */
 export function providerRouting() {
   return [
