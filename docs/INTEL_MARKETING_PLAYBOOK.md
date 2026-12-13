@@ -459,9 +459,8 @@ The biggest gap against the leaders is proof: they show scale numbers and custom
 - [ ] **Settle "no fee for another marketer".** The fact sheet says it, but in Intel each plan's included marketers are a cap (Local 3,
   Team 5, Multi-state 10) and Intel sells no extra marketer: an invite past the cap is refused with "contact CareMetric". Either the
   fact sheet's line changes, or Intel lets a team add marketers.
-- [ ] **Update the reviewed copy of Intel's plans.** `docs/GTM_FACTS.md` and `intelReviewedFacts` in `server/agents/content/facts.mjs`
-  still say 1, 1 and 5 marketers included; Intel's live catalog says 3, 5 and 10. The AI team quotes the live catalog once the Hub has
-  read it, and falls back to the reviewed copy until then.
+- [x] **Update the reviewed copy of Intel's plans.** `docs/GTM_FACTS.md` and `intelReviewedFacts` in `server/agents/content/facts.mjs`
+  said 1, 1 and 5 marketers included; since 2026-12-13 they say 3, 5 and 10, as Intel's live catalog does.
 - [ ] **Consider asking for a work address on the free county report.** Most of the paid-search leads so far used personal
   addresses; asking for a work address, or for the organization's name, would cost some requests and qualify the rest.
 - [ ] **Consider a public score lookup** (Hospice Care Index, SSVI and home health value-based purchasing by agency) as a lead magnet.

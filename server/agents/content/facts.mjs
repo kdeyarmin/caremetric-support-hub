@@ -173,9 +173,9 @@ export const intelReviewedFacts = deepFreeze({
   fixedOfferDuration: null,
   pricing: [
     'Intel plans start at $99 per month.',
-    'Local: $99 per month; annual billing $990 per year. One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Free onboarding.',
-    'Team: $199 per month; annual billing $1,990 per year. For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Free onboarding.',
-    'Multi-state: $499 per month; annual billing $4,990 per year. For several territories, with admissions forecasting and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Free onboarding.',
+    'Local: $99 per month; annual billing $990 per year. One office, with AI field help for every marketer. 3 marketers included, 1 location, 1 healthcare service line of your choice, up to 10 counties. Free onboarding.',
+    'Team: $199 per month; annual billing $1,990 per year. For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 5 marketers included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. Free onboarding.',
+    'Multi-state: $499 per month; annual billing $4,990 per year. For several territories, with admissions forecasting and white-label reports. 10 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. Free onboarding.',
     'Enterprise: a custom annual agreement from $18,000 per year.',
     "Extra locations are $49 per month each ($490 per year on annual billing) and extra states $99 per month each ($990 per year on annual billing). Annual billing is 10 months' price (about 17%).",
     'AI packs, on a plan with the AI Assistant: AI Plus $29 per month ($290 per year on annual billing) and AI Max $79 per month ($790 per year on annual billing).',
@@ -246,7 +246,7 @@ export const products = deepFreeze({
   },
   intel: {
     slug: 'caremetric-intel', name: 'CareMetric Intel', site: 'https://www.caremetricintel.com',
-    source: 'kdeyarmin/intel@f50b3eb src/lib/planCatalog.ts, read live from https://www.caremetricintel.com/api/billing/catalog (reviewed copy: intelReviewedFacts)',
+    source: 'kdeyarmin/intel@54571bd src/lib/planCatalog.ts, read live from https://www.caremetricintel.com/api/billing/catalog (reviewed copy: intelReviewedFacts)',
     // Owner direction 2026-11-29: product scope is broader than existing approved targeted campaigns.
     forWhom: 'CareMetric Intel is a healthcare market intelligence, competitive analytics and referral CRM platform for healthcare organizations across specialties and care settings, including hospitals and health systems, physician practices and clinics, behavioral health, rehabilitation and therapy, nursing homes, assisted living facilities and personal care homes, home health agencies, hospice agencies, diagnostics, dialysis, DME and other healthcare organizations. No single industry defines the product.',
     does: 'Targeted marketing, marketing analysis and territory analysis from Medicare, Census and other healthcare data, plus a marketing CRM that keeps outreach, follow-up and the referrals the organization records in one place.',
