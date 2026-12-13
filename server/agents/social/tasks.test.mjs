@@ -62,7 +62,7 @@ describe('the weekly social plan', () => {
     const h = harness({ model });
     const outcome = await h.handlers['social.plan'](task('social.plan'), { now });
     const request = model.run.mock.calls[0][1];
-    expect(request.promptVersion).toBe('social-plan.17');
+    expect(request.promptVersion).toBe('social-plan.18');
     // Each marketed product's published catalog follows the prompt (content/features.mjs).
     expect(request.system.slice(1)).toEqual(catalogBlocks(JSON.parse(request.user).products));
     expect(request.system.length).toBeGreaterThan(1);
@@ -931,7 +931,8 @@ describe('posts for the founder\'s own profile', () => {
   it('asks for the week\'s number and proposes each as its own post to approve, never automatically', async () => {
     const h = setup();
     const done = await h.handlers['social.plan'](task('social.plan'), { now });
-    expect(JSON.parse(h.model.run.mock.calls[0][1].user).postsToWrite.founder).toBe(2);
+    // Two spares beyond the week's number take the place of a draft the copy checks refuse.
+    expect(JSON.parse(h.model.run.mock.calls[0][1].user).postsToWrite.founder).toBe(4);
     const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
     expect(founder.map(item => [item.targetKind, item.targetId])).toEqual([['social_item', 'founder:2026-11-09:1'], ['social_item', 'founder:2026-11-09:2']]);
     expect(founder[0].input).toMatchObject({ product: 'caremetric-intel', message: `${texts[0]}\n\nGet your free county report.\n\n#HomeHealth`,
@@ -942,6 +943,19 @@ describe('posts for the founder\'s own profile', () => {
     // Only one founder post a week carries a link: the second goes out without one or a county-report line.
     expect(founder[1].input).toMatchObject({ message: `${texts[1]}\n\n#HomeHealth` });
     expect(founder[1].input.link).toBeUndefined();
+  });
+
+  // December 2026: the checks refused one or two founder drafts a week and nothing took their place, so five a week came out as two or three.
+  it('fills a refused founder draft\'s place with a spare, up to the week\'s number', async () => {
+    const long = 'Home health agency leaders, when a referral source goes quiet for a month the reason is usually a change on their side that nobody on your team heard about until the census had already dropped and the month was gone.';
+    const model = modelReturning({ posts: [long, ...texts].map((text, index) => founderDraft(index + 2, text)) });
+    const linkedin = linkedinOf({ configured: { page: true, ads: true, member: true }, member: vi.fn(async () => 'urn:li:person:founder') });
+    const h = harness({ model, linkedin, settings: { founderPosts: true, founderPostsPerWeek: 2 }, marketed: ['caremetric-intel'] });
+    const done = await h.handlers['social.plan'](task('social.plan'), { now });
+    const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
+    expect(founder.map(item => item.targetId)).toEqual(['founder:2026-11-09:1', 'founder:2026-11-09:2']);
+    expect(founder.map(item => item.input.message.split('\n')[0])).toEqual([texts[0], texts[1]]);
+    expect(done.result).toMatchObject({ founder: 2, rejected: { long_sentence: 1 } });
   });
 
   it('gives the week\'s link to its offer post, and strips Intel addresses and sign-up lines from the others', async () => {

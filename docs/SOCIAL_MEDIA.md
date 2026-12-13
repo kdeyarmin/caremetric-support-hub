@@ -16,6 +16,12 @@ comment asking about another product is left for the owner, and a losing ad for 
 
 ## What it does
 
+> **Since December 13, 2026:** the week's plan asks for **two spare founder posts** beyond the number set under Settings → Social
+> media, and keeps the first ones that pass the copy checks, up to that number (`social-plan.18`, `founderSpares` in
+> `server/agents/social/tasks.mjs`). Until then a post the checks refused, usually for a sentence over 30 words, left its place empty:
+> five a week came out as two or three (four drafts and two refused on December 7, five and two on November 30). The prompt also states
+> the 30-word limit.
+
 > **Since December 10, 2026** (owner request: "Research successful LinkedIn marketing and implement those"):
 >
 > - **Founder posts are written for how LinkedIn ranks posts now** (`social-plan.17`). LinkedIn's feed weighs reading time and real

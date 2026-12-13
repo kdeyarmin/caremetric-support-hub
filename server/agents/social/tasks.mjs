@@ -72,6 +72,9 @@ const productNames = { carebase: 'CareBase', 'caremetric-intel': 'CareMetric Int
 // Posts per platform per week. Four on the two pages buyers read at work, three on Instagram (each needs an image).
 const weekly = { facebook: 4, instagram: 3, linkedin: 4 };
 const slots = { facebook: [10, 30], instagram: [12, 15], linkedin: [8, 45], founder: [7, 50] };
+// Founder drafts asked for beyond the week's number (December 13, 2026): the copy checks refused one or two a week and nothing took their
+// place, so the owner's five a week came out as two or three. The plan keeps the first ones that pass, up to the week's number.
+const founderSpares = 2;
 const modelAttempts = 3;
 const money = cents => `$${(cents / 100).toFixed(2)}`;
 const firstLine = text => String(text ?? '').split('\n')[0].slice(0, 90);
@@ -347,7 +350,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     const links = Object.fromEntries(offered.map(product => [product, linkable(product).map(({ id, label }) => ({ id, label }))]));
     const events = await upcomingEvents(signal);
     const user = JSON.stringify({
-      weekStarting: week, products: offered, postsToWrite: counts, links, ...(events ? { events } : {}),
+      weekStarting: week, products: offered, postsToWrite: counts.founder ? { ...counts, founder: counts.founder + founderSpares } : counts, links, ...(events ? { events } : {}),
       ...(release.length ? { alreadyScheduled: release.map(slot => ({ platform: slot.platform, product: slot.product, date: slot.date, topic: slot.title })) } : {}),
       bestRecent: ranked.slice(0, 3).map(post => ({ platform: post.platform, engagement: post.engagement, text: post.text.slice(0, 240) })),
       weakestRecent: ranked.length > 3 ? ranked.slice(-2).map(post => ({ platform: post.platform, engagement: post.engagement, text: post.text.slice(0, 160) })) : [],
