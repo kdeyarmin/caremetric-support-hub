@@ -72,6 +72,9 @@ const productNames = { carebase: 'CareBase', 'caremetric-intel': 'CareMetric Int
 // Posts per platform per week. Four on the two pages buyers read at work, three on Instagram (each needs an image).
 const weekly = { facebook: 4, instagram: 3, linkedin: 4 };
 const slots = { facebook: [10, 30], instagram: [12, 15], linkedin: [8, 45], founder: [7, 50] };
+// Founder drafts asked for beyond the week's number (December 13, 2026): the copy checks refused one or two a week and nothing took their
+// place, so the owner's five a week came out as two or three. The plan keeps the first ones that pass, up to the week's number.
+const founderSpares = 2;
 const modelAttempts = 3;
 const money = cents => `$${(cents / 100).toFixed(2)}`;
 const firstLine = text => String(text ?? '').split('\n')[0].slice(0, 90);
@@ -347,7 +350,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     const links = Object.fromEntries(offered.map(product => [product, linkable(product).map(({ id, label }) => ({ id, label }))]));
     const events = await upcomingEvents(signal);
     const user = JSON.stringify({
-      weekStarting: week, products: offered, postsToWrite: counts, links, ...(events ? { events } : {}),
+      weekStarting: week, products: offered, postsToWrite: counts.founder ? { ...counts, founder: counts.founder + founderSpares } : counts, links, ...(events ? { events } : {}),
       ...(release.length ? { alreadyScheduled: release.map(slot => ({ platform: slot.platform, product: slot.product, date: slot.date, topic: slot.title })) } : {}),
       bestRecent: ranked.slice(0, 3).map(post => ({ platform: post.platform, engagement: post.engagement, text: post.text.slice(0, 240) })),
       weakestRecent: ranked.length > 3 ? ranked.slice(-2).map(post => ({ platform: post.platform, engagement: post.engagement, text: post.text.slice(0, 160) })) : [],
@@ -382,11 +385,15 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
     const drafts = result.output.posts ?? [];
     // One founder post a week carries a link (owner request 2026-12-10, LinkedIn research: posts with an outside link reach fewer
     // people): the week's offer, or else the first. The others go out without one and end with their question for the comments.
-    const founderDrafts = drafts.filter(item => item?.platform === 'founder' && offered.includes(item.product));
-    const linkedFounder = founderDrafts.find(item => item.pillar === 'offer') ?? founderDrafts[0] ?? null;
-    for (const proposedDraft of drafts) {
+    // The offer is taken first, so the spare founder drafts (founderSpares) never take its place; the link goes to the first founder post
+    // kept, so it passes to the next one when the checks refuse the offer (Codex on #489).
+    const offerDraft = drafts.find(item => item?.platform === 'founder' && item.pillar === 'offer' && offered.includes(item.product)) ?? null;
+    const ordered = offerDraft ? [offerDraft, ...drafts.filter(item => item !== offerDraft)] : drafts;
+    let founderLinked = false;
+    for (const proposedDraft of ordered) {
       signal?.throwIfAborted();
-      const draft = organicPostDraft(proposedDraft, { link: proposedDraft?.platform !== 'founder' || proposedDraft === linkedFounder });
+      const withLink = proposedDraft?.platform !== 'founder' || !founderLinked;
+      const draft = organicPostDraft(proposedDraft, { link: withLink });
       if (socialProducts.includes(draft.product) && !offered.includes(draft.product)) { rejected.not_marketed = (rejected.not_marketed ?? 0) + 1; continue; }
       // Every Intel post says who it is talking to in its opening (content.mjs postAudience); one that does not is not used.
       const { named, target } = postAudience(draft);
@@ -403,6 +410,7 @@ export function socialHandlers({ store, notifier, model = null, meta, linkedin =
         const founderChecked = checkSocialText(founderText, { surface: 'linkedin', product: draft.product, extraLinks: articleUrls(draft.product) });
         if (!founderChecked.ok) { rejected[founderChecked.reason] = (rejected[founderChecked.reason] ?? 0) + 1; continue; }
         founderPosts += 1;
+        if (withLink) founderLinked = true;
         const founderTarget = `founder:${week}:${founderPosts}`;
         if (targets.has(`social.founder_post:${founderTarget}`)) continue;
         if (pasted) { founder.push({ product: draft.product, text: founderChecked.text }); continue; }

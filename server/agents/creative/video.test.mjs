@@ -1,4 +1,4 @@
-import { access, chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,9 +26,13 @@ async function fakeFfmpeg(body) {
   await chmod(path, 0o755);
   return { path, pidFile: join(folder, 'pid') };
 }
+// Waits for the process id itself, not just the file: the shell creates the file before it writes the number, and a stand-in killed in
+// between leaves it empty. Number('') is 0, and process.kill(0, 0) signals this test's own process group, so an empty file read as a
+// stand-in still running (CI on #489, December 13, 2026).
 const waitForFile = async file => {
   for (let tries = 0; tries < 200; tries += 1) {
-    try { await access(file); return; } catch { await new Promise(resolve => setTimeout(resolve, 10)); }
+    try { if (Number((await readFile(file, 'utf8')).trim()) > 0) return; } catch { /* not written yet */ }
+    await new Promise(resolve => setTimeout(resolve, 10));
   }
   throw new Error('The stand-in ffmpeg never started.');
 };

@@ -62,7 +62,7 @@ describe('the weekly social plan', () => {
     const h = harness({ model });
     const outcome = await h.handlers['social.plan'](task('social.plan'), { now });
     const request = model.run.mock.calls[0][1];
-    expect(request.promptVersion).toBe('social-plan.17');
+    expect(request.promptVersion).toBe('social-plan.18');
     // Each marketed product's published catalog follows the prompt (content/features.mjs).
     expect(request.system.slice(1)).toEqual(catalogBlocks(JSON.parse(request.user).products));
     expect(request.system.length).toBeGreaterThan(1);
@@ -931,7 +931,8 @@ describe('posts for the founder\'s own profile', () => {
   it('asks for the week\'s number and proposes each as its own post to approve, never automatically', async () => {
     const h = setup();
     const done = await h.handlers['social.plan'](task('social.plan'), { now });
-    expect(JSON.parse(h.model.run.mock.calls[0][1].user).postsToWrite.founder).toBe(2);
+    // Two spares beyond the week's number take the place of a draft the copy checks refuse.
+    expect(JSON.parse(h.model.run.mock.calls[0][1].user).postsToWrite.founder).toBe(4);
     const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
     expect(founder.map(item => [item.targetKind, item.targetId])).toEqual([['social_item', 'founder:2026-11-09:1'], ['social_item', 'founder:2026-11-09:2']]);
     expect(founder[0].input).toMatchObject({ product: 'caremetric-intel', message: `${texts[0]}\n\nGet your free county report.\n\n#HomeHealth`,
@@ -944,6 +945,19 @@ describe('posts for the founder\'s own profile', () => {
     expect(founder[1].input.link).toBeUndefined();
   });
 
+  // December 2026: the checks refused one or two founder drafts a week and nothing took their place, so five a week came out as two or three.
+  it('fills a refused founder draft\'s place with a spare, up to the week\'s number', async () => {
+    const long = 'Home health agency leaders, when a referral source goes quiet for a month the reason is usually a change on their side that nobody on your team heard about until the census had already dropped and the month was gone.';
+    const model = modelReturning({ posts: [long, ...texts].map((text, index) => founderDraft(index + 2, text)) });
+    const linkedin = linkedinOf({ configured: { page: true, ads: true, member: true }, member: vi.fn(async () => 'urn:li:person:founder') });
+    const h = harness({ model, linkedin, settings: { founderPosts: true, founderPostsPerWeek: 2 }, marketed: ['caremetric-intel'] });
+    const done = await h.handlers['social.plan'](task('social.plan'), { now });
+    const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
+    expect(founder.map(item => item.targetId)).toEqual(['founder:2026-11-09:1', 'founder:2026-11-09:2']);
+    expect(founder.map(item => item.input.message.split('\n')[0])).toEqual([texts[0], texts[1]]);
+    expect(done.result).toMatchObject({ founder: 2, rejected: { long_sentence: 1 } });
+  });
+
   it('gives the week\'s link to its offer post, and strips Intel addresses and sign-up lines from the others', async () => {
     const offer = 'Hospice marketers, the free county report shows who serves your county. Get your free county report.';
     const tip = 'Home health agency leaders, which referral source did you see twice last month? Start your free trial: https://www.caremetricintel.com/start';
@@ -953,9 +967,31 @@ describe('posts for the founder\'s own profile', () => {
     await h.handlers['social.plan'](task('social.plan'), { now });
     const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
     expect(founder).toHaveLength(2);
-    expect(founder[0].input.link).toBeUndefined();
-    expect(founder[0].input.message).toBe('Home health agency leaders, which referral source did you see twice last month?\n\n#HomeHealth');
-    expect(founder[1].input.link).toBe('https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post');
+    // The offer is taken first, so it holds the week's first founder slot.
+    expect(founder[0].input.link).toBe('https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post');
+    expect(founder[1].input.link).toBeUndefined();
+    expect(founder[1].input.message).toBe('Home health agency leaders, which referral source did you see twice last month?\n\n#HomeHealth');
+  });
+
+  // Codex on #489: with spares, an offer written after the week's number of tips was dropped and no post carried the link.
+  it('keeps the week\'s offer when the spares come before it, and passes the link on when the checks refuse it', async () => {
+    const offerText = 'Hospice marketers, the free county report shows who serves your county. Get your free county report.';
+    const offer = { ...founderDraft(4, offerText), pillar: 'offer', audience: 'hospice agencies', linkId: 'intel-county-report' };
+    const linkedin = linkedinOf({ configured: { page: true, ads: true, member: true }, member: vi.fn(async () => 'urn:li:person:founder') });
+    const link = 'https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post';
+    const run = async posts => {
+      const h = harness({ model: modelReturning({ posts }), linkedin, settings: { founderPosts: true, founderPostsPerWeek: 2 }, marketed: ['caremetric-intel'] });
+      const done = await h.handlers['social.plan'](task('social.plan'), { now });
+      return { done, founder: h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post') };
+    };
+    const kept = await run([founderDraft(2, texts[0]), founderDraft(3, texts[1]), offer, founderDraft(5, texts[2])]);
+    expect(kept.founder.map(item => item.input.link ?? null)).toEqual([link, null]);
+    expect(kept.founder[1].input.message.startsWith(texts[0])).toBe(true);
+    const long = 'Hospice marketers, the free county report shows which hospitals and physicians in your county send the most patients to hospice and how your agency compares with every other one serving the same county residents. Get your free county report.';
+    const refused = await run([founderDraft(2, texts[0]), { ...offer, text: long }, founderDraft(5, texts[2])]);
+    expect(refused.done.result.rejected).toMatchObject({ long_sentence: 1 });
+    expect(refused.founder.map(item => item.input.link ?? null)).toEqual([link, null]);
+    expect(refused.founder[0].input.message.startsWith(texts[0])).toBe(true);
   });
 
   it('says a post publishes on its own once the owner has handed founder posts over, and still emails them without the founder\'s token', async () => {
