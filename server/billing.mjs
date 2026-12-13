@@ -105,7 +105,7 @@ function asHttpError(error) {
 export function platformBilling({ pool, secretKey, webhookSecrets = [], accountId = STRIPE_ACCOUNT_ID, portalConfiguration,
   publicOrigin, fetchImpl = fetch, apiBase, now = () => Date.now(), log = console, authorizeCustomerBilling, customerPurchasingEnabled = false, features = new Set(),
   // A Checkout session an owner's invitation started (customer-invitations.mjs): its events record the paid plan on the invitation.
-  onInvitationCheckout = null, intelFixedIntroEnabled = () => false }) {
+  onInvitationCheckout = null }) {
   // The customer portal configuration (Settings → Billing); `portalConfiguration` may be a function, read on each use.
   const portal = () => { const value = live(portalConfiguration); return typeof value === 'string' && /^bpc_[A-Za-z0-9]+$/.test(value) ? value : undefined; };
   const client = stripeClient({ secretKey, fetchImpl, ...(apiBase ? { apiBase } : {}) });
@@ -113,7 +113,11 @@ export function platformBilling({ pool, secretKey, webhookSecrets = [], accountI
   let verifying = null;
   // Trial lengths an application's own catalog states (syncAppCatalog); trialDays is the fallback.
   const catalogTrialDays = new Map();
-  const fixedIntro = createIntelFixedIntro({enabled: intelFixedIntroEnabled});
+  // Intel's fixed first-year offer is retired (owner direction 2026-12-08: Intel's prices are permanent), so no new trial,
+  // checkout or plan change is ever offered it. A subscription that already carries the offer's metadata keeps its agreement:
+  // reconcileFixedIntroInvoice reads that metadata, not this switch. It was a setting until 2026-12-13: Hub #454 stopped loading
+  // the rates but left the setting on in production, and with it on and no rates loaded every new Intel trial was refused (503).
+  const fixedIntro = createIntelFixedIntro({enabled: () => false});
 
   // A key is used only after GET /v1/account proves it belongs to the CareMetric account.
   async function verify() {

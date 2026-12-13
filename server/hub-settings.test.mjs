@@ -30,7 +30,7 @@ describe('the settings catalog', () => {
     // A retired setting keeps its row (the release gates still check for it) and leaves the catalog, so no page shows it.
     expect([...settingsCatalog, ...retiredSettings].map(item => [item.key, item.kind]).sort()).toEqual(rows.sort());
     expect(retiredSettings.map(item => item.key)).toEqual(['growth.short_first_email', 'growth.quality_writer', 'creative.county_snapshots_per_week', 'growth.address_service',
-      'growth.address_service_daily']);
+      'growth.address_service_daily', 'billing.intel_first_year_rates']);
     for (const retired of retiredSettings) expect(settingsCatalog.some(item => item.key === retired.key), retired.key).toBe(false);
     // The release gate refuses a database without the first release's 32 rows.
     expect(rows.length).toBeGreaterThanOrEqual(32);
@@ -52,7 +52,8 @@ describe('the settings catalog', () => {
     }
     // No secret ever becomes a setting: settings are shown on screen and copied into the database.
     for (const item of settingsCatalog) if (item.env) expect(item.env, item.key).not.toMatch(/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS)$/);
-    expect(retiredVariables).toEqual(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKING_URL', 'HUB_APOLLO_API_KEY', 'ZEROBOUNCE_API_KEY', 'BOUNCER_API_KEY']);
+    expect(retiredVariables).toEqual(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKING_URL', 'HUB_APOLLO_API_KEY', 'ZEROBOUNCE_API_KEY', 'BOUNCER_API_KEY',
+      'INTEL_FIXED_INTRO_ENABLED']);
   });
 
   it('never accepts a longer list than the database stores', async () => {
@@ -123,9 +124,6 @@ describe('reading the old Railway variables', () => {
     expect(settingFromEnv(entry('support.ai_follow_up_hours'), { HUB_AI_FOLLOW_UP_DELAY_HOURS: 'soon' })).toBeUndefined();
     expect(settingFromEnv(entry('billing.intel_price_sync'), { HUB_APP_CATALOG_SYNC: 'off' })).toBe(false);
     expect(settingFromEnv(entry('billing.intel_price_sync'), {})).toBeUndefined();
-    expect(settingFromEnv(entry('billing.intel_first_year_rates'), { INTEL_FIXED_INTRO_ENABLED: 'true' })).toBe(true);
-    expect(settingFromEnv(entry('billing.intel_first_year_rates'), {})).toBeUndefined();
-    expect(entry('billing.intel_first_year_rates').default).toBe(false);
     expect(settingFromEnv(entry('social.image_urls'), { HUB_SOCIAL_IMAGE_URLS: 'https://a.test/1.png, https://a.test/2.png' })).toEqual(['https://a.test/1.png', 'https://a.test/2.png']);
     expect(settingFromEnv(entry('seo.search_console_sites'), { HUB_SEARCH_CONSOLE_SITES: 'sc-domain:cmcarebase.com https://www.caremetricintel.com/' }))
       .toEqual(['sc-domain:cmcarebase.com', 'https://www.caremetricintel.com/']);

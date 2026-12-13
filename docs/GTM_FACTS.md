@@ -69,7 +69,7 @@ This sheet covers these commercial offerings; it is not a feature sheet for the 
 | Product | Repository and commit | Files |
 | --- | --- | --- |
 | CareMetric CareBase | `kdeyarmin/PennTrain@b9da4e1` | `artifacts/caremetric-carebase/src/components/marketing/marketingPricing.ts` (prices, trial), `src/pages/marketing/About.tsx` (founding partners), `src/components/marketing/marketingMeta.ts` (public routes), `src/pages/marketing/PaTrainingRequirements.tsx` and `PaDhsCitations.tsx` (official source links), `src/pages/Landing.copy.test.ts` (copy rules), `CLAUDE.md` (vocabulary, text-only AI) |
-| CareMetric Intel | `kdeyarmin/intel@f50b3eb` | `src/lib/planCatalog.ts` (plans, prices, add-ons and `TRIAL_DAYS`, published at `/api/billing/catalog`, which the Hub reads), `docs/marketing-copy.md` (public copy), `docs/competitive-marketing-review.md` (claims we avoid), `src/App.jsx` (public routes) |
+| CareMetric Intel | `kdeyarmin/intel@54571bd` | `src/lib/planCatalog.ts` (plans, prices, add-ons and `TRIAL_DAYS`, published at `/api/billing/catalog`, which the Hub reads), `docs/marketing-copy.md` (public copy), `docs/competitive-marketing-review.md` (claims we avoid), `src/App.jsx` (public routes) |
 | CareMetric Healthcare Advisors | `kdeyarmin/advisors@fe46d1d` | `site-content.mjs` (services, founder, routes) |
 | Support Hub | this repository | `server/email-layout.mjs` (support address and line) |
 
@@ -280,14 +280,14 @@ only rate when the catalog still carries the retired first-year offer. This tabl
 audits `billing.catalog.facts_stale` until this page and `intelReviewedFacts` are updated.
 
 Stripe still keeps the plan codes `starter`, `growth` and `pro`; their names are Local, Team and Multi-state. The Hub's
-checkout and the "Intel first-year introductory rates" switch still know the retired step-up. Leave that switch off. Do not
-change live Stripe from this document.
+checkout no longer offers the retired step-up to anyone: the "Intel first-year introductory rates" switch was removed on
+2026-12-13, and only a subscription that already carries the offer keeps its agreement. Do not change live Stripe from this document.
 
 | Plan | Monthly billing | Annual billing | Includes |
 | --- | --- | --- | --- |
-| Local | $99 per month | $990 per year | One office, with AI field help for every marketer. 1 marketer included, 1 location, 1 healthcare service line of your choice, up to 10 counties. No fee for another marketer. Free onboarding. |
-| Team | $199 per month | $1,990 per year | For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 1 marketer included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. No fee for another marketer. Free onboarding. |
-| Multi-state | $499 per month | $4,990 per year | For several territories, with admissions forecasting and white-label reports. 5 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. No fee for another marketer. Free onboarding. |
+| Local | $99 per month | $990 per year | One office, with AI field help for every marketer. 3 marketers included, 1 location, 1 healthcare service line of your choice, up to 10 counties. No fee for another marketer. Free onboarding. |
+| Team | $199 per month | $1,990 per year | For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 5 marketers included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. No fee for another marketer. Free onboarding. |
+| Multi-state | $499 per month | $4,990 per year | For several territories, with admissions forecasting and white-label reports. 10 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. No fee for another marketer. Free onboarding. |
 | Enterprise | custom | annual agreement from $18,000 per year | larger footprints by agreement |
 
 Extra locations are $49 per month each ($490 per year on annual billing) and extra states $99 per month each
