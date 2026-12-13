@@ -20,7 +20,8 @@ comment asking about another product is left for the owner, and a losing ad for 
 > media, and keeps the first ones that pass the copy checks, up to that number (`social-plan.18`, `founderSpares` in
 > `server/agents/social/tasks.mjs`). Until then a post the checks refused, usually for a sentence over 30 words, left its place empty:
 > five a week came out as two or three (four drafts and two refused on December 7, five and two on November 30). The prompt also states
-> the 30-word limit.
+> the 30-word limit. The week's offer is taken first, so a spare never takes its place, and the week's one link goes to the first
+> founder post kept: the next one, when the checks refuse the offer.
 
 > **Since December 10, 2026** (owner request: "Research successful LinkedIn marketing and implement those"):
 >

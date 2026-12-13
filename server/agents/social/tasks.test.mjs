@@ -967,9 +967,31 @@ describe('posts for the founder\'s own profile', () => {
     await h.handlers['social.plan'](task('social.plan'), { now });
     const founder = h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post');
     expect(founder).toHaveLength(2);
-    expect(founder[0].input.link).toBeUndefined();
-    expect(founder[0].input.message).toBe('Home health agency leaders, which referral source did you see twice last month?\n\n#HomeHealth');
-    expect(founder[1].input.link).toBe('https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post');
+    // The offer is taken first, so it holds the week's first founder slot.
+    expect(founder[0].input.link).toBe('https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post');
+    expect(founder[1].input.link).toBeUndefined();
+    expect(founder[1].input.message).toBe('Home health agency leaders, which referral source did you see twice last month?\n\n#HomeHealth');
+  });
+
+  // Codex on #489: with spares, an offer written after the week's number of tips was dropped and no post carried the link.
+  it('keeps the week\'s offer when the spares come before it, and passes the link on when the checks refuse it', async () => {
+    const offerText = 'Hospice marketers, the free county report shows who serves your county. Get your free county report.';
+    const offer = { ...founderDraft(4, offerText), pillar: 'offer', audience: 'hospice agencies', linkId: 'intel-county-report' };
+    const linkedin = linkedinOf({ configured: { page: true, ads: true, member: true }, member: vi.fn(async () => 'urn:li:person:founder') });
+    const link = 'https://www.caremetricintel.com/county-report?utm_source=linkedin&utm_medium=social&utm_campaign=social-intel&utm_content=post';
+    const run = async posts => {
+      const h = harness({ model: modelReturning({ posts }), linkedin, settings: { founderPosts: true, founderPostsPerWeek: 2 }, marketed: ['caremetric-intel'] });
+      const done = await h.handlers['social.plan'](task('social.plan'), { now });
+      return { done, founder: h.store.proposeAction.mock.calls.map(([item]) => item).filter(item => item.kind === 'social.founder_post') };
+    };
+    const kept = await run([founderDraft(2, texts[0]), founderDraft(3, texts[1]), offer, founderDraft(5, texts[2])]);
+    expect(kept.founder.map(item => item.input.link ?? null)).toEqual([link, null]);
+    expect(kept.founder[1].input.message.startsWith(texts[0])).toBe(true);
+    const long = 'Hospice marketers, the free county report shows which hospitals and physicians in your county send the most patients to hospice and how your agency compares with every other one serving the same county residents. Get your free county report.';
+    const refused = await run([founderDraft(2, texts[0]), { ...offer, text: long }, founderDraft(5, texts[2])]);
+    expect(refused.done.result.rejected).toMatchObject({ long_sentence: 1 });
+    expect(refused.founder.map(item => item.input.link ?? null)).toEqual([link, null]);
+    expect(refused.founder[0].input.message.startsWith(texts[0])).toBe(true);
   });
 
   it('says a post publishes on its own once the owner has handed founder posts over, and still emails them without the founder\'s token', async () => {
