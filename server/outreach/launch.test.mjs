@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chainPerson, launchExecutors, launchHandlers, stateLaunchAutoStartFeature, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, stateLaunchInstantlyFeature, webhookEvents } from './launch.mjs';
+import { chainPerson, countyNamed, noCountyWords, launchExecutors, launchHandlers, stateLaunchAutoStartFeature, stateLaunchControlsFeature, stateLaunches, stateLaunchesFeature, stateLaunchInstantlyFeature, webhookEvents } from './launch.mjs';
 import { hunterMisses } from './supersearch.mjs';
 import { webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { repliesFeature } from './replies.mjs';
@@ -1085,6 +1085,38 @@ describe('a chain\'s or group\'s buildings in the campaigns', () => {
     expect(chainPerson({ chainName: 'Liberty Senior Living', personName: 'Sarah Dison, MHA' })).toBe('liberty senior living|sarah dison');
     expect(chainPerson({ chainName: null, personName: 'Ann Bee' })).toBeNull();
     expect(chainPerson({ chainName: 'Arcadia Care', personName: 'Cher' })).toBeNull();
+  });
+});
+
+// Every email names the reader's county: nine leads of Florida's, Texas's and New York's launches had none on December 12, 2026, and their
+// first email would have read "referral sources in  County".
+describe('a person whose facility has no county', () => {
+  it('is left out of the campaigns, and the notice says how many and why', async () => {
+    const { store, instantly, notifier, run } = setup();
+    const id = store.queue('OH');
+    Object.assign(store.launches.get(id), { status: 'building', stage: 'campaigns' });
+    const add = (ccn, email, extra = {}) => store.targets.push({ id: `t${store.targets.length + 1}`, launchId: id, ccn, setting: 'home_health', name: `Agency ${ccn}`,
+      city: 'Akron', county: 'Summit', countyFips: '39153', segment: 'agency', status: 'found', email, domain: email.split('@')[1],
+      personName: 'Ann Bee', firstName: 'Ann', lastName: 'Bee', title: 'Administrator', chainName: null, size: 100, ...extra });
+    add('367101', 'ann@summitcare.example');
+    add('367102', 'bo@nocounty.example', { county: null, countyFips: null, city: null });
+    add('367103', 'cy@blankcounty.example', { county: '  ', countyFips: null });
+    await run();
+    const added = instantly.leads.flatMap(batch => batch.leads.map(lead => lead.email));
+    expect(added).toEqual(['ann@summitcare.example']);
+    expect(instantly.leads.flatMap(batch => batch.leads).every(lead => lead.custom_variables.county === 'Summit')).toBe(true);
+    for (const ccn of ['367102', '367103']) expect(store.targets.find(t => t.ccn === ccn)).toMatchObject({ status: 'skipped', note: 'no_county' });
+    expect(store.launches.get(id).summary.skipped).toMatchObject({ no_county: 2 });
+    expect(notifier.sent.at(-1).body).toContain('2 people were left out because the launch has no county for their facilities');
+  });
+
+  it('names a county by its letters, and words the notice for one person or none', () => {
+    expect(countyNamed({ county: 'St. Lucie' })).toBe(true);
+    expect(countyNamed({ county: 'Doña Ana' })).toBe(true);
+    for (const county of [null, undefined, '', '   ', '-']) expect(countyNamed({ county })).toBe(false);
+    expect(noCountyWords(0)).toBe('');
+    expect(noCountyWords(undefined)).toBe('');
+    expect(noCountyWords(1)).toBe(' 1 person was left out because the launch has no county for that facility, and every email names the reader\'s county. State launches lists it as left out: No county on file.');
   });
 });
 
