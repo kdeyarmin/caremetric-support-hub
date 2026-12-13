@@ -55,3 +55,20 @@ export function countyReportPath({ countyFips, state, secret, ref = null, now = 
   if (!code) return '';
   return fips ? `?state=${code}&county=${fips}` : `?state=${code}`;
 }
+
+/**
+ * What a lead's `report_path` names: the county its link opens and the reference it carries. `/<token>` is Intel's signed link
+ * (its claims are read, not checked: the Hub signs it again); `?state=..&county=..` is the free report form.
+ */
+export function reportPathClaims(path) {
+  const value = String(path ?? '').trim();
+  const fipsOf = raw => (/^\d{5}$/.test(String(raw ?? '')) ? String(raw) : null);
+  if (value.startsWith('/')) {
+    try {
+      const claims = JSON.parse(Buffer.from(value.slice(1).split('.')[0], 'base64url').toString('utf8'));
+      return { fips: fipsOf(claims?.f), ref: typeof claims?.r === 'string' && claims.r ? claims.r : null };
+    } catch { return { fips: null, ref: null }; }
+  }
+  if (value.startsWith('?')) return { fips: fipsOf(new URLSearchParams(value.slice(1)).get('county')), ref: null };
+  return { fips: null, ref: null };
+}

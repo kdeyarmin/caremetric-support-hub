@@ -6,7 +6,8 @@
  * The owner's rules for this copy: his own voice and story; his signature, never "Dr." (Kevin Deyarmin, ND, MSW, CHPCA, NCG);
  * never a telephone number (his cell phone is never used on anything); the trial is 30 days free with no credit card. Intel plans
  * start at $99 a month. Instantly fills {{firstName}}, {{county}}, {{companyName}} and {{report_path}} (the lead's
- * own part of its county report link, county-link.mjs) from each lead.
+ * own part of its county report link, county-link.mjs) from each lead, and in the home health and hospice owners' first email
+ * {{report_lead}}, {{report_url}} and {{report_tail}} (its report offer, agency-report.mjs).
  *
  * Rewritten reader-first on 2026-12-10 at the owner's request ("professional, compelling, and speak almost personally to the prospective
  * customers"), after 398 emails of the December 9 wording drew no reply: each first email opens with a question about the reader's own
@@ -75,8 +76,20 @@ const PRIVATE_CORP = 'Your data stays private. No other company, mine included, 
 // most Medicare patients, and the largest providers of each kind located in the county (ten of each, never "every").
 const reportHolds = largest => `It shows the hospitals residents use most, the physicians who see the most Medicare patients, and the county's largest ${largest}.`;
 const REPORT_SNF = reportHolds('nursing homes, home health agencies and hospices');
-const REPORT_AGENCY = reportHolds('agencies, hospices and nursing homes');
-const OFFER = `Just reply "yes" and I'll send it, or ${REPORT_LINK('open it here')}.`;
+export const REPORT_AGENCY = reportHolds('agencies, hospices and nursing homes');
+/** The "reply yes" sentence before its link, as the first emails have it. */
+export const REPLY_YES = 'Just reply "yes" and I\'ll send it, or';
+const OFFER = `${REPLY_YES} ${REPORT_LINK('open it here')}.`;
+/**
+ * The home health and hospice owners' first email offers each reader's own report (owner, 2026-12-13, "Do 1": send home health and
+ * hospice agencies their own report, not their county's). The words around the link and the link are the lead's own variables
+ * (agency-report.mjs `reportOffer`): an agency Intel draws a report for is asked where it ranks among the county's agencies and linked to
+ * that report, with "reply yes" still bringing the county report; any other lead reads, and is linked, exactly as before. Both versions
+ * of the first email carry it, so the county-fact test (withCountyFact) still compares only the opening.
+ */
+export const REPORT_OFFER = '{{report_lead}} <a href="{{report_url}}">open it here</a>{{report_tail}}';
+/** The paragraph the home health and hospice owners' first email had before REPORT_OFFER, and has now (agency-report.mjs rewrites it). */
+export const agencyOffer = Object.freeze({ before: `Want a free {{county}} County report? ${REPORT_AGENCY} ${OFFER}`, now: REPORT_OFFER });
 /**
  * The two "reply yes" sentences as campaigns built before the link have them, and as the copy has them now: report-links.mjs brings those
  * campaigns' first and second emails up to the copy (owner, 2026-12-08, asked whether the running campaigns should get the link too:
@@ -155,7 +168,7 @@ const agency = utm => seq(
     FIRST_QUESTIONS.agency,
     "I'm COO of a home health and hospice agency, and for almost 20 years in post-acute care I never had a good answer. So I built CareMetric Intel. "
       + 'It ranks the physicians in your counties for home health and hospice outreach and shows where you rank among the agencies serving them.',
-    `Want a free {{county}} County report? ${REPORT_AGENCY} ${OFFER}`,
+    REPORT_OFFER,
   ])],
   [4, '', body([
     "Most agencies know their top referral sources. Fewer know which physicians in their counties they should be seeing and aren't.",

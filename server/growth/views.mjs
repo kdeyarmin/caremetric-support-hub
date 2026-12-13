@@ -11,12 +11,16 @@ import { live } from '../live.mjs';
 import { countyAttributionPass } from './county-views.mjs';
 
 export const growthReportViewsFeature = 'platform.agents.growth-report-views.v1';
+// A cold email lead's agency report opens (20261213190000_agency_report_lead_views.sql; server/outreach/report-offer.mjs).
+export const agencyReportLeadViewsFeature = 'platform.agents.agency-report-lead-views.v1';
 export const viewPagesPerRun = 5;
 const pageSize = 200;
 const uuidRef = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function viewsHandlers({ growth, features = null, notifier = null }) {
-  const declared = features instanceof Set ? features.has(growthReportViewsFeature) : Array.isArray(features) && features.includes(growthReportViewsFeature);
+  const has = feature => (features instanceof Set ? features.has(feature) : Array.isArray(features) && features.includes(feature));
+  const declared = has(growthReportViewsFeature);
+  const leadViews = has(agencyReportLeadViewsFeature) && typeof growth?.store?.agencyReportLeadViewsRecord === 'function';
   if (!growth || !declared || typeof growth.store?.reportViewsRecord !== 'function') return {};
   async function views(task, { signal } = {}) {
     if (task.agent?.autonomy === 'observe') return { result: { skipped: 'observe_only' } };
@@ -36,6 +40,12 @@ export function viewsHandlers({ growth, features = null, notifier = null }) {
         // sequence's to record, before the cursor moves on.
         const sequenceViews = answer.views.filter(view => !uuidRef.test(String(view.ref ?? ''))).map(view => ({ ref: view.ref, viewed_at: view.viewed_at }));
         if (sequenceViews.length && growth.sequences?.declared?.()) counts.sequences = (counts.sequences ?? 0) + Number(await growth.sequences.recordViews(sequenceViews) ?? 0);
+        // And a state launch lead's agency report (report-offer.mjs signs it with the lead's own reference): kept by that reference.
+        const coldViews = answer.views.filter(view => !uuidRef.test(String(view.ref ?? '')));
+        if (coldViews.length && leadViews) {
+          const kept = await growth.store.agencyReportLeadViewsRecord(coldViews.map(view => ({ id: view.id, ref: view.ref, ccn: view.ccn, viewed_at: view.viewed_at })));
+          counts.leadOpens = (counts.leadOpens ?? 0) + Number(kept?.recorded ?? 0);
+        }
         const saved = await growth.store.reportViewsRecord(answer.views.map(view => ({ id: view.id, ref: view.ref, ccn: view.ccn, viewed_at: view.viewed_at })), answer.next_after_id);
         counts.read += answer.views.length; counts.recorded += Number(saved?.recorded ?? 0); counts.ignored += Number(saved?.ignored ?? 0);
         for (const first of saved?.firstViews ?? []) {

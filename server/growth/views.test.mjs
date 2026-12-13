@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { intelFeedFeature, intelFeedReader, intelReportViewsUrl, routeSignature } from './intel-feed.mjs';
-import { growthReportViewsFeature, viewsHandlers } from './views.mjs';
+import { agencyReportLeadViewsFeature, growthReportViewsFeature, viewsHandlers } from './views.mjs';
 import { pullCountyReportViews } from './county-views.mjs';
 import { reportLinks } from './report-link.mjs';
 import { draftMessage } from './draft.mjs';
@@ -47,6 +47,28 @@ describe('growth.views', () => {
     const quiet = setup({ pages: [{ views: [], next_after_id: 0 }] });
     expect((await quiet.run()).result).toEqual({ read: 0, recorded: 0, ignored: 0, firstViews: 0 });
     expect(quiet.store.reportViewsRecord).not.toHaveBeenCalled();
+  });
+
+  // Owner, 2026-12-13 ("Do 1"): a state launch lead's agency report carries the lead's own reference (server/outreach/report-offer.mjs).
+  it('keeps a cold email lead\'s agency report opens before the cursor moves on, once the database declares them', async () => {
+    const lead = { ...view(5, 'AAAAAAAAAAAAAAAAAAAAAA'), ccn: '397001' };
+    const order = [];
+    const make = features => {
+      const store = { reportViewsCursor: vi.fn(async () => '0'),
+        reportViewsRecord: vi.fn(async () => { order.push('opportunities'); return { recorded: 1, ignored: 1, firstViews: [] }; }),
+        agencyReportLeadViewsRecord: vi.fn(async () => { order.push('leads'); return { recorded: 1, ignored: 0 }; }) };
+      const feed = { configured: true, reportViews: vi.fn(async () => ({ views: [view(4), lead], next_after_id: 5 })) };
+      const run = viewsHandlers({ growth: { store, views: { enabled: true, feed } }, features: new Set(features) })['growth.views'];
+      return { store, run: () => run({ id: 't', agentKey: 'marketing_manager', agent: { autonomy: 'propose' } }) };
+    };
+    const declared = make([growthReportViewsFeature, agencyReportLeadViewsFeature]);
+    expect((await declared.run()).result).toMatchObject({ read: 2, recorded: 1, leadOpens: 1 });
+    expect(declared.store.agencyReportLeadViewsRecord).toHaveBeenCalledWith([{ id: 5, ref: lead.ref, ccn: '397001', viewed_at: lead.viewed_at }]);
+    expect(order).toEqual(['leads', 'opportunities']);
+    // Not yet declared: passed by, as before.
+    const before = make([growthReportViewsFeature]);
+    expect((await before.run()).result.leadOpens).toBeUndefined();
+    expect(before.store.agencyReportLeadViewsRecord).not.toHaveBeenCalled();
   });
 
   it('reads county-report opens on the same run, and a missing Intel route does not fail it', async () => {

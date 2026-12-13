@@ -4,6 +4,7 @@
  * Settings → Integrations) goes in a header, never a URL, a log, an error or a result.
  */
 import { live } from '../live.mjs';
+import { reportOffer } from './report-offer.mjs';
 
 const base = 'https://api.instantly.ai/api/v2';
 const timeoutMs = 30_000;
@@ -54,7 +55,8 @@ export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezo
 
 /**
  * A facility's person as an Instantly lead: the names and variables the copy fills ({{firstName}}, {{county}}, {{companyName}},
- * {{report_path}}, the lead's own part of its county report link: county-link.mjs, and {{county_fact}}: county-fact.mjs).
+ * {{report_path}}, the lead's own part of its county report link: county-link.mjs, {{county_fact}}: county-fact.mjs, and the report
+ * offer's {{report_lead}}, {{report_url}} and {{report_tail}}: report-offer.mjs).
  */
 export function leadFor(person, { state, reportPath = '', countyFact = '' } = {}) {
   return {
@@ -67,7 +69,10 @@ export function leadFor(person, { state, reportPath = '', countyFact = '' } = {}
       ccn: /^[0-9A-Z]{6}$/.test(person.ccn ?? '') ? person.ccn : '', title: person.title ?? '', facility: person.name,
       report_path: typeof reportPath === 'string' ? reportPath : '',
       // The first email's version B opens with it (county-fact.mjs): one real fact from the lead's county.
-      county_fact: typeof countyFact === 'string' ? countyFact : '' },
+      county_fact: typeof countyFact === 'string' ? countyFact : '',
+      // The home health and hospice owners' report offer (report-offer.mjs): every lead starts on its county report, as the email offered
+      // it before, and agency-report.mjs moves an agency Intel draws a report for to its own once Intel answers it.
+      ...reportOffer({ county: person.county, reportPath: typeof reportPath === 'string' ? reportPath : '' }) },
   };
 }
 
