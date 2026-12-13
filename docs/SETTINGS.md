@@ -56,7 +56,6 @@ does nothing. A setting you saved, or cleared back to its default, is never over
 | Billing | Customers can buy subscriptions | `HUB_CUSTOMER_PURCHASING_ENABLED` |
 | Billing | Keep Stripe in step with Intel's prices | `HUB_APP_CATALOG_SYNC` (`off` meant switched off) |
 | Billing | Intel price catalog address (empty: Intel's live prices; staging only) | `INTEL_CATALOG_URL` |
-| Billing | Intel first-year introductory rates (off until the owner turns it on; turning it on syncs the catalog at once) | `INTEL_FIXED_INTRO_ENABLED` |
 | Billing | Stripe customer portal configuration | `STRIPE_PORTAL_CONFIGURATION_ID` |
 | Social media | Facebook Page id | `HUB_META_PAGE_ID` |
 | Social media | Instagram account id | `HUB_META_INSTAGRAM_ID` |
@@ -182,6 +181,11 @@ rows stay for the same reason, and nothing reads them.
 "Write first emails on the top model" (Customer growth) left it on 2026-12-02: every email the team writes, the first one included, is
 written on Claude Opus 5.5 at high effort, so there was nothing left to choose
 ([AI workforce review](AI_WORKFORCE_REVIEW_2026-12-02.md)). Its row stays for the same reason, and nothing reads it.
+"Intel first-year introductory rates" (Billing) left it on 2026-12-13: Intel's prices are permanent (owner direction 2026-12-08), and
+once Hub #454 stopped loading the first-year rates, the switch, on in production since 2026-11-30, refused every new Intel trial and
+Intel checkout (503 "Intel introductory pricing is not ready"). The Hub no longer gives the offer to a new subscription; a
+subscription that already carries it keeps its agreement. Its row stays for the same reason, and nothing reads it. Delete the Railway
+variable `INTEL_FIXED_INTRO_ENABLED` if it is set: the Hub warns at start while it is.
 
 **AI answer quality** (Customer support), when you have not chosen: support reply drafts are written on Claude Opus 5.5 ("Best quality")
 since 2026-12-02. "Standard" writes them on Claude Sonnet 5.5, which is faster and costs less.

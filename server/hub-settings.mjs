@@ -305,8 +305,6 @@ export const settingsCatalog = Object.freeze([
     label: 'Keep Stripe in step with Intel\'s prices', help: 'Every 15 minutes the Hub reads Intel\'s plan prices and updates Stripe, keeping current subscribers on their price.' },
   { key: 'billing.intel_catalog_url', group: 'billing', kind: 'text', input: 'text', default: null, env: 'INTEL_CATALOG_URL', fromEnv: fromText, valid: isCatalogAddress,
     label: 'Intel price catalog address', help: 'Leave empty: the Hub reads Intel\'s live prices from https://www.caremetricintel.com/api/billing/catalog. Only a staging Hub sets another Intel\'s https address ending in /api/billing/catalog, because the prices it publishes are written into this Hub\'s Stripe.' },
-  { key: 'billing.intel_first_year_rates', group: 'billing', kind: 'flag', input: 'toggle', default: false, env: 'INTEL_FIXED_INTRO_ENABLED', fromEnv: fromFlag,
-    label: 'Intel first-year introductory rates', help: 'Retired. Intel\'s prices are permanent: Local $99, Team $199 and Multi-state $499 a month, annual billing at 10 months\' price, Enterprise from $18,000 a year, and no fee for another marketer. Leave this off. Turning it on still activates the old step-up prices in Stripe ($129, $249 and $599). Do not turn it on.' },
   { key: 'billing.portal_configuration', group: 'billing', kind: 'text', input: 'text', default: null, env: 'STRIPE_PORTAL_CONFIGURATION_ID', fromEnv: fromText, valid: matches(/^bpc_[A-Za-z0-9]{1,200}$/),
     label: 'Stripe customer portal configuration', help: 'The portal configuration customers see (bpc_…). Empty: the Stripe account\'s default.' },
   // Customer invitations (Billing → Invite a customer, docs/CUSTOMER_INVITATIONS.md): where an invited customer creates their sign-in.
@@ -424,7 +422,8 @@ const byKey = new Map(settingsCatalog.map(entry => [entry.key, entry]));
 // decision 2026-11-09), so no message carries a booking page. HUB_APOLLO_API_KEY: the Hub finds people and addresses itself (owner
 // decision 2026-11-13). ZEROBOUNCE_API_KEY and BOUNCER_API_KEY: the Hub asks no address verification service (owner decision
 // 2026-11-28).
-export const retiredVariables = Object.freeze(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKING_URL', 'HUB_APOLLO_API_KEY', 'ZEROBOUNCE_API_KEY', 'BOUNCER_API_KEY']);
+export const retiredVariables = Object.freeze(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKING_URL', 'HUB_APOLLO_API_KEY', 'ZEROBOUNCE_API_KEY', 'BOUNCER_API_KEY',
+  'INTEL_FIXED_INTRO_ENABLED']);
 /**
  * Settings nothing reads any more. Their rows stay in the database, because the release gates that created them still check for them,
  * and no page shows them. growth.short_first_email ("Test a short first email") was a half-and-half test of a first email that holds
@@ -437,9 +436,13 @@ export const retiredVariables = Object.freeze(['HUB_BULK_EMAIL_FROM', 'HUB_BOOKI
  */
 // growth.quality_writer ("Write first emails on the top model") was retired on December 2, 2026, when every email, first or not, moved
 // to the top model: there was nothing left for it to choose.
+// billing.intel_first_year_rates ("Intel first-year introductory rates") was retired on December 13, 2026: Intel's prices are permanent
+// (owner direction 2026-12-08), Hub #454 stopped loading the first-year rates, and while the setting stayed on every new Intel trial and
+// checkout was refused for want of them. Billing no longer reads it (server/billing.mjs), so it can't be turned back on.
 export const retiredSettings = Object.freeze([Object.freeze({ key: 'growth.short_first_email', kind: 'flag' }), Object.freeze({ key: 'growth.quality_writer', kind: 'flag' }),
   Object.freeze({ key: 'creative.county_snapshots_per_week', kind: 'number' }),
-  Object.freeze({ key: 'growth.address_service', kind: 'flag' }), Object.freeze({ key: 'growth.address_service_daily', kind: 'number' })]);
+  Object.freeze({ key: 'growth.address_service', kind: 'flag' }), Object.freeze({ key: 'growth.address_service_daily', kind: 'number' }),
+  Object.freeze({ key: 'billing.intel_first_year_rates', kind: 'flag' })]);
 const usable = (entry, value) => {
   if (value === null || value === undefined) return false;
   if (entry.kind === 'flag') return typeof value === 'boolean';

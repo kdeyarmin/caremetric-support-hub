@@ -280,8 +280,8 @@ only rate when the catalog still carries the retired first-year offer. This tabl
 audits `billing.catalog.facts_stale` until this page and `intelReviewedFacts` are updated.
 
 Stripe still keeps the plan codes `starter`, `growth` and `pro`; their names are Local, Team and Multi-state. The Hub's
-checkout and the "Intel first-year introductory rates" switch still know the retired step-up. Leave that switch off. Do not
-change live Stripe from this document.
+checkout no longer offers the retired step-up to anyone: the "Intel first-year introductory rates" switch was removed on
+2026-12-13, and only a subscription that already carries the offer keeps its agreement. Do not change live Stripe from this document.
 
 | Plan | Monthly billing | Annual billing | Includes |
 | --- | --- | --- | --- |

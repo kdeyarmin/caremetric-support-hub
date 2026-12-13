@@ -54,7 +54,7 @@ function SettingRow({ setting, editable, busy, technical, onSave }: { setting: H
       {text}
       <div className="settings-field settings-field-switch">
         <button type="button" role="switch" aria-checked={on} aria-labelledby={`${id}-label`} aria-describedby={`${id}-help`}
-          className={`settings-switch${on ? " is-on" : ""}`} disabled={!editable || busy} onClick={() => { if (setting.key === "billing.intel_first_year_rates" && !on && !window.confirm("Enable the reviewed first-year Intel rates for new sign-ups? This activates staged regular Stripe prices. Confirm Intel has published its first-year catalog before continuing.")) return; onSave(setting, !on); }}>
+          className={`settings-switch${on ? " is-on" : ""}`} disabled={!editable || busy} onClick={() => onSave(setting, !on)}>
           <span className="settings-switch-track" aria-hidden="true"><span className="settings-switch-knob" /></span>
           <span className="settings-switch-text">{on ? "On" : "Off"}</span>
         </button>

@@ -2,7 +2,8 @@
 
 Written 2026-11-13 from the Intel repository (`kdeyarmin/intel`), this repository, and public vendor pages read that day; revised
 2026-11-14 for the owner's direction that Intel is a marketing workspace, not a compliance product, and for the Creative Director's
-hook-first copy rules. Vendor figures below are the vendors' own claims and were not tested.
+hook-first copy rules; revised 2026-12-13 for Intel's permanent prices, its plans' current names and marketer counts, AI field help on
+every plan, and cold email moving to Instantly's state launches. Vendor figures below are the vendors' own claims and were not tested.
 
 ## 1. How to use this playbook
 
@@ -59,12 +60,15 @@ Never add the agency's name, its results, any number or years, or a superlative.
 
 | Plan | Monthly billing | Annual billing | Fits |
 | --- | --- | --- | --- |
-| Local | $99 per month | $990 per year | One office, one line, up to 10 counties, marketers included with no extra-seat fee, AI field help |
-| Team | $199 per month | $1,990 per year | Two lines, 1 state, 3 locations, marketers included with no extra-seat fee, campaigns, manager tools, the AI Assistant |
-| Multi-state | $499 per month | $4,990 per year | Up to 3 states, 10 locations, marketers included with no extra-seat fee, admissions forecasting, white-label reports |
+| Local | $99 per month | $990 per year | One office: 3 marketers included, 1 location, 1 service line, up to 10 counties, AI field help |
+| Team | $199 per month | $1,990 per year | 5 marketers included, up to 3 locations, 2 service lines, 1 state, campaigns, manager tools, the AI Assistant |
+| Multi-state | $499 per month | $4,990 per year | 10 marketers included, up to 10 locations, 2 service lines, up to 3 states, admissions forecasting, white-label reports |
 | Enterprise | Custom | From $18,000 per year | Larger footprints and other care settings by agreement |
 
 These rates are permanent (owner direction 2026-12-08). There is no first-year introductory price, no later step-up, and no fee for another marketer.
+The marketer counts are Intel's live catalog (read 2026-12-13); in Intel each count is a cap, and a larger team moves up a plan or asks
+CareMetric (section 15 has the open question about the fact sheet's wording). Organization admins (up to two), intake staff and one
+manager per location don't take a marketer seat.
 
 - 30-day free trial, one county, 3 marketer seats (organization admins, intake staff and a manager per location free). No credit card is needed to start it (owner decision 2026-11-23). A card added in Billing before it ends keeps the plan chosen at sign-up, which then bills automatically unless canceled; without a card the trial simply ends.
 - Quote the permanent rates above. Never describe an introductory year, a later step-up to $129, $249 or $599, a fee for another marketer, lifetime pricing, or a percentage discount for Intel. Existing agreements keep their original terms.
@@ -141,16 +145,16 @@ each theme and how prominently:
 
 | Rank | Theme | Who leads with it | What Intel has | How we market it |
 | --- | --- | --- | --- | --- |
-| 1 | Find the right referral sources with data | Trella, Definitive, Isoratec, Outfield, Salesforce | Provider directory, Target Builder, referral-source rankings by home health certifications, hospice care-plan oversight, New providers with optional personal alerts, new physicians, referral discovery, physician share, lead scores | **Lead.** Public Medicare data, every figure labeled with its release. Echoes the founder's own reason for building it. |
+| 1 | Find the right referral sources with data | Trella, Definitive, Isoratec, Outfield, Salesforce | Provider directory, Target Builder, referral-source rankings by home health certifications, hospice care-plan oversight, New providers with optional personal alerts, new physicians, referral discovery, physician share, lead scores | **Lead.** Medicare data from CMS, every figure labeled with its release. Echoes the founder's own reason for building it. |
 | 2 | Competitor and market-share intelligence | Trella, Definitive | Share rankings, a watchlist with alerts on star rating, owner and service-area changes, revocations, side-by-side trends, a plain-language comparison card, a county roll-up PDF | **Lead.** Ties directly to the 2026 need to take share. |
-| 3 | AI built into the work | Trella, Definitive, SPOTIO, WellSky, Salesforce | Pre-visit card on every plan; written visit debrief, notes summary and paid card reader on Growth and Pro; Ask the book; AI proposes, the person confirms | **Lead, by task.** Describe what it does after a visit. Text only. |
+| 3 | AI built into the work | Trella, Definitive, SPOTIO, WellSky, Salesforce | Pre-visit card, written visit debrief, notes summary and AI card reading on every plan (since 2026-11-28); the AI Assistant on Team and Multi-state; Ask the book; AI proposes, the person confirms | **Lead, by task.** Describe what it does after a visit. Text only. |
 | 4 | Time back for field reps, on a phone | Trella, WelcomeHome, SPOTIO, Outfield | Today page, suggested route, phone visit log with check-in, visit templates, card scan, receipt photo to expense, check-ins to mileage | **Lead.** Say "less paperwork" concretely; no hours-saved figure is approved. |
 | 5 | Referral tracking, conversion and response speed | WellSky, Aline, WelcomeHome | Referral funnel, non-admit reasons, response time in hours, drop-off alerts, availability confirmations | **Support.** Strong second touch for managers. |
 | 6 | EHR integration | Trella, WellSky, Aline | File imports by CSV, SFTP or email with saved layouts for common EHR reports; scheduled delivery for one EHR's reports | **Mention only.** Never say "integrates with", and name no EHR vendor. |
 | 7 | Hospital partnership and TEAM | Trella, Salesforce, Definitive | Outcomes packet PDF, TEAM hospital flags and target list, Hospice Care Index and home health value-based purchasing scores | **Lead for hospital-facing agencies.** |
 | 8 | Goals, coaching and contests | Outfield, Isoratec, Trella | Monthly goals and leaderboard, team review of a marketer's week, ride-along coaching, Monday digest | **Support** for managers. Reward activity, never referral counts. |
 | 9 | Mileage, expenses and spend compliance | Trella, Isoratec | Stark annual limit per physician, per-person meal values, policy flags, approvals, reimbursement records, mileage log | **Mention only, inside field work.** Never leads (owner direction 2026-11-14). Never "keeps you compliant". |
-| 10 | Easy to evaluate and buy | Few: most say "request a demo" and quote privately | Prices on the website, a 30-day trial (no credit card needed to start), free onboarding, the Founders Sale | **Support** in every message as the next step. |
+| 10 | Easy to evaluate and buy | Few: most say "request a demo" and quote privately | Permanent prices on the website, a 30-day trial (no credit card needed to start), free onboarding | **Support** in every message as the next step. |
 
 **Two things Intel cannot match and must not imply:** licensed claims data that infers which physician sent which patient to which
 agency, and dozens of live EHR connections. Intel's honest counter is clearly sourced CMS and Census data, the agency's own recorded referrals,
@@ -191,8 +195,8 @@ twice in a row.
 | 1. Find every referral source in your market | Know which physicians, hospitals and facilities matter before the first visit | Directory, Target Builder, referral-source rankings, home health certifications, hospice care-plan oversight, New providers with optional personal alerts, new physicians, referral discovery, physician share | "See which physicians in your county certify the most Medicare home health patients, then save them to a list." | Every plan, within the plan's territory |
 | 2. Know your competition | See who is winning in each county and hear about changes first | Share rankings, watchlist alerts, compare and trends, county roll-up PDF, the plain-language comparison card | "Get an alert when a competitor's star rating, owner or service area changes." | Every plan; the scheduled leadership brief is for agency admins and managers |
 | 3. Run the whole marketing program in one place | Research, accounts, visits and results share one record | Marketing book, stages, contacts by role, Today, call plan, route, account history, book hand-off, results reports | "Give every account an owner, every visit a next step, and every referral a place in the report." | Every plan |
-| 4. Walk into every visit prepared | Better visits and less paperwork afterwards | Pre-visit card, phone visit log, visit templates, written visit debrief, card scan, receipt photo, mileage from check-ins | "After a visit, type what happened. The AI drafts the note and next step, and nothing saves until you check it." | Pre-visit card on every plan; visit debrief and AI card reading on Growth and Pro |
-| 5. Show what the work led to | Owners see results; hospitals see a reliable partner | Referral funnel, non-admit reasons, response time, drop-off alerts, outcomes packet with TEAM flags, public quality scores, goals and leaderboard | "Hand each hospital a one-page quarterly packet: the referrals it sent, how fast you answered and your public quality scores." | Every plan; setting goal targets needs Growth or Pro |
+| 4. Walk into every visit prepared | Better visits and less paperwork afterwards | Pre-visit card, phone visit log, visit templates, written visit debrief, card scan, receipt photo, mileage from check-ins | "After a visit, type what happened. The AI drafts the note and next step, and nothing saves until you check it." | Pre-visit card, visit debrief and AI card reading on every plan |
+| 5. Show what the work led to | Owners see results; hospitals see a reliable partner | Referral funnel, non-admit reasons, response time, drop-off alerts, outcomes packet with TEAM flags, public quality scores, goals and leaderboard | "Hand each hospital a one-page quarterly packet: the referrals it sent, how fast you answered and your public quality scores." | Every plan; setting goal targets needs Team or Multi-state |
 
 Email campaigns and expenses are never a pillar. When either comes up, show it as one part of the field work and relationships it serves.
 
@@ -201,8 +205,8 @@ Email campaigns and expenses are never a pillar. When either comes up, show it a
 | Tier | Features | Where they belong |
 | --- | --- | --- |
 | **Lead** | Referral-source finding and rankings; competitor share and alerts; one workspace from research to results; pre-visit card and visit debrief; outcomes packet with TEAM flags | Headlines, ad hooks, first-touch emails, post openers |
-| **Support** | Drop-off alerts and accounts going quiet; goals, leaderboard and coaching; response time and availability; county intelligence and demographics; Site finder (framed as where to send marketing time while new enrollments are frozen); market briefs; the free county report; prices, trial and Founders Sale | Second touches, article bodies, ad body copy, written answers |
-| **Mention only** | Expenses, mileage and the Stark limit; email campaigns (Growth and Pro); EMR report imports; calendar sync; materials library; custom report builder; white-label reports and admissions forecast (Pro); browser alerts; Ctrl+K search; home-screen install | One clause inside a sentence about the whole workspace. Never the subject of a message, post or ad. |
+| **Support** | Drop-off alerts and accounts going quiet; goals, leaderboard and coaching; response time and availability; county intelligence and demographics; Site finder (framed as where to send marketing time while new enrollments are frozen); market briefs; the free county report; prices and the trial | Second touches, article bodies, ad body copy, written answers |
+| **Mention only** | Expenses, mileage and the Stark limit; email campaigns (Team and Multi-state); EMR report imports; calendar sync; materials library; custom report builder; white-label reports and admissions forecast (Multi-state); browser alerts; Ctrl+K search; home-screen install | One clause inside a sentence about the whole workspace. Never the subject of a message, post or ad. |
 | **Never claim** | A live connection to any EHR; an app in the app stores; physician-to-agency referral flows or shared-patient data; Medicare Advantage claims volumes; that Medicare data confirms a referral; customer counts, results, hours saved or return on investment; security or privacy certifications; AI that talks, listens or makes calls; offline use (until section 15 settles it); "lowest price"; a score where Intel shows "Unscored"; that Intel is a compliance tool | Nowhere. If a reader asks, answer the truth in writing (section 11). |
 
 ## 9. Messaging by role and by care setting
@@ -235,15 +239,22 @@ Each agent keeps its existing controls and approval steps. This section only say
 - **Who to prioritize while new enrollments are frozen:** established agencies in counties with several competitors, agencies hiring
   marketers or liaisons, and any newly certified agency or new owner the roster shows. The last two are rare now but are the strongest
   signals.
-- **The three touches to a home health agency or hospice** (owner direction 2026-11-17) are designed marketing emails in Intel's
-  look. The writer writes only each one's short opening for that agency; the rest is written for its kind of business (a home health
-  agency reads about home health agencies, a hospice about hospices) and comes from the fact sheet. Touch 1: the agency's free market report first (Intel's free county report for an agency without its own), then what
-  Intel does in five points, the founder's story and the free trial. Touch 2: a week of the work in Intel, the Founders Sale and the trial. Touch 3: a short close that leaves the report
-  with them. No price in any of them, and no card terms. [Customer growth](CUSTOMER_GROWTH.md#each-agencys-own-market-report) has
-  the form and its checks.
-- **The three touches to a nursing home** are the same designed emails in a nursing home's words: its hospital sources, the homes
-  it competes with (ranked by Medicare share, with alerts, since Intel began ranking nursing homes on 2026-11-17), its county, and
-  the free trial. Do not offer a sector-specific signed agency report where unsupported; the free county report is available to any healthcare organization.
+- **Cold email is Instantly's, one state at a time** (owner decision 2026-12-06; [State launches](STATE_LAUNCHES.md)). The owner
+  chooses the next state on State launches. The Marketing Manager finds the facilities and a decision-maker at each, builds the state's
+  campaigns in Instantly by kind of organization (nursing homes, chains and groups, home health and hospice owners, assisted living
+  and personal care homes; [who gets which email](STATE_LAUNCHES.md#who-gets-which-email)), and links each reader's free county report.
+  Nothing goes out for a new state until the owner clicks Launch; the AI team answers the replies. People on Microsoft mailboxes are
+  held while Google senders land in Outlook's junk folder, and a campaign whose bounces pass the setting is paused.
+- **The Hub's own three designed touches** go out only while Settings → Customer growth → Hub cold email to prospects is on (off since
+  2026-12-06); a website lead's follow-up goes on either way. When on, they are designed marketing emails in Intel's look (owner
+  direction 2026-11-17). The writer writes only each one's short opening for that agency; the rest is written for its kind of business
+  (a home health agency reads about home health agencies, a hospice about hospices) and comes from the fact sheet. Touch 1: the
+  agency's free market report first (Intel's free county report for an agency without its own), then what Intel does in five points,
+  the founder's story and the free trial. Touch 2: a week of the work in Intel and the trial. Touch 3: a short close that leaves the
+  report with them. No price in any of them, and no card terms. A nursing home gets the same emails in its own words: its hospital
+  sources, the homes it competes with and its county. [Customer growth](CUSTOMER_GROWTH.md#each-agencys-own-market-report) has the
+  form and its checks. Do not offer a sector-specific signed agency report where unsupported; the free county report is available to
+  any healthcare organization.
 - **Touch 1 to a CareBase prospect** keeps the general plan (`touchAngle`): one likely problem as a question, one sentence on how
   the product helps, then the free trial. No price.
 - **Rotate the lead pillar** across prospects. The experiment angles are referral sources, territory, competitors, visit prep, hospital
@@ -282,6 +293,10 @@ answer lives in Intel. Rotate through these:
 
 - Candidate search themes to test once Search Console is connected: healthcare market intelligence, healthcare competitive analytics, referral development CRM, hospital business development, physician liaison software, senior-care market research, behavioral health referral development, therapy outreach, home health marketing and hospice CRM. Sector-specific search topics supplement the broad product category.
 - These are hypotheses, not measured demand. Keep the ones Search Console shows real impressions for.
+- **Intel's county market pages** (`/markets/<state>` and `/markets/<state>/<county>`, since 2026-12-06) drew about half of Intel's
+  Google search impressions in the four weeks to December 12, 2026, and many of those searches were families looking for care, not
+  growth teams. Since 2026-12-09 their titles say "market data" to aim them at teams. Check the query mix in Search Console again
+  after December 23 before writing anything that leans on these pages.
 
 ### Social Media Manager
 
@@ -302,9 +317,9 @@ product or a feature. The feature is the reason to believe in the primary text. 
 | 1 | Still building call lists by hand? | See which physicians in your county certify the most Medicare home health patients, and save them to a list. Try CareMetric Intel free for 30 days. |
 | 2 | Would you know if a rival changed owners? | CareMetric Intel alerts you when a competitor's star rating, owner or service area changes. Start a free trial in your county. |
 | 3 | Your best marketer quits. Then what? | Keep every account, contact and visit note in one shared book, and hand the whole book to a teammate in one step. |
-| 4 | Stop writing visit notes at midnight. | After each visit, type what happened. On Growth and Pro, the AI drafts the note and next step, and nothing saves until you check it. |
+| 4 | Stop writing visit notes at midnight. | After each visit, type what happened. The AI drafts the note and next step, and nothing saves until you check it. |
 | 5 | The hospital asks what you have done lately. | Hand each one a one-page quarterly packet: the referrals it sent, how fast your team answered, and your public quality scores. |
-| Offer (retargeting) | The price is on the website. | Eligible plans get 75% off subscription charges for the first 12 months of paid service, applied automatically. |
+| Offer (retargeting) | The price is on the website. | Intel plans start at $99 per month. Try it free for 30 days in your own county, no credit card needed to start. |
 
 - **The founder's story** goes in the primary text, never the headline: "CareMetric Intel was custom built by someone who uses it every
   day."
@@ -315,17 +330,17 @@ product or a feature. The feature is the reason to believe in the primary text. 
 
 ### Growth Manager and Account Manager (trial to paid)
 
-The first-value event is the first real provider list. Activation is agency setup, one list, five real accounts and one logged visit
+The first-value event is the first real provider list. Activation is guided setup, one list, five real accounts and one logged visit
 within seven days. Steer every trial toward that:
 
 | Trial day | Nudge |
 | --- | --- |
-| 0 | Welcome. Pick the trial county in Billing. |
+| 0 | Welcome. Finish guided setup, which opens right after sign-up: the kind of organization, the trial county and the organization's own providers. |
 | 1 to 3 | Build the first list of referral sources from the county's rankings. |
 | 4 to 7 | Add five real accounts, plan one visit, log it from a phone with a dated next step. |
 | 8 to 14 | Watch two competitors; invite a marketer and a manager. |
 | 15 to 24 | Log or import referrals and run one results report. |
-| 25 to 30 | Recap the goal they named, explain how to activate a plan, and note that the Founders Sale applies automatically. Never invent an extension. |
+| 25 to 30 | Recap the goal they named and explain how to keep the plan: add a card in Billing before the trial ends, and the plan bills at its published price. Never invent an extension or a discount. |
 
 ## 11. Written answers to common objections
 
@@ -342,10 +357,10 @@ Answer in writing, plainly, and end with one next step. `integration` and `secur
 | "Is it HIPAA compliant? Will you sign a BAA?" | Say only that the research uses no patient-level data, imports drop patient-identifying columns, and notes should never name a patient. Hand security, BAA and contract questions to the owner. | Owner follow-up |
 | "Is there an app?" | Intel works in a phone's browser and can be added to the home screen, where it opens like an app. Do not mention app stores. | Walkthrough |
 | "What does the AI do?" | It drafts, the person decides. The pre-visit card lists facts and talking points before a visit. On every plan, a written visit debrief drafts the visit note and next step, and possible patient details are removed before the AI reads anything. It is text only. | Pricing |
-| "We only have one marketer." | Local is built for one office: $99 per month with one marketer, up to 10 counties; organization admins and intake staff are free. | Pricing |
+| "We only have one marketer." | Local is built for one office: $99 per month with up to 3 marketers included and up to 10 counties; organization admins, intake staff and a manager per location don't take a seat. | Pricing |
 | "What about Medicare Advantage patients?" | County views show Medicare Advantage share and the largest plans. Medicare fee-for-service figures cover traditional Medicare only, and each view says which population it covers. | Data use page |
 | "How current is the data?" | Intel checks the CMS catalogs every day for new releases and shows the release behind every figure. | Free county report |
-| "We're a nursing home or personal care home." | The research tools work for every care setting on every plan. CRM workflows for settings other than home health and hospice are arranged on Enterprise. | Territory analysis guide |
+| "We're a nursing home or personal care home." | The research tools and the CRM work for every care setting on every plan, within the plan's allowance of service lines the organization chooses. | Territory analysis guide |
 
 ## 12. Guardrails checklist
 
@@ -356,7 +371,7 @@ Most items are already enforced in code; the rest depend on judgment.
 - Write plain, complete sentences under 30 words that a busy owner understands on the first read.
 - Say something concrete: who it is for, and what they can do, see or stop doing.
 - Show Intel as one marketing workspace, even when leading with one feature.
-- Quote prices, the trial and the Founders Sale exactly as the fact sheet words them. Intel plans start at $99 per month. Never give Intel a percentage off, and never call Kevin Deyarmin Dr. or Doctor.
+- Quote prices and the trial exactly as the fact sheet words them. Intel plans start at $99 per month. Never give Intel a percentage off, and never call Kevin Deyarmin Dr. or Doctor.
 - Offer the trial in plain words. "No credit card needed to start" may be said, asked or not (owner decision 2026-11-23). Do not
   bring up how billing works unless the reader asks what the trial needs or what happens when it ends; never say that a card is
   required to start the trial.
@@ -397,6 +412,7 @@ before posting.
 | Each new CMS release Intel loads | The marketing feed's `releases` list | "New data is in": what changed and which decision it helps | Social Media Manager |
 | Each upcoming observance | The marketing feed's `observances` list | A timely post, plus a reminder that Intel puts these on each marketer's calendar | Social Media Manager |
 | Summer each year (verify) | The fiscal-year hospice payment rule | SSVI and Hospice Care Index explainers | Content Marketer |
+| December 28, 2026 | Intel's dated CMS notices (the enrollment freeze among them) reach their review date | Re-check them on the Federal Register and cms.gov before anyone writes about the freeze | Owner |
 
 ## 14. What to measure
 
@@ -404,8 +420,9 @@ Judge the marketing by paid customers who stay, not by posts, clicks or drafts. 
 cohort and with the dates and denominators shown:
 
 1. Qualified prospects (fit score at the current minimum, with a permitted contact)
-2. Messages delivered, and replies, split by lead pillar and angle
-3. Free county reports requested and walkthrough visits, split by `utm_content`
+2. Messages delivered, and replies, split by lead pillar and angle; for the state launches, Instantly's replies, bounces and county
+   report opens by state and kind of organization, and the newest inbox placement test ([Monday scorecard](MONDAY_SCORECARD.md))
+3. Free county reports requested and walkthrough visits, split by `utm_content`, with the share that came from a work address
 4. Trials started, split by the ad, post or email tag they came from
 5. First value: the trial's first real provider list
 6. Activation: one list, five real accounts and a logged visit within seven days
@@ -433,17 +450,30 @@ The biggest gap against the leaders is proof: they show scale numbers and custom
   would be the strongest addition left.
 - [ ] **Confirm offline field capture.** Intel's backlog says offline visit capture shipped on November 10, but the fact sheet says
   offline use is not established. If it works on real phones, update the fact sheet.
-- [ ] **Fix the trial eyebrow on Intel's home page.** `src/content/marketingCopy.json` in the Intel repository still says "YOUR FIRST 14
-  DAYS" above a 30-day trial.
+- [x] **Fix the trial eyebrow on Intel's home page.** "YOUR FIRST 14 DAYS" is no longer in Intel's `src/content/marketingCopy.json`
+  (checked 2026-12-13).
 - [ ] **Pick one support address.** Intel's site and README use support@caremetricintel.com; the fact sheet uses support@caremetric.ai.
-- [ ] **Update Intel's dated CMS notices for the extended freeze.** The status is confirmed: CMS extended the freeze from November 12,
-  2026 (checked December 2, 2026), and the fact sheet's line now follows it. Intel's own dated notices are in the Intel repository
-  and still need the update. Check the status again in May 2027.
+- [x] **Update Intel's dated CMS notices for the extended freeze.** Intel's `src/content/marketRegulatoryNotices.json` now says the
+  freeze was extended from November 12, 2026, with a review date of December 28, 2026 (checked 2026-12-13). Check the status again in
+  May 2027.
+- [ ] **Settle "no fee for another marketer".** The fact sheet says it, but in Intel each plan's included marketers are a cap (Local 3,
+  Team 5, Multi-state 10) and Intel sells no extra marketer: an invite past the cap is refused with "contact CareMetric". Either the
+  fact sheet's line changes, or Intel lets a team add marketers.
+- [ ] **Update the reviewed copy of Intel's plans.** `docs/GTM_FACTS.md` and `intelReviewedFacts` in `server/agents/content/facts.mjs`
+  still say 1, 1 and 5 marketers included; Intel's live catalog says 3, 5 and 10. The AI team quotes the live catalog once the Hub has
+  read it, and falls back to the reviewed copy until then.
+- [ ] **Consider asking for a work address on the free county report.** Most of the paid-search leads so far used personal
+  addresses; asking for a work address, or for the organization's name, would cost some requests and qualify the rest.
 - [ ] **Consider a public score lookup** (Hospice Care Index, SSVI and home health value-based purchasing by agency) as a lead magnet.
   Intel already shows these on facility pages.
-- [ ] **Consider allowing one public county figure in outreach.** Today county numbers appear only in snapshot images.
+- [ ] **Consider allowing one public county figure in outreach.** County snapshot images, where county numbers used to appear, were
+  retired on 2026-11-20 (section 10).
 
-## 16. Sources
+## 16. December 1 owner-approved competitive marketing and video series
+
+Follow [the competitive editorial and production standard](INTEL_VIDEO_MARKETING_STANDARD.md). The machine-readable strategy in `server/agents/content/intel-editorial.mjs` guides the Social Media Manager and Creative Director. It supplements, never replaces, the fact sheet, approved audience rules and existing publication controls. Use varied branded office settings, no permanent square logo overlay, verified real product visuals, and one question per video. The approved flagship and five finished industry videos in issue #368 are not replaced or regenerated by this strategy.
+
+## 17. Sources
 
 Vendor pages were read on 2026-11-13.
 
@@ -471,8 +501,3 @@ Vendor pages were read on 2026-11-13.
   `src/lib/planCatalog.ts`.
 - This repository: `docs/GTM_FACTS.md`, `docs/AI_TEAM.md`, `docs/CREATIVE_DIRECTOR.md`, `docs/MARKETING_WORKFORCE_TOOLKIT.md`,
   `docs/AI_WORKFORCE_REVIEW_2026-11-13.md`, `server/growth/playbook.mjs`, `server/growth/draft.mjs`.
-
-
-## 16. December 1 owner-approved competitive marketing and video series
-
-Follow [the competitive editorial and production standard](INTEL_VIDEO_MARKETING_STANDARD.md). The machine-readable strategy in `server/agents/content/intel-editorial.mjs` guides the Social Media Manager and Creative Director. It supplements, never replaces, the fact sheet, approved audience rules and existing publication controls. Use varied branded office settings, no permanent square logo overlay, verified real product visuals, and one question per video. The approved flagship and five finished industry videos in issue #368 are not replaced or regenerated by this strategy.
