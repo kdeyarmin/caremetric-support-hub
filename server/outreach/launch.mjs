@@ -134,7 +134,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   const replies = outreachReplies({ instantly, store, feed, features, enabled: aiReplies, fetchImpl });
   // The county report link for the campaigns built before it (report-links.mjs; owner, 2026-12-08: "yes"), a little each run.
   const reportLinks = reportLinkBackfill({ instantly, store, secret: reportSecret, now });
-  const countyFacts = countyFactBackfill({ instantly, feed, now });
+  const countyFacts = countyFactBackfill({ instantly, feed, store, now });
   // Each county's answer from Intel's feed, kept between launches (county-fact.mjs countyAnswers).
   const factCache = new Map();
   // Each lead's report link signed with its own reference, so Intel credits its opens (link-refs.mjs; owner, 2026-12-10), a little each run.

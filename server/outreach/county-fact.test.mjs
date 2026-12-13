@@ -66,10 +66,10 @@ describe('the first email\'s version B', () => {
 function fakeFeed(answers, { fail = false } = {}) {
   const asked = [];
   return {
-    asked, configured: true, paceMs: 5,
+    asked, configured: true, paceMs: 5, fail,
     async countyFigures({ countyFips }) {
       asked.push([...countyFips]);
-      if (fail) throw new Error('feed down');
+      if (this.fail) throw new Error('feed down');
       return { counties: countyFips.filter(fips => answers[fips]).map(fips => ({ county_fips: fips, ...answers[fips] })) };
     },
   };
@@ -93,9 +93,25 @@ describe('countyAnswers', () => {
 
   it('leaves a county out when Intel can\'t answer, and never waits on a feed that fails', async () => {
     const feed = fakeFeed({ 42021: { top_hospital: null } });
-    expect([...(await countyAnswers({ feed, fipsList: ['42021', '42027'] })).keys()]).toEqual(['42021']);
-    expect((await countyAnswers({ feed: fakeFeed({}, { fail: true }), fipsList: ['42021'] })).size).toBe(0);
-    expect((await countyAnswers({ feed: { configured: false }, fipsList: ['42021'] })).size).toBe(0);
+    const failed = new Set();
+    expect([...(await countyAnswers({ feed, fipsList: ['42021', '42027'], failed })).keys()]).toEqual(['42021']);
+    // Intel answered without 42027: it has nothing for it, which is not a failure.
+    expect([...failed]).toEqual([]);
+    expect((await countyAnswers({ feed: fakeFeed({}, { fail: true }), fipsList: ['42021'], failed })).size).toBe(0);
+    expect([...failed]).toEqual(['42021']);
+    const unconfigured = new Set();
+    expect((await countyAnswers({ feed: { configured: false }, fipsList: ['42021'], failed: unconfigured })).size).toBe(0);
+    expect([...unconfigured]).toEqual(['42021']);
+  });
+
+  it('keeps no answer from a request that failed, so the next read asks Intel again', async () => {
+    const feed = fakeFeed({ 42021: { top_hospital: hospital('Conemaugh Memorial Medical Center', 5200) } }, { fail: true });
+    const cache = new Map();
+    expect((await countyAnswers({ feed, fipsList: ['42021'], cache })).size).toBe(0);
+    expect(cache.size).toBe(0);
+    feed.fail = false;
+    expect((await countyAnswers({ feed, fipsList: ['42021'], cache })).get('42021').top_hospital.name).toBe('Conemaugh Memorial Medical Center');
+    expect(feed.asked).toEqual([['42021'], ['42021']]);
   });
 });
 
@@ -132,24 +148,33 @@ function setup({ answers = { 42021: { top_hospital: hospital('Conemaugh Memorial
     { id: handBuilt, name: 'PA home health & hospice – owners, wave 1', status: 1, sequences: structuredClone(copy) },
     { id: id(3), name: 'Texas – Finished', status: 3, sequences: structuredClone(copy) },
     { id: id(4), name: 'Owner\'s own', status: 1, sequences: [{ steps: [{ variants: [{ subject: 'Hi', body: '<div>Something else</div>' }] }] }] },
+    // A copy of a launch's campaign that no launch lists: the same opening question, someone else's campaign.
+    { id: id(5), name: 'Copied by hand', status: 1, sequences: structuredClone(copy) },
   ];
-  const lead = (n, campaign, extra = {}) => ({ id: leadId(n), campaign, status: 1,
+  const lead = (n, campaign, extra = {}) => ({ id: leadId(n), campaign, status: 1, email: `${n}@agency.org`,
     payload: { firstName: 'Pat', email: `${n}@agency.org`, county: 'Cambria', state: 'PA', setting: 'home_health', title: 'Owner', report_path: pathFor('42021'), ...extra } });
   const leads = [
     lead(1, id(1)), lead(2, id(1), { county: 'Erie', report_path: pathFor('42049') }), lead(3, id(1), { county: 'Elk', report_path: '?state=PA' }),
     lead(4, id(1), { county_fact: 'Already set.' }), lead(5, id(1), { status: undefined }), lead(6, id(1)),
-    lead(7, handBuilt), lead(8, id(3)), lead(9, id(4)),
+    lead(7, handBuilt), lead(8, id(3)), lead(9, id(4)), lead(10, id(5)), lead(11, id(5), { county: 'Erie', report_path: pathFor('42049') }),
   ];
   leads[5].status = 3; // completed: nothing more to send
   const instantly = fakeInstantly(campaigns, leads);
   const feed = fakeFeed(answers);
-  const job = countyFactBackfill({ instantly, feed, now: () => NOW, maxLeads, sleep: async () => {} });
-  return { job, instantly, feed, campaigns, leads, copy };
+  const asked = [];
+  const store = {
+    async replyContext(campaign, email) {
+      asked.push([campaign, email]);
+      return campaign === id(1) ? { launchId: 'launch', state: 'PA', segment: 'agency', reportSent: false, target: null } : null;
+    },
+  };
+  const job = countyFactBackfill({ instantly, feed, store, now: () => NOW, maxLeads, sleep: async () => {} });
+  return { job, instantly, feed, store, asked, campaigns, leads, copy };
 }
 
 describe('countyFactBackfill', () => {
   it('gives each lead still being written to its county\'s fact, then adds version B, and leaves every other campaign', async () => {
-    const { job, instantly, campaigns, leads, copy } = setup();
+    const { job, instantly, campaigns, leads, copy, asked } = setup();
     expect(await job.run()).toEqual({ leads: 4, versions: ['Pennsylvania – Home health & hospice owners'], waiting: 0 });
     expect(leads[0].payload.county_fact).toBe("Conemaugh Memorial Medical Center treated more of Cambria County residents' Medicare hospital stays than any other hospital.");
     expect(leads[1].payload.county_fact).toBe('Erie County has 7,300 Medicare beneficiaries aged 85 and over.');
@@ -159,13 +184,74 @@ describe('countyFactBackfill', () => {
     expect(leads[0].payload).toMatchObject({ county: 'Cambria', state: 'PA', setting: 'home_health', title: 'Owner', report_path: pathFor('42021') });
     expect(leads[5].payload.county_fact).toBeUndefined();
     expect(campaigns[0].sequences).toEqual(withCountyFact(copy));
-    for (const n of [1, 2]) expect(campaigns[n].sequences).toEqual(copy);
+    for (const n of [1, 2, 4]) expect(campaigns[n].sequences, campaigns[n].name).toEqual(copy);
     for (const lead of leads.slice(6)) expect(lead.payload.county_fact, lead.id).toBeUndefined();
     expect(instantly.calls.some(call => call[1] === [...handBuiltCampaigns][0])).toBe(false);
     expect(instantly.calls.filter(call => call[0] === 'sequences')).toEqual([['sequences', id(1)]]);
+    // The launch's campaign and the copy are each asked about once, with their first lead; the copy is asked nothing more, and Intel
+    // isn't asked about its counties.
+    expect(asked).toEqual([[id(1), '1@agency.org'], [id(5), '10@agency.org']]);
+    expect(instantly.calls.filter(call => call[1] === id(5))).toEqual([['leads', id(5), null]]);
     instantly.calls.length = 0;
     expect(await job.run()).toBeNull();
     expect(instantly.calls).toEqual([['campaigns']]);
+  });
+
+  it('leaves a campaign no launch lists as it is, though it opens with the same question', async () => {
+    const { job, instantly, campaigns, leads, copy } = setup();
+    await job.run();
+    expect(campaigns[4].sequences).toEqual(copy);
+    expect(countyFactCopy(campaigns[4].sequences)).toBe('ready');
+    expect(leads[9].payload.county_fact).toBeUndefined();
+    expect(leads[10].payload.county_fact).toBeUndefined();
+    expect(instantly.calls.filter(call => (call[0] === 'lead' && [leads[9].id, leads[10].id].includes(call[1])) || (call[0] === 'sequences' && call[1] === id(5)))).toEqual([]);
+  });
+
+  it('asks again with the next lead when the database refuses an address, and stops at any other error', async () => {
+    const { job, store, asked, leads } = setup();
+    const original = store.replyContext;
+    store.replyContext = async (campaign, email) => {
+      if (email === '1@agency.org') { asked.push([campaign, email]); throw Object.assign(new Error('Invalid address'), { code: '22023' }); }
+      return original(campaign, email);
+    };
+    expect(await job.run()).toEqual({ leads: 4, versions: ['Pennsylvania – Home health & hospice owners'], waiting: 0 });
+    expect(asked.slice(0, 2)).toEqual([[id(1), '1@agency.org'], [id(1), '2@agency.org']]);
+    expect(leads[0].payload.county_fact).toMatch(/^Conemaugh/);
+
+    const other = setup();
+    other.store.replyContext = async () => { throw Object.assign(new Error('database down'), { code: '08006' }); };
+    await expect(other.job.run()).rejects.toMatchObject({ code: '08006' });
+    expect(other.instantly.calls.filter(call => call[0] === 'lead' || call[0] === 'sequences')).toEqual([]);
+  });
+
+  it('leaves leads whose county Intel didn\'t answer for until it does, and keeps version A meanwhile', async () => {
+    const { job, instantly, campaigns, leads, copy, feed } = setup();
+    feed.fail = true;
+    expect(await job.run()).toEqual({ leads: 0, versions: [], waiting: 1, intel: 'unavailable' });
+    expect(leads[0].payload.county_fact).toBeUndefined();
+    expect(leads[1].payload.county_fact).toBeUndefined();
+    expect(campaigns[0].sequences).toEqual(copy);
+    expect(instantly.calls.filter(call => call[0] === 'lead' || call[0] === 'sequences')).toEqual([]);
+    // Intel back: the real facts, never the plain sentence, then version B.
+    feed.fail = false;
+    expect(await job.run()).toEqual({ leads: 4, versions: ['Pennsylvania – Home health & hospice owners'], waiting: 0 });
+    expect(leads[0].payload.county_fact).toBe("Conemaugh Memorial Medical Center treated more of Cambria County residents' Medicare hospital stays than any other hospital.");
+    expect(leads[1].payload.county_fact).toBe('Erie County has 7,300 Medicare beneficiaries aged 85 and over.');
+    expect(countyFactCopy(campaigns[0].sequences)).toBe('with');
+  });
+
+  it('writes the leads it needs no answer for, and only theirs, while Intel fails', async () => {
+    const { job, campaigns, leads, feed, copy } = setup();
+    // The first page: a lead in Cambria, whose county Intel is asked about, and one whose link names no county.
+    leads[1].payload = { ...leads[1].payload, county: 'Erie', report_path: '?state=PA' };
+    feed.fail = true;
+    expect(await job.run()).toEqual({ leads: 1, versions: [], waiting: 1, intel: 'unavailable' });
+    expect(leads[0].payload.county_fact).toBeUndefined();
+    expect(leads[1].payload.county_fact).toBe('I looked at the Medicare data for Erie County.');
+    expect(campaigns[0].sequences).toEqual(copy);
+    feed.fail = false;
+    expect(await job.run()).toEqual({ leads: 3, versions: ['Pennsylvania – Home health & hospice owners'], waiting: 0 });
+    expect(leads[0].payload.county_fact).toMatch(/^Conemaugh Memorial Medical Center/);
   });
 
   it('writes nothing until Intel sends each county\'s top hospital', async () => {
@@ -177,14 +263,23 @@ describe('countyFactBackfill', () => {
 
   it('takes a few leads a run and adds version B only once every lead has its fact', async () => {
     const { job, campaigns } = setup({ maxLeads: 2 });
-    expect(await job.run()).toEqual({ leads: 2, versions: [], waiting: 1 });
+    // The campaign part done, and the copy after it not yet looked at.
+    expect(await job.run()).toEqual({ leads: 2, versions: [], waiting: 2 });
     expect(countyFactCopy(campaigns[0].sequences)).toBe('ready');
-    expect(await job.run()).toEqual({ leads: 2, versions: ['Pennsylvania – Home health & hospice owners'], waiting: 0 });
+    expect(await job.run()).toEqual({ leads: 2, versions: ['Pennsylvania – Home health & hospice owners'], waiting: 1 });
     expect(countyFactCopy(campaigns[0].sequences)).toBe('with');
+    // The copy no launch lists is looked at on the run after, and left.
+    expect(await job.run()).toBeNull();
+    expect(countyFactCopy(campaigns[4].sequences)).toBe('ready');
   });
 
-  it('does nothing without Instantly or Intel\'s feed', async () => {
-    expect(await countyFactBackfill({ instantly: null, feed: fakeFeed({}) }).run()).toBeNull();
-    expect(await countyFactBackfill({ instantly: fakeInstantly([], []), feed: { configured: false } }).run()).toBeNull();
+  it('does nothing without Instantly, Intel\'s feed or the launch store', async () => {
+    const store = { async replyContext() { return null; } };
+    expect(await countyFactBackfill({ instantly: null, feed: fakeFeed({}), store }).run()).toBeNull();
+    expect(await countyFactBackfill({ instantly: fakeInstantly([], []), feed: { configured: false }, store }).run()).toBeNull();
+    const instantly = fakeInstantly([], []);
+    expect(await countyFactBackfill({ instantly, feed: fakeFeed({}) }).run()).toBeNull();
+    expect(await countyFactBackfill({ instantly, feed: fakeFeed({}), store: {} }).run()).toBeNull();
+    expect(instantly.calls).toEqual([]);
   });
 });
