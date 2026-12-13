@@ -98,6 +98,17 @@ export function chainPerson(person) {
   return chain && full.includes(' ') ? `${chain}|${full}` : null;
 }
 
+/** Whether the person's facility has a county the emails can name (a word, not blank). */
+export function countyNamed(person) {
+  return /\p{L}/u.test(String(person?.county ?? ''));
+}
+
+/** A notice's sentence on the people left out of the campaigns for want of a county, or '' when there are none. */
+export function noCountyWords(count) {
+  if (!Number.isInteger(count) || count < 1) return '';
+  return ` ${count === 1 ? '1 person was' : `${count} people were`} left out because the launch has no county for ${count === 1 ? 'that facility' : 'their facilities'}, and every email names the reader's county. State launches lists ${count === 1 ? 'it' : 'them'} as left out: No county on file.`;
+}
+
 export function stateLaunches({ store, feed = null, hunter = null, npi = null, site = null, research = null, instantly = null, peopleSearch = null, features = null, senders = [],
   dailyLimit = defaultDailyLimit, localCounties = defaultLocalCounties, hunterPerLaunch = defaultHunterPerLaunch, instantlyLookups = defaultInstantlyLookups, residentialMinBeds = defaultResidentialMinBeds, signingKey = '', publicOrigin = '', fetchImpl = globalThis.fetch,
   aiReplies = true, now = () => Date.now(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), paceMs = 1100, waitHours = defaultWaitHours,
@@ -507,6 +518,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     }
     for (const person of Array.isArray(people) ? people : []) {
       if (person.blocked) { skip(person, person.blocked); continue; }
+      // Every email names the reader's county ("referral sources in {{county}} County"): a person with none on the launch would get
+      // "referral sources in  County", as nine leads of Florida's, Texas's and New York's launches were about to on December 12, 2026.
+      if (!countyNamed(person)) { skip(person, 'no_county'); continue; }
       if (emails.has(person.email)) { skip(person, 'same_person'); continue; }
       // The same person at a chain's other buildings under another address (the Email Finder at each building's own domain gave one NPI
       // official six addresses on December 8, 2026's North Carolina launch): written to once.
@@ -576,14 +590,16 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     // A launched state looked up again ("Find people with Instantly"): the people found join its campaigns, which are already sending, and it
     // stays launched; a campaign made now for a kind it did not have waits for the owner's Launch click.
     const sending = summary.campaigns.length > 0 && summary.campaigns.every(c => c.started === true);
+    const countyLine = noCountyWords(summary.skipped.no_county);
     await store.save(launch.id, { status: sending ? 'launched' : 'ready', stage: 'done', summary, campaigns: made, progress: { ...progress, waiting: null } });
     if (sending) {
       const added = Math.max(0, summary.leads - leadsBefore);
       const websites = progress.websitePass === 'done';
       await tell({ severity: 'info', attention: 'update', subject: websites ? `${stateNames[state]}: ${added} more people from their websites` : `${stateNames[state]}: ${added} more people from Instantly`,
-        body: websites
+        body: (websites
           ? `The website pass looked up ${stateNames[state]} facilities that had no accepted website, and chain buildings that had been left out. ${added} people were added to the campaigns already sending (${summary.campaigns.map(c => c.name).join('; ')}). Hunter was asked only after a website was confirmed, and only within Most Hunter searches for one state. A website found after that number was used waits. Raise that setting one step, and only while bounces stay under Pause cold email at this bounce rate, then choose Look up websites again.`
-          : `Instantly's people search looked up the ${stateNames[state]} facilities Hunter could not place: ${progress.passInstantlyFound ?? 0} found. ${added} of them were added to the campaigns already sending (${summary.campaigns.map(c => c.name).join('; ')}).`,
+          : `Instantly's people search looked up the ${stateNames[state]} facilities Hunter could not place: ${progress.passInstantlyFound ?? 0} found. ${added} of them were added to the campaigns already sending (${summary.campaigns.map(c => c.name).join('; ')}).`)
+          + countyLine,
         dedupeKey: `state-launch:more:${launch.id}:${summary.leads}` }, task);
       return { ready: summary.leads, added };
     }
@@ -605,7 +621,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         ? `every one of its campaigns is paused in Instantly, so this batch waits with them and starts sending on its own once they are resumed`
         : `it starts sending on its own once ${autoStartClears[auto.waiting] ?? 'its checks pass'}`;
       await tell({ severity: 'info', attention: itself || held ? 'update' : 'decision', subject: `${stateNames[state]}: ${people} more people are ready`,
-        body: `The next ${stateNames[state]} batch is built: ${people} ${people === 1 ? 'person' : 'people'} in ${fresh.map(c => c.name).join('; ')}. You launched ${stateNames[state]} before${held ? ', and' : ', so'} ${until}. ${itself || held ? 'Nothing is needed from you.' : 'To start it now, open State launches and click Launch.'}`,
+        body: `The next ${stateNames[state]} batch is built: ${people} ${people === 1 ? 'person' : 'people'} in ${fresh.map(c => c.name).join('; ')}. You launched ${stateNames[state]} before${held ? ', and' : ', so'} ${until}. ${itself || held ? 'Nothing is needed from you.' : 'To start it now, open State launches and click Launch.'}${countyLine}`,
         dedupeKey: `state-launch:ready:${launch.id}:${summary.leads}` }, task);
       return { ready: summary.leads, waiting: auto.waiting };
     }
@@ -613,8 +629,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     await tell({ severity: 'info', attention: summary.leads ? 'decision' : 'update',
       subject: summary.leads ? `${stateNames[state]} is ready to launch (${summary.leads} people)` : `${stateNames[state]}: nobody to email yet`,
       body: summary.leads
-        ? `The AI team built ${stateNames[state]}'s cold email in Instantly, as Pennsylvania's: ${summary.leads} people in ${summary.campaigns.length} draft campaigns, your copy word for word.\n\n${lines.join('\n')}\n\nHunter credits spent: ${summary.hunterCredits}.${summary.creditsSaved ? ` ${summary.creditsSaved} ${summary.creditsSaved === 1 ? 'address was on the facility\'s own site, so that credit was not spent.' : 'addresses were on the facilities\' own sites, so those credits were not spent.'}` : ''} ${summary.sources.site_published} from the site, ${summary.sources.hunter_finder} from Hunter's Email Finder, ${summary.sources.hunter_domain} from Hunter's Domain Search, ${summary.sources.instantly_search} from Instantly.\n\nNothing is sent until you open State launches and click Launch.${summary.pendingLeft ? ' Some facilities were not looked up: the Hunter searches for this state ran out. Choose "Find more people" when Hunter is topped up.' : ''}${planFull ? ' Instantly\'s plan is full: some people could not be added.' : ''}`
-        : `The ${stateNames[state]} launch found nobody it may email (${summary.found} found, ${summary.notFound} not found). See State launches.`,
+        ? `The AI team built ${stateNames[state]}'s cold email in Instantly, as Pennsylvania's: ${summary.leads} people in ${summary.campaigns.length} draft campaigns, your copy word for word.\n\n${lines.join('\n')}\n\nHunter credits spent: ${summary.hunterCredits}.${summary.creditsSaved ? ` ${summary.creditsSaved} ${summary.creditsSaved === 1 ? 'address was on the facility\'s own site, so that credit was not spent.' : 'addresses were on the facilities\' own sites, so those credits were not spent.'}` : ''} ${summary.sources.site_published} from the site, ${summary.sources.hunter_finder} from Hunter's Email Finder, ${summary.sources.hunter_domain} from Hunter's Domain Search, ${summary.sources.instantly_search} from Instantly.\n\nNothing is sent until you open State launches and click Launch.${summary.pendingLeft ? ' Some facilities were not looked up: the Hunter searches for this state ran out. Choose "Find more people" when Hunter is topped up.' : ''}${planFull ? ' Instantly\'s plan is full: some people could not be added.' : ''}${countyLine}`
+        : `The ${stateNames[state]} launch found nobody it may email (${summary.found} found, ${summary.notFound} not found). See State launches.${countyLine}`,
       dedupeKey: `state-launch:ready:${launch.id}:${summary.leads}` }, task);
     return { ready: summary.leads };
   }

@@ -35,6 +35,7 @@ const noteWords: Record<string, string> = {
   instantly_unconfirmed: 'The address Instantly found is at a website that does not show this facility\'s state and care', search_limit: 'Not looked up: the state\'s Hunter searches ran out', do_not_contact: 'On the do-not-contact list',
   suppressed: 'On the suppression list', in_sequence: 'In one of your own sequences', growth_contacted: 'The Marketing Manager emailed it in the last 90 days',
   same_person: 'The same person as another facility', same_business: 'The same business as another facility', already_in_instantly: 'Already in Instantly',
+  no_county: 'No county on file, and every email names the reader\'s county',
 };
 const sourceWords: Record<string, string> = {
   site_published: 'On the facility\'s site', hunter_finder: 'Hunter Email Finder', hunter_domain: 'Hunter Domain Search', instantly_search: 'Instantly',

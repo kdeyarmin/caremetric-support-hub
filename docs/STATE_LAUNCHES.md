@@ -219,7 +219,13 @@ These are left out:
 - the second agency of a business with two (a home health agency and its hospice);
 - the other assisted living or personal care homes of an operator;
 - an assisted living or personal care home with fewer licensed beds than **Fewest beds for a home to be looked up** (40), or whose state
-  publishes no bed count for it.
+  publishes no bed count for it;
+- a person whose facility the launch has no county for ("No county on file"). Every email names the reader's county ("referral
+  sources in {{county}} County"), so such a person would get "referral sources in  County". Nine leads of Florida's, Texas's and
+  New York's launches nearly did on December 12, 2026 (agencies the feed listed without an address); their counties were filled in
+  from the NPI registry by hand. Since then the campaigns step leaves such a person out, and the notice that the people were added
+  says how many. To write to one later, its county and county code are filled in on the launch and the person is set back to
+  "Found"; the next run adds them.
 
 ### Assisted living and personal care homes
 
