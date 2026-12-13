@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
+import { campaignName, launchSequences, REPORT_OFFER, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
 
 const fixture = async name => JSON.parse(await readFile(new URL(`./fixtures/pa-${name}.json`, import.meta.url), 'utf8'));
 const all = sequences => JSON.stringify(sequences);
 // The county report link beside "reply yes" (owner, 2026-12-08), as the copy writes it.
 const reportLink = '<a href="https://www.caremetricintel.com/county-report{{report_path}}">open it here</a>';
+// The home health and hospice owners' first email offers each lead's own report, its link a variable of the lead (report-offer.mjs).
+const offerLink = '<a href="{{report_url}}">open it here</a>';
 // An email as its reader sees it: no markup, links as their words.
 const plain = html => html.replace(/<a [^>]*>([^<]*)<\/a>/g, '$1').replace(/<br \/>|<\/div>/g, '\n').replace(/<[^>]+>/g, '');
 // What the owner wrote, before his signature.
@@ -162,7 +164,7 @@ describe('the owner\'s cold email copy', () => {
       const sequences = launchSequences('OH', { founders });
       for (const segment of segments) {
         sequences[segment][0].steps.forEach((step, i) => {
-          const html = step.variants[0].body.replaceAll(reportLink, '');
+          const html = step.variants[0].body.replaceAll(reportLink, '').replaceAll(offerLink, '');
           const tagged = [...html.matchAll(/<a href="https:\/\/www\.caremetricintel\.com\/login\?signup=true&amp;utm_source=cold-email&amp;utm_medium=email&amp;utm_campaign=([a-z-]+)&amp;utm_content=(e\d)-[a-z]+">caremetricintel\.com<\/a>/g)];
           expect(html.replace(/<a [^>]*>caremetricintel\.com<\/a>/g, ''), `${segment} email ${i + 1}`).not.toContain('caremetricintel.com');
           for (const [, campaign, email] of tagged) {
@@ -182,14 +184,23 @@ describe('the owner\'s cold email copy', () => {
       const sequences = launchSequences('OH', { founders });
       for (const segment of segments) {
         const [first, second, third] = sequences[segment][0].steps.map(step => step.variants[0].body);
-        expect(first.split(reportLink).length - 1, segment).toBe(1);
-        expect(first, segment).toContain(`Just reply "yes" and I'll send it, or ${reportLink}.`);
+        if (segment === 'agency') {
+          // Owner, 2026-12-13 ("Do 1"): an agency's own report, or its county's as before, each lead's words and link (report-offer.mjs).
+          expect(first.split(REPORT_OFFER).length - 1, segment).toBe(1);
+          expect(first, segment).not.toContain(reportLink);
+        } else {
+          expect(first.split(reportLink).length - 1, segment).toBe(1);
+          expect(first, segment).toContain(`Just reply "yes" and I'll send it, or ${reportLink}.`);
+        }
         expect(second.split(reportLink).length - 1, segment).toBe(1);
         expect(second, segment).toContain(`Just reply "yes" or ${reportLink}.`);
         expect(third, segment).not.toContain('county-report');
-        // The only variable inside a link is the lead's report_path, after a fixed address: an empty one still opens the report form.
+        // The only variables inside a link are the lead's report_path, after a fixed address (an empty one still opens the report form),
+        // and the report offer's whole report_url, which every lead is given when it is added (instantly.mjs leadFor).
         for (const html of [first, second, third]) {
-          for (const [, href] of html.matchAll(/<a href="([^"]+)"/g)) expect(href.replace('https://www.caremetricintel.com/county-report{{report_path}}', ''), segment).not.toContain('{{');
+          for (const [, href] of html.matchAll(/<a href="([^"]+)"/g)) {
+            expect(href.replace('https://www.caremetricintel.com/county-report{{report_path}}', '').replace('{{report_url}}', ''), segment).not.toContain('{{');
+          }
         }
       }
     }

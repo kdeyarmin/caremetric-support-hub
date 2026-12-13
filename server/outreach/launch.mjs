@@ -49,6 +49,7 @@ import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchT
 import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { outreachReplies } from './replies.mjs';
 import { reportLinkBackfill } from './report-links.mjs';
+import { agencyReportBackfill } from './agency-report.mjs';
 import { linkRefSigner } from './link-refs.mjs';
 
 export const stateLaunchesFeature = 'platform.agents.state-launches.v1';
@@ -135,6 +136,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   // The county report link for the campaigns built before it (report-links.mjs; owner, 2026-12-08: "yes"), a little each run.
   const reportLinks = reportLinkBackfill({ instantly, store, secret: reportSecret, now });
   const countyFacts = countyFactBackfill({ instantly, feed, store, now });
+  // Each home health agency and hospice moved to its own report (agency-report.mjs; owner, 2026-12-13, "Do 1"), a little each run.
+  const agencyReports = agencyReportBackfill({ instantly, store, secret: reportSecret, now, fetchImpl });
   // Each county's answer from Intel's feed, kept between launches (county-fact.mjs countyAnswers).
   const factCache = new Map();
   // Each lead's report link signed with its own reference, so Intel credits its opens (link-refs.mjs; owner, 2026-12-10), a little each run.
@@ -787,8 +790,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     // And the first email's county-fact version for the campaigns built before it; one that fails is tried again on the next run.
     let facts = null;
     try { facts = await countyFacts.run({ signal }); } catch (error) { if (signal?.aborted) throw error; facts = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
+    // And each agency's own report in the home health and hospice owners' first email; one that fails is tried again on the next run.
+    let agencies = null;
+    try { agencies = await agencyReports.run({ signal }); } catch (error) { if (signal?.aborted) throw error; agencies = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
     const seen = { ...(replies ? { replies } : {}), ...(opens?.updated?.length || opens?.error ? { openTracking: opens } : {}), ...(links ? { reportLinks: links } : {}),
-      ...(refs ? { linkRefs: refs } : {}), ...(facts ? { countyFacts: facts } : {}), ...(subscribeError ? { subscribeError } : {}) };
+      ...(refs ? { linkRefs: refs } : {}), ...(facts ? { countyFacts: facts } : {}), ...(agencies ? { agencyReports: agencies } : {}),
+      ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {
       // A later batch that waited (a campaign paused, a mailbox still warming) starts once its checks pass; its campaigns start next run.

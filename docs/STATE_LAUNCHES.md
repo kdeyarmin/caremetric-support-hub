@@ -179,6 +179,30 @@ and second emails take the link: the two "reply yes" sentences become today's, a
 sent are not changed; a lead's next email carries the link. A finished campaign is left, and so are Pennsylvania's five built by hand,
 whose leads the Hub has no county for (their copy was brought up to the December 10 copy by hand).
 
+**Home health and hospice owners get their own agency's report** (your request on December 13, 2026, "Do 1": an owner cares more
+about where their own agency stands than about their county). Their first email's report paragraph is written for each person:
+
+- When Intel draws a report for the person's agency (a home health agency or hospice with a CMS number, and Intel has answered that
+  report with the PDF), it reads: "Want to see where your agency ranks among the agencies in Cambria County? Your free report also
+  shows the hospitals the county's residents use most and the physicians to see first. You can open it here, or reply "yes" and I'll
+  send you the full Cambria County report too." (a hospice reads "your hospice … among the hospices"). **open it here** opens the
+  agency's own market report on Intel, its web view when Intel has one, with no form, for 150 days. A "yes" still sends the county
+  report.
+- Everyone else (an agency Intel has no report for, a lead with no CMS number, or before Intel has been asked) reads exactly what the
+  first email said before, with the county report link.
+
+Each run of the state launch task asks Intel about up to 20 agencies, one at a time, and moves each one Intel answers to its own report
+(`server/outreach/agency-report.mjs`). The check is signed without the person's reference, so it never counts as an open. An agency Intel
+has no report for keeps the county report and is asked about again six hours later. Campaigns built before December 13 move the same way:
+every lead gets the paragraph first (written as it read before), then the campaign's first email takes it, in both versions of the
+county-fact test, so the test still compares only the opening. Emails already sent are not changed. Finished campaigns, Pennsylvania's
+five built by hand, "HOLD – PA same-company extras" and campaigns no launch built are left alone. Only the first email changes; the
+second still offers the county report.
+
+The agency's link carries the same hidden reference as the person's county link and is signed again with it (`linkRefSigner`), so an
+open of the agency's own report is credited to its campaign on Customer growth, beside county report opens, and counts in the Monday
+scorecard's report openers. Recording those opens needs Settings → Customer growth → **Learn which agencies opened their report**, which is on.
+
 A lead that already exists in Instantly and has no `report_path` can be filled in without rebuilding the campaign. From a checkout
 of the Hub, linked to the Hub service in Railway (so `HUB_INTEL_FEED_SECRET` is injected and never typed):
 
@@ -188,7 +212,8 @@ railway run -- node scripts/mint-county-report-paths.mjs --csv leads.csv > repor
 
 The CSV needs `email` and `pa_fips` (or `fips` / `county_fips`). The output is `email,campaign,county,fips,report_path`. Put each
 `report_path` on that lead in Instantly. It starts with `/` and the email already links
-`https://www.caremetricintel.com/county-report{{report_path}}`. Rows with no email or no five-digit FIPS are counted on the
+`https://www.caremetricintel.com/county-report{{report_path}}` (the home health and hospice owners' first email links `{{report_url}}`,
+which the next run of the state launch task writes from the new `report_path`). Rows with no email or no five-digit FIPS are counted on the
 terminal and left out. Do not pass the secret as an argument. After this release is deployed, the same command works inside the
 service image (`node scripts/mint-county-report-paths.mjs`).
 

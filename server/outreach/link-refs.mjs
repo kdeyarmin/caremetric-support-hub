@@ -9,7 +9,10 @@
  * links that can't credit opens"): countyReportPath({ countyFips, secret, ref }) puts `r` on the token, and Intel credits the opens.
  */
 import { live } from '../live.mjs';
-import { countyReportPath } from './county-link.mjs';
+import { countyReportPath, reportPathClaims } from './county-link.mjs';
+import { offerFor } from './report-offer.mjs';
+
+export { reportPathClaims };
 import { handBuiltCampaigns, leadVariables } from './report-links.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,23 +83,6 @@ const finishedLead = new Set([3, -1, -2, -3]);
 export const signedRecheckMs = 6 * 60 * 60 * 1000;
 
 /**
- * What a lead's `report_path` names: the county its link opens and the reference it carries. `/<token>` is Intel's signed link
- * (county-link.mjs; its claims are read, not checked: the Hub signs it again); `?state=..&county=..` is the free report form.
- */
-export function reportPathClaims(path) {
-  const value = String(path ?? '').trim();
-  const fipsOf = raw => (/^\d{5}$/.test(String(raw ?? '')) ? String(raw) : null);
-  if (value.startsWith('/')) {
-    try {
-      const claims = JSON.parse(Buffer.from(value.slice(1).split('.')[0], 'base64url').toString('utf8'));
-      return { fips: fipsOf(claims?.f), ref: typeof claims?.r === 'string' && claims.r ? claims.r : null };
-    } catch { return { fips: null, ref: null }; }
-  }
-  if (value.startsWith('?')) return { fips: fipsOf(new URLSearchParams(value.slice(1)).get('county')), ref: null };
-  return { fips: null, ref: null };
-}
-
-/**
  * Signs each lead's county report link with that lead's own reference, so Intel credits its opens to the lead. A link with no reference,
  * or another lead's, is signed again for the county it already opens (a form link with a county becomes the one-click link); the lead's
  * other variables are sent with it, as report-links.mjs does. A lead with no county, or no reference yet (the growth attribution pass mints
@@ -137,7 +123,9 @@ export function linkRefSigner({ instantly = null, store = null, secret = '', ena
           if (carried === ref) continue;
           if (spent()) { complete = false; break; }
           const path = countyReportPath({ countyFips: fips, secret: key, ref, now: now() });
-          await instantly.updateLeadVariables(lead.id, { ...leadVariables(payload), report_path: path }, { signal });
+          // A lead with a report offer (report-offer.mjs) has its link signed again with the same reference, its agency's own included.
+          const offer = typeof payload.report_url === 'string' ? offerFor({ ...payload, report_path: path }, { key, now: now() }) : {};
+          await instantly.updateLeadVariables(lead.id, { ...leadVariables(payload), report_path: path, ...offer }, { signal });
           result.signed += 1;
         }
         if (!complete && spent()) break;
