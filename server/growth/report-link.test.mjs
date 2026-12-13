@@ -234,7 +234,7 @@ describe('the report-led first email (owner direction 2026-11-15)', () => {
     expect(offered.plan).toMatch(/the 30-day free trial's link, the published plan prices, and the report's link/);
     expect(offered.sent.body).toContain('Intel also flags the referral sources that are slipping, so your marketers know who to see next.');
     expect(offered.sent.body).toContain('one-page outcomes packet');
-    expect(offered.sent.body).toContain('Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month.');
+    expect(offered.sent.body).toContain('Local is $99 a month for 3 marketers, Team is $199 for 5, and Multi-state is $499 for 10, with no per-marketer fee.');
     expect((await second('You can try it risk-free for 30 days on one county:')).sent).toBeNull();
     expect((await second(`See the report.\n${link.url}`)).sent).toBeNull();
     expect((await second('You can try it free for 30 days, with no credit card needed:')).sent).toBeNull();

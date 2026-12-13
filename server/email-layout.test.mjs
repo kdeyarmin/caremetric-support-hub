@@ -222,7 +222,7 @@ describe('product themes', () => {
     expect(email.html).toContain('clicktracking="off"');
     expect(email.html).not.toContain(PRODUCT_WORDMARK);
     expect(email.html).not.toContain(palette.brand);
-    expect(email.text.endsWith('Unsubscribe: https://hub.example.org/u/t\nQuestions? Email support@caremetric.ai.\nSet your marketing on FIRE!\nCareMetric Intel · caremetricintel.com')).toBe(true);
+    expect(email.text.endsWith('Unsubscribe: https://hub.example.org/u/t\nQuestions? Email support@caremetricintel.com.\nSet your marketing on FIRE!\nCareMetric Intel · caremetricintel.com')).toBe(true);
   });
 
   it('writes an Intel letter as the Intel app\'s own letter: dark, no header, the ember accent on its links', () => {

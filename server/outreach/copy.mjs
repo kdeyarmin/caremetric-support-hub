@@ -17,8 +17,8 @@
  * greeted "Hi there," (Instantly's fallback, help.instantly.ai "How to Use Spintax?").
  *
  * Only offers Intel's catalog publishes (owner, 2026-12-05): no discount for more than one building, because none exists. "Plans start
- * at $99 a month" is Local's permanent price. Team is $199 a month and Multi-state is $499 a month. There is no introductory year and no
- * fee for another marketer. Never a percentage off, and never "Dr."
+ * at $99 a month" is Local's permanent price. Team is $199 a month and Multi-state is $499 a month. There is no introductory year, and
+ * each plan's price includes its marketers, with no per-marketer fee. Never a percentage off, and never "Dr."
  */
 
 const SIG = '<div>Kevin Deyarmin, ND, MSW, CHPCA, NCG<br />Founder, CareMetric Intel<br />'

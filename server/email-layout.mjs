@@ -41,6 +41,13 @@
 
 export const SUPPORT_TEAM_NAME = 'CareMetric Support';
 export const SUPPORT_EMAIL = 'support@caremetric.ai';
+/**
+ * CareMetric Intel's one public support address (owner decision 2026-12-13: "It should be caremetricintel.com"), the address Intel's
+ * site, legal pages and emails name. Its mail host forwards it to support+intel@caremetric.ai, so a message reaches Communications
+ * tagged as Intel (kdeyarmin/intel docs/INTEL_EMAIL_ROUTING.md, checked live on 2026-12-02). The Hub still sends Intel's emails from
+ * SUPPORT_EMAIL, its authenticated sender; only the address the reader is told to write to is Intel's.
+ */
+export const INTEL_SUPPORT_EMAIL = 'support@caremetricintel.com';
 export const SUPPORT_PHONE_DISPLAY = '(877) 521-2890';
 export const PRODUCT_WORDMARK = 'CareMetric Support Hub';
 
@@ -181,7 +188,7 @@ export const emailThemes = Object.freeze({
     button: Object.freeze({ fill: intelPalette.heading, text: intelPalette.canvas, weight: 600, radius: 999 }),
     // SendGrid never rewrites a link in an Intel email, as in the app.
     linkAttributes: ' clicktracking="off" rel="noopener"', header: intelHeader, signerStrong: false,
-    footerAfter: Object.freeze([`Questions? Email ${SUPPORT_EMAIL}.`, INTEL_TAGLINE, 'CareMetric Intel · caremetricintel.com']),
+    footerAfter: Object.freeze([`Questions? Email ${INTEL_SUPPORT_EMAIL}.`, INTEL_TAGLINE, 'CareMetric Intel · caremetricintel.com']),
     letter: Object.freeze({ background: intelPalette.card, text: intelPalette.body, fontSize: 16, lineHeight: 24 }),
   }),
   breathe: Object.freeze({

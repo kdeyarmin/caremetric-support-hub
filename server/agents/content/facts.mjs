@@ -100,14 +100,16 @@ export const dataMention = `Say "CMS and other datasets" (${intelSourceDatasetCo
 /**
  * Intel's published prices are permanent (owner direction 2026-12-08): Local $99, Team $199 and Multi-state $499
  * a month, with no first-year introductory rate and no later step-up. Annual billing is 10 months' price.
- * Enterprise starts at $18,000 a year. There is no fee for another marketer. A catalog that still carries the
+ * Enterprise starts at $18,000 a year. Each plan's price includes its marketers (3, 5 and 10), with no per-marketer fee, and the count
+ * is a cap: a team that needs more moves up a plan (decided 2026-12-13; "no fee for another marketer" read as free extra marketers,
+ * which Intel does not offer). A catalog that still carries the
  * retired fixed introductory offer is quoted at its introductory cents, which are now the only rates, and the
  * regular step-up and the additional-marketer prices are left out of every agent fact. The prefix remains so a
  * stored offer line can still be recognized; new facts never start with it.
  */
 export const INTEL_FOUNDING_PREFIX = 'Founders Sale (Intel): ';
 /** What outreach says instead of the retired introductory-year paragraph. */
-export const intelPriceSummary = 'Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month. There is no fee for another marketer.';
+export const intelPriceSummary = 'Local is $99 a month for 3 marketers, Team is $199 for 5, and Multi-state is $499 for 10, with no per-marketer fee.';
 
 const usd = cents => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const listNames = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '');

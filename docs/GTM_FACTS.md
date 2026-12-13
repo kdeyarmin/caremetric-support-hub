@@ -124,7 +124,9 @@ empty buzzword, a string of one- or two-word fragments or a sentence over 30 wor
   potential referral source in the market. Rules: tell it only as written and only about Intel; never say the founder owns an agency (the founder
   manages one); no results from that company (referrals, admissions, census, revenue or growth), no agency or company name, no number or years, no superlative. Never call him Dr. or Doctor. Prospect outreach is signed "Kevin Deyarmin, ND, MSW, CHPCA, NCG, Founder,
   CareMetric".
-- Public addresses: support@caremetric.ai and the central support line (877) 521-2890 (Hub `server/email-layout.mjs`);
+- Public addresses: **support@caremetricintel.com** for CareMetric Intel (owner decision 2026-12-13; `INTEL_SUPPORT_EMAIL` in Hub
+  `server/email-layout.mjs`; Intel's mail host forwards it to support+intel@caremetric.ai, so it reaches Communications tagged Intel),
+  support@caremetric.ai for the other products, and the central support line (877) 521-2890 (Hub `server/email-layout.mjs`);
   hello@caremetric.ai for founding partners (CareBase `About.tsx`). The help center is **https://help.caremetric.ai**; articles about
   CareMetric Intel live at **https://www.caremetricintel.com/resources/<address>** (`intelArticleOrigin`). AI-written articles carry no email address or phone number; they link to the product pages below.
 
@@ -272,7 +274,9 @@ Founders Sale below for new offers. Do not advertise lifetime pricing as part of
     that CareMetric Intel links and analyzes.
 
 Plans (owner direction 2026-12-08). These rates are permanent. There is no first-year introductory price and no later step-up.
-Annual billing is 10 months' price (about 17%). **Onboarding is free on every plan.** There is no fee for another marketer.
+Annual billing is 10 months' price (about 17%). **Onboarding is free on every plan.** Each plan's price includes its marketers, with
+no per-marketer fee. The count is a cap (decided 2026-12-13): Intel sells no extra marketer, so a team that needs more moves up a plan,
+or to Enterprise. Never say a team can add a marketer for free.
 Intel publishes its catalog at `https://www.caremetricintel.com/api/billing/catalog`; once the Hub has read it, the AI team
 quotes that catalog through `useAppCatalogFacts` in `server/agents/content/facts.mjs`, using the introductory cents as the
 only rate when the catalog still carries the retired first-year offer. This table is the reviewed copy (`intelReviewedFacts`).
@@ -285,9 +289,9 @@ checkout no longer offers the retired step-up to anyone: the "Intel first-year i
 
 | Plan | Monthly billing | Annual billing | Includes |
 | --- | --- | --- | --- |
-| Local | $99 per month | $990 per year | One office, with AI field help for every marketer. 3 marketers included, 1 location, 1 healthcare service line of your choice, up to 10 counties. No fee for another marketer. Free onboarding. |
-| Team | $199 per month | $1,990 per year | For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 5 marketers included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. No fee for another marketer. Free onboarding. |
-| Multi-state | $499 per month | $4,990 per year | For several territories, with admissions forecasting and white-label reports. 10 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. No fee for another marketer. Free onboarding. |
+| Local | $99 per month | $990 per year | One office, with AI field help for every marketer. 3 marketers included, 1 location, 1 healthcare service line of your choice, up to 10 counties. No per-marketer fee. Free onboarding. |
+| Team | $199 per month | $1,990 per year | For growing healthcare teams, with campaigns, manager tools and the AI Assistant. 5 marketers included, up to 3 locations, up to 2 healthcare service lines of your choice, 1 full state. No per-marketer fee. Free onboarding. |
+| Multi-state | $499 per month | $4,990 per year | For several territories, with admissions forecasting and white-label reports. 10 marketers included, up to 10 locations, up to 2 healthcare service lines of your choice, up to 3 states. No per-marketer fee. Free onboarding. |
 | Enterprise | custom | annual agreement from $18,000 per year | larger footprints by agreement |
 
 Extra locations are $49 per month each ($490 per year on annual billing) and extra states $99 per month each
@@ -295,7 +299,7 @@ Extra locations are $49 per month each ($490 per year on annual billing) and ext
 billing) and AI Max $79 per month ($790 per year on annual billing); each adds AI Assistant questions to the month's allowance.
 
 **Retired Intel introductory offer.** Do not quote a first paid year at $99/$199/$499 followed by $129/$249/$599, and do not
-quote a fee for another marketer. Existing subscriptions that already started on an older agreement keep that agreement.
+quote a price for an additional marketer: Intel sells none, and a team that needs more moves up a plan. Existing subscriptions that already started on an older agreement keep that agreement.
 New materials use the permanent rates above.
 
 ### Top reasons a company would choose Intel
@@ -525,7 +529,7 @@ An exported report or completed task demonstrates a workflow; it does not establ
 
 **Budget for the ongoing scope:** all published prices here are USD, before applicable taxes. Count billed facilities for CareBase,
 the applicable organization or single-facility basis for Train, and the Intel plan plus needed locations, states and AI packs.
-Intel has no fee for another marketer. Compare the actual annual payment with monthly billing; annual billing is 10 months' price, not a monthly payment schedule.
+An Intel plan's price includes its marketers, with no per-marketer fee; a larger team moves up a plan. Compare the actual annual payment with monthly billing; annual billing is 10 months' price, not a monthly payment schedule.
 CareBase and Train still have a first paid year and a regular renewal. Intel's rates are permanent: do not budget a first-year rate and a later step-up.
 Intel onboarding is free on every plan; this does not establish free custom migration, integration work or onboarding terms for another product.
 

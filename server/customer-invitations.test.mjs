@@ -157,6 +157,9 @@ describe('the welcome page', () => {
     expect(invitationPage(invitation(), { token })).toContain('<img src="/email/carebase-lockup.png"');
     expect(welcomePagePolicy).toContain("img-src 'self' data:;");
     expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
+    // Intel's page names Intel's own support address (owner decision 2026-12-13); another product's names the central one.
+    expect(html).toContain('Questions? Email <a href="mailto:support@caremetricintel.com">support@caremetricintel.com</a>');
+    expect(invitationPage(invitation(), { token })).toContain('Questions? Email <a href="mailto:support@caremetric.ai">support@caremetric.ai</a>');
     expect(invitationPage(invitation({ discount_percent: 100 }), { token })).toContain('Accept and activate your plan');
     expect(invitationPage(invitation({ organization_name: hostile }), { token })).not.toContain('<script>');
   });

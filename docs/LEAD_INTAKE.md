@@ -97,6 +97,10 @@ What the Hub does by kind:
 
 An Intel `county_report` lead is a request for Intel's free county report (`/county-report`): the visitor chooses a state and a
 county and enters an email address, Intel emails the report as a PDF, and `details` names the state and county. Since
+2026-12-13 the form also asks what kind of organization the visitor is with (kdeyarmin/intel#964), sent as `details.organizationType`
+(an id such as `hospital`, `nursing_home` or `family_caregiver`; absent on a lead from an older Intel page or the Hub's own county report
+route). A `family_caregiver` lead is a family looking for care: the growth pipeline does not capture it as a sales lead (reason
+`not_a_prospect`) and the ad conversions leave it out (`20261213010000_family_caregiver_leads.sql`). Since
 2026-11-19 it is Intel's only free report request: the agency market review, which asked for an agency's name or CCN, is retired
 (`/market-review` redirects to the county report). A follow-up to such a lead never sends the person to a page to enter more to get
 a report (`inboundSequence` in `server/growth/playbook.mjs`).

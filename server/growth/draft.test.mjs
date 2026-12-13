@@ -394,7 +394,7 @@ it('adds the trial, the sale and one allowed fact only when those settings are o
  loadFixedIntelFacts();
  const loud=await draftMessage({opportunity:intel,work,task:{},report,brief,offers:{oneFact:true,oneOffer:true,bookingUrl:'https://cal.example/kevin'}});
  expect(loud.body).toContain('Medicare\'s quality of patient care rating for this agency is 4.5 stars.');
- expect(loud.body).toContain('Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month.');
+ expect(loud.body).toContain('Local is $99 a month for 3 marketers, Team is $199 for 5, and Multi-state is $499 for 10, with no per-marketer fee.');
  expect(loud.body).not.toContain('https://cal.example/kevin');
  expect(loud.body.indexOf('4.5 stars')).toBeLessThan(loud.body.indexOf(letterStory));
  // A letter is never read back as a designed campaign: it is sent as the founder's letter.

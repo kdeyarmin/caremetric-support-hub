@@ -223,7 +223,8 @@ spending, separately from the enabled-campaign delivery review.
 and conversion tracking off, so Google could not count a lead its ad brought. With Settings → Paid ads → "Report leads to the ad
 platforms" on and **Google Ads conversion action id** set (migration `20261119120000_google_conversions.sql` adds the setting), the
 quarter-hourly `ads.conversions` run sends each county report or trial lead of the last seven days that carries a `gclid` to that
-conversion action as an offline click conversion. It sends the `gclid`, when the lead happened, and the lead's id as the transaction
+conversion action as an offline click conversion. A county report from a family looking for care (`organizationType`
+`family_caregiver`, since 2026-12-13) is left out, for Meta and LinkedIn too. It sends the `gclid`, when the lead happened, and the lead's id as the transaction
 id, which Google keeps one conversion for. It sends no email or name; Meta and LinkedIn get a hashed email.
 
 It goes through Google's [Data Manager API](https://developers.google.com/data-manager/api) (`POST

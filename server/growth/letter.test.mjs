@@ -54,7 +54,7 @@ describe('the founder\'s letter', () => {
     // Introductory pricing only when Intel's catalog publishes it, in its own verified words.
     expect(second).not.toMatch(/introductory|Founders/i);
     loadFixedIntelFacts();
-    expect(campaignBlock(2, linksFor(2, 'home_health', true))).toContain('Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month.');
+    expect(campaignBlock(2, linksFor(2, 'home_health', true))).toContain('Local is $99 a month for 3 marketers, Team is $199 for 5, and Multi-state is $499 for 10, with no per-marketer fee.');
   });
 
   it('is short: the first email\'s letter, with a sixty-word opening, stays under two hundred words for every kind of organization', () => {

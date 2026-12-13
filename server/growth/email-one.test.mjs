@@ -23,7 +23,7 @@ describe('the three first-email settings', () => {
     expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain(trial);
     expect(emailOneNote({ oneOffer: true, trialUrl: trial })).not.toMatch(/introductory|never goes up/i);
     loadFixedIntelFacts();
-    expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain('Local is $99 a month, Team is $199 a month, and Multi-state is $499 a month.');
+    expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain('Local is $99 a month for 3 marketers, Team is $199 for 5, and Multi-state is $499 for 10, with no per-marketer fee.');
     expect(emailOneNote({ oneOffer: true, trialUrl: trial })).not.toMatch(/Founders Sale|%/);
     expect(emailOneNote({ oneOffer: true, trialUrl: trial })).toContain(trial);
     expect(emailOneNote({ bookingUrl: 'http://cal.example/kevin' })).toBe('');
