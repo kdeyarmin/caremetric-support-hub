@@ -35,9 +35,10 @@
  */
 import { live } from '../live.mjs';
 import { nursingHomes } from './cms.mjs';
-import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
+import { campaignName, launchSequences, segments, unpublishedOffers, utmCampaigns, withCountyFact } from './copy.mjs';
 import { countyReportPath } from './county-link.mjs';
 import { campaignBody, leadFor, leadsPerRequest } from './instantly.mjs';
+import { countyAnswers, countyFactBackfill, countyFactSentence } from './county-fact.mjs';
 import { findPerson } from './people.mjs';
 import { directoryPerson, licenseKey, nursingHomeOwners } from './owners.mjs';
 import { businessKey, hunterMisses } from './supersearch.mjs';
@@ -133,6 +134,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   const replies = outreachReplies({ instantly, store, feed, features, enabled: aiReplies, fetchImpl });
   // The county report link for the campaigns built before it (report-links.mjs; owner, 2026-12-08: "yes"), a little each run.
   const reportLinks = reportLinkBackfill({ instantly, store, secret: reportSecret, now });
+  const countyFacts = countyFactBackfill({ instantly, feed, store, now });
+  // Each county's answer from Intel's feed, kept between launches (county-fact.mjs countyAnswers).
+  const factCache = new Map();
   // Each lead's report link signed with its own reference, so Intel credits its opens (link-refs.mjs; owner, 2026-12-10), a little each run.
   // Only while County report attribution is on (growth.county_report_views): off, no lead's link is given a reference.
   const refLinks = linkRefSigner({ instantly, store, secret: reportSecret, enabled: linkRefs, now });
@@ -538,10 +542,14 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     // The emails name the Founders discounts only while Intel's catalog publishes them, and a launch never goes out promising an offer
     // the catalog does not publish (owner, 2026-12-05).
     const founders = Boolean(foundersOffered?.());
-    const sequences = launchSequences(state, { founders });
+    // The first email in two versions: the owner's, and one that opens with the reader's county fact (copy.mjs withCountyFact).
+    const sequences = Object.fromEntries(Object.entries(launchSequences(state, { founders })).map(([segment, value]) => [segment, withCountyFact(value)]));
     const unpublished = [...new Set(segments.flatMap(segment => unpublishedOffers(JSON.stringify(sequences[segment]), { founders })))];
     if (unpublished.length) throw fail(`The ${stateNames[state]} emails promise an offer Intel does not publish: ${unpublished.join(', ')}.`, 'unpublished_offer');
     const made = { ...launch.campaigns };
+    // One real fact from each lead's county, read from Intel for every county the launch's leads are in.
+    const factAnswers = await countyAnswers({ feed, fipsList: [...bySegment.values()].flat().map(person => person.countyFips), cache: factCache, now, sleep, signal });
+    const factFor = person => countyFactSentence({ county: person.county, answer: factAnswers.get(person.countyFips) ?? null });
     const limit = number(dailyLimit, defaultDailyLimit, 1, 100);
     let remaining = null; let planFull = false;
     for (const segment of segments) {
@@ -561,7 +569,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         let answer;
         // Each lead's link to its county's report (county-link.mjs), signed when the lead is added: the emails link it beside "reply yes".
         const reportPath = person => countyReportPath({ countyFips: person.countyFips, state, secret: String(live(reportSecret) ?? ''), now: now() });
-        try { answer = await instantly.addLeads(made[segment].id, chunk.map(person => leadFor(person, { state, reportPath: reportPath(person) })), { signal }); }
+        try { answer = await instantly.addLeads(made[segment].id, chunk.map(person => leadFor(person, { state, reportPath: reportPath(person), countyFact: factFor(person) })), { signal }); }
         catch (error) { if (error?.code === 'instantly_plan') { planFull = true; break; } throw error; }
         remaining = answer.remaining ?? remaining;
         const created = answer.created ? new Set(answer.created) : null;
@@ -776,8 +784,11 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     // And each lead's link signed with its reference; one that fails is tried again on the next run.
     let refs = null;
     try { refs = await refLinks.run({ signal }); } catch (error) { if (signal?.aborted) throw error; refs = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
+    // And the first email's county-fact version for the campaigns built before it; one that fails is tried again on the next run.
+    let facts = null;
+    try { facts = await countyFacts.run({ signal }); } catch (error) { if (signal?.aborted) throw error; facts = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
     const seen = { ...(replies ? { replies } : {}), ...(opens?.updated?.length || opens?.error ? { openTracking: opens } : {}), ...(links ? { reportLinks: links } : {}),
-      ...(refs ? { linkRefs: refs } : {}), ...(subscribeError ? { subscribeError } : {}) };
+      ...(refs ? { linkRefs: refs } : {}), ...(facts ? { countyFacts: facts } : {}), ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {
       // A later batch that waited (a campaign paused, a mailbox still warming) starts once its checks pass; its campaigns start next run.
