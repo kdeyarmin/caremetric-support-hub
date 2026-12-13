@@ -326,6 +326,9 @@ describe('each check that rejects a draft', () => {
     expect(reasons(withSentence('Email pat@example.com with questions.'))).toEqual(['contact_detail']);
     expect(reasons(withSentence('Call 555-123-4567 for help.'))).toEqual(['contact_detail']);
     expect(reasons(withSentence('Founding partners can email hello@caremetric.ai.'))).toEqual([]);
+    // CareMetric Intel's own support address (owner decision 2026-12-13); no other address on its domain.
+    expect(reasons(withSentence('Questions about CareMetric Intel go to support@caremetricintel.com.'))).toEqual([]);
+    expect(reasons(withSentence('Write to kevin@caremetricintel.com with questions.'))).toEqual(['contact_detail']);
   });
 
   it('rejects an article too long to preview whole', () => {

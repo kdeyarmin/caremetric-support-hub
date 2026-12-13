@@ -179,8 +179,9 @@ external emails, customer lifecycle emails and bulk email.
 The one exception is growth email (cold email and sales follow-ups): when the growth email sender
 is set (Settings → Email) it comes from that address, on its own subdomain, and still replies to the support inbox
 (see [Customer growth](CUSTOMER_GROWTH.md#a-separate-sender-for-prospecting)). Unset, growth
-email comes from the support address too. The email footers name the same address, in
-every theme.
+email comes from the support address too. The email footers name the same address in
+every theme but Intel's, which names CareMetric Intel's own support@caremetricintel.com (owner decision 2026-12-13): Intel's mail
+host forwards it to support+intel@caremetric.ai, so an answer still reaches Communications, tagged Intel.
 
 It receives replies: `caremetric.ai`'s MX record is `mx.sendgrid.net`, so every address on the
 domain is delivered to SendGrid Inbound Parse and from there to Communications. Audit of

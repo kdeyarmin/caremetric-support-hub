@@ -48,7 +48,7 @@ describe('the marketing sections of an email about CareMetric Intel (email revie
     const second = campaignBlock(2, links(2, 'home_health'));
     expect(second).toMatch(/^A week in CareMetric Intel\n\nMonday: Pick who to see\n/);
     expect(copy.weekSteps.map(step => step.tag)).toEqual(['Monday', 'Every day', 'After each visit', 'Friday']);
-    expect(second).toContain('Pricing: Plans start at $99 per month\nLocal is $99 a month, Team is $199 a month, and Multi-state is $499 a month. There is no fee for another marketer.');
+    expect(second).toContain('Pricing: Plans start at $99 per month\nLocal is $99 a month for 3 marketers, Team is $199 for 5, and Multi-state is $499 for 10, with no per-marketer fee.');
     expect(second).not.toMatch(/75%|never goes up|lifetime/i);
     expect(second).toContain(`Try it on your county, free for ${products.intel.trialDays} days\nYour own county, your own team. No demo to sit through, and the prices are on our website.\n${trial(2)}`);
     expect(second).toMatch(new RegExp(`Your market report is still here:\\n${report.replace(/[.]/g, '\\.')}$`));

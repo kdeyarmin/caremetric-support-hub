@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpError, transaction, withSession } from './sms-auth.mjs';
-import { CAREBASE_SITE, INTEL_SITE, INTEL_TAGLINE, SUPPORT_EMAIL, SUPPORT_PHONE_DISPLAY, emailImagePaths, emailThemes, escapeHtml, renderEmail } from './email-layout.mjs';
+import { CAREBASE_SITE, INTEL_SITE, INTEL_SUPPORT_EMAIL, INTEL_TAGLINE, SUPPORT_EMAIL, SUPPORT_PHONE_DISPLAY, emailImagePaths, emailThemes, escapeHtml, renderEmail } from './email-layout.mjs';
 import { CHECKOUT_API_VERSION, StripeError } from './stripe.mjs';
 import { live } from './live.mjs';
 import {
@@ -58,7 +58,7 @@ export const invitationProfiles = Object.freeze({
     ]),
   }),
   'caremetric-intel': Object.freeze({
-    name: 'CareMetric Intel', short: 'Intel', theme: 'intel', site: INTEL_SITE, siteLabel: 'caremetricintel.com',
+    name: 'CareMetric Intel', short: 'Intel', theme: 'intel', site: INTEL_SITE, siteLabel: 'caremetricintel.com', supportEmail: INTEL_SUPPORT_EMAIL,
     signupSetting: 'billing.invite_intel_signup', defaultSignup: 'https://www.caremetricintel.com/login?signup=true',
     summary: 'Intel shows your team the physicians, hospitals and other referral sources in your counties, and where you stand among the providers you compete with. Your team plans its visits, logs them and tracks the referrals they bring, all in one place.',
     highlights: Object.freeze([
@@ -263,7 +263,7 @@ ${offer ? `<dl>${offer.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd
 ${actionHtml}
 ${fine.map(text => `<p style="margin:12px 0 0;font-size:14px;line-height:21px;color:${p.muted};">${escapeHtml(text)}</p>`).join('\n')}
 </div>
-<footer>Questions? Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> or call ${SUPPORT_PHONE_DISPLAY}.<br>${escapeHtml(profile.name)} · ${escapeHtml(profile.siteLabel)}</footer>
+<footer>Questions? Email <a href="mailto:${profile.supportEmail ?? SUPPORT_EMAIL}">${profile.supportEmail ?? SUPPORT_EMAIL}</a> or call ${SUPPORT_PHONE_DISPLAY}.<br>${escapeHtml(profile.name)} · ${escapeHtml(profile.siteLabel)}</footer>
 </main>
 </body>
 </html>

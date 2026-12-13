@@ -269,7 +269,8 @@ const proveWords = /\b(?:prove[sdn]?|proving|proof|evidence[ds]?|evidencing)\b/i
 const honorificName = /\b(?:Mr|Mrs|Ms|Miss|Mx|Dr)\.?\s+[A-Z][a-z]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z]+)?/g;
 const namedPerson = /\b(?:resident|patient|client|employee|aide|caregiver)\s+(?:named|called)\s+[A-Z]/;
 const emailPattern = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const companyEmail = /^(?:hello|support)@caremetric\.ai$/i;
+// CareMetric's own addresses; support@caremetricintel.com is CareMetric Intel's (owner decision 2026-12-13).
+const companyEmail = /^(?:(?:hello|support)@caremetric\.ai|support@caremetricintel\.com)$/i;
 
 /**
  * Problems in text that would be published or sent. `product` is the product key it is about (carebase, intel, advisors);

@@ -247,8 +247,9 @@ try {
     assert.equal(action.input.textHash, wordingHash(action.input));
     assert.equal(action.preview, lifecyclePreview(action.input, { postalAddress: postal }), 'the preview is the exact email');
     assert.equal(action.input.tenantName, `Lifecycle ${action.target_id.slice(prefix.length + 1)} ${run}`);
-    // No customer address: the only ones are CareMetric's own, in the theme's footer.
-    assert.ok(!JSON.stringify([action.input, action.preview]).replace(/\bsupport@caremetric\.ai\b/g, '').includes('@'), 'no address in what the owner approves');
+    // No customer address: the only ones are CareMetric's own, in the theme's footer (Intel's names support@caremetricintel.com,
+    // owner decision 2026-12-13; the other themes support@caremetric.ai).
+    assert.ok(!JSON.stringify([action.input, action.preview]).replace(/\bsupport@caremetric(?:\.ai|intel\.com)\b/g, '').includes('@'), 'no address in what the owner approves');
   }
   const welcomeAction = await actionFor('welcome');
   // The subject, then the headline of the branded email, then the greeting.

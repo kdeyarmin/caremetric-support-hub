@@ -65,13 +65,13 @@ Never add the agency's name, its results, any number or years, or a superlative.
 | Multi-state | $499 per month | $4,990 per year | 10 marketers included, up to 10 locations, 2 service lines, up to 3 states, admissions forecasting, white-label reports |
 | Enterprise | Custom | From $18,000 per year | Larger footprints and other care settings by agreement |
 
-These rates are permanent (owner direction 2026-12-08). There is no first-year introductory price, no later step-up, and no fee for another marketer.
-The marketer counts are Intel's live catalog (read 2026-12-13); in Intel each count is a cap, and a larger team moves up a plan or asks
-CareMetric (section 15 has the open question about the fact sheet's wording). Organization admins (up to two), intake staff and one
-manager per location don't take a marketer seat.
+These rates are permanent (owner direction 2026-12-08). There is no first-year introductory price and no later step-up. Each plan's
+price includes its marketers, with no per-marketer fee. The marketer counts are Intel's live catalog (read 2026-12-13), and each is a
+cap: Intel sells no extra marketer, so a larger team moves up a plan or to Enterprise (decided 2026-12-13). Never say a team can add a
+marketer for free. Organization admins (up to two), intake staff and one manager per location don't take a marketer seat.
 
 - 30-day free trial, one county, 3 marketer seats (organization admins, intake staff and a manager per location free). No credit card is needed to start it (owner decision 2026-11-23). A card added in Billing before it ends keeps the plan chosen at sign-up, which then bills automatically unless canceled; without a card the trial simply ends.
-- Quote the permanent rates above. Never describe an introductory year, a later step-up to $129, $249 or $599, a fee for another marketer, lifetime pricing, or a percentage discount for Intel. Existing agreements keep their original terms.
+- Quote the permanent rates above. Never describe an introductory year, a later step-up to $129, $249 or $599, a price for an additional marketer, free extra marketers, lifetime pricing, or a percentage discount for Intel. Existing agreements keep their original terms.
 - Free onboarding on every plan. Annual billing is 10 months' price.
 
 ## 3. Who buys and why now
@@ -452,17 +452,21 @@ The biggest gap against the leaders is proof: they show scale numbers and custom
   offline use is not established. If it works on real phones, update the fact sheet.
 - [x] **Fix the trial eyebrow on Intel's home page.** "YOUR FIRST 14 DAYS" is no longer in Intel's `src/content/marketingCopy.json`
   (checked 2026-12-13).
-- [ ] **Pick one support address.** Intel's site and README use support@caremetricintel.com; the fact sheet uses support@caremetric.ai.
+- [x] **Pick one support address.** Intel's is support@caremetricintel.com (owner decision 2026-12-13). The fact sheet, the Intel
+  email footer, Intel's invitation emails and the social team's rules name it; the Hub still sends from support@caremetric.ai.
 - [x] **Update Intel's dated CMS notices for the extended freeze.** Intel's `src/content/marketRegulatoryNotices.json` now says the
   freeze was extended from November 12, 2026, with a review date of December 28, 2026 (checked 2026-12-13). Check the status again in
   May 2027.
-- [ ] **Settle "no fee for another marketer".** The fact sheet says it, but in Intel each plan's included marketers are a cap (Local 3,
-  Team 5, Multi-state 10) and Intel sells no extra marketer: an invite past the cap is refused with "contact CareMetric". Either the
-  fact sheet's line changes, or Intel lets a team add marketers.
+- [x] **Settle "no fee for another marketer".** Decided 2026-12-13: the copy follows Intel, where each plan's marketers are a cap
+  (Local 3, Team 5, Multi-state 10). The fact sheet and the AI team now say each plan's price includes its marketers, with no
+  per-marketer fee, and that a larger team moves up a plan.
 - [x] **Update the reviewed copy of Intel's plans.** `docs/GTM_FACTS.md` and `intelReviewedFacts` in `server/agents/content/facts.mjs`
   said 1, 1 and 5 marketers included; since 2026-12-13 they say 3, 5 and 10, as Intel's live catalog does.
+- [x] **Ask who is requesting the free county report.** Since kdeyarmin/intel#964 (2026-12-13) the form asks what kind of
+  organization the visitor is with, and the lead carries the answer as `organizationType`. A family looking for care
+  (`family_caregiver`) is not followed up as a sales lead or reported to the ads (migration `20261213010000_family_caregiver_leads.sql`).
 - [ ] **Consider asking for a work address on the free county report.** Most of the paid-search leads so far used personal
-  addresses; asking for a work address, or for the organization's name, would cost some requests and qualify the rest.
+  addresses; asking for one would cost some requests and qualify the rest. Read the answers to the new question first.
 - [ ] **Consider a public score lookup** (Hospice Care Index, SSVI and home health value-based purchasing by agency) as a lead magnet.
   Intel already shows these on facility pages.
 - [ ] **Consider allowing one public county figure in outreach.** County snapshot images, where county numbers used to appear, were
