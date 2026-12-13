@@ -94,6 +94,53 @@ const NO_REPORTS = 'Your liaisons can log a visit by simply saying what happened
 // Intel's competitor watch: a competitor's star rating or owner changing, or a new provider opening nearby.
 const WATCH = "tells you when a competitor's star rating or owner changes or a new provider opens nearby.";
 
+/**
+ * Each first email's opening question, by segment (the local nursing homes' is the nursing homes'). Named here so version B of the first
+ * email (withCountyFact) can open with the reader's county fact instead.
+ */
+export const FIRST_QUESTIONS = Object.freeze({
+  agency: 'When a new marketer starts with you, how do they know which physicians and hospitals in {{county}} County to see first?',
+  snf: "Do you know which hospitals {{county}} County's residents use most, and how your building compares with the nursing homes around it?",
+  chain: 'Can you see what every liaison in your buildings did this week without asking anyone for a report?',
+  regional: 'With more than one building, how do you find out what each liaison did this week without chasing a report at every location?',
+  residential: 'When an apartment opens up, who in {{county}} County do you call first?',
+  personal_care: 'When a bed opens up, who in {{county}} County do you call first?',
+});
+
+/**
+ * The first email's version B (owner, 2026-12-13, "yes" to opening each cold email with one real fact from the reader's county): the
+ * same email, its opening question led by the lead's `{{county_fact}}` (county-fact.mjs: the hospital its county's residents use most,
+ * else its Medicare beneficiaries aged 85 and over). A nursing home's question loses the half the fact now answers. Version A stays the
+ * owner's own, so Instantly sends each version to half the leads and the two can be compared.
+ */
+export const COUNTY_FACT = '{{county_fact}}';
+const factOpening = question => (question === FIRST_QUESTIONS.snf
+  ? `${COUNTY_FACT} Do you know how your building compares with the nursing homes around it?` : `${COUNTY_FACT} ${question}`);
+
+/**
+ * `sequences` with version B added to the first email, every other field and word as it was. Unchanged when the first email already has
+ * a version with the county fact, or opens with none of FIRST_QUESTIONS (a campaign written before 2026-12-10, or the owner's own).
+ */
+export function withCountyFact(sequences) {
+  if (!Array.isArray(sequences) || !sequences.length) return sequences;
+  const [first, ...rest] = sequences;
+  const [step, ...steps] = Array.isArray(first?.steps) ? first.steps : [];
+  const variants = Array.isArray(step?.variants) ? step.variants : [];
+  if (!variants.length || variants.some(variant => String(variant?.body ?? '').includes(COUNTY_FACT))) return sequences;
+  const original = variants[0];
+  const question = Object.values(FIRST_QUESTIONS).find(text => String(original?.body ?? '').includes(`<div>${text}</div>`));
+  if (!question) return sequences;
+  const factual = { ...original, body: original.body.replace(`<div>${question}</div>`, `<div>${factOpening(question)}</div>`) };
+  return [{ ...first, steps: [{ ...step, variants: [...variants, factual] }, ...steps] }, ...rest];
+}
+
+/** Whether `sequences`' first email has version B ('with'), could take it ('ready'), or neither ('other'). */
+export function countyFactCopy(sequences) {
+  const first = Array.isArray(sequences) ? sequences[0]?.steps?.[0] : null;
+  if ((first?.variants ?? []).some(variant => String(variant?.body ?? '').includes(COUNTY_FACT))) return 'with';
+  return withCountyFact(sequences) !== sequences ? 'ready' : 'other';
+}
+
 /** The utm_campaign of each segment's links in `state` ("pa-starter", "oh-snf", ...). */
 export function utmCampaigns(state) {
   const code = String(state ?? '').trim().toLowerCase();
@@ -105,7 +152,7 @@ export function utmCampaigns(state) {
 // Home health and hospice owners. The words fit a hospice as well as an agency: both are in this campaign.
 const agency = utm => seq(
   [1, 'referral sources in {{county}} County', body([
-    'When a new marketer starts with you, how do they know which physicians and hospitals in {{county}} County to see first?',
+    FIRST_QUESTIONS.agency,
     "I'm COO of a home health and hospice agency, and for almost 20 years in post-acute care I never had a good answer. So I built CareMetric Intel. "
       + 'It ranks the physicians in your counties for home health and hospice outreach and shows where you rank among the agencies serving them.',
     `Want a free {{county}} County report? ${REPORT_AGENCY} ${OFFER}`,
@@ -125,7 +172,7 @@ const agency = utm => seq(
 // Skilled nursing administrators, and the owner's local ones (an opener). The signature never says Dr.
 const nursingHome = (utm, { opener = null } = {}) => {
   const first = [
-    "Do you know which hospitals {{county}} County's residents use most, and how your building compares with the nursing homes around it?",
+    FIRST_QUESTIONS.snf,
     'I started my career in a nursing home, first in sales and marketing and then as administrator, and I always wanted that picture. '
       + "Today I'm COO of a home health and hospice agency, and I built CareMetric Intel to get it. "
       + 'It ranks the nursing homes around you on star ratings, staffing, inspections and Medicare share.',
@@ -148,7 +195,7 @@ const LOCAL_OPENER = "We may already know each other. I've worked alongside the 
 // Corporate: large chains (many buildings, usually in several states).
 const chain = utm => seq(
   [1, 'one view of every liaison', body([
-    'Can you see what every liaison in your buildings did this week without asking anyone for a report?',
+    FIRST_QUESTIONS.chain,
     "I couldn't, in almost 20 years from nursing home administrator to hospice Executive Director to COO of a home health and hospice agency. So I built CareMetric Intel. "
       + "Leadership gets one view of every liaison's calls, referrals and expenses, and each building sees how it compares with the nursing homes it competes against.",
     `Want a free {{county}} County report, where {{companyName}} has a building? ${REPORT_SNF} ${OFFER}`,
@@ -167,7 +214,7 @@ const chain = utm => seq(
 // Corporate: regional groups (2 to 19 buildings, nonprofits included).
 const regional = utm => seq(
   [1, 'one view of every building', body([
-    'With more than one building, how do you find out what each liaison did this week without chasing a report at every location?',
+    FIRST_QUESTIONS.regional,
     'I started my career in a nursing home, first in sales and marketing and then as administrator, and I chased those reports myself. '
       + "Today I'm COO of a home health and hospice agency, and I built CareMetric Intel to stop chasing them. "
       + 'Your liaisons log a visit by simply saying what happened, and you see every call, referral and expense in one place.',
@@ -196,7 +243,7 @@ const SLIPPING_HOMES = 'CareMetric Intel flags the referral sources that are sli
   + 'Someone new starts on day one with a ranked list of the referral sources in their area.';
 const residential = utm => seq(
   [1, 'filling beds in {{county}} County', body([
-    'When an apartment opens up, who in {{county}} County do you call first?',
+    FIRST_QUESTIONS.residential,
     STORY_HOMES,
     `Want a free {{county}} County report? ${reportHolds('assisted living and personal care homes')} ${OFFER}`,
   ])],
@@ -215,7 +262,7 @@ const residential = utm => seq(
 
 const personalCare = utm => seq(
   [1, 'filling beds in {{county}} County', body([
-    'When a bed opens up, who in {{county}} County do you call first?',
+    FIRST_QUESTIONS.personal_care,
     STORY_HOMES,
     `Want a free {{county}} County report? ${reportHolds('personal care and assisted living homes')} ${OFFER}`,
   ])],

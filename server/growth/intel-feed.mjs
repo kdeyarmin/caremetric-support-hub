@@ -97,7 +97,11 @@ const observancesSchema = z.object({ contract: z.literal(intelFeedContract), act
   observances: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,80}$/), name: z.string().min(1).max(200), category: z.string().max(40), audience: z.string().max(300),
     sponsor: z.string().max(300), start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), idea: z.string().max(1000) })).max(40) });
 const countySchema = z.object({ contract: z.literal(intelFeedContract), action: z.literal('county_figures'), source_line: z.string().max(1000),
-  counties: z.array(z.object({ county_fips: z.string().regex(/^\d{5}$/), county_name: z.string().max(200), state: z.string().max(2), figures: z.array(figure).max(40) })).max(50),
+  counties: z.array(z.object({ county_fips: z.string().regex(/^\d{5}$/), county_name: z.string().max(200), state: z.string().max(2), figures: z.array(figure).max(40),
+    // The hospital that treated the most of the county's residents' Medicare hospital stays (Intel 2026-12-13), or null when the county
+    // report's rule names none (a tie, an estimated county). Absent from an Intel that predates it.
+    top_hospital: z.object({ ccn: z.string().max(12), name: z.string().min(1).max(200), cases: z.number().finite().positive(), share: z.number().min(0).max(1).nullable(),
+      data_year: z.string().max(10).nullable(), dataset: z.string().max(200), source_line: z.string().max(1000), short_source: z.string().max(200) }).nullable().optional() })).max(50),
   not_found: z.array(z.string()).max(50) });
 
 // counties (Intel 2026-11-16): every county of the states asked for, from Intel's Census geography.

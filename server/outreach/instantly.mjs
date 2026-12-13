@@ -53,10 +53,10 @@ export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezo
 }
 
 /**
- * A facility's person as an Instantly lead: the names and variables the copy fills ({{firstName}}, {{county}}, {{companyName}}, and
- * {{report_path}}, the lead's own part of its county report link: county-link.mjs).
+ * A facility's person as an Instantly lead: the names and variables the copy fills ({{firstName}}, {{county}}, {{companyName}},
+ * {{report_path}}, the lead's own part of its county report link: county-link.mjs, and {{county_fact}}: county-fact.mjs).
  */
-export function leadFor(person, { state, reportPath = '' } = {}) {
+export function leadFor(person, { state, reportPath = '', countyFact = '' } = {}) {
   return {
     email: person.email, first_name: person.firstName ?? '', last_name: person.lastName ?? '',
     company_name: person.segment === 'chain' || person.segment === 'regional' || ((person.segment === 'residential' || person.segment === 'personal_care') && person.chainName)
@@ -65,7 +65,9 @@ export function leadFor(person, { state, reportPath = '' } = {}) {
     // A licensed home's launch id is not a CMS number, so it is not passed on as one.
     custom_variables: { county: person.county ?? '', state: state ?? '', setting: person.setting,
       ccn: /^[0-9A-Z]{6}$/.test(person.ccn ?? '') ? person.ccn : '', title: person.title ?? '', facility: person.name,
-      report_path: typeof reportPath === 'string' ? reportPath : '' },
+      report_path: typeof reportPath === 'string' ? reportPath : '',
+      // The first email's version B opens with it (county-fact.mjs): one real fact from the lead's county.
+      county_fact: typeof countyFact === 'string' ? countyFact : '' },
   };
 }
 
