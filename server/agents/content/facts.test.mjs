@@ -147,6 +147,9 @@ describe('the fact sheet', () => {
     expect(products.intel.industryGuidance).toContain(facts.intelMarketingPriority);
     expect(factSheetText()).toContain(facts.intelMarketingPriority);
     expect(doc).toContain(facts.intelMarketingPriority);
+    expect(products.intel.industryGuidance).toContain(facts.intelExpansionGuidance);
+    expect(factSheetText()).toContain(facts.intelExpansionGuidance);
+    expect(doc).toContain(facts.intelExpansionGuidance);
     expect(facts.intelMarketingPriority).toContain('secondary marketing markets, not excluded product users');
     expect(facts.intelMarketingPriority).toContain('does not itself authorize');
   });
