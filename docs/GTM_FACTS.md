@@ -1243,3 +1243,7 @@ The primary marketing markets are home health, hospice, skilled nursing, persona
 
 Research coverage is not universal: an absent field or an unscored provider is not a negative assessment of that organization.
 Results reflect the source reporting period or the organization’s recorded activity, not a real-time census of the whole market.
+
+## Healthcare market entry and expansion — December 13 owner direction
+
+Market entry and geographic expansion are permanent Intel use cases across the five primary care settings and the broader healthcare audience. Speak to healthcare founders, existing operators planning a new location, strategy teams, consultants and acquisition researchers. Research demand indicators, demographics, local supply, competition, potential referral sources and available expansion/acquisition briefs before launch. Site Finder and county reports are existing tools; coverage, plan limits and reporting periods still apply. Market signals are not confirmed referrals, unmet demand or guaranteed returns. No change to approved recipients, ad audience, budgets, release or sending permissions.
