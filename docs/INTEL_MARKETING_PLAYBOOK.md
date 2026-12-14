@@ -504,3 +504,9 @@ Vendor pages were read on 2026-11-13.
   `src/lib/planCatalog.ts`.
 - This repository: `docs/GTM_FACTS.md`, `docs/AI_TEAM.md`, `docs/CREATIVE_DIRECTOR.md`, `docs/MARKETING_WORKFORCE_TOOLKIT.md`,
   `docs/AI_WORKFORCE_REVIEW_2026-11-13.md`, `server/growth/playbook.mjs`, `server/growth/draft.mjs`.
+
+## Market entry and expansion campaign — December 13 owner direction
+
+Market entry and geographic expansion are permanent Intel use cases across the five primary care settings and the broader healthcare audience. Speak to healthcare founders, existing operators planning a new location, strategy teams, consultants and acquisition researchers. Research demand indicators, demographics, local supply, competition, potential referral sources and available expansion/acquisition briefs before launch. Site Finder and county reports are existing tools; coverage, plan limits and reporting periods still apply. Market signals are not confirmed referrals, unmet demand or guaranteed returns. No change to approved recipients, ad audience, budgets, release or sending permissions.
+
+**Conversion path:** existing free county report at https://www.caremetricintel.com/county-report, followed by the approved 30-day free trial invitation. Route sector-specific content to verified matching audiences; maintain the approved rotation. Do not add prospects or launch paid campaigns without the existing approval gates.
