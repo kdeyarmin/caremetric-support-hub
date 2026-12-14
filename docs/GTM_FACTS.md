@@ -241,8 +241,8 @@ Founders Sale below for new offers. Do not advertise lifetime pricing as part of
   county. The market review that asked for an agency's name or CCN (`/market-review`) is retired and redirects to it. An agency the
   roster names still gets its own signed market report link (`server/growth/report-link.mjs`); any other agency's first email offers
   the county report (`reviewTouchAngle`).
-- **What it does:** targeted marketing, marketing analysis and territory analysis from Medicare, Census and other healthcare data,
-  plus a marketing CRM that keeps outreach, follow-up and the referrals the organization records in one place. Its AI features
+- **What it does:** healthcare market intelligence, competitive analysis, expansion planning, referral-source research, healthcare CRM
+  and business analytics, using Medicare, Census and other healthcare data alongside the outreach, follow-up and results the organization records. Its AI features
   (briefs, supported reporting questions, drafted outreach) are text.
 - **The bigger picture** (owner direction 2026-11-12; `bigPicture`, `capabilities`, `whoUses` and `present` in `facts.mjs`, written
   from Intel's own /features page and home page with no numbers): see "CareMetric Intel: the bigger picture" below.
@@ -1247,3 +1247,7 @@ Results reflect the source reporting period or the organization’s recorded act
 ## Healthcare market entry and expansion — December 13 owner direction
 
 Market entry and geographic expansion are permanent Intel use cases across the five primary care settings and the broader healthcare audience. Speak to healthcare founders, existing operators planning a new location, strategy teams, consultants and acquisition researchers. Research demand indicators, demographics, local supply, competition, potential referral sources and available expansion and acquisition briefs before launch. Site Finder and county reports are existing tools; coverage, plan limits and reporting periods still apply. Market signals guide further research rather than establish referral relationships, actual unmet demand or business outcomes. No change to approved recipients, ad audience, budgets, release or sending permissions.
+
+## Platform-first homepage alignment — December 13
+
+Platform-first messaging: explain CareMetric Intel as healthcare market intelligence, competitive analysis, business expansion research, referral intelligence, healthcare CRM and business analytics in one workspace. For a broad audience, begin with the market decision and the reader's stage of growth, then the relevant workflow. Founders, expanding operators and established organizations can each use the appropriate research and relationship tools. Keep the existing care-setting priorities, source coverage, plan terms, recorded-results distinction and outreach approval rules.

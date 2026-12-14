@@ -150,6 +150,10 @@ describe('the fact sheet', () => {
     expect(products.intel.industryGuidance).toContain(facts.intelExpansionGuidance);
     expect(factSheetText()).toContain(facts.intelExpansionGuidance);
     expect(doc).toContain(facts.intelExpansionGuidance);
+    expect(products.intel.industryGuidance).toContain(facts.intelPlatformClarity);
+    expect(factSheetText()).toContain(facts.intelPlatformClarity);
+    expect(doc).toContain(facts.intelPlatformClarity);
+    for (const capability of ['market intelligence', 'competitive analysis', 'expansion planning', 'referral-source research', 'healthcare CRM', 'business analytics']) expect(products.intel.does).toContain(capability);
     expect(facts.intelMarketingPriority).toContain('secondary marketing markets, not excluded product users');
     expect(facts.intelMarketingPriority).toContain('does not itself authorize');
   });
