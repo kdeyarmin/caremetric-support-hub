@@ -21,3 +21,9 @@ Follow [INTEL_VIDEO_MARKETING_STANDARD.md](INTEL_VIDEO_MARKETING_STANDARD.md) fo
 Market entry and geographic expansion are permanent Intel use cases across the five primary care settings and the broader healthcare audience. Speak to healthcare founders, existing operators planning a new location, strategy teams, consultants and acquisition researchers. Research demand indicators, demographics, local supply, competition, potential referral sources and available expansion/acquisition briefs before launch. Site Finder and county reports are existing tools; coverage, plan limits and reporting periods still apply. Market signals are not confirmed referrals, unmet demand or guaranteed returns. No change to approved recipients, ad audience, budgets, release or sending permissions.
 
 Use the lifecycle angle within the existing five-market rotation: include startup/expansion in regular sector-specific educational content, plus a cross-sector founder or executive piece when the shared audience slot is available. Keep the free county report as the first conversion step and preserve approval gates.
+
+## Platform-first homepage alignment
+
+Platform-first messaging: explain CareMetric Intel as healthcare market intelligence, competitive analysis, business expansion research, referral intelligence, healthcare CRM and business analytics in one workspace. For a broad audience, begin with the market decision and the reader's stage of growth, then the relevant workflow. Founders, expanding operators and established organizations can each use the appropriate research and relationship tools. Keep the existing care-setting priorities, source coverage, plan terms, recorded-results distinction and outreach approval rules.
+
+Use the approved headline “Know your market. Grow your healthcare business.” for the website once Intel's homepage release is verified. Existing approved assets retain their own review and release requirements.
