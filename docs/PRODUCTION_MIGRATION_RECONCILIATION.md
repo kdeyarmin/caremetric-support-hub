@@ -24,16 +24,18 @@ Source: [20260907143500_import_penntrain_catalog.sql](../supabase/migrations/202
 (blob `7462bdd134d243a7976a4747a5a9aed338931cdc`). The committed SQL contains 80 course rows (in two
 identical catalog payloads) and 70 help articles. A read-only comparison of
 stored production JSONB fixtures confirmed both the 80-course and 70-article
-payloads exactly equal the committed payloads.
+payloads exactly equal the committed payloads. A second comparison split the
+stored SQL at the literal dollar-quote delimiters and confirmed that all
+three embedded payloads (both course occurrences and the help occurrence)
+match and that all three insertion sections are present.
 
-The historical stored SQL begins with course-link insertion, omitting the
-committed course content-item/revision/publication CTE. It also updates
-existing help revisions on conflict, initially publishes help to `all`, and
-does not guard the help-publication upsert by publication date. The committed
-version preserves existing revisions on conflict, restricts source-role
-articles to staff review, and protects newer publications. This is a real
-replay/provenance difference; the partial historical body cannot be used as a
-standalone recovery script. The original ledger is retained. Use the reviewed
+The historical stored SQL updates existing course and help revisions on
+conflict, initially publishes help to `all`, and does not guard either
+publication upsert by publication date. The committed version preserves
+existing revisions on conflict, restricts source-role articles to staff
+review, and protects newer publications. This is a real conflict-handling,
+audience and replay/provenance difference, not a missing SQL section.
+The original ledger is retained. Use the reviewed
 committed migration chain for a fresh database and never replay this seed over
 production or over a restored live database with existing history.
 
@@ -107,7 +109,7 @@ of the statements that originally ran. The 2026-11-13 historical audit is in
 
 | Version | Historical difference | Disposition |
 | --- | --- | --- |
-| 20260907143500 | Partial PennTrain catalog body and conflict/publication logic | Current catalog checked above; cold replay check added |
+| 20260907143500 | PennTrain conflict/publication and audience logic | Current catalog checked above; cold replay check added |
 | 20260907145431 | Support contact policy wording | Prior audit checked current expected policies |
 | 20261020150000 | Advisors application FAQ wording | Prior audit verified later correction |
 | 20261113150000 | Growth reply normalization | Prior audit verified current intended function |
