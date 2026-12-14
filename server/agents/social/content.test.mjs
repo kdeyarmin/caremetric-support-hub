@@ -111,6 +111,7 @@ describe('Intel competitive marketing editorial strategy', () => {
     expect(intelWeeklyThemes).toHaveLength(5);
     for (const prompt of [planSystem, adSystem, conceptSystem, variantsSystem]) {
       expect(prompt).toContain(intelEditorialGuidance);
+      expect(prompt).toContain('Include market entry and geographic expansion regularly');
       expect(prompt).toContain('Rotate several reviewed professional office backgrounds');
       expect(prompt).toContain('No permanent square corner-logo overlay');
       expect(prompt).toContain('never authorizes activation, publication, budget increases');
@@ -170,7 +171,7 @@ describe('where an Instagram post sends its reader', () => {
   const instagram = text => checkSocialText(`${opener}${text}${tags}`, { surface: 'instagram', product: 'caremetric-intel' });
 
   it('tells the planner to name the site in words and never the bio', () => {
-    expect(planPromptVersion).toBe('social-plan.18');
+    expect(planPromptVersion).toBe('social-plan.19');
     expect(planSystem).toContain('A link in an Instagram caption cannot be tapped, so it carries none: name where to go in words instead');
     expect(planSystem).toContain('caremetricintel.com/county-report');
     expect(planSystem).toContain('Never say that a link is in the bio.');
