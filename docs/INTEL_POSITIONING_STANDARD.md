@@ -15,3 +15,9 @@ Before release, run normal CI, fact-sheet alignment and content validation tests
 ## December 1 editorial and creative standard
 
 Follow [INTEL_VIDEO_MARKETING_STANDARD.md](INTEL_VIDEO_MARKETING_STANDARD.md) for the owner-approved competitive content strategy, rotating office backgrounds and feature-video draft series. General advertising must retain all five primary markets, with sector-specific video distribution restricted to a positively verified matching audience. Do not use the editorial strategy as permission to publish or spend. The shared fact sheet remains authoritative for claims and offers.
+
+## December 13 owner direction — market entry and expansion
+
+Market entry and geographic expansion are permanent Intel use cases across the five primary care settings and the broader healthcare audience. Speak to healthcare founders, existing operators planning a new location, strategy teams, consultants and acquisition researchers. Research demand indicators, demographics, local supply, competition, potential referral sources and available expansion/acquisition briefs before launch. Site Finder and county reports are existing tools; coverage, plan limits and reporting periods still apply. Market signals are not confirmed referrals, unmet demand or guaranteed returns. No change to approved recipients, ad audience, budgets, release or sending permissions.
+
+Use the lifecycle angle within the existing five-market rotation: include startup/expansion in regular sector-specific educational content, plus a cross-sector founder or executive piece when the shared audience slot is available. Keep the free county report as the first conversion step and preserve approval gates.

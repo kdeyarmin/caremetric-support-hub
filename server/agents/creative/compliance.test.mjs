@@ -67,6 +67,7 @@ describe('copy compliance', () => {
     expect(rulesOf(intel({ primaryText: 'Teams save 12 hours a week with CareMetric Intel.' }))).toContain('block:fact_sheet');
     // Intel's FAQ says no savings are "guaranteed": that negation never lets a guarantee through.
     expect(rulesOf(intel({ headline: 'Guaranteed referrals' }))).toContain('block:unsubstantiated_claim');
+    expect(rulesOf(intel({ headline: 'Guaranteed returns' }))).toContain('block:unsubstantiated_claim');
   });
 
   it('unsubstantiated_claim: allows a claim the fact source states word for word', () => {
