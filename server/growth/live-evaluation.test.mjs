@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gradeCase, gradeLiveEvaluation, liveEvaluationCases, liveEvaluationHandlers, liveEvaluationNote, liveTriggers, passAverage, passLowest } from './live-evaluation.mjs';
 import { growthReachFeature, liveEvaluationVersion } from './reach.mjs';
 import { criticPromptVersion, messageArms } from './draft.mjs';
@@ -115,6 +115,11 @@ describe('grading', () => {
 });
 
 describe('growth.evaluate_live', () => {
+  // The drafts' evidence check (roster.mjs currentOutreachEvidence) reads the real clock and keeps evidence 30 days, while the cases are
+  // dated from the run's Monday. Hold the clock on that Monday, so the suite does not start failing 30 days after it (it did on Dec 14).
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(monday); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('writes and reads all twelve on Monday over a few tries, records growth.live.1 (never growth.1) and stays quiet when it passes', async () => {
     const { run, store, notifier, model } = setup();
     let outcome = await run();
