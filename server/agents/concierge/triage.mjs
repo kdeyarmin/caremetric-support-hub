@@ -43,6 +43,8 @@ const dailyEmailCap = 20;
 const hourlyTextCap = 3;
 // How much of a message the snapshot returns, and so how much is screened and categorized. A message that fills it may be longer.
 const readChars = 4000;
+// How many of a thread's newest messages the backlog sort reads to find the sender's last one (the snapshot's own limit).
+const sortReadBack = 10;
 // A transient model failure is retried by the scheduler; from this attempt on the fixed acknowledgment is offered instead.
 const modelAttempts = 3;
 const efforts = new Set(['low', 'medium', 'high']);
@@ -269,7 +271,9 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     if (!junkSort || task.agent?.autonomy !== 'act' || !drafting || !settings.channels.includes('email')) {
       return { result: { outcome: 'skipped', reason: 'sort_not_authorized' } };
     }
-    const snapshot = await store.communicationSnapshot({ id: payload.communicationId, messages: 1, chars: readChars });
+    // The backlog's messages were often answered already (an acknowledgment, or a reply the owner approved), so the newest message in
+    // the thread is ours: read back as far as the snapshot allows to find the sender's own.
+    const snapshot = await store.communicationSnapshot({ id: payload.communicationId, messages: sortReadBack, chars: readChars });
     if (!snapshot) return { result: { outcome: 'skipped', reason: 'not_found' } };
     const skip = snapshot.status === 'closed' ? 'closed' : snapshot.latestInboundId !== payload.messageId ? 'superseded' : snapshot.channel !== 'email' ? 'not_email' : null;
     if (skip) return { result: { outcome: 'skipped', reason: skip, reference: snapshot.reference } };
