@@ -16,6 +16,8 @@ import { live } from '../../live.mjs';
 export const resolutionFeature = 'platform.agents.communications-resolution.v1';
 export const noticesFeature = 'platform.agents.communications-notices.v1';
 export const conciergeFeature = 'platform.agents.concierge.v1';
+/** The inbox sort: the model reads email from strangers and junk is closed, never answered (20261215120000_communications_junk.sql). */
+export const junkFeature = 'platform.agents.communications-junk.v1';
 /** Support answers the Concierge may send without the owner's session (supabase/migrations/20261105120000_concierge_answers.sql). */
 export const answersFeature = 'platform.agents.concierge-autosend.v1';
 /**
@@ -41,14 +43,16 @@ export function conciergeHandlers({ store, notifier, features = null, log, model
   const drafting=()=>{const allowed=draftingFor({model,guides,customerTextToAi:live(customerTextToAi)});return allowed?{...allowed,followups}:null;};
   const followups=features?.has?.('platform.agents.customer-growth.v1')===true || (Array.isArray(features)&&features.includes('platform.agents.customer-growth.v1'));
   return {
-    'concierge.sweep': sweepHandler({ store, alertTexts: has(features, supportTruthFeature), recovery: has(features, resolutionFeature) }),
+    'concierge.sweep': sweepHandler({ store, alertTexts: has(features, supportTruthFeature), recovery: has(features, resolutionFeature),
+      junk: () => has(features, junkFeature) && has(features, resolutionFeature) && drafting() !== null }),
     // A prospect's message goes to the Sales Executive once the database declares it and the owner has resumed it (sales_handoff decides).
     'concierge.communication': triageHandler({ store, notifier, log, drafting, answers: has(features, answersFeature),
       sales: salesDeclared(features) && typeof store.salesHandoff === 'function',
       // The owner's switch (Settings → AI team → "Send the support acknowledgment on its own") is read for each message.
       truth: has(features, supportTruthFeature), acknowledge: () => has(features, supportTruthFeature) && live(autoAcknowledge) === true,
       // The product a message with none is about: the sender's, from the snapshot, or the one it names (platform.agents.first-replies.v1).
-      firstReplies: hasFirstReplies(features), resolutionFirst: has(features, resolutionFeature), noticeDisposition: has(features, noticesFeature) }),
+      firstReplies: hasFirstReplies(features), resolutionFirst: has(features, resolutionFeature), noticeDisposition: has(features, noticesFeature),
+      junkSort: has(features, junkFeature) && has(features, resolutionFeature) }),
   };
 }
 

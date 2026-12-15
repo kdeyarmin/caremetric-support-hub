@@ -1228,3 +1228,118 @@ describe('verified notice disposition', () => {
     expect(h.store.proposeAction).not.toHaveBeenCalled();
   });
 });
+
+// ---- The inbox sort (20261215120000_communications_junk.sql): the model reads email from strangers, and junk is closed -------------
+describe('the inbox sort', () => {
+  // The December 15 digest: an SEO pitch written as a fake reply, which the word rules read as a sales inquiry.
+  const pitch = `Hello,\n\nI am still waiting for your answer.\n\nCan I send you a price offer?\n\nFrom: Seller Example\nSubject: Re: SEO services cost?\n\nWe can place your website on the first page of Google. ${canary}`;
+  const acting = (over = {}) => taskOf({ agent: { autonomy: 'act', config: {} }, ...over });
+  const verdict = output => ({ outcome: 'completed', output, costCents: 0.4 });
+  const sorting = ({ body = pitch, over = { subject: 'Re: # Marketing Services |' }, output = { kind: 'junk', junkKind: 'cold_pitch', confidence: 'high' },
+    eligible = true, closed = undefined, extra = {} } = {}) => {
+    const model = { configured: true, run: vi.fn(async () => (typeof output === 'function' ? output() : verdict(output))) };
+    const h = fixture({ snapshot: snapshotOf(body, over), resolutionFirst: true,
+      extra: { junkSort: true, drafting: { model, guides: { top: vi.fn(async () => []) } }, ...extra } });
+    h.store.communicationJunkEligible = vi.fn(async () => eligible);
+    h.store.communicationJunkDisposition = vi.fn(async ({ kind }) => (closed === undefined ? kind : closed));
+    return { ...h, model };
+  };
+
+  it('closes a stranger\'s junk before anything is sent, proposed or alerted', async () => {
+    const h = sorting();
+    const outcome = await h.run(acting());
+    expect(outcome.result).toMatchObject({ outcome: 'closed', reference: 1042, resolution: 'no_action', reason: 'junk', junk: 'cold_pitch', sort: 'junk', category: 'sales' });
+    expect(h.store.communicationJunkEligible).toHaveBeenCalledWith({ id: ids.communication, messageId: ids.message });
+    expect(h.store.communicationJunkDisposition).toHaveBeenCalledWith({ id: ids.communication, messageId: ids.message, taskId: 't1', attempt: 1, kind: 'cold_pitch' });
+    expect(h.model.run).toHaveBeenCalledTimes(1);
+    expect(h.model.run.mock.calls[0][1].promptVersion).toBe('concierge-sort.1');
+    expect(h.store.proposeAction).not.toHaveBeenCalled();
+    expect(h.notifier.send).not.toHaveBeenCalled();
+    expect(h.store.finishRun).toHaveBeenCalledWith('run-1', 'completed', {}, 'CM-1042: closed as junk (an unsolicited sales pitch); no reply sent.', null);
+    expect(everywhere(h, outcome)).not.toContain(canary);
+  });
+
+  it('closes phishing from an unverified sender, and a security-sounding one, instead of texting the owner', async () => {
+    for (const [body, over] of [
+      ['Voice Message Arrived. Name: Wireless Caller. Duration: 1m 85s. [1 attachment(s) were not stored.]', { subject: 'Voice Message from Wireless Caller', senderVerified: false }],
+      ['We detected a suspicious sign-in to your mailbox. Verify your account now to avoid suspension.', { subject: 'Unusual sign-in activity' }],
+    ]) {
+      const h = sorting({ body, over, output: { kind: 'junk', junkKind: 'phishing', confidence: 'high' } });
+      expect((await h.run(acting())).result, over.subject).toMatchObject({ outcome: 'closed', junk: 'phishing' });
+      expect(h.notifier.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('goes on as before for a real message, recording what the model read', async () => {
+    const h = sorting({ body: 'Do you offer CareMetric Intel for a hospice in Ohio, and what does it cost?', over: { subject: 'Pricing for Intel' },
+      output: { kind: 'prospect', junkKind: 'none', confidence: 'high' } });
+    const outcome = await h.run(acting());
+    expect(h.store.communicationJunkDisposition).not.toHaveBeenCalled();
+    expect(outcome.result).toMatchObject({ outcome: 'alerted', sort: 'prospect' });
+  });
+
+  it('keeps an unsure reading, a refusal by the database, and a model that could not answer', async () => {
+    const unsure = sorting({ output: { kind: 'junk', junkKind: 'cold_pitch', confidence: 'medium' } });
+    expect((await unsure.run(acting())).result).toMatchObject({ outcome: 'alerted', sort: 'junk_unsure' });
+    expect(unsure.store.communicationJunkDisposition).not.toHaveBeenCalled();
+    const refused = sorting({ closed: null });
+    expect((await refused.run(acting())).result).toMatchObject({ outcome: 'alerted', sort: 'junk_kept' });
+    const down = sorting({ output: () => { throw Object.assign(new Error('down'), { code: 'ai_error' }); } });
+    const outcome = await down.run(acting());
+    expect(outcome.result.outcome).toBe('alerted');
+    // No answer is recorded, so the sweep's backlog pass reads it once more later.
+    expect(outcome.result).not.toHaveProperty('sort');
+  });
+
+  it('never asks the model about a sender the database knows', async () => {
+    const h = sorting({ eligible: false });
+    const outcome = await h.run(acting());
+    expect(h.store.communicationJunkEligible).toHaveBeenCalledTimes(1);
+    expect(h.model.run).not.toHaveBeenCalled();
+    expect(outcome.result).not.toHaveProperty('sort');
+  });
+
+  it('does not sort without the feature, the owner\'s switch, acting autonomy, or for identifiers, a legal matter or an outage', async () => {
+    const cases = [
+      ['feature off', sorting({ extra: { junkSort: false } }), acting()],
+      ['switch off', sorting({ extra: { drafting: null } }), acting()],
+      ['proposing only', sorting(), taskOf({ agent: { autonomy: 'propose', config: {} } })],
+      ['identifiers', sorting({ body: `Her SSN is 000-12-3456. ${pitch}` }), acting()],
+      ['legal', sorting({ body: 'My attorney will contact you about this contract dispute.' }), acting()],
+      ['outage', sorting({ body: 'Everything is down for every user.' }), acting()],
+    ];
+    for (const [name, h, task] of cases) {
+      await h.run(task);
+      expect(h.store.communicationJunkEligible, name).not.toHaveBeenCalled();
+      expect(h.store.communicationJunkDisposition, name).not.toHaveBeenCalled();
+    }
+  });
+
+  describe('the backlog pass', () => {
+    const sortTask = (over = {}) => acting({ payload: { communicationId: ids.communication, messageId: ids.message, sortOnly: true }, ...over });
+
+    it('closes junk the team already acknowledged, and does nothing else', async () => {
+      const h = sorting({ over: { subject: 'Submit your site to search engines', answered: true, status: 'waiting', outboundCount: 1 },
+        output: { kind: 'junk', junkKind: 'scam', confidence: 'high' } });
+      expect((await h.run(sortTask())).result).toEqual({ outcome: 'closed', reference: 1042, resolution: 'no_action', reason: 'junk', junk: 'scam', sort: 'junk' });
+      expect(h.notifier.send).not.toHaveBeenCalled();
+      expect(h.store.proposeAction).not.toHaveBeenCalled();
+    });
+
+    it('leaves a real message as it is, and says why it read nothing', async () => {
+      const kept = sorting({ output: { kind: 'automated_notice', junkKind: 'none', confidence: 'high' } });
+      expect((await kept.run(sortTask())).result).toEqual({ outcome: 'kept', reference: 1042, sort: 'automated_notice' });
+      expect(kept.notifier.send).not.toHaveBeenCalled();
+      for (const [reason, h, task] of [
+        ['sort_not_authorized', sorting({ extra: { drafting: null } }), sortTask()],
+        ['sort_not_authorized', sorting(), sortTask({ agent: { autonomy: 'propose', config: {} } })],
+        ['closed', sorting({ over: { status: 'closed' } }), sortTask()],
+        ['superseded', sorting({ over: { latestInboundId: '33333333-3333-4333-8333-333333333333' } }), sortTask()],
+        ['identifiers', sorting({ body: 'Card 4111 1111 1111 1111 was declined' }), sortTask()],
+      ]) {
+        expect((await h.run(task)).result, reason).toMatchObject({ outcome: 'skipped', reason });
+        expect(h.model.run, reason).not.toHaveBeenCalled();
+      }
+    });
+  });
+});
