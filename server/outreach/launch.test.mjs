@@ -1202,6 +1202,58 @@ describe('a person whose facility has no county', () => {
     expect(store.launches.get(id).summary.skipped).toMatchObject({ no_county: 2 });
     expect(notifier.sent.at(-1).body).toContain('2 people were left out because the launch has no county for their facilities');
   });
+});
+
+// Until December 15, 2026 every email wrote "{{county}} County": a Louisiana parish read "Orleans County" and a Virginia city "Richmond city
+// County". Each lead now carries its county named whole from Intel's Census names (`place`, places.mjs), beside its bare word.
+describe('a county that is not called a county', () => {
+  const launchIn = (state, targets) => {
+    const ctx = setup();
+    const id = ctx.store.queue(state);
+    Object.assign(ctx.store.launches.get(id), { status: 'building', stage: 'campaigns' });
+    for (const [ccn, email, county, countyFips] of targets) ctx.store.targets.push({ id: `t${ctx.store.targets.length + 1}`, launchId: id, ccn, setting: 'home_health',
+      name: `Agency ${ccn}`, city: 'Town', county, countyFips, segment: 'agency', status: 'found', email, domain: email.split('@')[1], personName: 'Ann Bee',
+      firstName: 'Ann', lastName: 'Bee', title: 'Administrator', chainName: null, size: 100 });
+    return { ...ctx, id };
+  };
+  const variables = instantly => Object.fromEntries(instantly.leads.flatMap(batch => batch.leads).map(lead => [lead.email, lead.custom_variables]));
+
+  it('names a parish and an independent city whole in the leads and the copy', async () => {
+    feed.counties.mockImplementationOnce(async () => ({ counties: [{ county_fips: '22071', county_name: 'Orleans Parish', state: 'LA' },
+      { county_fips: '22033', county_name: 'East Baton Rouge Parish', state: 'LA' }] }));
+    const { instantly, run } = launchIn('LA', [['197101', 'ann@river.example', 'Orleans', '22071'], ['197102', 'bo@capital.example', 'East Baton Rouge', '22033']]);
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', ready: 2 });
+    const byEmail = variables(instantly);
+    expect(byEmail['ann@river.example']).toMatchObject({ county: 'Orleans', place: 'Orleans Parish' });
+    expect(byEmail['ann@river.example'].report_lead).toMatch(/^Want a free Orleans Parish report\?/);
+    expect(byEmail['ann@river.example'].county_fact).toBe('I looked at the Medicare data for Orleans Parish.');
+    expect(byEmail['bo@capital.example'].place).toBe('East Baton Rouge Parish');
+    const copy = JSON.stringify(instantly.created[0].sequences);
+    expect(copy).toContain('referral sources in {{place}}');
+    expect(copy).not.toContain('{{county}}');
+  });
+
+  it('names a Virginia city from its county code when Intel\'s names can\'t be read', async () => {
+    feed.counties.mockImplementationOnce(async () => { throw Object.assign(new Error('down'), { code: 'intel_unavailable' }); });
+    const { instantly, run } = launchIn('VA', [['497101', 'cy@james.example', 'Richmond city', '51760'], ['497102', 'di@county.example', 'Richmond', '51159']]);
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', ready: 2 });
+    expect(variables(instantly)['cy@james.example'].place).toBe('Richmond City');
+    expect(variables(instantly)['di@county.example'].place).toBe('Richmond County');
+  });
+
+  it('waits for Intel in Alaska, whose boroughs, census areas and cities only Intel\'s names tell apart', async () => {
+    feed.counties.mockImplementationOnce(async () => { throw Object.assign(new Error('down'), { code: 'intel_unavailable' }); });
+    const { store, instantly, run, id } = launchIn('AK', [['027101', 'ed@tundra.example', 'Bethel', '02050'], ['027102', 'fy@capital.example', 'Juneau', '02110']]);
+    expect((await run()).result).toMatchObject({ state: 'AK', retry: 'intel_counties' });
+    expect(instantly.created).toEqual([]);
+    expect(instantly.leads).toEqual([]);
+    expect(store.launches.get(id)).toMatchObject({ stage: 'campaigns', progress: { lastError: 'intel_counties' } });
+    feed.counties.mockImplementationOnce(async () => ({ counties: [{ county_fips: '02050', county_name: 'Bethel Census Area', state: 'AK' },
+      { county_fips: '02110', county_name: 'Juneau City and Borough', state: 'AK' }] }));
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', ready: 2 });
+    expect(variables(instantly)['ed@tundra.example'].place).toBe('Bethel Census Area');
+    expect(variables(instantly)['fy@capital.example'].place).toBe('Juneau');
+  });
 
   it('names a county by its letters, and words the notice for one person or none', () => {
     expect(countyNamed({ county: 'St. Lucie' })).toBe(true);

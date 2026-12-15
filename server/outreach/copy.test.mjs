@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { campaignName, launchSequences, REPORT_OFFER, segments, unpublishedOffers, utmCampaigns } from './copy.mjs';
+import { campaignName, countyFactCopy, launchSequences, legacyCopy, legacyText, REPORT_OFFER, reportSentences, segments, unpublishedOffers, utmCampaigns,
+  withCountyFact } from './copy.mjs';
 
 const fixture = async name => JSON.parse(await readFile(new URL(`./fixtures/pa-${name}.json`, import.meta.url), 'utf8'));
 const all = sequences => JSON.stringify(sequences);
@@ -14,16 +15,44 @@ const plain = html => html.replace(/<a [^>]*>([^<]*)<\/a>/g, '$1').replace(/<br 
 const letter = html => plain(html).split('Kevin Deyarmin, ND')[0];
 
 describe('the owner\'s cold email copy', () => {
-  // Rewritten reader-first on 2026-12-10 at the owner's request; the campaigns in Instantly were brought up to it the same week.
-  it('is, for Pennsylvania, word for word the copy its campaigns in Instantly carry', async () => {
+  // Rewritten reader-first on 2026-12-10 at the owner's request; the campaigns in Instantly were brought up to it the same week. Since
+  // December 15, 2026 the copy names the county whole ({{place}}), and the campaigns built before keep "{{county}} County": the copy is
+  // theirs word for word once its {{place}} is written as they write it (legacyCopy).
+  it('is, for Pennsylvania, word for word the copy its campaigns in Instantly carry, but for naming the county whole', async () => {
     const pa = launchSequences('PA');
-    expect(pa.agency).toEqual(await fixture('hh'));
-    expect(pa.snf).toEqual(await fixture('snf'));
-    expect(pa.local).toEqual(await fixture('snf_local'));
-    expect(pa.chain).toEqual(await fixture('chain'));
-    expect(pa.regional).toEqual(await fixture('regional'));
-    expect(pa.residential).toEqual(await fixture('assisted_living'));
-    expect(pa.personal_care).toEqual(await fixture('personal_care'));
+    expect(legacyCopy(pa.agency)).toEqual(await fixture('hh'));
+    expect(legacyCopy(pa.snf)).toEqual(await fixture('snf'));
+    expect(legacyCopy(pa.local)).toEqual(await fixture('snf_local'));
+    expect(legacyCopy(pa.chain)).toEqual(await fixture('chain'));
+    expect(legacyCopy(pa.regional)).toEqual(await fixture('regional'));
+    expect(legacyCopy(pa.residential)).toEqual(await fixture('assisted_living'));
+    expect(legacyCopy(pa.personal_care)).toEqual(await fixture('personal_care'));
+  });
+
+  // A Louisiana parish read "Orleans County", a Virginia city "Richmond city County" and Washington "District of Columbia County".
+  it('names the reader\'s county whole, never as a word with "County" after it', () => {
+    for (const segment of segments) {
+      const text = all(launchSequences('LA')[segment]);
+      expect(text, segment).toContain('{{place}}');
+      expect(text, segment).not.toContain('{{county}}');
+      expect(text, segment).not.toMatch(/\{\{place\}\} County/);
+    }
+    expect(legacyText('Want a free {{place}} report? Do you know which hospitals {{place}}\'s residents use most?'))
+      .toBe('Want a free {{county}} County report? Do you know which hospitals {{county}} County\'s residents use most?');
+    // The sentence the report link backfill writes into a campaign built before both: its leads have `county` and no `place`.
+    expect(reportSentences.again.now).toContain('{{county}} County');
+    expect(reportSentences.again.now).not.toContain('{{place}}');
+  });
+
+  it('opens with the county fact in a campaign built before {{place}} as in one built after', () => {
+    for (const segment of segments) {
+      const current = launchSequences('LA')[segment];
+      const old = legacyCopy(current);
+      expect(countyFactCopy(old), segment).toBe(countyFactCopy(current));
+      if (countyFactCopy(current) !== 'ready') continue;
+      // The fact version of an old campaign is the new one's, written as the old campaign writes the county.
+      expect(withCountyFact(old), segment).toEqual(legacyCopy(withCountyFact(current)));
+    }
   });
 
   // Owner, 2026-12-10: "speak almost personally to the prospective customers". A lead Instantly has no first name for read "Hi ,".
@@ -57,7 +86,7 @@ describe('the owner\'s cold email copy', () => {
       expect(text, segment).toContain('no credit card required');
       expect(text, segment).toContain('Plans start at $99 a month.');
       expect(text, segment).toContain('Kevin Deyarmin, ND, MSW, CHPCA, NCG');
-      expect(text, segment).toContain('{{county}}');
+      expect(text, segment).toContain('{{place}}');
       expect(text, segment).toContain('Reply \\"no thanks\\"');
       expect(oh[segment][0].steps.map(step => step.delay)).toEqual([3, 5, 5]);
     }

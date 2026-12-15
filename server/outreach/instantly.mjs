@@ -54,25 +54,27 @@ export function campaignBody({ name, sequences, senders, dailyLimit = 30, timezo
 }
 
 /**
- * A facility's person as an Instantly lead: the names and variables the copy fills ({{firstName}}, {{county}}, {{companyName}},
+ * A facility's person as an Instantly lead: the names and variables the copy fills ({{firstName}}, {{place}}, {{companyName}},
  * {{report_path}}, the lead's own part of its county report link: county-link.mjs, {{county_fact}}: county-fact.mjs, and the report
- * offer's {{report_lead}}, {{report_url}} and {{report_tail}}: report-offer.mjs).
+ * offer's {{report_lead}}, {{report_url}} and {{report_tail}}: report-offer.mjs). `place` is the county named whole (places.mjs
+ * placeFor); `county` stays the bare word, which the campaigns built before December 15, 2026 write as "{{county}} County".
  */
-export function leadFor(person, { state, reportPath = '', countyFact = '' } = {}) {
+export function leadFor(person, { state, reportPath = '', countyFact = '', place = '' } = {}) {
+  const whole = typeof place === 'string' && place.trim() ? place.trim() : (person.county ? `${person.county} County` : '');
   return {
     email: person.email, first_name: person.firstName ?? '', last_name: person.lastName ?? '',
     company_name: person.segment === 'chain' || person.segment === 'regional' || ((person.segment === 'residential' || person.segment === 'personal_care') && person.chainName)
       ? (person.chainName ?? person.name) : person.name,
     website: person.domain ? `https://${person.domain}` : undefined,
     // A licensed home's launch id is not a CMS number, so it is not passed on as one.
-    custom_variables: { county: person.county ?? '', state: state ?? '', setting: person.setting,
+    custom_variables: { county: person.county ?? '', place: whole, state: state ?? '', setting: person.setting,
       ccn: /^[0-9A-Z]{6}$/.test(person.ccn ?? '') ? person.ccn : '', title: person.title ?? '', facility: person.name,
       report_path: typeof reportPath === 'string' ? reportPath : '',
       // The first email's version B opens with it (county-fact.mjs): one real fact from the lead's county.
       county_fact: typeof countyFact === 'string' ? countyFact : '',
       // The home health and hospice owners' report offer (report-offer.mjs): every lead starts on its county report, as the email offered
       // it before, and agency-report.mjs moves an agency Intel draws a report for to its own once Intel answers it.
-      ...reportOffer({ county: person.county, reportPath: typeof reportPath === 'string' ? reportPath : '' }) },
+      ...reportOffer({ county: person.county, place: whole, reportPath: typeof reportPath === 'string' ? reportPath : '' }) },
   };
 }
 

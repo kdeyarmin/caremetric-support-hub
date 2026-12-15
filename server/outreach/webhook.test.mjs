@@ -151,13 +151,19 @@ describe('Instantly', () => {
   it('fills the copy\'s variables from each person', () => {
     expect(leadFor({ email: 'jane@valley.org', firstName: 'Jane', lastName: 'Doe', name: 'Valley Hospice', segment: 'agency', county: 'Summit', setting: 'hospice',
       ccn: '361001', title: 'Owner', domain: 'valley.org' }, { state: 'OH' })).toEqual({ email: 'jane@valley.org', first_name: 'Jane', last_name: 'Doe', company_name: 'Valley Hospice',
-      website: 'https://valley.org', custom_variables: { county: 'Summit', state: 'OH', setting: 'hospice', ccn: '361001', title: 'Owner', facility: 'Valley Hospice', report_path: '', county_fact: '',
+      website: 'https://valley.org', custom_variables: { county: 'Summit', place: 'Summit County', state: 'OH', setting: 'hospice', ccn: '361001', title: 'Owner', facility: 'Valley Hospice', report_path: '', county_fact: '',
         // Every lead starts on its county report offer, as the email offered it before (report-offer.mjs).
         report_url: 'https://www.caremetricintel.com/county-report', report_tail: '.',
         report_lead: 'Want a free Summit County report? It shows the hospitals residents use most, the physicians who see the most Medicare patients, and the county\'s largest agencies, hospices and nursing homes. Just reply "yes" and I\'ll send it, or' } });
     expect(leadFor({ email: 'lee@arcadia.com', name: 'Edith Lane', chainName: 'Arcadia Care', segment: 'chain' }).company_name).toBe('Arcadia Care');
     expect(leadFor({ email: 'jane@valley.org', county: 'Summit' }, { state: 'OH', countyFact: 'Summit County has 9,800 Medicare beneficiaries aged 85 and over.' }).custom_variables.county_fact)
       .toBe('Summit County has 9,800 Medicare beneficiaries aged 85 and over.');
+    // A parish is named whole ({{place}}), and keeps its bare word for the campaigns built before December 15, 2026 ("{{county}} County").
+    const parish = leadFor({ email: 'ann@river.org', name: 'River Home Health', segment: 'agency', county: 'Orleans', setting: 'home_health' },
+      { state: 'LA', place: 'Orleans Parish' }).custom_variables;
+    expect(parish).toMatchObject({ county: 'Orleans', place: 'Orleans Parish' });
+    expect(parish.report_lead).toMatch(/^Want a free Orleans Parish report\?/);
+    expect(leadFor({ email: 'no@county.org' }).custom_variables.place).toBe('');
   });
 
   it('sends the key as a bearer header and reads Instantly\'s answers', async () => {

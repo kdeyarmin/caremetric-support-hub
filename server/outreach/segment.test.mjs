@@ -26,6 +26,8 @@ describe('which campaign each facility belongs in', () => {
   it('writes each county as the copy does and finds its FIPS code', () => {
     expect(countyWord('Summit County')).toBe('Summit');
     expect(countyWord('Orleans Parish')).toBe('Orleans');
+    // Not "Juneau City and", which the emails wrote "Juneau City and County".
+    expect(countyWord('Juneau City and Borough')).toBe('Juneau');
     const index = countyIndex(counties);
     expect(index.fips('summit')).toBe('39153');
     expect(index.fips('Summit County')).toBe('39153');

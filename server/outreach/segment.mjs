@@ -40,8 +40,11 @@ export const chainMinimum = 20;
 // National home health and hospice chains: they buy centrally and were held in Pennsylvania (Bayada, Amedisys, Gentiva and the like).
 const nationalChains = /\b(bayada|amedisys|enhabit|gentiva|kindred at home|lhc group|aveanna|vitas|compassus|accentcare|elara caring|help at home|addus|brightspring|centerwell|encompass health|heartland (home health|hospice)|southerncare|pruitthealth|traditions health|intrepid usa|optum)\b/i;
 
-/** A county's name as the copy writes it before "County": no "County" or "Parish" of its own. */
-export const countyWord = name => String(name ?? '').replace(/\s+/g, ' ').trim().replace(/\s+(county|parish|borough|census area|municipality)$/i, '') || null;
+/**
+ * A county's name without its kind ("Orleans" for Orleans Parish, "Juneau" for Juneau City and Borough): the lead's `county` variable,
+ * and what launches and replies match county names by. The emails name the place whole (places.mjs placeName, the lead's `place`).
+ */
+export const countyWord = name => String(name ?? '').replace(/\s+/g, ' ').trim().replace(/\s+(city and borough|county|parish|borough|census area|municipality)$/i, '') || null;
 const countyKey = name => String(countyWord(name) ?? '').toLowerCase().replace(/[^a-z]/g, '');
 
 /** County name → FIPS within the state, from Intel's counties ([{ county_fips, county_name }]). */
