@@ -524,8 +524,10 @@ Customer growth → Answer Instantly replies with the AI team** is on (it is by 
    not set up or Intel's release has no signed route yet. The report is for the county the launch wrote to, by its county code, so
    a Louisiana parish, an Alaska borough or a Virginia city gets its own; a county the prospect names is matched in the state the way
    the launch matched it. A bare "yes" goes before anything else reads the reply, also over a greeting, a sign-off and a signature
-   ("Hi Kevin, yes please. Thanks, Jane Smith, Administrator"); a line that could ask for anything else ("for our Altoona office",
-   another county, a question) leaves it to be read first.
+   ("Hi Kevin, yes please. Thanks, Jane Smith, Administrator"). Only what reads as a signature is set aside: a sign-off, a name, a
+   title, credentials, the facility, a street address, a telephone number, a website or the sender's own email address. Anything
+   else after the yes ("for our Altoona office", "Just Allegheny please", "Use jane@example.com", a county alone, a question) leaves
+   it to be read first, and so does a one-word name with no sign-off above it.
 5. Any other question: it writes an answer that must pass every check on a sales answer (no demo or call, no price that is not on
    the fact sheet, no promise, no named competitor, links only to CareMetric's own pages). Instantly sends it from the same mailbox,
    in the same thread, signed the way your campaign email was (without "Dr." for your local nursing homes).
@@ -541,11 +543,12 @@ do-not-contact list, by itself, by its domain or by its facility (`private.outre
 A reply is matched to a facility only within the launch whose campaign it came from, so a "yes" in a campaign built by hand never
 sends the county report of a facility another launch holds at the same address. A report Intel could not send gives its claim back,
 so the next "yes" asks again, and the Hub asks again by itself: 15 minutes, an hour and two hours later, four tries in about three
-hours (the Sales Executive's reply task run again, or, while the Hub answers replies without the AI team, the Marketing Manager's
-`outreach.report` task). Only when the last try fails are you told, and told to send it from Intel. A report that can't go is not
+hours (a new Sales Executive reply task that owes the report, or, while the Hub answers replies without the AI team, the Marketing
+Manager's `outreach.report` task). The report still goes if someone answered the email by hand in the meantime, and the answer follows
+it as usual if nobody did. Only when the last try fails are you told, and told to send it from Intel. A report that can't go is not
 asked for again, and you are told why at once without being sent to Intel: an address that bounced, complained or unsubscribed from
 Intel's email, a county Intel has no data for, or a request Intel refused. An address put on the do-not-contact list between tries
-gets nothing more (review of the free reports, December 15, 2026). **Find more people** keeps one person per business: a domain a launch has already put in a campaign
+gets nothing more, on any try (review of the free reports, December 15, 2026). **Find more people** keeps one person per business: a domain a launch has already put in a campaign
 counts, as on the first pass. A facility on the do-not-contact list also stops the Marketing Manager's own cold email to its
 organization.
 

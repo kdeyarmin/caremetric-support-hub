@@ -219,7 +219,11 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
         if ((task.attempts ?? 1) < lookups) return { status: 'queued', retryAt: new Date(Date.now() + 120_000).toISOString(), result: { outcome: 'waiting' } };
         return { result: { outcome: 'skipped', reason: 'not_found' } };
       }
-      if (thread.answered || thread.newer) return { result: { outcome: 'skipped', reason: thread.answered ? 'answered' : 'superseded' } };
+      // A report Intel could not send is owed by a later task for the same email (`reportRetry`, its try, with the county's code): it
+      // goes even when the email was answered by hand meanwhile (Codex on kdeyarmin/caremetric-support-hub#495).
+      const retry = Number.isInteger(payload.reportRetry) && payload.reportRetry >= 1 && payload.reportRetry <= reportRetryMinutes.length
+        && /^\d{5}$/.test(String(payload.reportFips ?? '')) ? payload.reportRetry : 0;
+      if ((thread.answered || thread.newer) && !retry) return { result: { outcome: 'skipped', reason: thread.answered ? 'answered' : 'superseded' } };
       if (Number(thread.inbound.is_auto_reply) === 1) return { result: { outcome: 'skipped', reason: 'auto_reply' } };
 
       const person = await instantly.lead({ email: lead, campaignId: payload.campaignId, signal }).catch(() => null);
@@ -239,12 +243,22 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
         return { result: { outcome: 'owner', reason, alert: delivery, ...(report ? { report } : {}) } };
       };
       const county = String(person?.payload?.county ?? context.target?.county ?? '').replace(/[^A-Za-z .'-]/g, '').trim().slice(0, 60) || null;
+      // The county the report was asked for, by its code, and why an address gets nothing more.
+      let reportFips = null;
+      let stoppedFor = null;
       // Asks Intel for the county report once per address and state; null when it went (or had gone), else why not.
-      const sendReport = async countyName => {
+      const sendReport = async (countyName, fipsGiven = null) => {
         // The launch's own county code for the county it wrote to, else the name looked up in the state.
         const known = /^\d{5}$/.test(String(context.target?.countyFips ?? '')) && sameCounty(countyName, context.target?.county) ? context.target.countyFips : null;
-        const fips = known ?? (countyName ? await countyFips(context.state, countyName, signal) : null);
+        const fips = fipsGiven ?? known ?? (countyName ? await countyFips(context.state, countyName, signal) : null);
         if (!fips) return 'no_county';
+        reportFips = fips;
+        // An address on the do-not-contact list or suppressed (it may have got there since the reply came in) gets no report, as it
+        // gets no answer (replyExecutor; Codex on kdeyarmin/caremetric-support-hub#495).
+        if (hasFeature(outreachGuardsFeature) && typeof store.emailStopped === 'function') {
+          const stopped = await store.emailStopped(lead);
+          if (stopped) { stoppedFor = String(stopped).slice(0, 60); return 'stopped'; }
+        }
         if (!(await store.claimReport(lead, context.state))) { report = 'already_sent'; return null; }
         const utmCampaign = utmCampaigns(context.state)[context.segment] ?? `${context.state.toLowerCase()}-starter`;
         const sent = await sendCountyReport({ state: context.state, countyFips: fips, email: lead, utmCampaign, fetchImpl, signal, feed });
@@ -255,32 +269,52 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
         return null;
       };
 
-      // A report Intel could not send: asked again later when what stopped it can pass (15 minutes, an hour, two hours), the task
-      // run again then, and only after that left to the owner; one that can't go (an address that opted out, a county Intel has no
-      // data for) is said as such, never "send it from Intel" (review of the free reports, December 15, 2026). The task never asks
-      // a fifth time: the queue fails a task on its fifth.
-      const reportFailed = failed => {
+      // A report Intel could not send: asked again later when what stopped it can pass (15 minutes, an hour, two hours), by a new task
+      // for the same email that owes the report, and only after that left to the owner; one that can't go (an address that opted out,
+      // a county Intel has no data for) is said as such, never "send it from Intel" (review of the free reports, December 15, 2026).
+      const reportFailed = async failed => {
         const problem = reportProblem(failed);
-        const attempt = task.attempts ?? 1;
-        if (problem.retry && attempt <= reportRetryMinutes.length) {
-          return { status: 'queued', retryAt: new Date(Date.now() + reportRetryMinutes[attempt - 1] * 60_000).toISOString(), result: { outcome: 'waiting', reason: 'report_retry', why: failed } };
+        const tries = retry + 1;
+        if (problem.retry && tries <= reportRetryMinutes.length && reportFips && typeof store.enqueueReply === 'function') {
+          const dueAt = new Date(Date.now() + reportRetryMinutes[tries - 1] * 60_000).toISOString();
+          const owed = { ...payload, emailId: thread.inbound.id, reportRetry: tries, reportFips };
+          // Null is this try already queued (the task ran twice); a failure to queue is undefined and leaves it to the owner.
+          const queued = await store.enqueueReply(`outreach:reply:${thread.inbound.id}:report:${tries}`, owed, dueAt).catch(() => undefined);
+          if (queued !== undefined) return { result: { outcome: 'waiting', reason: 'report_retry', why: failed, retryAt: dueAt } };
         }
         return ownerNeeded(problem.reason, problem.retry
-          ? `they asked for the county report, but ${problem.words}, also when asked again over a few hours, so neither the report nor an answer was sent. Send it from Intel and answer them.`
+          ? `they asked for the county report, but ${problem.words}${retry ? ', also when asked again over a few hours' : ''}, so neither the report nor an answer was sent. Send it from Intel and answer them.`
           : `they asked for the county report, but ${problem.words}, so neither the report nor an answer was sent. Answer them in Instantly.`);
       };
+      const notSent = failed => {
+        if (failed === 'stopped') return { result: { outcome: 'skipped', reason: stoppedFor } };
+        if (failed === 'unconfirmed') {
+          return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
+        }
+        return reportFailed(failed);
+      };
+
+      // The report this task owes goes first. Once it went, an email answered by hand or followed by a newer one (which has its own
+      // task) needs nothing more; otherwise the answer follows as for any reply.
+      if (retry) {
+        const failed = await sendReport(null, payload.reportFips);
+        if (failed) return notSent(failed);
+        if (thread.answered || thread.newer) {
+          const alert = report === 'sent' ? await tell(task, { attention: 'update', subject: `${whoText} got the county report`,
+            body: `Intel emailed ${whoText} the free county report they asked for, on a later try.${unibox}`,
+            dedupeKey: `outreach:reply:report:${thread.inbound.id}` }) : null;
+          return { result: { outcome: 'report_only', report, ...(alert ? { alert } : {}) } };
+        }
+      }
 
       const raw = emailText(thread.inbound);
       // A plain "yes" to the county report gets it first, before anything below can leave the answer to the owner (a long or flagged
       // message, the setting that lets the AI read customer text, the model or its budget): every "yes" went without its report
       // while that setting was off, its default (Phase 1 review, November 28, 2026). The answer itself still follows the rules below.
       // Only a bare yes: one that names another county or asks for more is read first, and its county honoured below.
-      if (plainYes(raw) && !context.reportSent && county) {
+      if (report === null && plainYes(raw, { sender: lead }) && !context.reportSent && county) {
         const failed = await sendReport(county);
-        if (failed === 'unconfirmed') {
-          return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
-        }
-        if (failed && failed !== 'no_county') return reportFailed(failed);
+        if (failed && failed !== 'no_county') return notSent(failed);
       }
       const words = latestWords(raw);
       if (words.length >= readChars) return ownerNeeded('too_long', 'the message is too long to answer safely.');
@@ -334,8 +368,7 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       if (report === null && reading.wantsReport === true && !context.reportSent) {
         const failed = await sendReport(String(reading.reportCounty ?? '').trim() || county);
         if (failed === 'no_county') return ownerNeeded('no_county', 'they asked for the county report, but their county could not be matched, so neither the report nor an answer was sent.');
-        if (failed === 'unconfirmed') return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
-        if (failed) return reportFailed(failed);
+        if (failed) return notSent(failed);
       }
       const leftToOwner = async (reason, why) => { const outcome = await ownerNeeded(reason, why); return { result: { ...outcome.result, report } }; };
 

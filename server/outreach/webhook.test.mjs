@@ -32,8 +32,12 @@ describe('what a reply says', () => {
 
   // Review of the free reports, December 15, 2026: most people sign their replies, and a signed "yes" was never read as a bare one.
   it('reads a yes over a greeting, a sign-off and a signature as a bare yes, and not one that asks for more', () => {
+    // The signature may carry the sender's own address.
+    expect(plainYes('Yes please\n\nThanks,\nJane Smith, RN\nAdministrator\nSunrise Manor\n123 Main St, Altoona, PA 16601\n814-555-0100\njane@sunrise.example.org',
+      { sender: 'Jane@Sunrise.example.org' })).toBe(true);
     for (const text of [
-      'Yes please\n\nThanks,\nJane Smith, RN\nAdministrator\nSunrise Manor\n123 Main St, Altoona, PA 16601\n814-555-0100\njane@sunrise.example.org',
+      'Yes please\n\nThanks,\nJane Smith, RN\nAdministrator\nSunrise Manor\n123 Main St, Altoona, PA 16601\n814-555-0100',
+      'Yes please\n\nJane Smith, RN, BSN | Director of Nursing\nValley View Rehabilitation Center\nP: (814) 555-0100 | www.valleyview.example.org',
       'Hi Kevin,\n\nYes please!\n\nBest regards,\nJane',
       'Hi Kevin, yes please.\nJane Smith | Executive Director',
       'Sure, send it\n--\nJane Smith\nCONFIDENTIALITY NOTICE: This email is not intended for anyone else. Do not forward it.',
@@ -45,12 +49,23 @@ describe('what a reply says', () => {
       'Yes please\n\nfor our Altoona office too\nJane',
       'Yes please\n\nCan you send it to my assistant?\nJane',
       'Hi Kevin,\n\nWho are you?\n\nJane',
+      // Codex on #495: only what reads as a signature is set aside.
+      'Yes please\nJust Allegheny please',
+      'Yes please\nUse jane@example.com',
+      'Yes please\n\nThanks,\nJane Smith\nother.person@example.org',
+      'Yes please\nAllegheny',
+      'Yes please\nWestmoreland County',
       // An opt-out anywhere in the sender's words wins.
       'Yes please\n\nJane Smith\nTo unsubscribe from our mailings, reply STOP',
     ]) expect(plainYes(text), text).toBe(false);
     expect(readEvent({ event_type: 'reply_received', lead_email: 'jane@valley.org',
       reply_text: 'Yes please\n\nJane Smith\nAdministrator\nThis email is confidential and not intended for anyone else.' }))
       .toMatchObject({ answer: 'yes', plainYes: true });
+    // Instantly's lead address is the sender a signature may carry.
+    expect(readEvent({ event_type: 'reply_received', lead_email: 'Jane@Valley.org', reply_text: 'Yes please\n\nJane Smith\njane@valley.org' }))
+      .toMatchObject({ plainYes: true });
+    expect(readEvent({ event_type: 'reply_received', lead_email: 'jane@valley.org', reply_text: 'Yes please\n\nJane Smith\nmark@valley.org' }))
+      .toMatchObject({ plainYes: false });
   });
 
   it('reads Instantly\'s events the Hub acts on, and leaves the rest', () => {
