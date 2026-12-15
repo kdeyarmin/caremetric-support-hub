@@ -253,6 +253,14 @@ export function sqlAgentStore(pool, { fenced = false, growthPriority = false, tr
     communicationNoticeDisposition: ({ id, messageId, taskId = null, attempt = null }) => call('private.agent_communication_notice_disposition', [id, messageId, taskId, attempt]),
     communicationReviewHandoff: ({ id, messageId, agentKey, category }) => call('private.agent_communication_review_handoff', [id, messageId, agentKey, category]),
     /**
+     * The inbox sort (platform.agents.communications-junk.v1): whether a message may be read for junk (an email from a sender with no
+     * CareMetric relationship, nothing waiting to be sent or approved for it), closing it as junk with a note under the Concierge's own
+     * task (the kind closed, or null when the database refused), and the open conversations triaged without a sort. Ids only, never text.
+     */
+    communicationJunkEligible: ({ id, messageId }) => call('private.agent_communication_junk_eligible', [id, messageId]),
+    communicationJunkDisposition: ({ id, messageId, taskId, attempt, kind }) => call('private.agent_communication_junk_disposition', [id, messageId, taskId, attempt, kind]),
+    conciergeSortPending: ({ limit = 10 } = {}) => call('private.agent_concierge_sort_pending', [limit]),
+    /**
      * Hands one prospect message to the Sales Executive when it is working and the message is a CareBase or Intel prospect's
      * (platform.agents.sales-executive.v1): `{ handoff: true, product }`, or `{ handoff: false, reason }`. Ids only, never text.
      */

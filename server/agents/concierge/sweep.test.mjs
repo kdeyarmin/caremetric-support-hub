@@ -85,3 +85,28 @@ describe('workforce recovery sweep', () => {
     expect(store.conciergeRecoveryPending).not.toHaveBeenCalled();
   });
 });
+
+// The inbox sort's backlog (20261215120000_communications_junk.sql): an open email conversation triaged without a sort is read once.
+describe('the inbox sort backlog', () => {
+  const recovering = () => ({ conciergePending: vi.fn(async () => []), conciergeRecoveryPending: vi.fn(async () => []), conciergeAckPending: vi.fn(async () => []),
+    communicationReconcilePending: vi.fn(async () => []), conciergeSortPending: vi.fn(async () => [item(7)]), enqueue: vi.fn(async () => 'task-id') });
+  const acting = { ...task(), agent: { autonomy: 'act', config: {} } };
+
+  it('queues one sort-only task per message while the sort may run', async () => {
+    const store = recovering();
+    expect((await sweepHandler({ store, recovery: true, junk: () => true })(acting)).result).toMatchObject({ sortPending: 1, sortQueued: 1 });
+    expect(store.conciergeSortPending).toHaveBeenCalledWith({ limit: 10 });
+    expect(store.enqueue).toHaveBeenCalledWith('support_concierge', 'concierge.communication', 'concierge-sort:' + item(7).messageId, {
+      payload: { communicationId: item(7).id, messageId: item(7).messageId, sortOnly: true }, priority: 6, sourceKind: 'communication', sourceRef: 'CM-1007',
+    });
+  });
+
+  it('reads nothing while the owner keeps customer text from the model or the agent only proposes', async () => {
+    const off = recovering();
+    expect((await sweepHandler({ store: off, recovery: true, junk: () => false })(acting)).result).not.toHaveProperty('sortPending');
+    expect(off.conciergeSortPending).not.toHaveBeenCalled();
+    const proposing = recovering();
+    await sweepHandler({ store: proposing, recovery: true, junk: () => true })({ ...task(), agent: { autonomy: 'propose', config: {} } });
+    expect(proposing.conciergeSortPending).not.toHaveBeenCalled();
+  });
+});

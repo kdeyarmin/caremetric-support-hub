@@ -652,6 +652,33 @@ owner's own questions. The database now tells the Concierge who wrote, as flags 
 
 Without the migration every message is handled as before.
 
+**Junk is read and closed by the team (owner, 2026-12-15;** `platform.agents.communications-junk.v1`,
+`20261215120000_communications_junk.sql`, `server/agents/concierge/sort.mjs`**).** The digest of December 15 listed seven
+"communications exceptions" for the owner, and nearly all were spam: two fake "voice message" emails, three SEO pitches written as fake
+replies ("Re: SEO?" over a made-up quoted "From:" line, which the word rules read as a sales inquiry), and a "submit your site to search
+engines" scam the team had acknowledged. Word rules could not keep up, so the model now reads them:
+
+- **Who is read.** An email (not a web form, chat or text) from a sender CareMetric has no relationship with: no billing account, no
+  website lead, no prospect record, nobody the team or a person at CareMetric wrote to, not our own domains and not the owner's own
+  addresses (`private.communication_sender_known`). Nobody the database knows is ever offered to the sort, whatever the model would say.
+  Only while the Concierge acts and **Settings → AI team → Let agents send customer messages to the AI** is on; a message with
+  something like a personal identifier, one too long to have been read whole, a legal matter and an outage report keep their usual path.
+- **What it decides.** Before anything is sent, proposed, handed over or alerted, the model reads the subject and the scrubbed body
+  (never the address) and answers customer, prospect, business, automated notice or junk, with a kind of junk (an unsolicited sales
+  pitch, phishing, a scam or a promotion) and how sure it is (prompt `concierge-sort.1`, low effort). Only a confident junk answer
+  closes anything; a vendor's real account notice (a failed payment, a renewal) is not junk, and anything the model is unsure of goes on
+  as before.
+- **What closing does.** `private.agent_communication_junk_disposition` re-checks the sender, the Concierge's own task lease and that
+  nothing is waiting to be sent or approved, then closes the conversation with an internal note ("closed it as junk: …") and an audit
+  receipt (`ai_junk_disposition`). No reply is sent, nothing in the email is clicked, and the owner is not alerted. Closing is not
+  deleting: the conversation stays under Closed in Communications, and reopening it is one click. A new message from the same sender
+  is read again.
+- **The backlog.** The sweep offers each open email conversation the Concierge triaged without a sort (before this, or while the model
+  could not answer) for one read (`concierge-sort:<message>`, `private.agent_concierge_sort_pending`), up to ten every five minutes.
+  That pass only closes junk: it sends, proposes and alerts nothing.
+- **What the task records.** `sort` on the task's result is the model's answer (`junk`, `junk_unsure`, `junk_kept` when the database
+  refused, or the kind it read), never any text.
+
 **Answering people (team review, 2026-11-17, stage 5;** `platform.agents.support-truth.v1`, `20261117240000_support_truth.sql`**).**
 
 - **Drafts for every conversation.** Every published guide is tagged to a product, and the 17 conversations of the two weeks before

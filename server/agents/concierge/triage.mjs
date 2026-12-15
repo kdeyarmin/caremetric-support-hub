@@ -36,6 +36,7 @@ import { replyBody } from './templates.mjs';
 import { live } from '../../live.mjs';
 import { serializeCommunicationAlert, requireAlertDelivery, boundedExceptionAlert } from './alerts.mjs';
 import { routineNoAction, ownerException, specialistFor } from './resolution.mjs';
+import { junkWords, sortEmail, sortPromptVersion } from './sort.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const dailyEmailCap = 20;
@@ -86,7 +87,7 @@ function skipReason(snapshot, payload, settings, { alertTexts = false, resolutio
  * `drafting` is `{ model, guides }` when customer text may go to the model (the owner's explicit switch, a model key
  * and the guide library), and null otherwise, which keeps the handler exactly as it is without a model.
  */
-export function triageHandler({ store, notifier, drafting: draftingOption = null, answers = false, sales = false, truth = false, firstReplies = false, resolutionFirst = false, noticeDisposition = false, acknowledge = () => false, log = line => console.warn(line) }) {
+export function triageHandler({ store, notifier, drafting: draftingOption = null, answers = false, sales = false, truth = false, firstReplies = false, resolutionFirst = false, noticeDisposition = false, junkSort = false, acknowledge = () => false, log = line => console.warn(line) }) {
   // `drafting` may be a function (the owner's switch in Settings), read once per message.
   // Whether this alert has been tried before in a channel: its key already has a row there. A refused try counts toward the caps like any
   // other, so a retry has to resume the alert under its own key and channels instead of being judged by the caps again, which would turn it
@@ -234,11 +235,66 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
     return results.map(item => `${item.channel}:${item.delivery}`);
   }
 
-  async function communication(task, { now = () => new Date(), signal } = {}) {
+  const stopped = () => Object.assign(new Error('The task was stopped.'), { code: 'task_timeout', transient: true });
+
+  /**
+   * The inbox sort (sort.mjs, 20261215120000_communications_junk.sql): for an email whose sender CareMetric has no relationship with,
+   * the model says whether it is junk, and the database closes a junk conversation with a note, never a reply. Returns `closed` (the
+   * task's result) when it closed, and `sort`, the model's answer, when the model gave one; a sort that could not run leaves the
+   * message to be handled as before, and the sweep's backlog pass reads it once more later.
+   */
+  async function readForJunk({ task, snapshot, inbound, signal, drafting }) {
+    if (typeof store.communicationJunkEligible !== 'function' || typeof store.communicationJunkDisposition !== 'function') {
+      throw new Error('Communications junk sorting is declared but unavailable.');
+    }
+    if (signal?.aborted) throw stopped();
+    if (await store.communicationJunkEligible({ id: snapshot.id, messageId: inbound.id }) !== true) return { sort: null };
+    const sorted = await sortEmail({ model: drafting.model, task, snapshot, body: inbound.body, signal, attempts: modelAttempts });
+    if (signal?.aborted) throw stopped();
+    if (sorted.state === 'keep') return { sort: sorted.unsure ? 'junk_unsure' : sorted.kind };
+    if (sorted.state !== 'junk') return { sort: null, unsorted: sorted.state };
+    const closed = await store.communicationJunkDisposition({ id: snapshot.id, messageId: inbound.id, taskId: task.id, attempt: task.attempts, kind: sorted.junkKind });
+    // The database re-checks everything under this task's lease; a refusal leaves the message to the usual handling.
+    if (closed !== sorted.junkKind) return { sort: 'junk_kept' };
+    await recordRun({ store, log }, task, { promptVersion: sortPromptVersion, summary: `CM-${snapshot.reference}: closed as junk (${junkWords[sorted.junkKind]}); no reply sent.` });
+    return { sort: 'junk', closed: { outcome: 'closed', reference: snapshot.reference, resolution: 'no_action', reason: 'junk', junk: sorted.junkKind } };
+  }
+
+  /**
+   * `concierge-sort:<message>` (the sweep's backlog pass): an open email conversation the Concierge triaged without a sort is read
+   * for junk once, and nothing else: no alert, no reply, no proposal.
+   */
+  async function sortOnly(task, { signal, drafting, settings }) {
+    const payload = task.payload;
+    if (!junkSort || task.agent?.autonomy !== 'act' || !drafting || !settings.channels.includes('email')) {
+      return { result: { outcome: 'skipped', reason: 'sort_not_authorized' } };
+    }
+    const snapshot = await store.communicationSnapshot({ id: payload.communicationId, messages: 1, chars: readChars });
+    if (!snapshot) return { result: { outcome: 'skipped', reason: 'not_found' } };
+    const skip = snapshot.status === 'closed' ? 'closed' : snapshot.latestInboundId !== payload.messageId ? 'superseded' : snapshot.channel !== 'email' ? 'not_email' : null;
+    if (skip) return { result: { outcome: 'skipped', reason: skip, reference: snapshot.reference } };
+    const inbound = (snapshot.messages ?? []).find(message => message.id === snapshot.latestInboundId);
+    if (!inbound) return { result: { outcome: 'skipped', reason: 'no_message', reference: snapshot.reference } };
+    // A message with something like a personal identifier never goes to the model.
+    if (screenIdentifiers(`${snapshot.subject ?? ''}\n${inbound.body}`).flagged) return { result: { outcome: 'skipped', reason: 'identifiers', reference: snapshot.reference } };
+    const junk = await readForJunk({ task, snapshot, inbound, signal, drafting });
+    if (junk.closed) return { result: { ...junk.closed, sort: junk.sort } };
+    return { result: { outcome: 'kept', reference: snapshot.reference, ...(junk.sort ? { sort: junk.sort } : {}), ...(junk.unsorted ? { unsorted: junk.unsorted } : {}) } };
+  }
+
+  // The sort's answer is added to whatever the triage returns, so the backlog pass never reads the same message twice.
+  async function communication(task, options = {}) {
+    const sorted = { value: null };
+    const out = await triage(task, options, sorted);
+    return sorted.value && out?.result && !('sort' in out.result) ? { ...out, result: { ...out.result, sort: sorted.value } } : out;
+  }
+
+  async function triage(task, { now = () => new Date(), signal } = {}, sorted = { value: null }) {
     const drafting = live(draftingOption);
     const payload = task.payload ?? {};
     if (!uuid.test(payload.communicationId ?? '') || !uuid.test(payload.messageId ?? '')) throw permanent('invalid_payload');
     const settings = conciergeSettings(task.agent?.config);
+    if (payload.sortOnly === true) return sortOnly(task, { signal, drafting, settings });
     const followup = payload.ackFollowup === true;
     if (followup && (!resolutionFirst || task.agent?.autonomy !== 'act')) return { result: { outcome: 'skipped', reason: 'followup_not_authorized' } };
     const snapshot = followup
@@ -297,6 +353,14 @@ export function triageHandler({ store, notifier, drafting: draftingOption = null
         return { result: { outcome: 'closed', reference: snapshot.reference, resolution: 'no_action', reason: disposition, ...classified } };
       }
       vendorFinance = disposition === 'vendor_finance';
+    }
+    // Before anything is sent, proposed, handed over or alerted, the model reads an email from a sender CareMetric has no relationship
+    // with and junk is closed (sort.mjs). A legal matter or an outage report keeps its immediate path whoever sent it.
+    if (junkSort && actsForResolution && drafting && !followup && !screen.flagged && !unread && !vendorFinance && snapshot.channel === 'email'
+        && settings.channels.includes('email') && !['legal', 'outage'].includes(ruleCategory)) {
+      const junk = await readForJunk({ task, snapshot, inbound, signal, drafting });
+      sorted.value = junk.sort;
+      if (junk.closed) return { result: { ...junk.closed, ...classified } };
     }
     if (severity === null && !unread) {
       if (!actsForResolution) return { result: { outcome: 'skipped', reason: ruleCategory, reference: snapshot.reference, ...classified } };

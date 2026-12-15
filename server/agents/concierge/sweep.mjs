@@ -9,7 +9,7 @@ import { conciergeSettings } from './settings.mjs';
 
 const batch = 10;
 
-export function sweepHandler({ store, alertTexts = false, recovery = false }) {
+export function sweepHandler({ store, alertTexts = false, recovery = false, junk = () => false }) {
   return async function sweep(task, { signal } = {}) {
     const settings = conciergeSettings(task.agent?.config);
     const pending = await store.conciergePending({
@@ -39,6 +39,22 @@ export function sweepHandler({ store, alertTexts = false, recovery = false }) {
       });
       if (id) recovered += 1;
     }
+    // The inbox sort's backlog (platform.agents.communications-junk.v1): an open email conversation triaged without a sort has its newest
+    // message read for junk once, while the owner lets customer text go to the model (`junk` is read for each sweep).
+    let sortPending = 0;
+    let sortQueued = 0;
+    if (junk() === true) {
+      if (typeof store.conciergeSortPending !== 'function') throw new Error('Communications junk sorting is declared but unavailable.');
+      const unsorted = await store.conciergeSortPending({ limit: batch });
+      sortPending = unsorted.length;
+      for (const item of unsorted) {
+        if (signal?.aborted) throw Object.assign(new Error('The sweep was stopped.'), { code: 'task_timeout', transient: true });
+        const id = await store.enqueue(task.agentKey, 'concierge.communication', `concierge-sort:${item.messageId}`, {
+          payload: { communicationId: item.id, messageId: item.messageId, sortOnly: true }, priority: 6, sourceKind: 'communication', sourceRef: `CM-${item.reference}`,
+        });
+        if (id) sortQueued += 1;
+      }
+    }
     if (typeof store.conciergeAckPending !== 'function') throw new Error('Acknowledgment follow-up is declared but unavailable.');
     const acknowledged = await store.conciergeAckPending({ limit: batch, channels: settings.channels });
     let followedUp = 0;
@@ -63,6 +79,7 @@ export function sweepHandler({ store, alertTexts = false, recovery = false }) {
       });
       if (id) reconciled += 1;
     }
-    return { result: { pending: pending.length, enqueued, recoveryPending: older.length, recovered, acknowledgmentPending: acknowledged.length, followedUp, reconciliationPending: reconciliation.length, reconciled } };
+    return { result: { pending: pending.length, enqueued, recoveryPending: older.length, recovered, acknowledgmentPending: acknowledged.length, followedUp, reconciliationPending: reconciliation.length, reconciled,
+      ...(sortPending > 0 ? { sortPending, sortQueued } : {}) } };
   };
 }
