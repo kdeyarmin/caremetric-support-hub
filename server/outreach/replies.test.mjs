@@ -186,6 +186,25 @@ describe('a plain "yes" while the AI may not read the reply', () => {
     expect(store.claimReport).not.toHaveBeenCalled();
   });
 
+  // Review of the free reports, December 15, 2026: a launch writes "Orleans" for Orleans Parish, and Intel's feed names it whole, so a
+  // "yes" from any Louisiana parish or Alaska borough found no county and got no report, without a word to anyone.
+  const reportedFips = calls => calls.filter(([url]) => String(url).includes('county-report')).map(([, init]) => JSON.parse(init.body).county_fips);
+  it('sends the report for the county the launch wrote to, a parish included', async () => {
+    const { answer, calls, instantly, feed } = setup({ textOn: false, context: { state: 'LA', target: { county: 'Orleans', countyFips: '22071', name: 'Crescent Manor' } } });
+    instantly.lead.mockResolvedValue({ email: lead, first_name: 'Jane', payload: { county: 'Orleans' } });
+    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'off', report: 'sent' });
+    expect(reportedFips(calls)).toEqual(['22071']);
+    expect(feed.counties).not.toHaveBeenCalled();
+  });
+
+  it('matches a county by name as the launch wrote it when the launch has no code for it', async () => {
+    const { answer, calls, instantly, feed } = setup({ textOn: false, context: { state: 'LA', target: null } });
+    instantly.lead.mockResolvedValue({ email: lead, first_name: 'Jane', payload: { county: 'Orleans' } });
+    feed.counties.mockResolvedValue({ counties: [{ county_fips: '22051', county_name: 'Jefferson Parish', state: 'LA' }, { county_fips: '22071', county_name: 'Orleans Parish', state: 'LA' }] });
+    expect((await answer()).result).toMatchObject({ report: 'sent' });
+    expect(reportedFips(calls)).toEqual(['22071']);
+  });
+
   // Cross-app contracts review of November 29, 2026, 5: Intel keeps working after the Hub stops waiting.
   it('keeps the claim on a report Intel did not answer for in time, and tells the owner it may be on its way', async () => {
     const { answer, store, notifier } = setup({ textOn: false, reportTimeout: true, context: { target: { county: 'Blair' } } });

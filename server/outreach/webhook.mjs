@@ -29,8 +29,8 @@ export function keyMatches(given, expected) {
   return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
 }
 
-/** The sender's own words in a reply: everything above the first quoted line, "On ... wrote:", an Outlook header or a forward. */
-export function ownWords(text) {
+/** The lines the sender wrote in a reply: everything above the first quoted line, "On ... wrote:", an Outlook header or a forward. */
+function ownLines(text) {
   const lines = String(text ?? '').slice(0, 20_000).replace(/\r/g, '').split('\n');
   const kept = [];
   for (const line of lines) {
@@ -38,7 +38,12 @@ export function ownWords(text) {
       || /^\s*begin forwarded message/i.test(line) || /^\s*from\s*:\s/i.test(line)) break;
     kept.push(line);
   }
-  return kept.join('\n').replace(/\s+/g, ' ').trim();
+  return kept;
+}
+
+/** The sender's own words in a reply, on one line. */
+export function ownWords(text) {
+  return ownLines(text).join('\n').replace(/\s+/g, ' ').trim();
 }
 
 /** 'no' for an opt-out, 'yes' for a short yes to the county report, 'auto' for an automatic reply, else 'other'. */
@@ -61,10 +66,48 @@ export function classifyReply(text) {
 const bareYesWords = new Set(['yes', 'please', 'sure', 'thing', 'ok', 'okay', 'yep', 'yeah', 'do', 'send', 'it', 'absolutely', 'definitely',
   'thanks', 'thank', 'you', 'so', 'much', 'i', "i'd", 'id', 'would', 'like', 'love', 'that', 'one', 'the', 'report', 'great', 'sounds', 'good']);
 
+const wordsOf = text => String(text ?? '').toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean);
+
+// What may follow a yes without being part of the answer: a sign-off ("Thanks,", "Best regards,"), a signature (a name, a title, the
+// facility, an address, a telephone number) and the notices under it. Most people sign their replies, and "Yes please" over a signature
+// was never read as a bare yes, so it got no report unless the AI team read it (review of the free reports, December 15, 2026). A line
+// that could ask for anything ("for our Altoona office", "Franklin County instead", a question) still makes the reply more than a yes.
+const signOffWords = new Set(['thanks', 'thank', 'you', 'so', 'much', 'many', 'best', 'regards', 'kind', 'warm', 'warmest', 'sincerely',
+  'cheers', 'respectfully', 'appreciate', 'appreciated', 'it', 'have', 'a', 'great', 'good', 'nice', 'day', 'week', 'weekend']);
+const signatureNotice = /^(-{2,}|_{3,}|sent from my |get outlook for |confidential|this (e-?mail|message|communication|transmission)\b|(notice|caution|disclaimer)\s*:)/i;
+const requestWord = /\b(instead|but|also|other|another|county|counties|parish|borough|location|locations|office|offices|branch|different|rather|not|no|don'?t|can'?t|which|what|how|when|where|why|who|can|could|would|will|send|report|reports|need|want|for|our|my|we|us|me|i|is|are|if|or|too|again|more)\b/i;
+const greeting = /^(hi|hello|hey|dear|good (morning|afternoon|evening))\b[^,!:?]{0,40}[,!:]\s*/i;
+
+/**
+ * The answer a reply opens with when everything after it is a sign-off or a signature, else null. A greeting line ("Hi Kevin,") or
+ * one before the answer on its line is left out.
+ */
+export function yesHead(text) {
+  const lines = ownLines(text).map(line => line.trim());
+  let first = lines.findIndex(Boolean);
+  if (first < 0) return null;
+  if (greeting.test(lines[first]) && !lines[first].replace(greeting, '').trim()) {
+    first = lines.findIndex((line, index) => index > first && line);
+    if (first < 0) return null;
+  }
+  for (const line of lines.slice(first + 1)) {
+    if (!line) continue;
+    if (signatureNotice.test(line)) break;
+    const words = wordsOf(line);
+    if (words.length && words.every(word => bareYesWords.has(word) || signOffWords.has(word))) continue;
+    if (line.length > 80 || line.includes('?') || requestWord.test(line)) return null;
+  }
+  return lines[first].replace(greeting, '').trim() || null;
+}
+
 /** A yes to the county report with nothing else in it: the report on file may go before anything else reads the reply. */
 export function plainYes(text) {
-  if (classifyReply(text) !== 'yes') return false;
-  const words = ownWords(text).toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean);
+  // An opt-out or an automatic reply anywhere in the sender's words is never a yes.
+  const whole = classifyReply(text);
+  if (whole === 'no' || whole === 'auto') return false;
+  const head = yesHead(text);
+  if (!head || classifyReply(head) !== 'yes') return false;
+  const words = wordsOf(head);
   return words.length > 0 && words.length <= 12 && words.every(word => bareYesWords.has(word));
 }
 
@@ -83,8 +126,9 @@ export function readEvent(body) {
   // Instantly's own link to the thread ("for reply events"), kept only when it is Instantly's app.
   const unibox = typeof body.unibox_url === 'string' && /^https:\/\/app\.instantly\.ai\/[\w\-./?=&%#:]*$/.test(body.unibox_url) && body.unibox_url.length <= 500
     ? body.unibox_url : null;
+  const plain = kind === 'reply' && plainYes(reply);
   return { kind, email, campaign, campaignName: String(body.campaign_name ?? '').slice(0, 200), reply, at, unibox,
-    answer: kind === 'reply' ? classifyReply(reply) : null, plainYes: kind === 'reply' && plainYes(reply) };
+    answer: kind === 'reply' ? (plain ? 'yes' : classifyReply(reply)) : null, plainYes: plain };
 }
 
 /**

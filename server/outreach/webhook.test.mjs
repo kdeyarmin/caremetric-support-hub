@@ -30,6 +30,29 @@ describe('what a reply says', () => {
       'Sure, can you send it to my assistant?', 'No thanks', 'Who are you?', '']) expect(plainYes(text), text).toBe(false);
   });
 
+  // Review of the free reports, December 15, 2026: most people sign their replies, and a signed "yes" was never read as a bare one.
+  it('reads a yes over a greeting, a sign-off and a signature as a bare yes, and not one that asks for more', () => {
+    for (const text of [
+      'Yes please\n\nThanks,\nJane Smith, RN\nAdministrator\nSunrise Manor\n123 Main St, Altoona, PA 16601\n814-555-0100\njane@sunrise.example.org',
+      'Hi Kevin,\n\nYes please!\n\nBest regards,\nJane',
+      'Hi Kevin, yes please.\nJane Smith | Executive Director',
+      'Sure, send it\n--\nJane Smith\nCONFIDENTIALITY NOTICE: This email is not intended for anyone else. Do not forward it.',
+      'Yes\n\nSent from my iPhone',
+      'Yes please\n\nJane Smith\n\nOn Mon Kevin wrote:\n> Want the Blair County report?',
+    ]) expect(plainYes(text), text).toBe(true);
+    for (const text of [
+      'Yes please\nFranklin County instead',
+      'Yes please\n\nfor our Altoona office too\nJane',
+      'Yes please\n\nCan you send it to my assistant?\nJane',
+      'Hi Kevin,\n\nWho are you?\n\nJane',
+      // An opt-out anywhere in the sender's words wins.
+      'Yes please\n\nJane Smith\nTo unsubscribe from our mailings, reply STOP',
+    ]) expect(plainYes(text), text).toBe(false);
+    expect(readEvent({ event_type: 'reply_received', lead_email: 'jane@valley.org',
+      reply_text: 'Yes please\n\nJane Smith\nAdministrator\nThis email is confidential and not intended for anyone else.' }))
+      .toMatchObject({ answer: 'yes', plainYes: true });
+  });
+
   it('reads Instantly\'s events the Hub acts on, and leaves the rest', () => {
     const campaign = '01a22025-ddd5-70e2-97ec-decc9bca9484';
     expect(readEvent({ event_type: 'reply_received', lead_email: 'Jane@Valley.org', campaign_id: campaign, reply_text: 'Yes please' }))

@@ -521,7 +521,11 @@ Customer growth → Answer Instantly replies with the AI team** is on (it is by 
    says it is on its way. The Hub asks through Intel's signed route (`POST /api/hub/county-report`, Intel's
    docs/HUB_MARKETING_FEED.md "County report"), which allows the Hub 120 reports an hour; the public form's endpoint, used before,
    allows each caller five an hour, so the sixth "yes" in an hour got no report. The public endpoint is used only when Intel's feed is
-   not set up or Intel's release has no signed route yet.
+   not set up or Intel's release has no signed route yet. The report is for the county the launch wrote to, by its county code, so
+   a Louisiana parish, an Alaska borough or a Virginia city gets its own; a county the prospect names is matched in the state the way
+   the launch matched it. A bare "yes" goes before anything else reads the reply, also over a greeting, a sign-off and a signature
+   ("Hi Kevin, yes please. Thanks, Jane Smith, Administrator"); a line that could ask for anything else ("for our Altoona office",
+   another county, a question) leaves it to be read first.
 5. Any other question: it writes an answer that must pass every check on a sales answer (no demo or call, no price that is not on
    the fact sheet, no promise, no named competitor, links only to CareMetric's own pages). Instantly sends it from the same mailbox,
    in the same thread, signed the way your campaign email was (without "Dr." for your local nursing homes).

@@ -29,6 +29,7 @@ import { buildUserMessage, responseSchema, salesPromptVersion, systemPrompt } fr
 import { permanent } from '../agents/tasks/shared.mjs';
 import { greetingName } from '../greeting-name.mjs';
 import { utmCampaigns } from './copy.mjs';
+import { countyIndex, countyWord } from './segment.mjs';
 import { properName } from './people.mjs';
 import { plainYes, sendCountyReport } from './webhook.mjs';
 
@@ -76,6 +77,9 @@ const escapeMarkup = value => String(value ?? '').replace(/[<>&]/g, character =>
 const fail = (message, code, extra = {}) => Object.assign(new Error(message), { code, ...extra });
 const htmlEscape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 const at = value => { const time = Date.parse(value ?? ''); return Number.isFinite(time) ? time : 0; };
+const countyKey = name => String(countyWord(name) ?? '').toLowerCase().replace(/[^a-z]/g, '');
+/** Whether two names are one county as a launch writes them ("Orleans", "Orleans Parish"). */
+const sameCounty = (a, b) => countyKey(a) !== '' && countyKey(a) === countyKey(b);
 
 /** A first name fit for a greeting ("Michael"), or null (shared with the customer emails). */
 export { greetingName };
@@ -162,15 +166,17 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
   const on = () => declared() && live(enabled) !== false && instantly?.configured === true && typeof store?.enqueueReply === 'function';
   const counties = new Map();
 
-  /** The county's code in a state from Intel's feed ("Blair" → 42013), or null. */
+  /**
+   * The county's code in a state from Intel's feed ("Blair" → 42013, "Orleans" → 22071), or null. Names are matched as the launch
+   * matched them (segment.mjs countyIndex): a launch stores "Orleans" for Orleans Parish, and comparing it with the feed's whole name
+   * left every Louisiana parish and Alaska borough without its report (review of the free reports, December 15, 2026).
+   */
   async function countyFips(state, name, signal) {
-    const wanted = String(name ?? '').toLowerCase().replace(/\s+county$/, '').replace(/[^a-z]/g, '');
-    if (!wanted || !feed?.configured) return null;
+    if (!countyWord(name) || !feed?.configured) return null;
     if (!counties.has(state)) {
-      try { counties.set(state, (await feed.counties({ states: [state], signal })).counties ?? []); } catch { return null; }
+      try { counties.set(state, countyIndex((await feed.counties({ states: [state], signal })).counties ?? [])); } catch { return null; }
     }
-    const match = counties.get(state).find(county => String(county.county_name ?? '').toLowerCase().replace(/\s+county$/, '').replace(/[^a-z]/g, '') === wanted);
-    return /^\d{5}$/.test(match?.county_fips ?? '') ? match.county_fips : null;
+    return counties.get(state).fips(name);
   }
 
   /** Enqueues the Sales Executive's task for one reply Instantly reported; false when replies are not the AI team's. */
@@ -235,7 +241,9 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
       const county = String(person?.payload?.county ?? context.target?.county ?? '').replace(/[^A-Za-z .'-]/g, '').trim().slice(0, 60) || null;
       // Asks Intel for the county report once per address and state; null when it went (or had gone), else why not.
       const sendReport = async countyName => {
-        const fips = countyName ? await countyFips(context.state, countyName, signal) : null;
+        // The launch's own county code for the county it wrote to, else the name looked up in the state.
+        const known = /^\d{5}$/.test(String(context.target?.countyFips ?? '')) && sameCounty(countyName, context.target?.county) ? context.target.countyFips : null;
+        const fips = known ?? (countyName ? await countyFips(context.state, countyName, signal) : null);
         if (!fips) return 'no_county';
         if (!(await store.claimReport(lead, context.state))) { report = 'already_sent'; return null; }
         const utmCampaign = utmCampaigns(context.state)[context.segment] ?? `${context.state.toLowerCase()}-starter`;
