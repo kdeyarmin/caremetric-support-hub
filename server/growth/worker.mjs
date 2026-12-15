@@ -152,6 +152,8 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
   // Assessments and drafts the model could not give, by opportunity and what it was asked about, and when: kept in this process
   // only, so a restart asks once more. Without it every fifteen-minute sweep would pay for the same unanswerable request again.
   const unanswered=new Map();
+  // Keep the existing cooldown for all but a recent request's first low-scoring draft.
+  const draftRetries=new Map();
   /**
    * Reads up to `limit` discovered businesses' own websites, a few at a time, for one public role address each and for what the home
    * page says the business is. The address is recorded as the business's one contact; the home page summary becomes dated evidence
@@ -284,10 +286,10 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
           if(unchangedSinceCancelled(existing,o))continue;
           // Out of time: the work is planned, and the next sweep writes its message.
           if(spent())continue;
-          // A draft the model could not give, or that failed its checks, under exactly this opportunity, contact and policy: not paid
-          // for again for six hours. One such prospect, retried every sweep, would otherwise spend the day's whole budget.
+          // Cooldowns are for draft generation only. The ordinary eligibility and send checks still apply.
           const wanted=`draft:${o.id}:${work.key}:${o.version??''}:${o.contact_version??''}:${o.policy?.version??''}`;
-          if(clock()-(unanswered.get(wanted)??-Infinity)<assessRetryMs)continue;
+          const retry=draftRetries.get(wanted);
+          if(retry && clock()<retry.after)continue;
           // The agency's account brief, for its first cold email: while briefs are on, that email waits up to a day for one.
           let brief=null;
           const critic=briefing&&live(growth.briefs?.critic)===true;
@@ -313,10 +315,25 @@ export function growthHandlers({growth,model,notifier,features=null,marketed=nul
             &&Number.isInteger(o.version)&&Number.isInteger(o.contact_version)
             ?safePreviousOutreach(await growth.store.previousOutreach(o.id,o.contact_id,o.version,o.contact_version)):null;
           signal?.throwIfAborted();
+          let refusal=null;
           const draft=await oneAnswer(()=>draftMessage({opportunity:o,work,task,model,signal,memo,report,brief,critic,views,releases,recipientRole,previousOutreach,
             offers:{oneFact:live(growth.offers?.oneFact)===true,oneOffer:live(growth.offers?.oneOffer)===true,bookingUrl:live(growth.offers?.bookingUrl)??null},
-            onReject:code=>{rejected[code]=(rejected[code]??0)+1;}}),signal);
-          if(!draft){if(model?.configured){unanswered.set(wanted,clock());undrafted++;}continue;}
+            onReject:code=>{refusal=code;rejected[code]=(rejected[code]??0)+1;}}),signal);
+          if(!draft){
+            if(model?.configured){
+              const lead=o.memory?.lead;
+              const age=now().getTime()-Date.parse(lead?.at);
+              const attempts=retry?.attempts??0;
+              // Retry on up to two more quarter-hour sweeps, only for a quality rejection before the first send.
+              const quick=(refusal==='reader_score' || refusal==='report_trial_then_report_trial') && work.kind==='outreach' && o.product==='caremetric-intel'
+                && lead?.kind==='county_report' && !o.memory?.reengagedAt && Number(o.touches??0)===0
+                && age>=0 && age<45*60_000 && attempts<2;
+              draftRetries.set(wanted,{attempts:attempts+1,after:clock()+(quick?10*60_000:assessRetryMs)});
+              undrafted++;
+            }
+            continue;
+          }
+          draftRetries.delete(wanted);
           signal?.throwIfAborted();
           const {review,...message}=draft;
           let saved;

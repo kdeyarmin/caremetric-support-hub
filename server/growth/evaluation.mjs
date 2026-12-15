@@ -40,6 +40,13 @@ export async function evaluateGrowth(now = new Date()) {
     const touch = product === 'caremetric-intel' ? 2 : 1;
     const invoke = output => draftMessage({ opportunity: general, work, task: {}, model: model(output) });
     check('cited output requires review', (await invoke(draft))?.modelGenerated === true);
+    if(product==='caremetric-intel'){
+      check('second report email needs a direct trial invitation', await invoke({...draft,body:'See how Intel works.\nhttps://www.caremetricintel.com/'})===null);
+      check('never request the same report again', await invoke({...draft,body:draft.body+'\nhttps://www.caremetricintel.com/county-report'})===null);
+      const close=output=>draftMessage({opportunity:{...general,touches:2},work,task:{},model:model(output)});
+      check('report close offers help by reply', (await close({...draft,body:'Which part of your county report would you like help with?'}))?.modelGenerated===true);
+      check('no repeated pitch at close', await close(draft)===null);
+    }
     check('invented citation rejected', await invoke({ ...draft, citations: ['invented'] }) === null);
     check('unapproved link rejected', await invoke({ ...draft, body: 'Visit https://unsupported.example.org' }) === null);
     check('unsupported commitment abstains', await invoke({ ...draft, needsHuman: true }) === null);

@@ -38,7 +38,7 @@ it('tells the writer which touch it is writing, the playbook angle for it and th
  expect(input.links.map(link=>link.url)).not.toContain('https://www.caremetricintel.com/');
  expect(request.system[0].text).toContain('CareMetric fact sheet');
  expect(request.system[0].text).toContain('sales playbook');
- expect(request.promptVersion).toBe('growth.30');
+ expect(request.promptVersion).toBe('growth.31');
  // No booking page is ever offered to the writer (no personal demos with anyone, owner decision 2026-11-09).
  expect(input.bookingUrl).toBeUndefined();
  expect(input.links.map(link=>link.url)).not.toContain(opportunity.policy.booking_url);
@@ -212,7 +212,7 @@ it('repairs a draft once, telling the writer what to fix, and reports why one wa
  const draft=await draftMessage({opportunity,work,task:{},model,onReject:code=>reasons.push(code)});
  expect(draft).toMatchObject({modelGenerated:true,body:'How do you track training hours today?'});
  const repair=model.run.mock.calls[1][1];
- expect(repair.promptVersion).toBe('growth.30-r');
+ expect(repair.promptVersion).toBe('growth.31-r');
  expect(repair.system[0].text).toBe(growthSystem);
  expect(JSON.parse(repair.user)).toMatchObject({previousDraft:{body:'A seamless way to train staff.'},fix:expect.stringMatching(/plain words/)});
  expect(reasons).toEqual([]);
@@ -239,7 +239,7 @@ it('sends a website lead who accepts a trial offer to signup and keeps the email
 });
 
 it('records the arms a message was written under and follows a website lead or a re-ask with their own plan',async()=>{
- const run=vi.fn(async()=>({outcome:'completed',output:{subject:'Your county report',body:'Thank you for asking for the report.',citations:['source-1'],needsHuman:false}}));
+ const run=vi.fn(async()=>({outcome:'completed',output:{subject:'Your county report',body:'Thank you for asking for the report. Try it free.\nhttps://www.caremetricintel.com/start',citations:['source-1'],needsHuman:false}}));
  const model={configured:true,run};
  const lead={...opportunity,product:'caremetric-intel',policy:{...opportunity.policy,experiment_enabled:true},memory:{lead:{kind:'county_report',place:'Allegheny, PA',at:now}}};
  const draft=await draftMessage({opportunity:lead,work,task:{},model});
@@ -265,7 +265,7 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  expect(request.system[1].text).toMatch(/^CareMetric CareBase capabilities/);
  expect(request.system[2].text).toContain('memo 3');
  expect(request.system[2].text).toContain('Too long');
- expect(request.promptVersion).toBe('growth.30-m3');
+ expect(request.promptVersion).toBe('growth.31-m3');
  expect(draft.memoVersion).toBe(3);
  // A customer's message and an unusable memo are written without it.
  model.run.mockClear();
@@ -275,7 +275,7 @@ it('writes outreach with the owner-approved memo as a last cached block, after t
  expect(customer?.memoVersion).toBeUndefined();
  model.run.mockClear();
  await draftMessage({opportunity,work,task:{},model,memo:{version:'3',memo:'x'}});
- expect(model.run.mock.calls[0][1].promptVersion).toBe('growth.30');
+ expect(model.run.mock.calls[0][1].promptVersion).toBe('growth.31');
 });
 
 it('records the applied report length without changing angle, subject or ordinary length treatments', async () => {
@@ -316,9 +316,9 @@ const firstEmail=async(o,{offered=report,output=firstDraft,critic=false,views=fa
 };
 const wordsIn=text=>text.replace(/https?:\/\/\S+/g,' ').split(/\s+/).filter(word=>/[A-Za-z0-9]/.test(word)).length;
 
-it('bumps the writer to growth.30 and the reader to critic.9, with a weakness code from a fixed list and a scale a good email can reach',()=>{
+it('bumps the writer to growth.31 and the reader to critic.9, with a weakness code from a fixed list and a scale a good email can reach',()=>{
  expect(criticMaxTokens).toBe(4000);
- expect(growthPromptVersion).toBe('growth.30');
+ expect(growthPromptVersion).toBe('growth.31');
  expect(criticPromptVersion).toBe('critic.9');
  expect(criticWeaknesses).toEqual(['none','generic_opening','about_sender','too_long','too_many_asks','unclear_ask','wrong_problem','no_reason_now','reads_as_template']);
  expect(criticSchema.required).toEqual(['specific','relevant','clearAsk','wouldReply','weakness','weakestSentence']);
@@ -428,7 +428,8 @@ it('writes every first email to a CareMetric Intel agency as its market report a
  // Never a later touch, a re-ask, a website lead, a nursing home or CareBase.
  for(const [context,offered] of [[{touches:1},report],[{memory:{reengagedAt:now,touchesBefore:3},touches:3},report],[{memory:{lead:{kind:'county_report'}}},report],
    [{name:'Maple Grove Nursing and Rehabilitation Center'},null],[{product:'carebase'},report]]) {
-  const {result,input}=await firstEmail({...intel,...context},{offered,output:general});
+  const output=context.memory?.lead?{...general,body:'Plan a visit in your free trial.\nhttps://www.caremetricintel.com/start'}:general;
+  const {result,input}=await firstEmail({...intel,...context},{offered,output});
   expect(result,JSON.stringify(context)).toMatchObject({modelGenerated:true});
   expect(result.arms.form,JSON.stringify(context)).toBeUndefined();
   expect([reportTouchAngle,reviewTouchAngle]).not.toContain(input.touchPlan);
@@ -880,10 +881,11 @@ it('never withholds the free county report from a nursing home: it serves every 
  expect(input.links.map(link=>link.url)).toContain(county);
  const answer={subject:'Hospital sources in your county',body:`A free report on your county shows the hospitals its residents use.\n${county}`,citations:['e1'],needsHuman:false};
  expect(draftProblem(answer,{product:'caremetric-intel',sources:home.evidence,outreach:true,organization:home.name})).toBeNull();
- // A website lead from a nursing home is followed up with the same pages, the county report among them.
- const lead=await firstEmail({...home,touches:1,memory:{lead:{kind:'county_report',place:'Erie County, PA'}}},{offered:null,output:general});
- expect(lead.input.links.map(link=>link.url)).toContain(county);
- expect(lead.input.touchPlan).toMatch(/If they asked for a county report, it was already emailed to them: never send them to a page to ask for it again or to enter anything more to get a report\./);
+ // A nursing home that already asked for the report goes straight to signup.
+ const lead=await firstEmail({...home,touches:1,memory:{lead:{kind:'county_report',place:'Erie County, PA'}}},{offered:null,output:{...general,body:'Plan a visit in your free trial.\nhttps://www.caremetricintel.com/start'}});
+ expect(lead.input.links.map(link=>link.url)).toEqual(['https://www.caremetricintel.com/start']);
+ expect(lead.input.touchPlan).toContain('Never ask them to request it again');
+ expect(lead.result.body).not.toContain(county);
 });
 
 // The owner, 2026-11-27: the founder manages a home health and hospice company and owns no agency. A draft that says otherwise is
