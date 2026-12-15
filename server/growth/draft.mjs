@@ -59,7 +59,8 @@ import { allowedPositiveFact, emailOneNote, quotesOldSale } from './email-one.mj
  * `growthPromptVersion` names this prompt in each run. The daily guardrail evaluation keeps the key the database's send claim
  * requires (`growthEvaluationVersion` in evaluation.mjs), which is independent of the prompt's wording.
  */
-export const growthPromptVersion='growth.30';
+// Report requests get their own trial step and reader context. Other inbound leads keep their existing play.
+export const growthPromptVersion='growth.31';
 const fields={subject:{type:'string'},body:{type:'string'},citations:{type:'array',items:{type:'string'}},needsHuman:{type:'boolean'}};
 export const draftSchema={type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false};
 const buildGrowthSystem = () => `You write one short business email for CareMetric about one CareMetric product: outreach to a prospect, written as CareMetric's founder, or a message to a customer from its Account Manager. A person at CareMetric reviews model-written messages, and code checks every draft against the fact sheet below.
@@ -85,6 +86,7 @@ How to write so it gets read and answered:
 - Then one concrete way the product helps, in plain words from the fact sheet ("what we may say"), tied to that problem. For CareMetric Intel, pick the part of the whole workspace that answers that problem (the fact sheet's "Everything it does"), never email campaigns as the point.
 - Write so it is easy to read and makes sense on the first pass (the fact sheet's "How everything must read").
 - End with one easy next step: a short lead-in line, then the link on its own line (the free trial, or the walkthrough page that shows the part that matters to them). No urgency, no "just checking in", no "hope this finds you well".
+- For lead.kind "county_report" on an Intel report follow-up outside a re-ask, follow the report plan in "touchPlan". The verified request itself grounds the email. Never imply you know who they are or who refers to them. On the first two steps, offer the trial as the only action. On the third, ask one helpful question by reply without a link. This takes precedence over the general trial and closing instructions.
 - A CareMetric Intel cold outreach step is your own letter. When "touchPlan" says you write only its opening, your words are the first lines under the greeting, and the email goes on below them in your voice, in words written for that kind of organization (your story, what the software does for it, that its data stays private, the report and the free trial links). Write only what the plan asks for, in the plan's order, and never repeat what it says the email adds. Your first sentence is what the reader sees in their inbox beside the subject.
 - When "reportAccess" is set, use it for any mention of how to get the report. Medicare data can help research potential outreach accounts where applicable, not identify who referred patients to this organization or establish residential licensure.
 - A free report is the heart of the first report-led Intel outreach step ("touchPlan" says how). When "report" is set, CareMetric made this agency's own market report from CMS and Census data (where the agency stands among the agencies located in its county, the county's largest agencies, the hospitals its residents use, the highest-ranked physicians for outreach, its CMS ratings and up to three suggested moves), and its link is the one in "links" whose label starts "Free market report for". Otherwise the email offers Intel's free county report, the page in "links" labelled "Free county report from CareMetric Intel": the reader chooses a state and county and gets a report on that county by email, built from Medicare and Census data, with the hospitals its residents use and the providers of every kind located there. Call that one a county report, never the agency's own report, and never ask the reader for the agency's name or any identifier. In a later touch you may point to the report again, as "touchPlan" says. Never state or hint at a figure, rank or rating from either report; the reader opens it to see them. Call it a market report or a county report, never an assessment or audit of their performance.
@@ -155,7 +157,7 @@ export function draftLinks(product) {
  * Why a model draft may not be offered, or null when it passes. Checks the words, the links and the citations, and that it offers no
  * demo, call, meeting or conversation.
  */
-export function draftProblem(answer, { product, sources, outreach, organization = null, extraLinks = [], form = null, formLinks = null, firstAsk = false, setting = null, inboundTrialUrl = null }) {
+export function draftProblem(answer, { product, sources, outreach, organization = null, extraLinks = [], form = null, formLinks = null, firstAsk = false, setting = null, inboundTrialUrl = null, reportTouch = 0 }) {
   if (!answer || answer.needsHuman) return 'needs_human';
   if (!answer.subject.trim() || answer.subject.length>(form==='short'?60:150) || /[\r\n]/.test(answer.subject) || /^(?:re|fwd?):/i.test(answer.subject.trim())) return 'subject';
   if (!answer.body.trim() || answer.body.length>3500) return 'body';
@@ -168,6 +170,14 @@ export function draftProblem(answer, { product, sources, outreach, organization 
   if (links.some(url=>!allowed.has(url))) return 'link';
   if (/[<>`]|\]\(|\*\*|^#{1,6}\s/m.test(answer.body)) return 'markup';
   const words=`${answer.subject}\n${answer.body}`.replace(/https?:\/\/[^\s<>"]+/g,' ');
+  // Check before the repair/reader passes and again after tagging. The HTML renderer labels standalone links.
+  if (reportTouch) {
+    const plainBody=untagLinks(answer.body);
+    const onlySignup=links.length===1 && links[0]===inboundTrialUrl && plainBody.split('\n').some(line=>line.trim()===inboundTrialUrl);
+    const offer=/\b(?:trial|try\b[^.!?\n]{0,55}\bfree|free (?:for|to try))\b/i;
+    if (reportTouch<3 && (!onlySignup || !offer.test(plainBody.replace(/https?:\/\/\S+/g,'')))) return 'report_trial';
+    if (reportTouch>=3 && (links.length || offer.test(words))) return 'report_close';
+  }
   if (inboundTrialUrl && /\b(?:free trial|30[- ]day trial|try (?:it )?free|start (?:your|a|the) trial)\b/i.test(words) && !links.includes(inboundTrialUrl)) return 'trial_link';
   // Nobody is asked for an agency's certification number or name to get a report (owner direction 2026-11-19).
   if (offersRetiredReview(product,words)) return 'retired_page';
@@ -298,6 +308,8 @@ export const problemHints=Object.freeze({
   subject:'The subject must be one plain line under 60 characters, never starting with Re: or Fwd:.',
   body:'The body must not be empty and must be short.',
   citation:'Use only ids from "sources" that support the words you wrote. In outreach, cite at least one id from "citationRequirement.atLeastOneOf", supporting a fact about the organization itself. County, release and payment context alone do not qualify. Keep valid wording; if it lacks an organization fact, add one supported by a qualifying source. Never invent a fact or add an unrelated citation.',
+  report_trial:'Offer the free trial for this county and put the exact signup address from nextStep once on a line of its own. Remove all other links and asks.',
+  report_close:'Close with one practical question the reader can answer by email. Leave out links and sales offers.',
   trial_link:'When you offer the free trial, include the exact signup address in nextStep on its own line.',
   link:'Use only the addresses listed in "links", each written bare on its own line.',
   markup:'Write plain text: no markdown, HTML, asterisks, headings or angle brackets.',
@@ -465,6 +477,16 @@ const criticArms=(arms,review)=>{
   if(criticWeaknesses.includes(review.weakness))arms.weakness=review.weakness;else delete arms.weakness;
 };
 
+// The PDF is sent by Intel. These are the three existing follow-ups, never another request or delivery.
+function countyFollowupPlan(touch) {
+  const common='They asked for it. Use the exact place from the report request when available. Never ask them to request it again, assume they opened it or invent a result, contact, care setting or local figure. Skip the founder story. Keep this under 75 words.';
+  if (touch>=3) return common+' Close with one question about their next decision in that market. Offer help by reply and make it easy to leave it here. No trial pitch or links.';
+  const action=touch===1
+    ? 'Thank them briefly. Help them pick one provider from the report to research and explain how to do that in Intel.'
+    : 'Use a different example from the first email. Show how to turn one organization from the report into a planned visit with a next step. Do not repeat the introduction.';
+  return common+' '+action+' Invite them to try that task in the free trial for one county. Use the trial length from the fact sheet and say no credit card is needed to start. The only ask is the trial. Include the exact signup address in nextStep once on its own line. No other links.';
+}
+
 export async function draftMessage({ opportunity:o, work, task, model, signal, onReject=null, memo=null, report=null, brief=null, critic=false, views=false, releases=[], offers=null, floor=criticFloor, recipientRole=undefined, previousOutreach=null }) {
   const rejected=code=>{try{onReject?.(code);}catch{/* reporting never stops a draft */}return null;};
   const approved=o.policy?.approved_claim?.trim();
@@ -527,6 +549,8 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   const tags=work.kind==='outreach'?linkTags.growthOutreach(o.product,reask?Number(o.touches??0)+1:outreachTouch,armTag):linkTags.accountEmail(o.product,work.kind);
   const book=playbookFor(o.product);
   const inboundSignup=intelProduct && lead && work.kind==='outreach' ? productPage('intel-signup') : null;
+  const reportTouch=intelProduct && work.kind==='outreach' && !reask && lead?.kind==='county_report' ? outreachTouch : 0;
+  if(reportTouch && !inboundSignup?.url)return rejected('trial_link');
   const nextStep=inboundSignup ? { label: inboundSignup.label, url: inboundSignup.url } : book?.nextStep??null;
   const trialPage=nextStep?.url??null;
   const fallback={subject:`${product.name}: ${work.kind==='outreach'?'a useful next step':'your next step'}`,
@@ -580,6 +604,16 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
       fallback.body=`If admissions or marketing is not a priority right now, there's no need to reply.\n\nIf someone else handles admissions or marketing for ${named}, forward this to them, or reply with who it is.`;
     }
   }
+  if(reportTouch) {
+    const days=factProducts.intel.trialDays;
+    const invite=`Try CareMetric Intel free${days?` for ${days} days`:''} in one county. No credit card is needed to start.\n${trialPage}`;
+    fallback.subject=['A place to start with your county report','Planning your next visit','A question about your county report'][reportTouch-1];
+    fallback.body=reportTouch===1
+      ? `Thanks for requesting your county report. Pick one provider you want to learn more about. In CareMetric Intel, you can look up that provider and compare it with others nearby.\n\n${invite}`
+      : reportTouch===2
+        ? `Choose one organization from your report that you want to visit. In CareMetric Intel, you can plan the visit, record what you learned and set a follow-up for your team.\n\n${invite}`
+        : 'Which would be more useful right now, finding potential referral partners or comparing nearby providers? Reply with either and I can point you to the right part of the report. If you have what you need, no reply is necessary.';
+  }
   fallback.body=whole(tagLinks(fallback.body,tags));
   if (!model?.configured) return fallback;
   const outreach=work.kind==='outreach';
@@ -592,7 +626,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   // An agency's second email offers the trial, since its first held the report alone: after an open, how Intel turns a report into a
   // plan; otherwise one page of the report and its link again (or the free county report page, when the first email pointed there). Its
   // third is a short close that leaves the report with it.
-  const touchPlan=!outreach?null:reask?(o.product==='caremetric-intel'?intelReaskAngle:reaskAngle):lead?inboundAngle(touch):neutralReport?countyReportAngles[Math.min(touch,countyReportAngles.length)-1]:reportLed?(offered?reportTouchAngle:reviewTouchAngle)
+  const touchPlan=!outreach?null:reask?(o.product==='caremetric-intel'?intelReaskAngle:reaskAngle):reportTouch?countyFollowupPlan(reportTouch):lead?inboundAngle(touch):neutralReport?countyReportAngles[Math.min(touch,countyReportAngles.length)-1]:reportLed?(offered?reportTouchAngle:reviewTouchAngle)
     :intelAgency&&touch===2?(viewed?viewedTouchAngle:offered?unviewedTouchAngle:reviewFollowupAngle)
     :intelAgency&&touch>=3?reportCloseAngle:nursingOutreach?nursingHomeAngles[Math.min(touch,nursingHomeAngles.length)-1]:touchAngle(touch);
   const reportAccess = offered?.url.endsWith('/view') ? 'The agency’s report opens online with a PDF download.'
@@ -600,8 +634,9 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
     : 'Intel’s free county report: the reader chooses the state and county and enters an email address, and the report is emailed as a PDF.';
   const input={
     kind:work.kind, product:product.name, style:quietStep?'Keep the body under eighty words.':shortForm||(nursingOutreach&&outreachTouch<3)?`Write two or three sentences, never more than ${shortFormLimits.words} words.`:(intelAgency||nursingOutreach)&&outreachTouch>=3?'Keep the body under seventy words.':variant==='concise'?'Keep the body under eighty words.':'Keep the body under one hundred twenty words.',
-    approvedClaim:approved, links:[...draftLinks(o.product),...(offered?[{label:offered.label,url:offered.url}]:[])], nextStep,
-    ...(offered?{report:true}:{}),
+    approvedClaim:approved, links:reportTouch ? (reportTouch<3?[nextStep]:[]) : [...draftLinks(o.product),...(offered?[{label:offered.label,url:offered.url}]:[])],
+    nextStep:reportTouch>=3?null:nextStep,
+    ...(offered&&!reportTouch?{report:true}:{}),
     ...(intelAgency?{reportAccess}:{}),
     ...(outreach?{touch,maxTouches:reask?1:Number(o.policy?.max_touches??3),touchPlan,
       ...(lead?{lead:{kind:String(lead.kind??''),place:lead.place??null,at:lead.at??null}}:{}),...(reask?{reask:true}:{}),
@@ -626,7 +661,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   if(county||released) input.sources=draftSources;
   // Match the existing citation guard: context-only facts never replace the organization's own evidence.
   if(outreach) input.citationRequirement={atLeastOneOf:sources.filter(source=>!checkOnlySources.has(source.id)).map(source=>source.id)};
-  const checks={product:o.product,sources:draftSources,outreach,inboundTrialUrl:inboundSignup?.url??null,organization:o.name??null,extraLinks:offered?[offered.url]:[],setting:kind,form:shortForm?'short':(nursingOutreach||intelAgency)?'opening':null,
+  const checks={product:o.product,sources:draftSources,outreach,reportTouch,inboundTrialUrl:inboundSignup?.url??null,organization:o.name??null,extraLinks:offered?[offered.url]:[],setting:kind,form:shortForm?'short':(nursingOutreach||intelAgency)?'opening':null,
     formLinks:shortForm&&reportLink?[reportLink]:null,firstAsk:firstTouch&&(shortForm||nursingOutreach)};
   const learned=outreach?usableMemo(memo):null;
   // The product's catalog is its own cached block after the instructions, so they stay one cache entry; the memo, when there is one, comes last.
@@ -665,6 +700,7 @@ export async function draftMessage({ opportunity:o, work, task, model, signal, o
   // The reader reads the whole email, the email's own sections included, as the agency would.
   const criticInput=answer=>JSON.stringify({email:{subject:answer.subject,body:whole(answer.body)},agency:{name:o.name??null,...(kindLabels[kind]?{setting:kindLabels[kind]}:{}),summary:criticBrief?.summary??null},
     ...(criticBrief?{brief:criticBrief}:{}),rules:[...criticRules,...(shortForm||nursingOutreach?[shortCriticRule]:[]),
+      ...(reportTouch?['The reader requested a county report. Judge specificity by how well the writer connects that report to one useful action in Intel. The trial link is the one ask. Never assume a particular organization or require a reply.']:[]),
       ...(note?['A sentence about a Medicare rating or a rise in Medicare patients, a P.S. about the free trial and the Founders Sale, or a walkthrough link was added by code because a setting is on. Keeping it is not a weakness.']:[])]});
   const review=critic&&outreach&&touch===1&&!reask?async answer=>{
     for(const room of [criticMaxTokens,criticMaxTokens*2]) {
