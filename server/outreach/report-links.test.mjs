@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { launchSequences, reportSentences, segments } from './copy.mjs';
+import { legacyCopy, launchSequences as currentSequences, reportSentences, segments } from './copy.mjs';
 import { instantlyClient } from './instantly.mjs';
 import { handBuiltCampaigns, leadVariables, reportCopy, reportLinkBackfill, withReportLinks } from './report-links.mjs';
 
@@ -10,6 +10,8 @@ const asInstantly = sequences => sequences.map(sequence => ({ steps: sequence.st
 // The copy as campaigns built before December 8, 2026 have it: no link beside "reply yes".
 const before = sequences => JSON.parse(Object.values(reportSentences).reduce(
   (text, sentence) => text.split(JSON.stringify(sentence.now).slice(1, -1)).join(JSON.stringify(sentence.before).slice(1, -1)), JSON.stringify(sequences)));
+// The campaigns built before the link were built before {{place}} too: they carry the copy as it wrote "{{county}} County".
+const launchSequences = state => Object.fromEntries(Object.entries(currentSequences(state)).map(([segment, sequences]) => [segment, legacyCopy(sequences)]));
 const claims = path => JSON.parse(Buffer.from(path.slice(1).split('.')[0], 'base64url').toString());
 
 describe('the report link for campaigns built before it', () => {

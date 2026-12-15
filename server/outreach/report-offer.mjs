@@ -25,9 +25,20 @@ export const agencyReportModes = Object.freeze(new Set(['web', 'pdf']));
 const ccnPattern = /^[0-9A-Z]{6}$/;
 const refPattern = /^[A-Za-z0-9_-]{1,40}$/;
 
-/** A lead's county as the email names it ("Cambria"), or '' when it has none. */
+/** A lead's county as its `county` variable holds it ("Cambria"), or '' when it has none. */
 function countyOf(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().replace(/\s+County$/i, '').slice(0, 80);
+}
+
+/**
+ * The lead's county named whole: its `place` variable ("Orleans Parish", places.mjs placeName) when it has one, else "<county> County",
+ * as a lead added before December 15, 2026 has only `county`; '' when it has neither.
+ */
+function placeOf({ place, county }) {
+  const whole = String(place ?? '').replace(/[<>{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (whole) return whole;
+  const name = countyOf(county);
+  return name ? `${name} County` : '';
 }
 
 /** Whether a lead can be offered its agency's own report once Intel answers it: a home health agency or hospice with a CMS number. */
@@ -37,11 +48,13 @@ export function agencyEligible(payload) {
 
 /**
  * The three variables for one lead: its agency's own report when `report` is 'web' or 'pdf' and the feed secret `key` can sign it, else
- * its county report as the email offered it before. `reportPath` is the lead's county link part (county-link.mjs), `ref` its reference.
+ * its county report as the email offered it before. `reportPath` is the lead's county link part (county-link.mjs), `ref` its reference,
+ * `place` its county named whole (placeOf).
  */
-export function reportOffer({ county, setting, ccn, report = null, reportPath = '', ref = null, key = '', now = Date.now() } = {}) {
-  const name = countyOf(county);
-  const place = name ? `${name} County` : '';
+export function reportOffer({ county, place: placeGiven = '', setting, ccn, report = null, reportPath = '', ref = null, key = '', now = Date.now() } = {}) {
+  const place = placeOf({ place: placeGiven, county });
+  // "the county's residents" where the place is a county; a parish, a city or a borough's are "residents there".
+  const residents = !place ? 'your county\'s residents' : / County$/.test(place) ? 'the county\'s residents' : 'residents there';
   const kind = agencyKinds[setting];
   const secret = typeof key === 'string' ? key.trim() : '';
   if (kind && ccnPattern.test(String(ccn ?? '')) && agencyReportModes.has(report) && secret.length >= 32) {
@@ -50,7 +63,7 @@ export function reportOffer({ county, setting, ccn, report = null, reportPath = 
     return {
       report_url: `${reportOrigin}/report/${token}${report === 'web' ? '/view' : ''}`,
       report_lead: `Want to see where your ${kind.one} ranks among the ${kind.many} in ${place || 'your county'}? `
-        + `Your free report also shows the hospitals ${name ? 'the county\'s' : 'your county\'s'} residents use most and the physicians to see first. You can`,
+        + `Your free report also shows the hospitals ${residents} use most and the physicians to see first. You can`,
       report_tail: `, or reply "yes" and I'll send you the full ${place ? `${place} ` : 'county '}report too.`,
     };
   }
@@ -61,9 +74,9 @@ export function reportOffer({ county, setting, ccn, report = null, reportPath = 
   };
 }
 
-/** The three variables from a lead's own Instantly variables: its county, kind, CMS number, `agency_report` and county link. */
+/** The three variables from a lead's own Instantly variables: its county and place, kind, CMS number, `agency_report` and county link. */
 export function offerFor(payload, { key = '', now = Date.now() } = {}) {
   const variables = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
-  return reportOffer({ county: variables.county, setting: variables.setting, ccn: variables.ccn, report: variables.agency_report,
+  return reportOffer({ county: variables.county, place: variables.place, setting: variables.setting, ccn: variables.ccn, report: variables.agency_report,
     reportPath: variables.report_path, ref: reportPathClaims(variables.report_path).ref, key, now });
 }

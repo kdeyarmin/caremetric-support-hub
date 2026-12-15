@@ -42,7 +42,7 @@ import { countyAnswers, countyFactBackfill, countyFactSentence } from './county-
 import { findPerson } from './people.mjs';
 import { directoryPerson, licenseKey, nursingHomeOwners } from './owners.mjs';
 import { businessKey, hunterMisses } from './supersearch.mjs';
-import { isState, sendingZone, stateNames } from './places.mjs';
+import { isState, placeFor, sendingZone, stateNames } from './places.mjs';
 import { autoStartClears, autoStartClearsItself, campaignStatusWords, defaultWarmupDays, intelAllows, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
 import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchTargets, residentialMarkets } from './segment.mjs';
@@ -525,7 +525,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     }
     for (const person of Array.isArray(people) ? people : []) {
       if (person.blocked) { skip(person, person.blocked); continue; }
-      // Every email names the reader's county ("referral sources in {{county}} County"): a person with none on the launch would get
+      // Every email names the reader's county ("referral sources in {{place}}"): a person with none on the launch would get
       // "referral sources in  County", as nine leads of Florida's, Texas's and New York's launches were about to on December 12, 2026.
       if (!countyNamed(person)) { skip(person, 'no_county'); continue; }
       if (emails.has(person.email)) { skip(person, 'same_person'); continue; }
@@ -550,9 +550,21 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     const unpublished = [...new Set(segments.flatMap(segment => unpublishedOffers(JSON.stringify(sequences[segment]), { founders })))];
     if (unpublished.length) throw fail(`The ${stateNames[state]} emails promise an offer Intel does not publish: ${unpublished.join(', ')}.`, 'unpublished_offer');
     const made = { ...launch.campaigns };
+    // Each county named whole ("Orleans Parish", "Richmond City": places.mjs placeFor), from the state's Census names in Intel's feed.
+    // Without them a county's stored word and code still name it, except in Alaska (a borough, a census area or a city): its people wait
+    // for a run when Intel answers rather than be written to as "Bethel County".
+    const names = new Map();
+    if (feed?.configured && typeof feed.counties === 'function' && bySegment.size) {
+      try { for (const county of (await feed.counties({ states: [state], signal })).counties ?? []) names.set(county.county_fips, county.county_name); }
+      catch (error) { if (signal?.aborted) throw error; }
+    }
+    const placeOf = person => placeFor({ county: person.county, countyFips: person.countyFips, state, names });
+    if ([...bySegment.values()].flat().some(person => !placeOf(person))) {
+      throw Object.assign(new Error(`Intel's county names for ${stateNames[state]} could not be read`), { code: 'intel_counties', retryable: true });
+    }
     // One real fact from each lead's county, read from Intel for every county the launch's leads are in.
     const factAnswers = await countyAnswers({ feed, fipsList: [...bySegment.values()].flat().map(person => person.countyFips), cache: factCache, now, sleep, signal });
-    const factFor = person => countyFactSentence({ county: person.county, answer: factAnswers.get(person.countyFips) ?? null });
+    const factFor = person => countyFactSentence({ county: person.county, place: placeOf(person), answer: factAnswers.get(person.countyFips) ?? null });
     const limit = number(dailyLimit, defaultDailyLimit, 1, 100);
     let remaining = null; let planFull = false;
     for (const segment of segments) {
@@ -572,7 +584,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         let answer;
         // Each lead's link to its county's report (county-link.mjs), signed when the lead is added: the emails link it beside "reply yes".
         const reportPath = person => countyReportPath({ countyFips: person.countyFips, state, secret: String(live(reportSecret) ?? ''), now: now() });
-        try { answer = await instantly.addLeads(made[segment].id, chunk.map(person => leadFor(person, { state, reportPath: reportPath(person), countyFact: factFor(person) })), { signal }); }
+        try { answer = await instantly.addLeads(made[segment].id, chunk.map(person => leadFor(person, { state, reportPath: reportPath(person), countyFact: factFor(person), place: placeOf(person) })), { signal }); }
         catch (error) { if (error?.code === 'instantly_plan') { planFull = true; break; } throw error; }
         remaining = answer.remaining ?? remaining;
         const created = answer.created ? new Set(answer.created) : null;
@@ -919,7 +931,9 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   // ---- The county report for a "yes" while the Hub answers replies itself (the AI team not answering). ----
   // Whether a report Intel could not send can be asked for again: its claim given back, and the Marketing Manager's task queue.
   const canRetryReports = () => has(outreachGuardsFeature) && typeof store.reportRelease === 'function' && typeof store.enqueueReport === 'function';
-  const whoFor = (target, email) => `${target.personName ?? email} (${target.name}${target.county ? `, ${target.county} County` : ''})`;
+  // The county as the emails name it (places.mjs placeFor); an Alaska county-equivalent, which needs Intel's name, by its own word.
+  const placeWords = target => placeFor({ county: target.county, countyFips: target.countyFips, state: target.state }) ?? String(target.county ?? '').trim();
+  const whoFor = (target, email) => `${target.personName ?? email} (${target.name}${placeWords(target) ? `, ${placeWords(target)}` : ''})`;
 
   /**
    * Asks Intel for the report of a target whose claim the caller holds, and tells the owner. A report Intel could not send for a
@@ -930,7 +944,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
    */
   async function targetReport({ target, email, campaignWords, where, key, tries = 1, task = null, signal }) {
     const who = whoFor(target, email);
-    const place = `${target.county ?? ''} County`.trim();
+    const place = placeWords(target) || 'county';
     const segmentUtm = utmCampaigns(target.state)[target.segment] ?? `${target.state.toLowerCase()}-starter`;
     const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email, utmCampaign: segmentUtm, fetchImpl, signal, feed });
     // A report that was not sent gives its claim back, so a later try or "yes" asks Intel again (it was dropped without a word). One

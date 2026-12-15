@@ -158,6 +158,16 @@ The Marketing Manager's `outreach.launch` task runs every five minutes. Each run
    December 7, before the rules. Whether they hold back a first email has not been seen. So the people on Microsoft are now taken out
    of the campaigns ([People on Microsoft are held](#people-on-microsoft-are-held)).
 
+Every email names the reader's county whole, as the Census does: "Cambria County", "Orleans Parish", "Matanuska-Susitna Borough",
+"Bethel Census Area", "Capitol Planning Region". An independent city reads "Richmond City", "Baltimore City" or "St. Louis City", apart from
+the county of the same name. Alaska's consolidated cities read by the city's own name ("Juneau", "Anchorage"), and the District of Columbia
+reads "Washington, DC". Each lead carries the name as `place`, taken from Intel's list of the state's counties when the campaigns are built
+(`placeName` and `placeFor` in `server/outreach/places.mjs`), and the copy writes `{{place}}`. Until December 15, 2026 the copy wrote
+"{{county}} County", which would have read "Orleans County" for a Louisiana parish and "Richmond city County" for a Virginia city. Every
+state launched before then has only counties. Its campaigns keep "{{county}} County", and its leads, including those added later, keep
+`county` beside `place`, so they read as before. If Intel's list can't be read, a parish, a city and Washington are still named from
+the county code. Alaska's people wait for a run when Intel answers, because only Intel's list tells a borough from a census area.
+
 The first and second emails offer the free county report two ways: reply "yes", or click **open it here** (your request on December
 8, 2026: "so they can at least click on it if they don't want to send an email"). The link opens the lead's own county's report as a
 PDF on Intel, with no form to fill in; it is signed for that county when the lead is added and works for 150 days
@@ -246,7 +256,7 @@ These are left out:
 - an assisted living or personal care home with fewer licensed beds than **Fewest beds for a home to be looked up** (40), or whose state
   publishes no bed count for it;
 - a person whose facility the launch has no county for ("No county on file"). Every email names the reader's county ("referral
-  sources in {{county}} County"), so such a person would get "referral sources in  County". Nine leads of Florida's, Texas's and
+  sources in {{place}}"), so such a person would get "referral sources in  County". Nine leads of Florida's, Texas's and
   New York's launches nearly did on December 12, 2026 (agencies the feed listed without an address); their counties were filled in
   from the NPI registry by hand. Since then the campaigns step leaves such a person out, and the notice that the people were added
   says how many. To write to one later, its county and county code are filled in on the launch and the person is set back to
@@ -621,3 +631,4 @@ three added (All Care Home Care, which had no first name, is greeted "Hi there" 
 | Personal care homes and bed counts | `20261208080000_state_launch_personal_care.sql` adds the setting `outreach.residential_min_beds` and the campaign `personal_care`. `segment.mjs` `residentialTargets` leaves out a home under the fewest beds or with no bed count (`too_few_beds`, `beds_unknown`) and puts a personal care home in its own campaign; `launch.mjs` `segmentSettings` lets a state chosen again gather them. Before the migration, a personal care home is refused by the table's check, so apply it before the deploy. |
 | Later batches on their own | `20261210110000_state_launch_auto_start.sql` adds `private.state_launch_owner_launched` (a launch of the state reached launched with an approver, or an audited `growth.state_launch_approved`), `private.state_launch_auto_candidate` (the open ready launch of such a state, with the state's started campaigns) and `private.state_launch_auto_start` (ready to launching, audited `growth.state_launch_auto_started` with no actor; or, given a reason, keeps it ready with `progress.autoWaiting`), and adds `autoStart`, `autoWaiting` and `waitingLeads` to `private.state_launch_picture` and `autoStart` to `hub.state_launches`. `20261210110100_state_launch_auto_start_contract.sql` declares `platform.agents.state-launch-auto-start.v1`. `launch.mjs` `startBlocked` makes the checks (`readiness.mjs` `autoStartClears` words them) and `autoStart` runs after a build and on each idle run; `activate` sends the one update. Before the contract every ready launch waits for Launch. |
 | Page | `src/admin/StateLaunches.tsx`, the State launches page (`/admin/launches`). |
+| County names | `places.mjs` `placeName` turns a Census name from Intel's `counties` into the place the emails name, and `placeFor` adds the fallback from the stored word and county code. `launch.mjs` `campaigns` reads the state's names once a build and gives each lead `place` (`instantly.mjs` `leadFor`) beside `county`; it waits (`intel_counties`, retried) only for an Alaska place it can't name. `copy.mjs` writes `{{place}}`; `legacyText` and `legacyCopy` turn it back into "{{county}} County" for the campaigns built before December 15, 2026, which the report link and county fact backfills still match. `report-offer.mjs` and `county-fact.mjs` read `place`, else "<county> County". No migration. |

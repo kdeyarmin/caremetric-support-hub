@@ -28,6 +28,11 @@ describe('the county fact sentence', () => {
     expect(countyFactSentence({ county: 'Erie', answer: { top_hospital: hospital('', 10), figures: [oldest(0)] } })).toBe('I looked at the Medicare data for Erie County.');
     expect(countyFactSentence({ county: 'Erie' })).toBe('I looked at the Medicare data for Erie County.');
     expect(countyFactSentence({})).toBe('I looked at the Medicare data for your county.');
+    // A lead added since December 15, 2026 carries its county named whole ("Orleans Parish", places.mjs): never "Orleans County".
+    expect(countyFactSentence({ county: 'Orleans', place: 'Orleans Parish', answer: { top_hospital: null, figures: [oldest(12000)] } }))
+      .toBe('Orleans Parish has 12,000 Medicare beneficiaries aged 85 and over.');
+    expect(countyFactSentence({ county: 'Richmond city', place: 'Richmond City', answer: { top_hospital: hospital('VCU Medical Center', 4000) } }))
+      .toBe("VCU Medical Center treated more of Richmond City residents' Medicare hospital stays than any other hospital.");
   });
 
   it('keeps markup out of what goes in the email', () => {

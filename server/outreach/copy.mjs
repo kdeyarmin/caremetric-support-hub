@@ -5,9 +5,12 @@
  *
  * The owner's rules for this copy: his own voice and story; his signature, never "Dr." (Kevin Deyarmin, ND, MSW, CHPCA, NCG);
  * never a telephone number (his cell phone is never used on anything); the trial is 30 days free with no credit card. Intel plans
- * start at $99 a month. Instantly fills {{firstName}}, {{county}}, {{companyName}} and {{report_path}} (the lead's
+ * start at $99 a month. Instantly fills {{firstName}}, {{place}}, {{companyName}} and {{report_path}} (the lead's
  * own part of its county report link, county-link.mjs) from each lead, and in the home health and hospice owners' first email
- * {{report_lead}}, {{report_url}} and {{report_tail}} (its report offer, agency-report.mjs).
+ * {{report_lead}}, {{report_url}} and {{report_tail}} (its report offer, agency-report.mjs). {{place}} is the reader's county named whole
+ * ("Cambria County", "Orleans Parish", "Richmond City": places.mjs placeName). The copy wrote "{{county}} County" until December 15,
+ * 2026, and the campaigns built before then keep it: their leads have `county` and no `place`, and every lead added since has both, so
+ * each campaign reads as it did (legacyCopy turns this copy back into theirs, for the backfills that match it).
  *
  * Rewritten reader-first on 2026-12-10 at the owner's request ("professional, compelling, and speak almost personally to the prospective
  * customers"), after 398 emails of the December 9 wording drew no reply: each first email opens with a question about the reader's own
@@ -36,6 +39,19 @@ function body(paras) {
   return out.join('');
 }
 
+/** The reader's county named whole, as each lead's `place` holds it (places.mjs placeName). */
+export const PLACE = '{{place}}';
+/** `text` as the copy wrote it before {{place}}: "{{county}} County", which the campaigns built before December 15, 2026 carry. */
+export const legacyText = text => String(text ?? '').replaceAll(PLACE, '{{county}} County');
+/** `sequences` with every subject and body as the copy wrote it before {{place}} (legacyText), every other field as it was. */
+export function legacyCopy(sequences) {
+  if (!Array.isArray(sequences)) return sequences;
+  return sequences.map(sequence => (!Array.isArray(sequence?.steps) ? sequence : { ...sequence, steps: sequence.steps.map(step => (
+    !Array.isArray(step?.variants) ? step : { ...step, variants: step.variants.map(variant => ({ ...variant,
+      ...(typeof variant?.subject === 'string' ? { subject: legacyText(variant.subject) } : {}),
+      ...(typeof variant?.body === 'string' ? { body: legacyText(variant.body) } : {}) })) })) }));
+}
+
 const link = (campaign, content, text = 'caremetricintel.com') => '<a href="https://www.caremetricintel.com/login?signup=true&amp;utm_source=cold-email'
   + `&amp;utm_medium=email&amp;utm_campaign=${campaign}&amp;utm_content=${content}">${text}</a>`;
 
@@ -62,12 +78,12 @@ const seq = (...steps) => [{ steps: steps.map(([day, subject, text], i) => {
 // started from it is counted for it: as plain text the address was linked by mail clients without tags, and those trials arrived as
 // unknown (owner request, 2026-12-06).
 const STARTING = 'Plans start at $99 a month.';
-const trial = (utm, who = 'it') => `You can try ${who} on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-trial')}. ${STARTING}`;
+const trial = (utm, who = 'it') => `You can try ${who} on {{place}} free for 30 days, no credit card required: ${link(utm, 'e3-trial')}. ${STARTING}`;
 // The reader's county report is one click away beside "reply yes" (owner, 2026-12-08: "add a link to the email to their county report in
 // addition to replying yes ... so they can at least click on it if they don't want to send an email"). The address is fixed here and
 // {{report_path}} is each lead's own part (county-link.mjs): its county's PDF on Intel, or the free report form when a lead has none.
 const REPORT_LINK = text => `<a href="https://www.caremetricintel.com/county-report{{report_path}}">${text}</a>`;
-const REPORT_AGAIN = `The free {{county}} County report is still yours if you want it. Just reply "yes" or ${REPORT_LINK('open it here')}.`;
+const REPORT_AGAIN = `The free {{place}} report is still yours if you want it. Just reply "yes" or ${REPORT_LINK('open it here')}.`;
 const LAST = 'Last note from me.';
 const QUESTION = "Or reply here with any question and I'll answer it.";
 const PRIVATE_SNF = 'Your data stays private. No other facility or agency, mine included, can see it.';
@@ -91,13 +107,13 @@ export const REPORT_OFFER = '{{report_lead}} <a href="{{report_url}}">open it he
 /** The paragraph the home health and hospice owners' first email had before REPORT_OFFER, and has now (agency-report.mjs rewrites it). */
 export const agencyOffer = Object.freeze({ before: `Want a free {{county}} County report? ${REPORT_AGENCY} ${OFFER}`, now: REPORT_OFFER });
 /**
- * The two "reply yes" sentences as campaigns built before the link have them, and as the copy has them now: report-links.mjs brings those
- * campaigns' first and second emails up to the copy (owner, 2026-12-08, asked whether the running campaigns should get the link too:
- * "yes"), and the tests read the old copy back through them.
+ * The two "reply yes" sentences as campaigns built before the link have them, and as the copy had them for those campaigns: report-links.mjs
+ * brings their first and second emails up to it (owner, 2026-12-08, asked whether the running campaigns should get the link too: "yes"),
+ * and the tests read the old copy back through them. Their leads have no `place`, so the sentence they take names "{{county}} County".
  */
 export const reportSentences = Object.freeze({
   offer: Object.freeze({ before: 'Just reply "yes" and I\'ll send it.', now: OFFER }),
-  again: Object.freeze({ before: 'The free {{county}} County report is still yours if you want it. Just reply "yes."', now: REPORT_AGAIN }),
+  again: Object.freeze({ before: 'The free {{county}} County report is still yours if you want it. Just reply "yes."', now: legacyText(REPORT_AGAIN) }),
 });
 // The slipping-source alert and the outcomes packet (Intel's Referral scorecard), as Intel's feature facts state them.
 const SLIPPING = who => `CareMetric Intel flags the referral sources that are slipping, so your ${who} know who to see next.`;
@@ -109,15 +125,15 @@ const WATCH = "tells you when a competitor's star rating or owner changes or a n
 
 /**
  * Each first email's opening question, by segment (the local nursing homes' is the nursing homes'). Named here so version B of the first
- * email (withCountyFact) can open with the reader's county fact instead.
+ * email (withCountyFact) can open with the reader's county fact instead, in a campaign built before {{place}} too (legacyText).
  */
 export const FIRST_QUESTIONS = Object.freeze({
-  agency: 'When a new marketer starts with you, how do they know which physicians and hospitals in {{county}} County to see first?',
-  snf: "Do you know which hospitals {{county}} County's residents use most, and how your building compares with the nursing homes around it?",
+  agency: 'When a new marketer starts with you, how do they know which physicians and hospitals in {{place}} to see first?',
+  snf: "Do you know which hospitals {{place}}'s residents use most, and how your building compares with the nursing homes around it?",
   chain: 'Can you see what every liaison in your buildings did this week without asking anyone for a report?',
   regional: 'With more than one building, how do you find out what each liaison did this week without chasing a report at every location?',
-  residential: 'When an apartment opens up, who in {{county}} County do you call first?',
-  personal_care: 'When a bed opens up, who in {{county}} County do you call first?',
+  residential: 'When an apartment opens up, who in {{place}} do you call first?',
+  personal_care: 'When a bed opens up, who in {{place}} do you call first?',
 });
 
 /**
@@ -127,7 +143,7 @@ export const FIRST_QUESTIONS = Object.freeze({
  * owner's own, so Instantly sends each version to half the leads and the two can be compared.
  */
 export const COUNTY_FACT = '{{county_fact}}';
-const factOpening = question => (question === FIRST_QUESTIONS.snf
+const factOpening = question => ([FIRST_QUESTIONS.snf, legacyText(FIRST_QUESTIONS.snf)].includes(question)
   ? `${COUNTY_FACT} Do you know how your building compares with the nursing homes around it?` : `${COUNTY_FACT} ${question}`);
 
 /**
@@ -141,7 +157,8 @@ export function withCountyFact(sequences) {
   const variants = Array.isArray(step?.variants) ? step.variants : [];
   if (!variants.length || variants.some(variant => String(variant?.body ?? '').includes(COUNTY_FACT))) return sequences;
   const original = variants[0];
-  const question = Object.values(FIRST_QUESTIONS).find(text => String(original?.body ?? '').includes(`<div>${text}</div>`));
+  const question = Object.values(FIRST_QUESTIONS).flatMap(text => [text, legacyText(text)])
+    .find(text => String(original?.body ?? '').includes(`<div>${text}</div>`));
   if (!question) return sequences;
   const factual = { ...original, body: original.body.replace(`<div>${question}</div>`, `<div>${factOpening(question)}</div>`) };
   return [{ ...first, steps: [{ ...step, variants: [...variants, factual] }, ...steps] }, ...rest];
@@ -164,7 +181,7 @@ export function utmCampaigns(state) {
 
 // Home health and hospice owners. The words fit a hospice as well as an agency: both are in this campaign.
 const agency = utm => seq(
-  [1, 'referral sources in {{county}} County', body([
+  [1, 'referral sources in {{place}}', body([
     FIRST_QUESTIONS.agency,
     "I'm COO of a home health and hospice agency, and for almost 20 years in post-acute care I never had a good answer. So I built CareMetric Intel. "
       + 'It ranks the physicians in your counties for home health and hospice outreach and shows where you rank among the agencies serving them.',
@@ -189,7 +206,7 @@ const nursingHome = (utm, { opener = null } = {}) => {
     'I started my career in a nursing home, first in sales and marketing and then as administrator, and I always wanted that picture. '
       + "Today I'm COO of a home health and hospice agency, and I built CareMetric Intel to get it. "
       + 'It ranks the nursing homes around you on star ratings, staffing, inspections and Medicare share.',
-    `Want a free {{county}} County report? ${REPORT_SNF} ${OFFER}`,
+    `Want a free {{place}} report? ${REPORT_SNF} ${OFFER}`,
   ];
   if (opener) first.unshift(opener);
   return seq(
@@ -211,7 +228,7 @@ const chain = utm => seq(
     FIRST_QUESTIONS.chain,
     "I couldn't, in almost 20 years from nursing home administrator to hospice Executive Director to COO of a home health and hospice agency. So I built CareMetric Intel. "
       + "Leadership gets one view of every liaison's calls, referrals and expenses, and each building sees how it compares with the nursing homes it competes against.",
-    `Want a free {{county}} County report, where {{companyName}} has a building? ${REPORT_SNF} ${OFFER}`,
+    `Want a free {{place}} report, where {{companyName}} has a building? ${REPORT_SNF} ${OFFER}`,
   ])],
   [4, '', body([
     'One thing I learned managing marketing teams: the referral source that quietly stops sending patients is usually the one nobody notices until census drops. '
@@ -219,7 +236,7 @@ const chain = utm => seq(
     "CareMetric Intel flags the referral sources that are slipping at each building, so every liaison knows who to see next. You see every building's referrals in one place.",
     REPORT_AGAIN])],
   [9, '', body([LAST,
-    `If it's easier, start with one market. You can try CareMetric Intel on {{county}} County free for 30 days, no credit card required: ${link(utm, 'e3-pilot')}. ${STARTING}`,
+    `If it's easier, start with one market. You can try CareMetric Intel on {{place}} free for 30 days, no credit card required: ${link(utm, 'e3-pilot')}. ${STARTING}`,
     PRIVATE_CORP,
     "Or, if someone else owns liaison and referral tracking at {{companyName}}, reply with their name and I'll reach out to them instead."])],
 );
@@ -231,7 +248,7 @@ const regional = utm => seq(
     'I started my career in a nursing home, first in sales and marketing and then as administrator, and I chased those reports myself. '
       + "Today I'm COO of a home health and hospice agency, and I built CareMetric Intel to stop chasing them. "
       + 'Your liaisons log a visit by simply saying what happened, and you see every call, referral and expense in one place.',
-    `Want a free {{county}} County report? ${REPORT_SNF} ${OFFER}`,
+    `Want a free {{place}} report? ${REPORT_SNF} ${OFFER}`,
   ])],
   [4, '', body([
     'One thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until census drops. '
@@ -255,10 +272,10 @@ const STORY_HOMES = "Filling beds is my problem too. I'm COO of a home health an
 const SLIPPING_HOMES = 'CareMetric Intel flags the referral sources that are slipping, so whoever does your marketing knows who to see next. '
   + 'Someone new starts on day one with a ranked list of the referral sources in their area.';
 const residential = utm => seq(
-  [1, 'filling beds in {{county}} County', body([
+  [1, 'filling beds in {{place}}', body([
     FIRST_QUESTIONS.residential,
     STORY_HOMES,
-    `Want a free {{county}} County report? ${reportHolds('assisted living and personal care homes')} ${OFFER}`,
+    `Want a free {{place}} report? ${reportHolds('assisted living and personal care homes')} ${OFFER}`,
   ])],
   [4, '', body([
     'Filling beds comes down to knowing who actually sends residents your way, and most communities guess.',
@@ -274,10 +291,10 @@ const residential = utm => seq(
 );
 
 const personalCare = utm => seq(
-  [1, 'filling beds in {{county}} County', body([
+  [1, 'filling beds in {{place}}', body([
     FIRST_QUESTIONS.personal_care,
     STORY_HOMES,
-    `Want a free {{county}} County report? ${reportHolds('personal care and assisted living homes')} ${OFFER}`,
+    `Want a free {{place}} report? ${reportHolds('personal care and assisted living homes')} ${OFFER}`,
   ])],
   [4, '', body([
     'Filling beds comes down to knowing who actually sends residents your way, and most homes guess.',

@@ -44,6 +44,17 @@ describe('the report offer', () => {
     }
   });
 
+  // A lead added since December 15, 2026 carries its county named whole (`place`, places.mjs); one added before has only its word.
+  it('names a parish or a city whole, and a county by its word with "County" after it', () => {
+    const parish = reportOffer({ county: 'Orleans', place: 'Orleans Parish', setting: 'hospice', ccn: '191501', report: 'web', key: secret, now: NOW });
+    expect(parish.report_lead).toBe('Want to see where your hospice ranks among the hospices in Orleans Parish? Your free report also shows the hospitals '
+      + 'residents there use most and the physicians to see first. You can');
+    expect(parish.report_tail).toBe(', or reply "yes" and I\'ll send you the full Orleans Parish report too.');
+    expect(reportOffer({ county: 'Richmond city', place: 'Richmond City' }).report_lead).toMatch(/^Want a free Richmond City report\? /);
+    expect(offerFor({ county: 'Orleans', place: 'Orleans Parish' }).report_lead).toMatch(/^Want a free Orleans Parish report\? /);
+    expect(offerFor({ county: 'Cambria' }).report_lead).toMatch(/^Want a free Cambria County report\? /);
+  });
+
   it('reads a lead\'s own variables, its reference from its county link', () => {
     const payload = { county: 'Cambria', setting: 'home_health', ccn: '397001', agency_report: 'pdf', report_path: countyPath('42021', refA) };
     expect(claimsOf(offerFor(payload, { key: secret, now: NOW }).report_url).r).toBe(refA);

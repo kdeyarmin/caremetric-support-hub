@@ -48,12 +48,14 @@ function shareWords(share) {
 }
 
 /**
- * The fact for a lead in `county` (the county's name as the lead's `county` variable holds it, "Cambria"), from the county's answer in
- * Intel's county_figures (`{ top_hospital, figures }`), or null when there is none. Always a sentence.
+ * The fact for a lead in `county` (the county's name as the lead's `county` variable holds it, "Cambria"), named whole as `place` when
+ * the lead has one ("Orleans Parish": places.mjs placeName; a lead added before December 15, 2026 has none, and reads "<county> County"),
+ * from the county's answer in Intel's county_figures (`{ top_hospital, figures }`), or null when there is none. Always a sentence.
  */
-export function countyFactSentence({ county, answer = null } = {}) {
-  const name = plainText(county);
-  const place = name ? `${name} County` : 'your county';
+export function countyFactSentence({ county, place: whole = '', answer = null } = {}) {
+  const given = plainText(whole).replace(/[{}]/g, '').slice(0, 120);
+  const name = given || plainText(county);
+  const place = given || (name ? `${name} County` : 'your county');
   const hospital = answer?.top_hospital;
   const hospitalName = plainText(hospital?.name);
   if (hospitalName && Number(hospital?.cases) > 0) {
@@ -168,7 +170,7 @@ export function countyFactBackfill({ instantly = null, feed = null, store = null
             const fips = reportPathClaims(payload.report_path).fips;
             // Intel didn't answer for its county: the lead waits rather than take the plain sentence for good.
             if (failed.has(fips)) continue;
-            const fact = countyFactSentence({ county: payload.county, answer: answers.get(fips) ?? null });
+            const fact = countyFactSentence({ county: payload.county, place: payload.place, answer: answers.get(fips) ?? null });
             await instantly.updateLeadVariables(lead.id, { ...leadVariables(payload), county_fact: fact }, { signal });
             result.leads += 1;
           }
