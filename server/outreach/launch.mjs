@@ -46,7 +46,7 @@ import { isState, sendingZone, stateNames } from './places.mjs';
 import { autoStartClears, autoStartClearsItself, campaignStatusWords, defaultWarmupDays, intelAllows, intelFor, mailboxesState, stateBoard } from './readiness.mjs';
 import { defaultWaitHours, waitingReminder, waitingReplies, watchEveryMs } from './unanswered.mjs';
 import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchTargets, residentialMarkets } from './segment.mjs';
-import { keyMatches, readEvent, replyKey, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
+import { keyMatches, readEvent, replyKey, reportProblem, reportRetryMinutes, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { outreachReplies } from './replies.mjs';
 import { reportLinkBackfill } from './report-links.mjs';
 import { agencyReportBackfill } from './agency-report.mjs';
@@ -916,6 +916,83 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     return checked;
   }
 
+  // ---- The county report for a "yes" while the Hub answers replies itself (the AI team not answering). ----
+  // Whether a report Intel could not send can be asked for again: its claim given back, and the Marketing Manager's task queue.
+  const canRetryReports = () => has(outreachGuardsFeature) && typeof store.reportRelease === 'function' && typeof store.enqueueReport === 'function';
+  const whoFor = (target, email) => `${target.personName ?? email} (${target.name}${target.county ? `, ${target.county} County` : ''})`;
+
+  /**
+   * Asks Intel for the report of a target whose claim the caller holds, and tells the owner. A report Intel could not send for a
+   * reason that can pass (unreachable, failing, at a limit) is asked for again by the Marketing Manager's `outreach.report` task, 15
+   * minutes, an hour and two hours later, before the owner is told; one that can't go (an address that opted out, a county Intel has
+   * no data for) is said as such, never "send it from Intel" (review of the free reports, December 15, 2026). `tries` is this try's
+   * number, the webhook's own the first. Answers { recorded } and, for a try to come, `retryAt`.
+   */
+  async function targetReport({ target, email, campaignWords, where, key, tries = 1, task = null, signal }) {
+    const who = whoFor(target, email);
+    const place = `${target.county ?? ''} County`.trim();
+    const segmentUtm = utmCampaigns(target.state)[target.segment] ?? `${target.state.toLowerCase()}-starter`;
+    const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email, utmCampaign: segmentUtm, fetchImpl, signal, feed });
+    // A report that was not sent gives its claim back, so a later try or "yes" asks Intel again (it was dropped without a word). One
+    // Intel may have sent (it didn't answer in time) keeps it: a later "yes" would send a second report.
+    if (!report.sent && !report.uncertain && has(outreachGuardsFeature) && typeof store.reportRelease === 'function') await store.reportRelease(target.id).catch(() => {});
+    if (report.sent) {
+      await tell({ severity: 'info', attention: 'update', subject: `${who} asked for the county report: sent`,
+        body: tries > 1 ? `Intel emailed ${who} the free ${place} report they asked for, on a later try. A short thank-you in ${where} is welcome.`
+          : `${who} replied yes in ${campaignWords}. Intel emailed the free ${place} report. A short thank-you in ${where} is welcome.`,
+        dedupeKey: tries > 1 ? `state-launch:report:${target.id}:sent` : `state-launch:report:${target.id}` }, task);
+      return { recorded: 'report_sent' };
+    }
+    if (report.uncertain) {
+      await tell({ severity: 'warning', attention: 'now', subject: `${who} asked for the county report`,
+        body: `${who} replied yes. Intel didn't answer in time, so the ${place} report may already be on its way. Check in Intel before sending it again, and answer in ${where}.`,
+        dedupeKey: tries > 1 ? `state-launch:report:${target.id}:unconfirmed` : `state-launch:report:${target.id}` }, task);
+      return { recorded: 'report_unconfirmed' };
+    }
+    const problem = reportProblem(report.why);
+    if (problem.retry && tries <= reportRetryMinutes.length && canRetryReports()) {
+      const retryAt = new Date(now() + reportRetryMinutes[tries - 1] * 60_000);
+      if (task) return { recorded: 'report_retrying', retryAt };
+      const payload = { targetId: target.id, email, state: target.state, countyFips: target.countyFips, county: target.county ?? null, segment: target.segment ?? null,
+        name: target.name ?? null, personName: target.personName ?? null, campaignWords, where };
+      // Null is the same reply's try already queued (Instantly delivered it twice); a failure to queue is undefined.
+      const queued = await store.enqueueReport(`outreach:report:${target.id}:${key}`.slice(0, 200), payload, retryAt).catch(() => undefined);
+      if (queued !== undefined) {
+        await tell({ severity: 'info', attention: 'update', subject: `${who} asked for the county report`,
+          body: `${who} replied yes in ${campaignWords}. Intel couldn't send the ${place} report just now, so the Hub asks again over the next few hours and tells you only if it still can't. A short thank-you in ${where} is welcome.`,
+          dedupeKey: `state-launch:report:${target.id}` }, task);
+        return { recorded: 'report_retrying' };
+      }
+    }
+    await tell({ severity: 'warning', attention: 'now', subject: `${who} asked for the county report`,
+      body: problem.retry
+        ? `${who} replied yes, but ${problem.words}${tries > 1 ? ', also when asked again over a few hours' : ''}. Send it from Intel and answer in ${where}.`
+        : `${who} replied yes, but ${problem.words}, so no report was sent. Answer in ${where}.`,
+      dedupeKey: tries > 1 ? `state-launch:report:${target.id}:failed` : `state-launch:report:${target.id}` }, task);
+    return { recorded: problem.retry ? 'report_failed' : problem.reason };
+  }
+
+  /**
+   * The Marketing Manager's `outreach.report` task: one more try at a report Intel could not send. An address put on the
+   * do-not-contact list since, or a report that went another way, is left alone.
+   */
+  async function reportRetry(task, { signal } = {}) {
+    const p = task?.payload ?? {};
+    const email = String(p.email ?? '').toLowerCase();
+    if (!/^[0-9a-f-]{36}$/.test(String(p.targetId ?? '')) || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) || !/^[A-Z]{2}$/.test(String(p.state ?? ''))
+      || !/^\d{5}$/.test(String(p.countyFips ?? ''))) return { result: { outcome: 'skipped', reason: 'invalid_payload' } };
+    if (has(outreachGuardsFeature) && typeof store.emailStopped === 'function') {
+      const stopped = await store.emailStopped(email);
+      if (stopped) return { result: { outcome: 'skipped', reason: String(stopped).slice(0, 60) } };
+    }
+    if (!(await store.reportClaim(p.targetId))) return { result: { outcome: 'skipped', reason: 'already_sent' } };
+    const target = { id: p.targetId, state: p.state, countyFips: p.countyFips, county: p.county ?? null, segment: p.segment ?? null, name: String(p.name ?? 'their facility'),
+      personName: p.personName ?? null };
+    const done = await targetReport({ target, email, campaignWords: String(p.campaignWords ?? 'an Instantly campaign'), where: String(p.where ?? "Instantly's Unibox"),
+      tries: (task.attempts ?? 1) + 1, task, signal });
+    return done.retryAt ? { status: 'queued', retryAt: done.retryAt, result: { outcome: done.recorded } } : { result: { outcome: done.recorded } };
+  }
+
   // ---- Instantly's webhook (POST /api/growth/instantly). ----
   async function event(raw, headers, { signal } = {}) {
     if (!declared()) throw fail('State launches are not available yet.', 'not_declared');
@@ -954,22 +1031,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
         dedupeKey: `instantly:reply:${key}` });
       return { accepted: 1, recorded: yes ? 'reply_yes' : 'reply' };
     }
-    const who = `${target.personName ?? item.email} (${target.name}${target.county ? `, ${target.county} County` : ''})`;
+    const who = whoFor(target, item.email);
     // Only a bare yes sends the report on file: "yes, but for Franklin County" goes to the owner like any reply (Codex on #333).
     if (item.kind === 'reply' && item.answer === 'yes' && item.plainYes && !target.reportSent) {
       if (!(await store.reportClaim(target.id))) return { accepted: 1, recorded: 'reply' };
-      const segmentUtm = utmCampaigns(target.state)[target.segment] ?? `${target.state.toLowerCase()}-starter`;
-      const report = await sendCountyReport({ state: target.state, countyFips: target.countyFips, email: item.email, utmCampaign: segmentUtm, fetchImpl, signal, feed });
-      // A report that was not sent gives its claim back, so a later "yes" asks Intel again (it was dropped without a word). One Intel
-      // may have sent (it didn't answer in time) keeps it: a later "yes" would send a second report.
-      if (!report.sent && !report.uncertain && has(outreachGuardsFeature) && typeof store.reportRelease === 'function') await store.reportRelease(target.id).catch(() => {});
-      await tell({ severity: report.sent ? 'info' : 'warning', attention: report.sent ? 'update' : 'now',
-        subject: report.sent ? `${who} asked for the county report: sent` : `${who} asked for the county report`,
-        body: report.sent ? `${who} replied yes in ${campaignWords}. Intel emailed the free ${target.county ?? ''} County report. A short thank-you in ${where} is welcome.`
-          : report.uncertain ? `${who} replied yes. Intel didn't answer in time, so the ${target.county ?? ''} County report may already be on its way. Check in Intel before sending it again, and answer in ${where}.`
-            : `${who} replied yes, but the report could not be sent (${report.why}). Send it from Intel and answer in ${where}.`,
-        dedupeKey: `state-launch:report:${target.id}` });
-      return { accepted: 1, recorded: report.sent ? 'report_sent' : report.uncertain ? 'report_unconfirmed' : 'report_failed' };
+      const done = await targetReport({ target, email: item.email, campaignWords, where, key, signal });
+      return { accepted: 1, recorded: done.recorded };
     }
     // A second "yes" after the report went is already answered; anything else waits for the owner. Each reply is its own alert, so a
     // question asked after the owner's first answer is not lost. The reply's words stay in Instantly (agents/notify.mjs).
@@ -981,7 +1048,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   }
 
   return {
-    declared, readiness, webhookKey, replies,
+    declared, readiness, webhookKey, replies, reportRetry,
     useNotifier(value) { notifier = value ?? null; },
     run, event,
     controls,
@@ -1006,6 +1073,8 @@ export function launchHandlers({ launches, notifier = null, store = null, model 
   launches.useNotifier(notifier);
   return {
     'outreach.launch': (task, { signal } = {}) => launches.run(task, { signal }),
+    // One more try at a county report Intel could not send for a "yes" (targetReport).
+    'outreach.report': (task, { signal } = {}) => launches.reportRetry(task, { signal }),
     // The Sales Executive's answers to Instantly replies, once the database declares them (20261128200000_instantly_replies.sql).
     ...(launches.replies?.declared?.() && typeof store?.proposeAction === 'function'
       ? { 'outreach.reply': launches.replies.handler({ agents: store, notifier, model, guides, customerTextToAi }) } : {}),

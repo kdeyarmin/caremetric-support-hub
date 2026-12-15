@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyReply, keyMatches, ownWords, plainYes, readEvent, replyKey, sendCountyReport, webhookKeyFor } from './webhook.mjs';
+import { classifyReply, keyMatches, ownWords, plainYes, readEvent, replyKey, reportProblem, reportRetryMinutes, sendCountyReport, webhookKeyFor } from './webhook.mjs';
 import { campaignBody, instantlyClient, leadFor, providerRouting } from './instantly.mjs';
 
 describe('what a reply says', () => {
@@ -221,5 +221,20 @@ describe('Instantly\'s figures for State launches', () => {
     await instantlyClient({ apiKey: 'k', fetchImpl }).pause('01a22025-ddd5-70e2-97ec-decc9bca9484');
     expect(String(fetchImpl.mock.calls[0][0])).toBe('https://api.instantly.ai/api/v2/campaigns/01a22025-ddd5-70e2-97ec-decc9bca9484/pause');
     expect(fetchImpl.mock.calls[0][1].method).toBe('POST');
+  });
+});
+
+// Review of the free reports, December 15, 2026: every failed report was "send it from Intel", an opted-out address included.
+describe('why Intel did not send a county report', () => {
+  it('asks again only for what can pass, and words what cannot', () => {
+    for (const why of ['unreachable', 'status_503', 'status_500', 'feed_failed', 'status_429']) expect(reportProblem(why).retry, why).toBe(true);
+    expect(reportProblem('status_429').words).toBe('Intel\'s limit on county reports was reached');
+    expect(reportProblem('suppressed')).toMatchObject({ retry: false, reason: 'report_suppressed' });
+    expect(reportProblem('status_409')).toMatchObject({ retry: false, reason: 'report_suppressed' });
+    expect(reportProblem('status_404')).toMatchObject({ retry: false, reason: 'report_no_data' });
+    expect(reportProblem('status_400')).toMatchObject({ retry: false, reason: 'report_invalid' });
+    expect(reportProblem('status_401')).toMatchObject({ retry: false, reason: 'report_refused' });
+    expect(reportProblem(undefined)).toMatchObject({ retry: true, reason: 'report_failed' });
+    expect(reportRetryMinutes).toEqual([15, 60, 120]);
   });
 });

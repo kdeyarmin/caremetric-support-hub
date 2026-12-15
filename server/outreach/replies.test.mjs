@@ -11,7 +11,7 @@ const inbound = (text, extra = {}) => ({ id: inboundId, ue_type: 2, timestamp_em
   subject: 'Re: one nursing home administrator to another', is_auto_reply: 0,
   body: { text: `${text}\n\nOn Thu, Dec 12, 2026 at 9:00 AM Kevin Deyarmin <kevin@trycaremetricintel.com> wrote:\n> Want a free Blair County report?` }, ...extra });
 
-function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading = {}, reportOk = true, reportTimeout = false, textOn = true, status = 'auto_approved', context = {}, stopped = null, guard = true } = {}) {
+function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading = {}, reportOk = true, reportStatus = 503, reportTimeout = false, textOn = true, status = 'auto_approved', context = {}, stopped = null, guard = true } = {}) {
   const claims = new Set();
   const store = {
     replyContext: vi.fn(async () => ({ launchId: 'l1', state: 'PA', segment: 'local', reportSent: false, target: null, ...context })),
@@ -32,7 +32,7 @@ function setup({ thread = [sentEmail, inbound('Yes please, send it.')], reading 
   const fetchImpl = vi.fn(async (url, init) => {
     calls.push([String(url), init]);
     if (reportTimeout && String(url).includes('county-report')) throw new DOMException('The operation timed out.', 'TimeoutError');
-    return { ok: reportOk, status: reportOk ? 200 : 503, body: null };
+    return { ok: reportOk, status: reportOk ? 200 : reportStatus, body: null };
   });
   const model = { configured: true, run: vi.fn(async () => ({ outcome: 'ok', output: { intent: 'interested', objection: 'none', possiblePhi: false, needsOwner: false, nextStep: 'answer_only',
     reply: 'The county report is on its way from CareMetric Intel. Let me know if any question comes up when you read it.', wantsReport: true, reportCounty: '', ...reading } })) };
@@ -106,11 +106,35 @@ describe('the AI team answering Instantly replies', () => {
     expect(notifier.sent[0].attention).toBe('now');
   });
 
-  it('gives the report claim back and tells the owner when Intel cannot send the report', async () => {
-    const { answer, store, agents } = setup({ reportOk: false });
-    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'report_failed' });
+  // Review of the free reports, December 15, 2026: a report Intel could not send was left to the owner at once, as "send it from Intel".
+  it('gives the report claim back and asks Intel again 15 minutes, an hour and two hours later before telling the owner', async () => {
+    const { answer, store, agents, notifier } = setup({ reportOk: false });
+    for (const [attempts, minutes] of [[1, 15], [2, 60], [3, 120]]) {
+      const before = Date.now();
+      const outcome = await answer({ attempts });
+      expect(outcome).toMatchObject({ status: 'queued', result: { outcome: 'waiting', reason: 'report_retry', why: 'status_503' } });
+      const wait = new Date(outcome.retryAt).getTime() - before;
+      expect(wait).toBeGreaterThanOrEqual(minutes * 60_000);
+      expect(wait).toBeLessThan(minutes * 60_000 + 5_000);
+    }
+    expect(notifier.sent).toHaveLength(0);
+    expect((await answer({ attempts: 4 })).result).toMatchObject({ outcome: 'owner', reason: 'report_failed' });
+    expect(notifier.sent.at(-1).body).toContain('also when asked again over a few hours');
+    expect(notifier.sent.at(-1).body).toContain('Send it from Intel');
+    expect(store.releaseReport).toHaveBeenCalledTimes(4);
     expect(store.releaseReport).toHaveBeenCalledWith(lead, 'PA');
     expect(agents.proposeAction).not.toHaveBeenCalled();
+  });
+
+  it('does not ask again for an address Intel will not email, and never tells the owner to send it from Intel', async () => {
+    const { answer, notifier, agents } = setup({ reportOk: false, reportStatus: 409 });
+    expect((await answer({ attempts: 1 })).result).toMatchObject({ outcome: 'owner', reason: 'report_suppressed' });
+    expect(notifier.sent.at(-1).body).toContain('Intel won\'t email that address');
+    expect(notifier.sent.at(-1).body).not.toContain('Send it from Intel');
+    expect(agents.proposeAction).not.toHaveBeenCalled();
+    const none = setup({ reportOk: false, reportStatus: 404 });
+    expect((await none.answer({ attempts: 1 })).result).toMatchObject({ outcome: 'owner', reason: 'report_no_data' });
+    expect(none.notifier.sent.at(-1).body).not.toContain('Send it from Intel');
   });
 
   it('leaves an answered email, an automatic reply and a campaign no launch made alone', async () => {
@@ -213,11 +237,21 @@ describe('a plain "yes" while the AI may not read the reply', () => {
     expect(notifier.sent.at(-1).body).toContain('may already be on its way');
   });
 
-  it('leaves the report to the owner when Intel could not send it, and gives the claim back', async () => {
-    const { answer, store, notifier } = setup({ textOn: false, reportOk: false, context: { target: { county: 'Blair' } } });
-    expect((await answer()).result).toMatchObject({ outcome: 'owner', reason: 'report_failed' });
+  it('asks Intel again for a plain "yes" whose report could not be sent, gives the claim back, and leaves it to the owner after the last try', async () => {
+    const { answer, store, notifier, model } = setup({ textOn: false, reportOk: false, context: { target: { county: 'Blair' } } });
+    expect(await answer({ attempts: 1 })).toMatchObject({ status: 'queued', result: { reason: 'report_retry' } });
     expect(store.releaseReport).toHaveBeenCalledWith(lead, 'PA');
-    expect(notifier.sent.at(-1).body).toMatch(/Intel could not send it/);
+    expect(notifier.sent).toHaveLength(0);
+    expect((await answer({ attempts: 4 })).result).toMatchObject({ outcome: 'owner', reason: 'report_failed' });
+    expect(notifier.sent.at(-1).body).toMatch(/Intel could not be reached or could not send it, also when asked again/);
+    expect(model.run).not.toHaveBeenCalled();
+  });
+
+  it('tells the owner at once, in words that fit, when a plain "yes" is to an address Intel will not email', async () => {
+    const { answer, notifier } = setup({ textOn: false, reportOk: false, reportStatus: 409, context: { target: { county: 'Blair' } } });
+    expect((await answer({ attempts: 1 })).result).toMatchObject({ outcome: 'owner', reason: 'report_suppressed' });
+    expect(notifier.sent.at(-1).body).toContain('bounced, complained or unsubscribed');
+    expect(notifier.sent.at(-1).body).toContain('Answer them in Instantly.');
   });
 });
 

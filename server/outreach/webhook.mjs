@@ -141,6 +141,28 @@ export function replyKey(item) {
     .digest('hex').slice(0, 24);
 }
 
+/** Minutes before each further try at a county report Intel could not send for a reason that can pass: four tries in about three hours. */
+export const reportRetryMinutes = Object.freeze([15, 60, 120]);
+
+/**
+ * Why Intel did not send a county report, in the owner's words, and whether asking again later may send it. A failed send used to
+ * be left there, with the owner told to "send it from Intel" even for an address Intel never emails because it had opted out
+ * (review of the free reports, December 15, 2026). Only what can pass is asked again: Intel unreachable or failing, or at a limit.
+ */
+export function reportProblem(why) {
+  const reason = String(why ?? '');
+  if (reason === 'suppressed' || reason === 'status_409') {
+    return { retry: false, reason: 'report_suppressed', words: 'Intel won\'t email that address: it bounced, complained or unsubscribed from Intel\'s email before' };
+  }
+  if (reason === 'status_404') return { retry: false, reason: 'report_no_data', words: 'Intel has no data for their county yet, so there is no report to send' };
+  if (reason === 'no_county' || reason === 'status_400') return { retry: false, reason: 'report_invalid', words: 'Intel did not accept their county or address' };
+  if (reason === 'status_401' || reason === 'status_413') {
+    return { retry: false, reason: 'report_refused', words: 'Intel refused the Hub\'s request (check HUB_INTEL_FEED_SECRET on the Hub service in Railway)' };
+  }
+  if (reason === 'status_429') return { retry: true, reason: 'report_failed', words: 'Intel\'s limit on county reports was reached' };
+  return { retry: true, reason: 'report_failed', words: 'Intel could not be reached or could not send it' };
+}
+
 /**
  * Asks Intel to email the county report to the person who said yes. { sent: true } or { sent: false, why }. With Intel's feed (`feed`,
  * growth/intel-feed.mjs) it asks through the signed route, which has the Hub's own caps; the public form's endpoint allows each caller

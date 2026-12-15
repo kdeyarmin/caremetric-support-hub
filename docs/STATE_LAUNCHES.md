@@ -540,13 +540,18 @@ do-not-contact list, by itself, by its domain or by its facility (`private.outre
 
 A reply is matched to a facility only within the launch whose campaign it came from, so a "yes" in a campaign built by hand never
 sends the county report of a facility another launch holds at the same address. A report Intel could not send gives its claim back,
-so the next "yes" asks again. **Find more people** keeps one person per business: a domain a launch has already put in a campaign
+so the next "yes" asks again, and the Hub asks again by itself: 15 minutes, an hour and two hours later, four tries in about three
+hours (the Sales Executive's reply task run again, or, while the Hub answers replies without the AI team, the Marketing Manager's
+`outreach.report` task). Only when the last try fails are you told, and told to send it from Intel. A report that can't go is not
+asked for again, and you are told why at once without being sent to Intel: an address that bounced, complained or unsubscribed from
+Intel's email, a county Intel has no data for, or a request Intel refused. An address put on the do-not-contact list between tries
+gets nothing more (review of the free reports, December 15, 2026). **Find more people** keeps one person per business: a domain a launch has already put in a campaign
 counts, as on the first pass. A facility on the do-not-contact list also stops the Marketing Manager's own cold email to its
 organization.
 
 You are emailed only when a reply needs you: a price or terms to negotiate, a contract, a security questionnaire, a complaint, a
 question about an existing account, anything the fact sheet does not answer, possible patient or resident details, a draft the
-checks refused, or a report Intel could not send. The email names the person and links the thread in Instantly.
+checks refused, or a report Intel could not send after its last try or will not send. The email names the person and links the thread in Instantly.
 
 It needs **Settings → AI team → Let agents send customer messages to the AI** on and the model key, like every Sales Executive
 answer. With the setting off, the Hub goes back to telling you about each reply to answer in Instantly's Unibox: one email for each

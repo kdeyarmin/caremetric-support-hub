@@ -94,28 +94,36 @@ function instantlyFake() {
     async createWebhook(body) { this.hooks.push({ ...body, status: 1 }); return {}; },
   };
 }
-const fetchFor = (calls = [], { reportOk = true, reportTimeout = false } = {}) => vi.fn(async (url, init) => {
+// `report` is read at each call, so a test can let Intel answer again (or refuse) between tries.
+const fetchFor = (calls = [], report = {}) => vi.fn(async (url, init) => {
   calls.push([String(url), init]);
   if (String(url).startsWith('https://data.cms.gov/')) return { ok: true, status: 200, text: async () => JSON.stringify({ count: cmsRows.length, results: cmsRows }) };
-  if (reportTimeout && String(url).includes('county-report')) throw new DOMException('The operation timed out.', 'TimeoutError');
-  if (!reportOk && String(url).includes('county-report')) return { ok: false, status: 503, body: null };
+  if (report.reportTimeout && String(url).includes('county-report')) throw new DOMException('The operation timed out.', 'TimeoutError');
+  if (report.reportOk === false && String(url).includes('county-report')) return { ok: false, status: report.reportStatus ?? 503, body: null };
   return { ok: true, status: 200, body: null };
 });
 const notifierFake = () => ({ sent: [], send: vi.fn(async function (message) { this.sent.push(message); return { delivery: 'sent' }; }) });
 
-function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false, foundersOffered = () => true,
-  reportSecret = 'x'.repeat(32), microsoftHold = null } = {}) {
+function setup({ senders = ['kevin@getcaremetricintel.com'], hunterPerLaunch = 400, blocked, guards = false, reportOk = true, reportTimeout = false, reportStatus = 503,
+  retries = false, foundersOffered = () => true, reportSecret = 'x'.repeat(32), microsoftHold = null } = {}) {
   const store = memoryStore({ blocked });
+  // The Marketing Manager's queue for one more try at a report (store.mjs enqueueReport): null for a request key already queued.
+  if (retries) {
+    Object.assign(store, { enqueued: [], stopped: new Map() });
+    store.enqueueReport = async (key, payload, dueAt) => { if (store.enqueued.some(e => e.key === key)) return null; store.enqueued.push({ key, payload, dueAt }); return 'task-id'; };
+    store.emailStopped = async email => store.stopped.get(email) ?? null;
+  }
+  const report = { reportOk, reportTimeout, reportStatus };
   const instantly = instantlyFake();
   const calls = [];
   const features = new Set([stateLaunchesFeature, ...(guards ? ['platform.agents.outreach-guards.v1'] : [])]);
   const launches = stateLaunches({ store, feed, hunter: hunter(), instantly, features, senders, signingKey,
-    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, { reportOk, reportTimeout }), sleep: async () => {}, paceMs: 0, hunterPerLaunch, foundersOffered,
+    publicOrigin: 'https://hub.example.com', fetchImpl: fetchFor(calls, report), sleep: async () => {}, paceMs: 0, hunterPerLaunch, foundersOffered,
     reportSecret, microsoftHold });
   const notifier = notifierFake();
   const handlers = launchHandlers({ launches, notifier });
   const run = () => handlers['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } });
-  return { store, instantly, launches, notifier, run, calls };
+  return { store, instantly, launches, notifier, run, calls, report, handlers };
 }
 
 // Owner, 2026-12-06: "this software is designed for home health, hospice, nursing homes, personal care and assisted living. Make sure
@@ -438,6 +446,91 @@ describe('Instantly\'s webhook', () => {
     expect(notifier.sent.at(-1).subject).toBe('Mary Smith (Valley Hospice, Summit County) asked for the county report');
     expect(await launches.event(reply('mary.smith@valleyhospice.com', 'yes'), headers)).toEqual({ accepted: 1, recorded: 'report_failed' });
     expect(calls.filter(([url]) => url.includes('county-report')).length).toBeGreaterThanOrEqual(2);
+  });
+
+  // Review of the free reports, December 15, 2026: a report Intel could not send was left to the owner at once, even for an address
+  // Intel never emails, with "Send it from Intel".
+  describe('a report Intel could not send', () => {
+    const targetId = '0193bbbb-0000-4000-8000-000000000001';
+    const email = 'mary.smith@valleyhospice.com';
+    async function failing(options = {}) {
+      const context = await built({ guards: true, reportOk: false, retries: true, ...options });
+      context.store.targets.find(t => t.email === email).id = targetId;
+      return context;
+    }
+    const retryTask = (context, attempts) => ({ id: 'task-r', agentKey: 'marketing_manager', kind: 'outreach.report', attempts, payload: context.store.enqueued[0].payload });
+    const sentTo = calls => calls.filter(([url]) => url.includes('county-report')).length;
+
+    it('is asked for again 15 minutes later, with its claim given back, and the owner told only that', async () => {
+      const context = await failing();
+      const before = Date.now();
+      expect(await context.launches.event(reply(email, 'Yes please!'), headers)).toEqual({ accepted: 1, recorded: 'report_retrying' });
+      expect(context.store.enqueued).toHaveLength(1);
+      const [queued] = context.store.enqueued;
+      expect(queued.key).toMatch(new RegExp(`^outreach:report:${targetId}:[0-9a-f]{24}$`));
+      expect(queued.payload).toMatchObject({ targetId, email, state: 'OH', countyFips: '39153', county: 'Summit' });
+      expect(queued.dueAt.getTime() - before).toBeGreaterThanOrEqual(15 * 60_000);
+      expect(queued.dueAt.getTime() - before).toBeLessThan(15 * 60_000 + 5_000);
+      expect(context.store.targets.find(t => t.id === targetId).reportSentAt).toBeNull();
+      expect(context.notifier.sent.at(-1)).toMatchObject({ attention: 'update', subject: 'Mary Smith (Valley Hospice, Summit County) asked for the county report' });
+      expect(context.notifier.sent.at(-1).body).toContain('the Hub asks again over the next few hours and tells you only if it still can\'t');
+      // Instantly delivering the same reply twice queues one try.
+      await context.launches.event(reply(email, 'Yes please!'), headers);
+      expect(context.store.enqueued).toHaveLength(1);
+    });
+
+    it('is asked for again an hour and then two hours later, and left to the owner after the fourth try', async () => {
+      const context = await failing();
+      await context.launches.event(reply(email, 'Yes please!'), headers);
+      for (const [attempts, minutes] of [[1, 60], [2, 120]]) {
+        const before = Date.now();
+        const outcome = await context.handlers['outreach.report'](retryTask(context, attempts));
+        expect(outcome).toMatchObject({ status: 'queued', result: { outcome: 'report_retrying' } });
+        expect(outcome.retryAt.getTime() - before).toBeGreaterThanOrEqual(minutes * 60_000);
+        expect(outcome.retryAt.getTime() - before).toBeLessThan(minutes * 60_000 + 5_000);
+      }
+      expect(context.notifier.sent.filter(m => m.attention === 'now')).toHaveLength(0);
+      expect(await context.handlers['outreach.report'](retryTask(context, 3))).toEqual({ result: { outcome: 'report_failed' } });
+      expect(context.notifier.sent.at(-1)).toMatchObject({ attention: 'now', agentKey: 'marketing_manager', taskId: 'task-r' });
+      expect(context.notifier.sent.at(-1).body).toContain('Intel could not be reached or could not send it, also when asked again over a few hours. Send it from Intel');
+      expect(sentTo(context.calls)).toBe(4);
+      expect(context.store.targets.find(t => t.id === targetId).reportSentAt).toBeNull();
+    });
+
+    it('goes on a later try once Intel answers, and the owner hears it was sent', async () => {
+      const context = await failing();
+      await context.launches.event(reply(email, 'Yes please!'), headers);
+      context.report.reportOk = true;
+      expect(await context.handlers['outreach.report'](retryTask(context, 1))).toEqual({ result: { outcome: 'report_sent' } });
+      expect(context.notifier.sent.at(-1)).toMatchObject({ attention: 'update', subject: 'Mary Smith (Valley Hospice, Summit County) asked for the county report: sent' });
+      expect(context.notifier.sent.at(-1).body).toContain('on a later try');
+      // The claim is held: a later "yes" sends nothing more.
+      expect(await context.launches.event(reply(email, 'yes'), headers)).toEqual({ accepted: 1, recorded: 'reply' });
+      expect(sentTo(context.calls)).toBe(2);
+    });
+
+    it('is not asked for again once the address opted out or the report went another way', async () => {
+      const stopped = await failing();
+      await stopped.launches.event(reply(email, 'Yes please!'), headers);
+      stopped.store.stopped.set(email, 'do_not_contact');
+      expect(await stopped.handlers['outreach.report'](retryTask(stopped, 1))).toEqual({ result: { outcome: 'skipped', reason: 'do_not_contact' } });
+      expect(sentTo(stopped.calls)).toBe(1);
+      const claimed = await failing();
+      await claimed.launches.event(reply(email, 'Yes please!'), headers);
+      claimed.store.targets.find(t => t.id === targetId).reportSentAt = 'now';
+      expect(await claimed.handlers['outreach.report'](retryTask(claimed, 1))).toEqual({ result: { outcome: 'skipped', reason: 'already_sent' } });
+      expect(sentTo(claimed.calls)).toBe(1);
+      expect(await claimed.handlers['outreach.report']({ id: 'task-x', attempts: 1, payload: { targetId: 't1', email } })).toEqual({ result: { outcome: 'skipped', reason: 'invalid_payload' } });
+    });
+
+    it('is not asked for again for an address Intel will not email, and the owner is not told to send it from Intel', async () => {
+      const context = await failing({ reportStatus: 409 });
+      expect(await context.launches.event(reply(email, 'Yes please!'), headers)).toEqual({ accepted: 1, recorded: 'report_suppressed' });
+      expect(context.store.enqueued).toHaveLength(0);
+      expect(context.notifier.sent.at(-1).attention).toBe('now');
+      expect(context.notifier.sent.at(-1).body).toContain('Intel won\'t email that address: it bounced, complained or unsubscribed from Intel\'s email before, so no report was sent.');
+      expect(context.notifier.sent.at(-1).body).not.toContain('Send it from Intel');
+    });
   });
 
   // Cross-app contracts review of November 29, 2026, 5: Intel keeps working after the Hub stops waiting, so the report may have

@@ -31,7 +31,7 @@ import { greetingName } from '../greeting-name.mjs';
 import { utmCampaigns } from './copy.mjs';
 import { countyIndex, countyWord } from './segment.mjs';
 import { properName } from './people.mjs';
-import { plainYes, sendCountyReport } from './webhook.mjs';
+import { plainYes, reportProblem, reportRetryMinutes, sendCountyReport } from './webhook.mjs';
 
 export const repliesFeature = 'platform.agents.instantly-replies.v1';
 // The outreach guards (20261129110000_outreach_guards.sql): the check an approved answer asks before it is sent, among others.
@@ -255,6 +255,21 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
         return null;
       };
 
+      // A report Intel could not send: asked again later when what stopped it can pass (15 minutes, an hour, two hours), the task
+      // run again then, and only after that left to the owner; one that can't go (an address that opted out, a county Intel has no
+      // data for) is said as such, never "send it from Intel" (review of the free reports, December 15, 2026). The task never asks
+      // a fifth time: the queue fails a task on its fifth.
+      const reportFailed = failed => {
+        const problem = reportProblem(failed);
+        const attempt = task.attempts ?? 1;
+        if (problem.retry && attempt <= reportRetryMinutes.length) {
+          return { status: 'queued', retryAt: new Date(Date.now() + reportRetryMinutes[attempt - 1] * 60_000).toISOString(), result: { outcome: 'waiting', reason: 'report_retry', why: failed } };
+        }
+        return ownerNeeded(problem.reason, problem.retry
+          ? `they asked for the county report, but ${problem.words}, also when asked again over a few hours, so neither the report nor an answer was sent. Send it from Intel and answer them.`
+          : `they asked for the county report, but ${problem.words}, so neither the report nor an answer was sent. Answer them in Instantly.`);
+      };
+
       const raw = emailText(thread.inbound);
       // A plain "yes" to the county report gets it first, before anything below can leave the answer to the owner (a long or flagged
       // message, the setting that lets the AI read customer text, the model or its budget): every "yes" went without its report
@@ -265,9 +280,7 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
         if (failed === 'unconfirmed') {
           return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
         }
-        if (failed && failed !== 'no_county') {
-          return ownerNeeded('report_failed', `they asked for the county report, but Intel could not send it (${failed}), so neither the report nor an answer was sent. Send it from Intel and answer them.`);
-        }
+        if (failed && failed !== 'no_county') return reportFailed(failed);
       }
       const words = latestWords(raw);
       if (words.length >= readChars) return ownerNeeded('too_long', 'the message is too long to answer safely.');
@@ -322,7 +335,7 @@ export function outreachReplies({ instantly = null, store = null, feed = null, f
         const failed = await sendReport(String(reading.reportCounty ?? '').trim() || county);
         if (failed === 'no_county') return ownerNeeded('no_county', 'they asked for the county report, but their county could not be matched, so neither the report nor an answer was sent.');
         if (failed === 'unconfirmed') return ownerNeeded('report_unconfirmed', 'they asked for the county report, and Intel didn\'t answer in time, so it may already be on its way. Check in Intel before sending it again, and answer them.');
-        if (failed) return ownerNeeded('report_failed', `they asked for the county report, but Intel could not send it (${failed}), so neither the report nor an answer was sent. Send it from Intel and answer them.`);
+        if (failed) return reportFailed(failed);
       }
       const leftToOwner = async (reason, why) => { const outcome = await ownerNeeded(reason, why); return { result: { ...outcome.result, report } }; };
 
