@@ -1318,12 +1318,31 @@ describe('the inbox sort', () => {
   describe('the backlog pass', () => {
     const sortTask = (over = {}) => acting({ payload: { communicationId: ids.communication, messageId: ids.message, sortOnly: true }, ...over });
 
-    it('closes junk the team already acknowledged, and does nothing else', async () => {
-      const h = sorting({ over: { subject: 'Submit your site to search engines', answered: true, status: 'waiting', outboundCount: 1 },
-        output: { kind: 'junk', junkKind: 'scam', confidence: 'high' } });
+    // Like private.agent_communication_snapshot: the thread's newest `messages`, oldest first, so our replies after the sender's
+    // message come back and the sender's own may not.
+    const answeredThread = (h, replies) => {
+      const thread = [{ id: ids.message, direction: 'inbound', at: '2026-11-02T11:55:00Z', body: pitch },
+        ...Array.from({ length: replies }, (_, i) => ({ id: `reply-${i}`, direction: 'outbound', at: `2026-11-02T12:${String(i).padStart(2, '0')}:00Z`, body: 'Thanks, we received your message.' }))];
+      const base = snapshotOf(pitch, { subject: 'Submit your site to search engines', answered: true, status: 'waiting', outboundCount: replies });
+      h.store.communicationSnapshot = vi.fn(async ({ messages }) => ({ ...base, messages: thread.slice(-messages) }));
+    };
+
+    it('closes junk the team already acknowledged and the owner answered, and does nothing else', async () => {
+      const h = sorting({ output: { kind: 'junk', junkKind: 'scam', confidence: 'high' } });
+      answeredThread(h, 2);
       expect((await h.run(sortTask())).result).toEqual({ outcome: 'closed', reference: 1042, resolution: 'no_action', reason: 'junk', junk: 'scam', sort: 'junk' });
+      expect(h.store.communicationSnapshot).toHaveBeenCalledWith({ id: ids.communication, messages: 10, chars: 4000 });
+      expect(h.model.run.mock.calls[0][1].user).toContain('first page of Google');
+      expect(h.model.run.mock.calls[0][1].user).not.toContain('we received your message');
       expect(h.notifier.send).not.toHaveBeenCalled();
       expect(h.store.proposeAction).not.toHaveBeenCalled();
+    });
+
+    it('reads nothing when the sender\'s message is further back than the snapshot reaches', async () => {
+      const h = sorting();
+      answeredThread(h, 10);
+      expect((await h.run(sortTask())).result).toEqual({ outcome: 'skipped', reason: 'no_message', reference: 1042 });
+      expect(h.model.run).not.toHaveBeenCalled();
     });
 
     it('leaves a real message as it is, and says why it read nothing', async () => {
