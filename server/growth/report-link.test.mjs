@@ -75,7 +75,8 @@ describe('agency report links', () => {
     // The sweep stopping stops the check too.
     const stopped = new AbortController();
     stopped.abort(new Error('sweep stopped'));
-    const hanging = reportLinks({ key, fetchImpl: vi.fn(async (_url, init) => { init.signal.throwIfAborted(); return new Response('%PDF'); }) });
+    // On the test's own clock: the roster record is dated November 15, 2026, and on the real one it stopped being current 30 days later.
+    const hanging = reportLinks({ key, now: () => now, fetchImpl: vi.fn(async (_url, init) => { init.signal.throwIfAborted(); return new Response('%PDF'); }) });
     await expect(hanging.checkedLinkFor(prospect('397001'), { signal: stopped.signal })).rejects.toThrow('sweep stopped');
   });
 

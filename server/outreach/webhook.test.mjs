@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyReply, keyMatches, ownWords, plainYes, readEvent, replyKey, sendCountyReport, webhookKeyFor } from './webhook.mjs';
+import { classifyReply, keyMatches, ownWords, plainYes, readEvent, replyKey, reportProblem, reportRetryMinutes, sendCountyReport, webhookKeyFor } from './webhook.mjs';
 import { campaignBody, instantlyClient, leadFor, providerRouting } from './instantly.mjs';
 
 describe('what a reply says', () => {
@@ -28,6 +28,44 @@ describe('what a reply says', () => {
       'Yes please\n\nOn Mon Kevin wrote:\n> Want the Franklin County report?']) expect(plainYes(text), text).toBe(true);
     for (const text of ['Yes, please send Franklin County instead', 'Yes, I would like the Hamilton report', 'yes but for our other location',
       'Sure, can you send it to my assistant?', 'No thanks', 'Who are you?', '']) expect(plainYes(text), text).toBe(false);
+  });
+
+  // Review of the free reports, December 15, 2026: most people sign their replies, and a signed "yes" was never read as a bare one.
+  it('reads a yes over a greeting, a sign-off and a signature as a bare yes, and not one that asks for more', () => {
+    // The signature may carry the sender's own address.
+    expect(plainYes('Yes please\n\nThanks,\nJane Smith, RN\nAdministrator\nSunrise Manor\n123 Main St, Altoona, PA 16601\n814-555-0100\njane@sunrise.example.org',
+      { sender: 'Jane@Sunrise.example.org' })).toBe(true);
+    for (const text of [
+      'Yes please\n\nThanks,\nJane Smith, RN\nAdministrator\nSunrise Manor\n123 Main St, Altoona, PA 16601\n814-555-0100',
+      'Yes please\n\nJane Smith, RN, BSN | Director of Nursing\nValley View Rehabilitation Center\nP: (814) 555-0100 | www.valleyview.example.org',
+      'Hi Kevin,\n\nYes please!\n\nBest regards,\nJane',
+      'Hi Kevin, yes please.\nJane Smith | Executive Director',
+      'Sure, send it\n--\nJane Smith\nCONFIDENTIALITY NOTICE: This email is not intended for anyone else. Do not forward it.',
+      'Yes\n\nSent from my iPhone',
+      'Yes please\n\nJane Smith\n\nOn Mon Kevin wrote:\n> Want the Blair County report?',
+    ]) expect(plainYes(text), text).toBe(true);
+    for (const text of [
+      'Yes please\nFranklin County instead',
+      'Yes please\n\nfor our Altoona office too\nJane',
+      'Yes please\n\nCan you send it to my assistant?\nJane',
+      'Hi Kevin,\n\nWho are you?\n\nJane',
+      // Codex on #495: only what reads as a signature is set aside.
+      'Yes please\nJust Allegheny please',
+      'Yes please\nUse jane@example.com',
+      'Yes please\n\nThanks,\nJane Smith\nother.person@example.org',
+      'Yes please\nAllegheny',
+      'Yes please\nWestmoreland County',
+      // An opt-out anywhere in the sender's words wins.
+      'Yes please\n\nJane Smith\nTo unsubscribe from our mailings, reply STOP',
+    ]) expect(plainYes(text), text).toBe(false);
+    expect(readEvent({ event_type: 'reply_received', lead_email: 'jane@valley.org',
+      reply_text: 'Yes please\n\nJane Smith\nAdministrator\nThis email is confidential and not intended for anyone else.' }))
+      .toMatchObject({ answer: 'yes', plainYes: true });
+    // Instantly's lead address is the sender a signature may carry.
+    expect(readEvent({ event_type: 'reply_received', lead_email: 'Jane@Valley.org', reply_text: 'Yes please\n\nJane Smith\njane@valley.org' }))
+      .toMatchObject({ plainYes: true });
+    expect(readEvent({ event_type: 'reply_received', lead_email: 'jane@valley.org', reply_text: 'Yes please\n\nJane Smith\nmark@valley.org' }))
+      .toMatchObject({ plainYes: false });
   });
 
   it('reads Instantly\'s events the Hub acts on, and leaves the rest', () => {
@@ -198,5 +236,20 @@ describe('Instantly\'s figures for State launches', () => {
     await instantlyClient({ apiKey: 'k', fetchImpl }).pause('01a22025-ddd5-70e2-97ec-decc9bca9484');
     expect(String(fetchImpl.mock.calls[0][0])).toBe('https://api.instantly.ai/api/v2/campaigns/01a22025-ddd5-70e2-97ec-decc9bca9484/pause');
     expect(fetchImpl.mock.calls[0][1].method).toBe('POST');
+  });
+});
+
+// Review of the free reports, December 15, 2026: every failed report was "send it from Intel", an opted-out address included.
+describe('why Intel did not send a county report', () => {
+  it('asks again only for what can pass, and words what cannot', () => {
+    for (const why of ['unreachable', 'status_503', 'status_500', 'feed_failed', 'status_429']) expect(reportProblem(why).retry, why).toBe(true);
+    expect(reportProblem('status_429').words).toBe('Intel\'s limit on county reports was reached');
+    expect(reportProblem('suppressed')).toMatchObject({ retry: false, reason: 'report_suppressed' });
+    expect(reportProblem('status_409')).toMatchObject({ retry: false, reason: 'report_suppressed' });
+    expect(reportProblem('status_404')).toMatchObject({ retry: false, reason: 'report_no_data' });
+    expect(reportProblem('status_400')).toMatchObject({ retry: false, reason: 'report_invalid' });
+    expect(reportProblem('status_401')).toMatchObject({ retry: false, reason: 'report_refused' });
+    expect(reportProblem(undefined)).toMatchObject({ retry: true, reason: 'report_failed' });
+    expect(reportRetryMinutes).toEqual([15, 60, 120]);
   });
 });

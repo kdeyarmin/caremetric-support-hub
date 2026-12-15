@@ -39,8 +39,13 @@ export function stateLaunchStore(pool) {
     releaseReport: (email, state) => server('private.outreach_report_release', [email, state]),
     // Why an address may not be emailed now (suppressed or on do-not-contact), or null (20261129110000_outreach_guards.sql).
     emailStopped: email => server('private.outreach_email_stopped', [email]),
-    enqueueReply: (requestKey, payload) => server('private.agent_task_enqueue',
-      ['sales_executive', 'outreach.reply', requestKey, json(payload), 4, null, 'communication', 'instantly', false]),
+    // `dueAt` for a later try at a county report the reply asked for (replies.mjs reportFailed); null is now.
+    enqueueReply: (requestKey, payload, dueAt = null) => server('private.agent_task_enqueue',
+      ['sales_executive', 'outreach.reply', requestKey, json(payload), 4, dueAt, 'communication', 'instantly', false]),
+    // One more try at a county report Intel could not send for a "yes" (launch.mjs targetReport), due at `dueAt`: the Marketing
+    // Manager's task, on the agent task queue every kind shares. Null when the same reply already queued one.
+    enqueueReport: (requestKey, payload, dueAt) => server('private.agent_task_enqueue',
+      ['marketing_manager', 'outreach.report', requestKey, json(payload), 4, dueAt, 'communication', 'instantly', false]),
     list: token => owner(token, 'hub.state_launches'),
     detail: (token, id) => owner(token, 'hub.state_launch_detail', [id]),
     request: (token, state) => owner(token, 'hub.state_launch_request', [state]),

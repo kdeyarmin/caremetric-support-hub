@@ -29,8 +29,8 @@ export function keyMatches(given, expected) {
   return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
 }
 
-/** The sender's own words in a reply: everything above the first quoted line, "On ... wrote:", an Outlook header or a forward. */
-export function ownWords(text) {
+/** The lines the sender wrote in a reply: everything above the first quoted line, "On ... wrote:", an Outlook header or a forward. */
+function ownLines(text) {
   const lines = String(text ?? '').slice(0, 20_000).replace(/\r/g, '').split('\n');
   const kept = [];
   for (const line of lines) {
@@ -38,7 +38,12 @@ export function ownWords(text) {
       || /^\s*begin forwarded message/i.test(line) || /^\s*from\s*:\s/i.test(line)) break;
     kept.push(line);
   }
-  return kept.join('\n').replace(/\s+/g, ' ').trim();
+  return kept;
+}
+
+/** The sender's own words in a reply, on one line. */
+export function ownWords(text) {
+  return ownLines(text).join('\n').replace(/\s+/g, ' ').trim();
 }
 
 /** 'no' for an opt-out, 'yes' for a short yes to the county report, 'auto' for an automatic reply, else 'other'. */
@@ -61,10 +66,101 @@ export function classifyReply(text) {
 const bareYesWords = new Set(['yes', 'please', 'sure', 'thing', 'ok', 'okay', 'yep', 'yeah', 'do', 'send', 'it', 'absolutely', 'definitely',
   'thanks', 'thank', 'you', 'so', 'much', 'i', "i'd", 'id', 'would', 'like', 'love', 'that', 'one', 'the', 'report', 'great', 'sounds', 'good']);
 
+const wordsOf = text => String(text ?? '').toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean);
+
+// What may follow a yes without being part of the answer: a sign-off ("Thanks,", "Best regards,"), a signature (a name, a title, the
+// facility, an address, a telephone number) and the notices under it. Most people sign their replies, and "Yes please" over a signature
+// was never read as a bare yes, so it got no report unless the AI team read it (review of the free reports, December 15, 2026). Only
+// what reads as a signature is set aside: "Just Allegheny please", "Use jane@example.com", "Franklin County instead" or a question
+// leaves the reply to be read first (Codex on kdeyarmin/caremetric-support-hub#495). A name of one word ("Jane") counts only under a
+// sign-off, since a county may be written alone ("Allegheny").
+const signOffWords = new Set(['thanks', 'thank', 'you', 'so', 'much', 'many', 'best', 'regards', 'kind', 'warm', 'warmest', 'sincerely',
+  'cheers', 'respectfully', 'appreciate', 'appreciated', 'it', 'have', 'a', 'great', 'good', 'nice', 'day', 'week', 'weekend']);
+const signatureNotice = /^(-{2,}|_{3,}|sent from my |get outlook for |confidential|this (e-?mail|message|communication|transmission)\b|(notice|caution|disclaimer)\s*:)/i;
+const greeting = /^(hi|hello|hey|dear|good (morning|afternoon|evening))\b[^,!:?]{0,40}[,!:]\s*/i;
+// Words that may ask for something, never part of a name, a title or a facility's name in a signature.
+const askingWord = /\b(instead|but|also|other|another|county|counties|parish|borough|city|township|town|location|locations|office|offices|branch|different|rather|not|no|don'?t|can'?t|which|what|how|when|where|why|who|can|could|would|will|send|use|just|only|email|e-mail|mail|address|report|reports|need|want|please|our|my|we|us|me|is|are|if|or|too|again|more|here|there|this|that)\b/i;
+const phoneLine = /^((phone|ph|tel|telephone|cell|mobile|office|direct|main|fax|[pcmoftd])\s*[.:]?\s*)?\+?1?[\s.-]*\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}(\s*(ext\.?|x)\s*\d{1,6})?$/i;
+const streetLine = /^\d{1,6}\s+[A-Za-z0-9 .'#-]+?\b(st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|ln|lane|way|ct|court|pl|place|pike|hwy|highway|pkwy|parkway|cir|circle|ter|terrace|route|rte|sq|square|trl|trail)\b\.?(\s*,?\s*(suite|ste|unit|#)\s*[\w-]+)?(\s*,\s*[A-Za-z .'-]+,?\s+[A-Z]{2}\.?\s+\d{5}(-\d{4})?)?\.?$/i;
+const placeLine = /^([A-Za-z .'-]+,\s*[A-Z]{2}\.?\s+\d{5}(-\d{4})?|p\.?\s*o\.?\s*box\s+\d+)$/i;
+const webLine = /^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/[\w\-./?=&%#]*)?$/i;
+const titleWords = new Set(['administrator', 'administrative', 'executive', 'director', 'manager', 'coordinator', 'liaison', 'owner', 'co-owner',
+  'president', 'vice', 'vp', 'ceo', 'coo', 'cfo', 'cno', 'cmo', 'founder', 'partner', 'principal', 'chief', 'officer', 'nurse', 'nursing', 'rn', 'lpn',
+  'don', 'adon', 'nha', 'lnha', 'admissions', 'admission', 'marketing', 'community', 'relations', 'business', 'development', 'clinical', 'operations',
+  'regional', 'area', 'assistant', 'associate', 'senior', 'sr', 'of', 'and', '&', 'social', 'worker', 'services', 'care', 'health', 'home', 'hospice',
+  'intake', 'medical', 'referral', 'referrals', 'outreach', 'sales', 'account', 'specialist', 'supervisor', 'head', 'general', 'human', 'resources',
+  'finance', 'billing', 'quality', 'compliance', 'education', 'program', 'facility', 'life', 'enrichment', 'wellness', 'resident', 'family', 'the']);
+const titleAnchor = /^(administrator|director|manager|coordinator|liaison|owner|co-owner|president|vp|ceo|coo|cfo|cno|cmo|founder|partner|principal|chief|officer|nurse|rn|lpn|don|adon|nha|lnha|supervisor|specialist|executive)$/;
+const facilityWord = /^(nursing|rehabilitation|rehab|health|healthcare|hospice|home|homes|center|centre|manor|village|living|care|senior|seniors|residence|residences|commons|gardens|terrace|inc|llc|corp|corporation|group|services|agency|associates|ministries|hospital|medical|campus|community|communities|lodge|house|estates|pointe|heights|haven|retirement|assisted|skilled|transitional|therapy|wellness|partners|company)$/;
+const connector = /^(of|the|at|and|&|on|in|for|de|la)$/;
+const nameToken = /^([A-Z][a-z'’-]+|[A-Z][a-z]*[A-Z][a-z'’-]+|[A-Z]\.?)$/;
+const credential = /^([A-Z]{2,6}|Ph\.?D\.?|M\.?D\.?|D\.?O\.?)$/;
+
+const cleanWord = word => word.replace(/^[("'“]+|[)"'”.,;:!]+$/g, '');
+const tokensOf = text => String(text ?? '').split(/\s+/).map(cleanWord).filter(Boolean);
+
+function signaturePiece(piece, { single }) {
+  const tokens = tokensOf(piece);
+  if (!tokens.length) return true;
+  if (askingWord.test(piece)) return false;
+  if (tokens.every(token => credential.test(token))) return true;
+  const lower = tokens.map(token => token.toLowerCase());
+  if (lower.every(word => titleWords.has(word)) && lower.some(word => titleAnchor.test(word))) return true;
+  if (tokens.every(token => nameToken.test(token) || connector.test(token) || /^&$/.test(token) || /^[A-Z0-9][\w'’.&-]*$/.test(token))
+    && lower.some(word => facilityWord.test(word)) && !connector.test(lower[0])) return true;
+  // A name: two to four capitalized words, or one under a sign-off.
+  if (tokens.every(token => nameToken.test(token)) && tokens.length <= 4 && (tokens.length >= 2 || single)) return true;
+  return false;
+}
+
+/** Whether a line after the yes reads as a signature line: nothing in it may ask for anything. */
+function signatureLine(line, { sender, afterSignOff }) {
+  const bare = line.trim();
+  if (phoneLine.test(bare) || streetLine.test(bare) || placeLine.test(bare) || webLine.test(bare)) return true;
+  const address = bare.replace(/^(e-?mail|e)\s*[.:]\s*/i, '');
+  if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(address)) return Boolean(sender) && address.toLowerCase() === sender;
+  const segments = bare.split(/\s*[|•·]\s*/).filter(Boolean);
+  return segments.length > 0 && segments.every(segment => {
+    if (phoneLine.test(segment) || streetLine.test(segment) || placeLine.test(segment) || webLine.test(segment)) return true;
+    const pieces = segment.split(/\s*,\s*/).filter(Boolean);
+    return pieces.every(piece => signaturePiece(piece, { single: afterSignOff && segments.length === 1 && pieces.length === 1 }));
+  });
+}
+
+/**
+ * The answer a reply opens with when everything after it is a sign-off or a signature, else null. A greeting line ("Hi Kevin,") or
+ * one before the answer on its line is left out. `sender` is the address the reply came from: a signature may carry it, and any
+ * other address may be where they want the report sent.
+ */
+export function yesHead(text, { sender = null } = {}) {
+  const from = sender ? String(sender).trim().toLowerCase() : null;
+  const lines = ownLines(text).map(line => line.trim());
+  let first = lines.findIndex(Boolean);
+  if (first < 0) return null;
+  if (greeting.test(lines[first]) && !lines[first].replace(greeting, '').trim()) {
+    first = lines.findIndex((line, index) => index > first && line);
+    if (first < 0) return null;
+  }
+  let afterSignOff = false;
+  for (const line of lines.slice(first + 1)) {
+    if (!line) continue;
+    if (signatureNotice.test(line)) break;
+    const words = wordsOf(line);
+    if (words.length && words.every(word => bareYesWords.has(word) || signOffWords.has(word))) { afterSignOff = true; continue; }
+    if (line.length > 80 || line.includes('?') || !signatureLine(line, { sender: from, afterSignOff })) return null;
+    afterSignOff = false;
+  }
+  return lines[first].replace(greeting, '').trim() || null;
+}
+
 /** A yes to the county report with nothing else in it: the report on file may go before anything else reads the reply. */
-export function plainYes(text) {
-  if (classifyReply(text) !== 'yes') return false;
-  const words = ownWords(text).toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]+/g, ' ').split(' ').filter(Boolean);
+export function plainYes(text, { sender = null } = {}) {
+  // An opt-out or an automatic reply anywhere in the sender's words is never a yes.
+  const whole = classifyReply(text);
+  if (whole === 'no' || whole === 'auto') return false;
+  const head = yesHead(text, { sender });
+  if (!head || classifyReply(head) !== 'yes') return false;
+  const words = wordsOf(head);
   return words.length > 0 && words.length <= 12 && words.every(word => bareYesWords.has(word));
 }
 
@@ -83,8 +179,9 @@ export function readEvent(body) {
   // Instantly's own link to the thread ("for reply events"), kept only when it is Instantly's app.
   const unibox = typeof body.unibox_url === 'string' && /^https:\/\/app\.instantly\.ai\/[\w\-./?=&%#:]*$/.test(body.unibox_url) && body.unibox_url.length <= 500
     ? body.unibox_url : null;
+  const plain = kind === 'reply' && plainYes(reply, { sender: email });
   return { kind, email, campaign, campaignName: String(body.campaign_name ?? '').slice(0, 200), reply, at, unibox,
-    answer: kind === 'reply' ? classifyReply(reply) : null, plainYes: kind === 'reply' && plainYes(reply) };
+    answer: kind === 'reply' ? (plain ? 'yes' : classifyReply(reply)) : null, plainYes: plain };
 }
 
 /**
@@ -95,6 +192,28 @@ export function readEvent(body) {
 export function replyKey(item) {
   return createHash('sha256').update([item?.email ?? '', item?.campaign ?? '', item?.at ?? '', ownWords(item?.reply ?? '').slice(0, 2000)].join('\n'))
     .digest('hex').slice(0, 24);
+}
+
+/** Minutes before each further try at a county report Intel could not send for a reason that can pass: four tries in about three hours. */
+export const reportRetryMinutes = Object.freeze([15, 60, 120]);
+
+/**
+ * Why Intel did not send a county report, in the owner's words, and whether asking again later may send it. A failed send used to
+ * be left there, with the owner told to "send it from Intel" even for an address Intel never emails because it had opted out
+ * (review of the free reports, December 15, 2026). Only what can pass is asked again: Intel unreachable or failing, or at a limit.
+ */
+export function reportProblem(why) {
+  const reason = String(why ?? '');
+  if (reason === 'suppressed' || reason === 'status_409') {
+    return { retry: false, reason: 'report_suppressed', words: 'Intel won\'t email that address: it bounced, complained or unsubscribed from Intel\'s email before' };
+  }
+  if (reason === 'status_404') return { retry: false, reason: 'report_no_data', words: 'Intel has no data for their county yet, so there is no report to send' };
+  if (reason === 'no_county' || reason === 'status_400') return { retry: false, reason: 'report_invalid', words: 'Intel did not accept their county or address' };
+  if (reason === 'status_401' || reason === 'status_413') {
+    return { retry: false, reason: 'report_refused', words: 'Intel refused the Hub\'s request (check HUB_INTEL_FEED_SECRET on the Hub service in Railway)' };
+  }
+  if (reason === 'status_429') return { retry: true, reason: 'report_failed', words: 'Intel\'s limit on county reports was reached' };
+  return { retry: true, reason: 'report_failed', words: 'Intel could not be reached or could not send it' };
 }
 
 /**
