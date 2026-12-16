@@ -156,7 +156,18 @@ export async function captureRecipe({ chromium, config, recipeId, storageState, 
         await verify(step);
       }
       if (step.afterText) await page.getByText(step.afterText, { exact: true }).waitFor({ state: 'visible' });
-      if (step.scrollY) await page.mouse.wheel(0, step.scrollY);
+      if (step.scrollY) {
+        // Chromium starts the mouse at (0,0). Wheel events there may hit a
+        // fixed sidebar instead of the application's independently scrolling main pane.
+        const viewport = page.viewportSize();
+        const main = await page.locator('main, [role="main"]').first().boundingBox({ timeout: 1000 }).catch(() => null);
+        const left = Math.max(0, main?.x ?? 0), top = Math.max(0, main?.y ?? 0);
+        const right = Math.min(viewport.width, main ? main.x + main.width : viewport.width);
+        const bottom = Math.min(viewport.height, main ? main.y + main.height : viewport.height);
+        await page.mouse.move(right > left ? (left + right) / 2 : viewport.width / 2,
+          bottom > top ? (top + bottom) / 2 : viewport.height / 2);
+        await page.mouse.wheel(0, step.scrollY);
+      }
       await page.waitForTimeout(step.holdMs);
       await verify(step);
     }
