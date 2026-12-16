@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CreativeClient, ScreenStudioInfo } from "./creativeClient";
 import type { CreativeProduct } from "./creativeProtocol";
 import { creativeProducts, fittingPlacements, productLabels } from "./creativeProtocol";
-import { projectCaption, projectCharacters, projectClipLimit, projectDuration, projectProblems, projectSceneLimit, projectTotalLimit, projectVtt, storyboardPresets } from "./videoProject";
+import { projectCaption, projectCharacters, projectClipLimit, projectDuration, projectProblems, projectSceneLimit, projectTotalLimit, projectVtt, readStoryboard, storyboardPresets } from "./videoProject";
 import type { ProjectScene, VideoProjectOptions } from "./videoProject";
 
 type DraftScene = Omit<ProjectScene,"source"> & { id: number; label: string; file: File | null };
@@ -86,6 +86,13 @@ export function VideoProjectStudio({client,info,currentSource,initialProduct,dis
     finally {if(!controller.signal.aborted)setBusy(false);if(active.current===controller)active.current=null;}
   };
   const cancel=()=>{active.current?.abort();active.current=null;setBusy(false);setError("Render cancelled. Narration requests already sent may have consumed credits.");};
+  const importStoryboard=async(file:File)=>{
+    if(locked||active.current)return;
+    setBusy(true);
+    try{const saved=await readStoryboard(file);invalidate();closePreview();setControls(saved.settings);setPreset("");
+      setScenes(saved.scenes.map(s=>({...s,id:nextId.current++,file:null})));}
+    catch(failure){setError(errorText(failure));}finally{setBusy(false);}
+  };
   const storyboard=()=>saveText("caremetric-storyboard.json",JSON.stringify({version:1,...options,attested:false,
     scenes:options.scenes.map((scene,i)=>({...scene,label:scenes[i].label}))},null,2),"application/json");
 
@@ -146,6 +153,7 @@ export function VideoProjectStudio({client,info,currentSource,initialProduct,dis
       <button type="button" className="button button-primary" disabled={locked||!info?.projectEditor||!controls.attested||!client.screenProject} onClick={()=>void render()}>{busy?"Rendering…":"Render private project"}</button>
       {busy&&<button type="button" className="button button-secondary" onClick={cancel}>Cancel render</button>}
       <button type="button" className="button button-secondary" disabled={locked} onClick={storyboard}>Download storyboard JSON</button>
+      <label className="team-field">Reopen storyboard (replace scenes)<input type="file" accept=".json,application/json" disabled={locked} onChange={e=>{const file=e.target.files?.[0];if(file)void importStoryboard(file);e.target.value="";}}/></label>
     </div>
     {error&&<p role="alert" className="form-message form-error">{error}</p>}
     {result&&<div>
