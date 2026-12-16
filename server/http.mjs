@@ -14,6 +14,7 @@ import { agentAdminActions } from './agents/admin.mjs';
 import { creativeAdminActions, videoUploadLimit } from './agents/creative/admin.mjs';
 import { replacementImportLimit } from './agents/creative/replacement-import.mjs';
 import { screenClipLimit } from './agents/creative/screen-editor.mjs';
+import { projectPacketLimit } from './agents/creative/video-project.mjs';
 import { organicReleaseActions } from './agents/social/organic-release.mjs';
 import { welcomePagePolicy, welcomePageReferrerPolicy } from './customer-invitations.mjs';
 import { EMAIL_IMAGE_ORIGIN } from './email-layout.mjs';
@@ -76,7 +77,7 @@ export function reviewedDatabaseError(error) {
   const message=error.message.split('\n')[0].trim().slice(0,500);
   return message?{status:databaseStatus[error.code],message}:null;
 }
-const largeUploads=new Set(['/api/admin/creative/replacementDrafts','/api/admin/creative/video','/api/admin/creative/screen-render','/api/admin/creative/screen-auto','/api/admin/learning-media-import','/api/admin/packages']);
+const largeUploads=new Set(['/api/admin/creative/replacementDrafts','/api/admin/creative/video','/api/admin/creative/screen-render','/api/admin/creative/screen-project','/api/admin/creative/screen-auto','/api/admin/learning-media-import','/api/admin/packages']);
 export const privateHubMessage='This Hub is private. Only its owner can sign in.';
 /**
  * `owner.allows(sessionToken)` makes the Hub private to its owner: a session that fails it is
@@ -486,7 +487,7 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
         // The Creative screen. Reads and changes are POSTs that the hub.* operations authorize; a file is a GET the same session reads.
         if(path.startsWith('/api/admin/creative/')) {
           if(!creative?.admin) throw new HttpError(503,'The Creative Director is not configured.');
-          if (['/api/admin/creative/screen-info','/api/admin/creative/screen-auto','/api/admin/creative/screen-render'].includes(path)) {
+          if (['/api/admin/creative/screen-info','/api/admin/creative/screen-auto','/api/admin/creative/screen-render','/api/admin/creative/screen-project'].includes(path)) {
             if (!creative.screenStudio) throw new HttpError(503,'The private screen editor is unavailable.');
             if (!session) throw new HttpError(401,'Sign in to continue.');
             if (req.method!=='POST'||url.search) throw new HttpError(400,'Use the Creative screen.');
@@ -497,6 +498,11 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
             try {
               if(path.endsWith('/screen-info')) { const input=await jsonBody(req,1024); if(Object.keys(input).length) throw new HttpError(400,'Invalid request.'); return json(await creative.screenStudio.info(session,signal)); }
               // Command authority before reading a large body or contacting a provider.
+              if(path.endsWith('/screen-project')) {
+                if(req.headers['content-type']!=='application/octet-stream') throw new HttpError(415,'Choose a private video project.');
+                await creative.screenStudio.authorizeProject(session);
+                return sendBytes(req,res,await creative.screenStudio.project(session,await rawBody(req,projectPacketLimit),signal));
+              }
               await creative.screenStudio.authorize(session);
               if(path.endsWith('/screen-auto')) return sendBytes(req,res,await creative.screenStudio.auto(session,await jsonBody(req,1024),signal));
               const type=req.headers['content-type']?.split(';')[0];

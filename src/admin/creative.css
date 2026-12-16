@@ -90,3 +90,18 @@
 .creative-hint { margin: 6px 0 0; font-size: 13px; }
 
 .screen-studio-preview { display: block; width: 100%; max-width: 720px; max-height: 420px; margin: 12px 0; background: #101116; border-radius: 8px; }
+
+.video-project-details{margin-top:1.5rem;border-top:1px solid var(--border, #9995);padding-top:1rem}
+.video-project-details>summary{cursor:pointer;font-weight:700;padding:0.75rem 0}
+.video-project-studio{display:grid;gap:1rem;padding-top:0.75rem}
+.video-project-summary{display:flex;flex-wrap:wrap;gap:0.65rem 1.25rem;font-size:0.9rem}
+.video-project-timeline{display:flex;gap:4px;overflow-x:auto;padding:0.4rem 0;align-items:stretch}
+.video-project-timeline>span{padding:0.5rem 0.6rem;min-width:4.25rem;border-radius:0.35rem;white-space:nowrap;text-align:center;font-size:0.82rem}
+.project-card-segment{background:#64748b;color:#fff;flex-shrink:0}
+.project-scene-segment{background:#125b65;color:#fff;flex-basis:0}
+.video-project-scenes{display:grid;gap:0.8rem}
+.video-project-scene{padding:1rem;border:1px solid var(--border,#9995);border-radius:0.6rem;min-width:0;display:grid;gap:0.7rem}
+.video-project-scene h4{margin:0;overflow-wrap:anywhere}
+.video-project-scene .admin-section-title{flex-wrap:wrap}
+.video-project-scene .team-field{min-width:0}
+.video-project-scene .admin-section-title p{overflow-wrap:anywhere}

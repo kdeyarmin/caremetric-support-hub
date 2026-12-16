@@ -338,6 +338,7 @@ const creativePublicFile=token=>team.store.creativePublicFile(token);
 // Instagram publishes JPEG only: the same approved image, re-encoded on request (server/agents/creative/jpeg.mjs).
 const paidLinkedin=rebuilt(()=>socialConfig(connections.resolvedEnv(),connections.getSetting).linkedin,input=>linkedinClient(input));
 const screenStudio=screenStudioAdmin({pool,enabled:process.env.HUB_SCREEN_STUDIO_ENABLED==='true',
+  projectEnabled:process.env.HUB_VIDEO_PROJECT_ENABLED==='true',
   capture:captureClient({origin:process.env.HUB_SCREEN_WORKER_ORIGIN,token:process.env.HUB_SCREEN_WORKER_TOKEN}),
   narrator:narrationClient({apiKey:process.env.HUB_ELEVENLABS_API_KEY,voiceId:process.env.HUB_ELEVENLABS_VOICE_ID,record:sqlAiUsageRecorder(pool).record})});
 const creativeWeb=features.has('platform.agents.creative.v1')?{screenStudio,admin:creativeAdmin({pool,kick:()=>team.tick(),paidVideoEnabled:features.has('platform.agents.intel-paid-video-release.v1'),paidStartAmendmentEnabled:features.has('platform.agents.intel-paid-start-amendment.v1'),paidCampaignRetryEnabled:features.has('platform.agents.intel-paid-campaign-retry.v1'),paidReleaseCloseEnabled:features.has('platform.agents.intel-paid-release-close.v1'),paidLinkedin,paidActions:team.actions}),publicFile:creativePublicFile,publicJpeg:creativeJpegFiles({publicFile:creativePublicFile})}:null;
