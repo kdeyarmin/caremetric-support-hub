@@ -1028,6 +1028,45 @@ export function linkedinClient({
     },
 
     /** Account-wide totals for exact provider-calendar dates. No campaign status filter. */
+    async paidCoverage(since, until, signal) {
+      needAds();
+      const start = dateParam(new Date(since+'T00:00Z')), end = dateParam(new Date(until+'T00:00Z'));
+      const [info,data] = await Promise.all([get(`adAccounts/${account}`,'',{signal,auth:adsAuth}),
+        get('adAnalytics',`q=analytics&pivot=ACCOUNT&timeGranularity=DAILY&dateRange=(start:${start},end:${end})&accounts=List(${enc(accountUrn)})&fields=dateRange,costInLocalCurrency,impressions,clicks,externalWebsiteConversions,pivotValues`,{signal,auth:adsAuth})]);
+      if (!/^[A-Z]{3}$/.test(info.currency) || !Array.isArray(data.elements)) throw failure('linkedin_response_invalid');
+      return data.elements.map(row => {
+        const start = row.dateRange?.start;
+        const day = [start?.year,String(start?.month).padStart(2,'0'),String(start?.day).padStart(2,'0')].join('-');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < since || day > until || !row.pivotValues?.includes(accountUrn)) throw failure('linkedin_response_invalid');
+        return [day,info.currency,Number(row.costInLocalCurrency),row.impressions,row.clicks,row.externalWebsiteConversions ?? null];
+      });
+    },
+    async publishedVideos(start, end, signal) {
+      needPage();
+      const rows = [];
+      for (let offset=0; offset<500; offset+=50) {
+        const data = await get('posts', `author=${enc(org)}&q=author&count=50&start=${offset}&sortBy=CREATED`, {signal});
+        if (!Array.isArray(data.elements)) throw failure('linkedin_response_invalid');
+        for (const post of data.elements) {
+          if (post.createdAt < start) return rows;
+          if (post.createdAt >= end || post.adContext || post.lifecycleState !== 'PUBLISHED' ||
+              !linkedinVideo(post.content?.media?.id) || !linkedinPost(post.id)) continue;
+          const report = await get('videoAnalytics', `q=entity&entity=${enc(post.id)}&type=VIDEO_VIEW&aggregation=ALL`, {signal});
+          if (!Array.isArray(report.elements)) throw failure('linkedin_response_invalid');
+          rows.push([post.id,post.content.media.id,new Date(post.createdAt).toISOString(),report.elements[0]?.value ?? null]);
+        }
+        if (data.elements.length < 50) return rows;
+      }
+      throw failure('linkedin_response_invalid');
+    },
+    async pageStatistics(start, end, signal) {
+      needPage();
+      const query = `q=organizationalEntity&organizationalEntity=${enc(org)}&timeIntervals=(timeGranularityType:DAY,timeRange:(start:${start},end:${end}))`;
+      const data = await get('organizationalEntityShareStatistics', query, { signal, auth: pageAuth });
+      if (!Array.isArray(data.elements) || data.paging?.links?.some(link => link.rel === 'next')) throw failure('linkedin_response_invalid');
+      return data.elements.map(row => [new Date(row.timeRange.start).toISOString().slice(0, 10),
+        row.totalShareStatistics?.impressionCount ?? null, row.totalShareStatistics?.clickCount ?? null]);
+    },
     async analyticsReport({ since, until }, { signal } = {}) {
       needAds();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || !/^\d{4}-\d{2}-\d{2}$/.test(until) || since > until) throw failure('linkedin_invalid_request');
@@ -1046,7 +1085,7 @@ export function linkedinClient({
     },
 
     /** The ad account as the daily review needs it: campaigns as ad sets, creatives as ads with their copy, two weeks of analytics. */
-    async adsOverview({ signal, now = new Date() } = {}) {
+    async adsOverview({ signal, now = new Date(), requireComplete = false } = {}) {
       needAds();
       const until = new Date(now.getTime() - 86_400_000);
       const windows = [[new Date(until.getTime() - 6 * 86_400_000), until], [new Date(until.getTime() - 13 * 86_400_000), new Date(until.getTime() - 7 * 86_400_000)]];
@@ -1057,6 +1096,7 @@ export function linkedinClient({
         get(`adAccounts/${account}/creatives`, 'q=criteria&pageSize=100', { signal, auth: adsAuth, headers: { 'X-RestLi-Method': 'FINDER' } }),
         analytics(windows[0]), analytics(windows[1]),
       ]);
+      if (requireComplete && [creatives,current].some(data => !Array.isArray(data?.elements) || data.metadata?.nextPageToken || data.paging?.links?.some(link => link.rel === 'next') || data.paging?.total > data.elements.length)) throw failure('linkedin_response_invalid');
       const ads = [];
       for (const creative of elements(creatives)) {
         const id = bareId(creative.id, /^urn:li:sponsoredCreative:/);

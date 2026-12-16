@@ -213,7 +213,7 @@ export function intelFeatureEvidence(snapshot) {
   return {asOf, receiverInstalledAt, ...Object.fromEntries(keys.map(key => [key,raw[key]])), metrics};
 }
 
-export function analyticsDashboard({ store, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
+export function analyticsDashboard({ store, marketingReports = null, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
   const cache = new Map();
   const quiet = async work => { try { return await work(); } catch { return null; } };
   async function read(period, moment, window) {
@@ -254,12 +254,13 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
     const googleClient = google?.();
     const channels = ['Meta', 'LinkedIn'].map(name => { const source = sources.find(s => s.name === name); return readAd(name, source?.client, Boolean(source)); });
     channels.push(readAd('Google Ads', googleClient, googleClient?.configured === true));
-    const [data, traffic, billing, search, advertising, intelSnapshot] = await Promise.all([
+    const [data, traffic, billing, search, advertising, intelSnapshot, marketingHealth] = await Promise.all([
       facts(),
       visitors?.dashboardRead ? quiet(() => visitors.dashboardRead({ before: easternMidnight(previousStart), since: easternMidnight(start), until: easternMidnight(end), signal })) : null,
       quiet(async () => billingSummary(await readAccountsSnapshot(store))),
       quiet(readSearch), Promise.all(channels),
       quiet(() => store.lifecycleSnapshot({ limit: 200, product: 'caremetric-intel' })),
+      marketingReports ? quiet(() => marketingReports.latest()) : null,
     ]);
     const currentBudget = count(await quiet(budget));
     return { version: 1, period, ...window, loadedAt: now().toISOString(), ...data,
@@ -267,7 +268,7 @@ export function analyticsDashboard({ store, visitors, ads, google, searchCredent
         const value = traffic?.products?.[product];
         return { product, metric: value?.metric ?? null, state: value?.state ?? (visitors ? 'unavailable' : 'not_configured'), current: count(value?.visitors), previous: count(value?.previous) };
       }),
-      billing, search, advertising, intelTrials: intelTrialCohort(intelSnapshot), intelGrowth: intelGrowthEvidence(intelSnapshot), intelFeatures: intelFeatureEvidence(intelSnapshot), monthlyNewCampaignBudgetCents: currentBudget };
+      billing, search, advertising, marketingHealth, intelTrials: intelTrialCohort(intelSnapshot), intelGrowth: intelGrowthEvidence(intelSnapshot), intelFeatures: intelFeatureEvidence(intelSnapshot), monthlyNewCampaignBudgetCents: currentBudget };
   }
   return async period => {
     const moment = now();

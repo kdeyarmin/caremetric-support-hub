@@ -90,6 +90,11 @@ export function creativeShape(creative) {
   return 'other';
 }
 
+export function metaCampaignCategory(name) {
+  if (/marketplace/i.test(name)) return 'Marketplace';
+  return /caremetric|carebase/i.test(name) ? 'CareMetric' : 'Unclassified';
+}
+
 export function metaClient({ token = '', pageId = '', instagramId = '', adAccountId = '', version = 'v23.0', fetchImpl = fetch, timeoutMs = 15_000, waitForImage = (ms, signal) => delay(ms, undefined, { signal }) } = {}) {
   const page = metaId(pageId);
   const instagram = metaId(instagramId);
@@ -430,6 +435,50 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
     },
 
     /** Exact account-level dates, including spend by campaigns that are no longer active. */
+    async pageVisits(since, until, signal) {
+      const data = await get(`${page}/insights`, { metric: 'page_views_total', period: 'day', since, until }, { as: 'page', signal });
+      if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
+      return (data.data.find(item => item.name === 'page_views_total')?.values ?? []).map(row => [row.end_time, row.value]);
+    },
+    async facebookPosts(since, until, signal) {
+      const rows = [];
+      let after;
+      for (let i = 0; i < 10; i++) {
+        const data = await get(`${page}/published_posts`, { fields:'id,created_time,insights.metric(post_media_view){values}', since, until, limit:50, ...(after ? {after} : {}) }, {as:'page',signal});
+        if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
+        for (const item of data.data) rows.push([item.id,item.created_time,item.insights?.data?.[0]?.values?.[0]?.value ?? null]);
+        if (!data.paging?.next) return rows;
+        after = data.paging.cursors?.after;
+        if (!after) break;
+      }
+      throw failure('meta_response_invalid');
+    },
+    async instagramReach(since, until, signal) {
+      const data = await get(`${instagram}/insights`, {metric:'reach',period:'day',metric_type:'total_value',since,until}, {signal});
+      if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
+      return data.data.filter(item => item.name === 'reach').map(item => [item.total_value?.value ?? null]);
+    },
+    async instagramMedia(since, until, signal) {
+      const rows = [];
+      let after;
+      for (let i = 0; i < 10; i++) {
+        const pageData = await get(`${instagram}/media`, { fields: 'id,timestamp,insights.metric(views){name,values}', since, until, limit: 50, ...(after ? { after } : {}) }, { signal });
+        if (!Array.isArray(pageData.data)) throw failure('meta_response_invalid');
+        for (const media of pageData.data) rows.push([media.id, media.timestamp, media.insights?.data?.find(metric => metric.name === 'views')?.values?.[0]?.value ?? null]);
+        if (!pageData.paging?.next) return rows;
+        after = pageData.paging.cursors?.after;
+        if (!after) break;
+      }
+      throw failure('meta_response_invalid');
+    },
+    async marketingCampaigns(since, until, signal) {
+      const data = await get(`act_${account}/insights`, { level: 'campaign', fields: 'date_start,campaign_name,account_currency,spend,impressions,inline_link_clicks,actions', time_range: { since, until }, time_increment: 1, limit: 500 }, { signal });
+      if (!Array.isArray(data.data) || data.paging?.next) throw failure('meta_response_invalid');
+      if (data.data.some(row => !/^\d{4}-\d{2}-\d{2}$/.test(row.date_start) || row.date_start < since || row.date_start > until)) throw failure('meta_response_invalid');
+      return data.data.map(row => [row.date_start, row.campaign_name, metaCampaignCategory(row.campaign_name), row.account_currency,
+        Number(row.spend), Number(row.impressions), Number(row.inline_link_clicks ?? 0),
+        Number(row.actions?.find(a => a.action_type === 'offsite_conversion.fb_pixel_lead')?.value ?? 0)]);
+    },
     async analyticsReport({ since, until }, { signal } = {}) {
       if (!configured.ads || !/^\d{4}-\d{2}-\d{2}$/.test(since) || !/^\d{4}-\d{2}-\d{2}$/.test(until) || since > until) throw failure('meta_invalid_request');
       const [accountInfo, report] = await Promise.all([
@@ -445,7 +494,7 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
     },
 
     /** The ad account as the daily review needs it: ad sets, ads with their copy, and two seven-day windows of insights. */
-    async adsOverview({ signal, now = new Date() } = {}) {
+    async adsOverview({ signal, now = new Date(), requireComplete = false } = {}) {
       const day = iso => iso.toISOString().slice(0, 10);
       const until = new Date(now.getTime() - 86_400_000);
       const windows = [[new Date(until.getTime() - 6 * 86_400_000), until], [new Date(until.getTime() - 13 * 86_400_000), new Date(until.getTime() - 7 * 86_400_000)]];
@@ -454,6 +503,7 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
         get(`act_${account}/ads`, { fields: 'id,name,status,effective_status,adset_id,created_time,creative{id,image_hash,object_story_spec,object_story_id}', limit: 200 }, { signal }),
         ...windows.map(([since, end]) => get(`act_${account}/insights`, { level: 'ad', fields: 'ad_id,impressions,inline_link_clicks,spend,frequency,actions', time_range: { since: day(since), until: day(end) }, limit: 500 }, { signal })),
       ]);
+      if (requireComplete && [adsets,ads,current].some(result => !Array.isArray(result?.data) || result.paging?.next)) throw failure('meta_response_invalid');
       return {
         adsets: list(adsets).map(item => ({ id: String(item.id), name: String(item.name ?? ''), active: item.effective_status === 'ACTIVE', dailyBudget: item.daily_budget ? Number(item.daily_budget) : null,
           lifetimeBudget: item.lifetime_budget ? Number(item.lifetime_budget) : null, objective: item.campaign?.objective ?? null, campaign: item.campaign?.name ?? '' })),
