@@ -12,6 +12,22 @@ permissions:
 # installed November 25, 2026), about a seventh of GitHub's per-minute price. `ubicloud-standard-2` is
 # 2 vCPU / 8 GB like GitHub's standard runner. To go back, set `runs-on` to `ubuntu-latest` again.
 jobs:
+  screen-browser:
+    runs-on: ubicloud-standard-2
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix workers/screen-capture --ignore-scripts
+      - name: Install pinned Chromium and capture dependencies
+        run: workers/screen-capture/node_modules/.bin/playwright-core install --with-deps chromium
+      - name: Record and decode an isolated browser fixture without provider credentials
+        run: npm --prefix workers/screen-capture run test:browser
+
   runtime-image:
     runs-on: ubicloud-standard-2
     timeout-minutes: 15
