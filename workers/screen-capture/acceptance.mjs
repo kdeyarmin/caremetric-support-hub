@@ -38,7 +38,7 @@ try {
     if (req.url === '/unmarked') {
       res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<h1>Dashboard</h1>');
     }
-    if (req.url !== '/Dashboard') { res.writeHead(404); return res.end(); }
+    if (req.url !== '/Dashboard' && req.url !== '/MarketIntelligence?state=OH') { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><html><head><title>Disposable fixture</title><style>
       body{font:24px Arial;background:#101116;color:white;margin:50px}
@@ -58,7 +58,7 @@ try {
   }));
   const recipes = [
     { id: 'good', label: 'Synthetic dashboard', product: 'caremetric-intel', steps: [
-      { path: '/Dashboard', heading: 'Dashboard', holdMs: 6500, action: { kind: 'click', name: 'Show comparison' }, afterText: 'Synthetic results ready' }] },
+      { path: '/MarketIntelligence', query: { state: 'OH' }, heading: 'Dashboard', holdMs: 6500, action: { kind: 'click', name: 'Show comparison' }, afterText: 'Synthetic results ready' }] },
     { id: 'unmarked', label: 'Missing marker', product: 'caremetric-intel', steps: [
       { path: '/unmarked', heading: 'Dashboard', holdMs: 6000 }] },
     { id: 'redirect', label: 'Redirect refusal', product: 'caremetric-intel', steps: [
