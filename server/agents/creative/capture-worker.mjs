@@ -32,7 +32,7 @@ export function validateCaptureConfig(input) {
   const origin = privateOrigin(input.origin);
   const seen = new Set();
   const recipes = input.recipes.map(recipe => {
-    if (!exactKeys(recipe, ['id', 'label', 'product', 'steps']) || !idPattern.test(recipe.id) || seen.has(recipe.id) || !shortText(recipe.label) ||
+    if (!exactKeys(recipe, ['id', 'label', 'product', 'steps']) || typeof recipe.id !== 'string' || !idPattern.test(recipe.id) || seen.has(recipe.id) || !shortText(recipe.label) ||
       !['caremetric-intel', 'carebase'].includes(recipe.product) || !Array.isArray(recipe.steps) || !recipe.steps.length || recipe.steps.length > 8)
       throw fail('Invalid reviewed capture recipe.');
     seen.add(recipe.id);
@@ -88,7 +88,23 @@ export async function captureRecipe({ chromium, config, recipeId, storageState, 
       recordVideo: { dir: folder, size: { width: 1280, height: 720 } }, serviceWorkers: 'block', acceptDownloads: false,
       ...(storageState ? { storageState } : {}) });
     context.setDefaultTimeout(5000);
-    await context.route('**/*', route => allowedCaptureRequest(config, route.request().url(), route.request().method()) ? route.continue() : route.abort());
+    // Resolve redirects without following them in the browser. Every Location
+    // must stay on the isolated origin; the worker also requires network-level isolation.
+    await context.route('**/*', async route => {
+      if (!allowedCaptureRequest(config, route.request().url(), route.request().method())) return route.abort();
+      let response;
+      try {
+        response = await route.fetch({ maxRedirects: 0, timeout: 10000 });
+        if (response.status() >= 300 && response.status() < 400 && response.status() !== 304) {
+          const location = response.headers().location;
+          if (!location || !allowedCaptureRequest(config, new URL(location, route.request().url()).href, 'GET')) return await route.abort();
+          // Refuse all network redirects; use a canonical fixture route in the reviewed recipe.
+          return await route.abort();
+        }
+        return await route.fulfill({ response });
+      } catch { await route.abort().catch(() => {}); }
+      finally { await response?.dispose().catch(() => {}); }
+    });
     if (typeof context.routeWebSocket !== 'function') throw fail('The isolated worker requires WebSocket interception support.');
     await context.routeWebSocket('**/*', socket => socket.close());
     const page = await context.newPage();
@@ -132,7 +148,7 @@ export async function captureRecipe({ chromium, config, recipeId, storageState, 
 }
 
 const safeToken = token => typeof token === 'string' && /^[A-Za-z0-9_-]{32,200}$/.test(token);
-const equalToken = (provided, secret) => typeof provided === 'string' && provided.length === secret.length && timingSafeEqual(Buffer.from(provided), Buffer.from(secret));
+const equalToken = (provided, secret) => typeof provided === 'string' && /^[\x20-\x7e]+$/.test(provided) && provided.length === secret.length && timingSafeEqual(Buffer.from(provided), Buffer.from(secret));
 
 export function captureWorker({ config: raw, token, chromium, storageState }) {
   if (!safeToken(token)) throw fail('A separate capture worker token is required.');
@@ -155,7 +171,7 @@ export function captureWorker({ config: raw, token, chromium, storageState }) {
       let size = 0;
       for await (const chunk of req) { size += chunk.length; if (size > 1024) throw fail('Invalid capture request.'); chunks.push(chunk); }
       const request = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if (!exactKeys(request, ['recipeId']) || !idPattern.test(request.recipeId) || !config.recipes.some(r => r.id === request.recipeId))
+      if (!exactKeys(request, ['recipeId']) || typeof request.recipeId !== 'string' || !idPattern.test(request.recipeId) || !config.recipes.some(r => r.id === request.recipeId))
         return json(400, { error: 'Choose a reviewed recipe.' });
       const bytes = await captureRecipe({ chromium, config, recipeId: request.recipeId, storageState, signal });
       if (!res.destroyed) { res.writeHead(200, { 'Content-Type': 'video/webm', 'Content-Length': bytes.length }); res.end(bytes); }
