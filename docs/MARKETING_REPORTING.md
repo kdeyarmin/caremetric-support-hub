@@ -20,7 +20,7 @@ After deployment, compare a completed date range with each platform account. Con
 
 A missing signup row and a live billing trial can coexist. Review the separate event counts, key events, saved requests, billing classifications and source dates before diagnosing a tracking problem. The historical AI property is expected to be quiet while both redirects and Advisors tracking work. Search Console final dates may trail other sources. A 200 response verifies reachability only.
 
-Receipts are retained for approximately 90 days. An unavailable provider or missing permission appears on its own row. Compare source-level results before retiring any existing monitoring. A successful deployment without provider readback does not establish parity.
+Detailed health receipts are retained for approximately 90 days. The Hub also keeps the last 28-day performance collection for each reporting date in a private history table. The date selector can open these snapshots after the corresponding health receipt expires. An unavailable provider or missing permission appears on its own row. Compare source-level results before retiring any existing monitoring. A successful deployment without provider readback does not establish parity.
 
 The account detail shows the provider's failure category and numeric code when available. A partial media read retains the verified publication IDs and dates. A blank view count means the provider supplied no measurement. A corrected collector can create another receipt in the same six-hour interval and preserves the original run.
 

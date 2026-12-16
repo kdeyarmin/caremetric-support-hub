@@ -11,6 +11,40 @@ import { publicLabel } from './performance.mjs';
 import { agentAdmin } from '../agents/admin.mjs';
 
 describe('native marketing health', () => {
+  it('uses the native media-view distribution and retains missing bins separately from zero', async () => {
+    const day = '2026-12-15T08:00:00Z';
+    const calls = [];
+    const client = metaClient({pageId:'701', reportingPageToken:'synthetic-reporting-page-token',fetchImpl:async input => {
+      const url = new URL(input);
+      const metric = url.searchParams.get('metric'), breakdown = url.searchParams.get('breakdown');
+      calls.push([metric,breakdown]);
+      if (metric === 'page_views_total') return Response.json({data:[]});
+      const value = breakdown ? {paid:0} : metric === 'page_total_media_view_unique' ? 12 : metric === 'page_post_engagements' ? 2 : 19;
+      return Response.json({data:[{name:metric,values:[{end_time:day,value}]}]});
+    }});
+    const result = await client.pageActivity(Date.parse('2026-12-14T00:00Z')/1000,Date.parse('2026-12-16T00:00Z')/1000);
+    expect(calls).toContainEqual(['page_media_view','is_from_ads']);
+    expect(calls.some(([metric])=>['page_media_view_paid','page_media_view_organic'].includes(metric))).toBe(false);
+    expect(result.rows).toEqual([['2026-12-15T08:00:00.000Z',null,19,null,0,2,12]]);
+    expect(result.readError).toBeUndefined();
+  });
+  it('loads a retained performance day and its report when routine health receipts have expired', async () => {
+    const until = '2026-12-15';
+    const item = {name:'Daily audience',platform:'GAWA',account:'564321623',columns:['Sessions'],rows:[[12]],state:'Reported'};
+    const receipt = {slot:4200,attempt:2,completed_at:'2026-12-16T14:00Z',report:{until,
+      performance:{since:'2026-11-18',until,reports:[item]}}};
+    const db = {query:vi.fn(async sql=>{
+      if (sql.includes(' union select ')) return {rows:[{day:until}]};
+      if (sql.includes('marketing_performance_days')) return {rows:[receipt]};
+      return {rows:[]};
+    })};
+    const explorer = marketingExplorer(db);
+    const catalog = await explorer.catalog(until);
+    expect(catalog.days).toEqual([until]);
+    expect(catalog.reports.map(r=>r.id)).toEqual(['n.4200.2.1.0']);
+    expect((await explorer.read('n.4200.2.1.0')).rows).toEqual([[12]]);
+    expect(await explorer.read('n.4200.2.0.0')).toBeNull();
+  });
   it('omits private dimensions and keeps public paths without their tracking or identifying parameters', () => {
     expect(publicLabel('/start?contact=user%40example.org','landingPage')).toBe('/start');
     expect(publicLabel('https://example.org/services?q=one','page')).toBe('https://example.org/services');
@@ -94,9 +128,11 @@ describe('native marketing health', () => {
     const li = linkedinClient({organizationId:'701', fetchImpl:async url => {
       expect(new URL(url).searchParams.get('timeIntervals')).toBe(`(timeRange:(start:${start},end:${end}),timeGranularityType:DAY)`);
       return Response.json({elements:[{organizationalEntity:organization,timeRange:{start:String(start)},
-        totalShareStatistics:{impressionCount:'0',clickCount:null}}]});
+        totalShareStatistics:{impressionCount:'0',clickCount:null,likeCount:'-12',commentCount:'1',shareCount:'0'}}]});
     }});
     expect(await li.pageStatistics(start,end,undefined,'synthetic-organization-reporting-token')).toEqual([['2026-12-09',0,null]]);
+    expect(await li.pageStatistics(start,end,undefined,'synthetic-organization-reporting-token','engagement'))
+      .toEqual([['2026-12-09',0,null,-12,1,0]]);
     organization = 'urn:li:organization:999';
     await expect(li.pageStatistics(start,end,undefined,'synthetic-organization-reporting-token')).rejects.toMatchObject({code:'linkedin_response_invalid'});
   });

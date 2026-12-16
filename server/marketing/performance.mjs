@@ -119,7 +119,8 @@ export function addBreakdowns({add,ga,search,bing,social,google,env,facts,since,
     const token = env['HUB_REPORTING_LINKEDIN_TOKEN_' + id] || env.HUB_REPORTING_LINKEDIN_TOKEN;
     const utcFrom = Date.parse(since + 'T00:00Z'), utcEnd = Date.parse(end + 'T00:00Z');
     add('LIP','Organic Page engagement by day',id,['Date (UTC)','Share impressions','Share clicks','Likes','Comments','Shares'],
-      () => client.pageStatistics(utcFrom,utcEnd,signal,token,'engagement'));
+      async () => ({rows:await client.pageStatistics(utcFrom,utcEnd,signal,token,'engagement'),
+        detail:'Organic likes can be negative after unlikes on sponsored shares.'}));
     add('LIP','Follower gains by day',id,['Date (UTC)','Organic followers gained','Sponsored followers gained'],
       () => client.pageStatistics(utcFrom,utcEnd,signal,token,'followers'));
     add('LIP','Published posts and engagement',id,['Post ID','Media ID','Published (UTC)','Reactions','Comments'],
@@ -128,7 +129,7 @@ export function addBreakdowns({add,ga,search,bing,social,google,env,facts,since,
   }
   for (const id of Object.keys(accounts.FB)) {
     const client = metaClient({...social.meta,pageId:id,fetchImpl,reportingPageToken:env['HUB_REPORTING_META_PAGE_TOKEN_' + id]});
-    add('FB','Page activity by day',id,['Period ending','Page visits','Media views','Organic media views','Paid media views','Post engagements'],
+    add('FB','Page activity by day',id,['Period ending','Page visits','Media views','Organic media views','Paid media views','Post engagements','Unique media viewers'],
       () => client.pageActivity(start/1000,stop/1000,signal));
     add('FB','Published posts and engagement',id,['Post ID','Published (UTC)','Post views','Reactions','Comments','Shares'],
       () => client.facebookPosts(start/1000,stop/1000,signal,true));
