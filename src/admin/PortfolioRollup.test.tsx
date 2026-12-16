@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import type { PortfolioCapabilities, PortfolioOverview, PortfolioProduct } from "../../supabase/functions/_shared/portfolioProtocol";
-import { PortfolioRollup } from "./PortfolioRollup";
+import { PortfolioRollup } from "./PortfolioRollup.tsx";
 import type { PortfolioClient } from "./portfolioClient";
 import type { BillingReader } from "./portfolioRollup";
 import type { Subscription } from "../billing/billingModel";

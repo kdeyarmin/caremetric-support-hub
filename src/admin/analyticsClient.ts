@@ -61,6 +61,11 @@ const analyticsSchema = z.object({
       observedAccounts: z.number().int().nonnegative(), unknownAccounts: z.number().int().nonnegative(),
       recentObservedAccounts: z.number().int().nonnegative(), recentUnknownAccounts: z.number().int().nonnegative() })).length(3),
   }).nullable().optional(),
+  marketingHealth: z.object({
+    since: date, until: date, checkedAt: z.string(), issues: z.array(z.string()), opened: z.array(z.string()), resolved: z.array(z.string()),
+    reports: z.array(z.object({name:z.string(), account:z.string(), columns:z.array(z.string()), state:z.string(),
+      rows:z.array(z.array(z.union([z.string(),z.number(),z.null()]))) })),
+  }).nullable().optional(),
   monthlyNewCampaignBudgetCents: money,
 });
 

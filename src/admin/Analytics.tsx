@@ -9,6 +9,7 @@ import { loadAnalytics, type AnalyticsData, type AnalyticsPeriod, type Analytics
 import { intelReportBreakdown, intelInboundMetrics, intelFeatureFields, intelFeatureRows, intelSourceLabels, intelSourceMetrics, intelAttributionMetrics, intelConversionMetrics, intelTrialMetrics, intelTrialSegments, analyticsCsv, changeLabel, dateRange, metricLabels, metricTotal, moneyLabel, numberLabel, percentLabel, productName, products, ratio, stateLabel, sumKnown, trackedSpend, type ProductScope } from "./analyticsModel";
 import "./admin.css";
 import "./analytics.css";
+import { MarketingHealth } from "./MarketingHealth";
 
 const periodOptions: { value: AnalyticsPeriod; label: string }[] = [
   { value: "month", label: "Month to date" }, { value: "lastMonth", label: "Last calendar month" },
@@ -145,6 +146,7 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
     <Advertising data={data} />
     <Billing data={data} />
     <section className="panel analytics-section"><div className="admin-section-title"><div><h2>Email &amp; outreach</h2><p>Hub-recorded delivery and response events, not all external email-provider activity.</p></div><Link to="/admin/launches">State launches</Link></div><Comparison data={data} fields={outreach} scope={scope} /><p className="analytics-note">Replies and bounces can refer to messages sent outside the selected period; these are event counts, not matched campaign conversion rates.</p></section>
+    <MarketingHealth report={data.marketingHealth} asOf={data.loadedAt} />
     <section className="panel analytics-section"><div className="admin-section-title"><div><h2>Data coverage &amp; interpretation</h2><p>Unavailable data is deliberately distinguished from measured zero activity.</p></div><Link to="/admin/portfolio">Portfolio rollup</Link></div><ul className="analytics-coverage">
       {data.visitors.map(row => <li key={row.product}><span>{productName(row.product)} website traffic</span><Status state={row.state} /></li>)}
       {data.advertising.map(row => <li key={row.name}><span>{row.name} reporting</span><Status state={row.state} /></li>)}

@@ -308,5 +308,9 @@ export function searchConsoleReader({
     };
   }
 
-  return { state, configured: state === 'ready', properties, invalidProperties: invalid, account: credentials.state === 'ready' ? credentials.clientEmail : null, read, totals };
+  async function daily(property, startDate, endDate, signal) {
+    if (state !== 'ready' || !properties.includes(property)) throw searchConsoleError('not_configured');
+    return query(property, { startDate, endDate, dimensions: ['date'], type: 'web', dataState: 'final' }, signal);
+  }
+  return { daily, state, configured: state === 'ready', properties, invalidProperties: invalid, account: credentials.state === 'ready' ? credentials.clientEmail : null, read, totals };
 }

@@ -148,6 +148,19 @@ export function analyticsCsv(data: AnalyticsData): string {
   if(growth?.sourcePayment&&growth.conversionSince) for(const row of growth.sourcePayment.sources) for(const [key,label] of intelSourceMetrics) add("Intel matched source and payment evidence","CareMetric Intel",intelSourceLabels[row.source]+" / "+label,growth.conversionSince,growth.asOf,row[key],"accounts",row[key]===null?"Not applicable":"Observed signup source and payment evidence; no provider-attributed paid conversion");
   else add("Intel matched source and payment evidence","CareMetric Intel","Matched source cohort",data.loadedAt,data.loadedAt,null,"accounts");
   add("Budget setting", "Portfolio", "Monthly new campaign budget (not actual spend)", data.loadedAt, data.loadedAt, data.monthlyNewCampaignBudgetCents === null ? null : data.monthlyNewCampaignBudgetCents / 100, "USD");
+  const health = data.marketingHealth;
+  if (health) for (const report of health.reports) {
+    const section = "Marketing health / " + report.name;
+    if (!report.rows.length) add(section,report.account,"Coverage",health.since,health.until,null,"",report.state);
+    for (const row of report.rows) {
+      const dimensions = row.flatMap((val,i) => typeof val === "string" ? [report.columns[i] + "=" + val] : []).join(" / ");
+      const scope = dimensions ? report.account + " / " + dimensions : report.account;
+      if (row.every(val => typeof val === "string")) add(section,scope,"Coverage",health.since,health.until,null,"",report.state);
+      row.forEach((val,i) => {
+        if (typeof val !== "string") add(section,scope,report.columns[i],health.since,health.until,val,"",val === null ? "Unavailable" : report.state);
+      });
+    }
+  }
   const cell = (v: string | number | null) => {
     const text = v === null ? "" : String(v);
     const safe = typeof v === "string" && /^[\s]*[=+\-@\t\r]/.test(text) ? "'" + text : text;

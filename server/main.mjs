@@ -23,6 +23,7 @@ import { bulkEmail, sendgridBulkMail } from './bulk-email.mjs';
 import { chosenMail, sesBulkMail, sesMail, snsReceiver, snsTopicPattern } from './ses.mjs';
 import { platformBilling } from './billing.mjs';
 import { selfService } from './self-service.mjs';
+import { reportingWorker } from './marketing/worker.mjs';
 import { agentTeam } from './agents/index.mjs';
 import { guideLibrary, intelHelpGuides } from './agents/concierge/knowledge.mjs';
 import { leadAdmin, leadFeature, leadIntake, leadSecrets } from './leads.mjs';
@@ -230,7 +231,11 @@ const customerMail=bulkSender({from:supportFrom,replyTo:supportReplyTo,category:
 // row of one job, once a job a day, through the AI team's notifier, and again when it works. The
 // AI team's scheduler steps are counted too (they swallow their errors); the notifier is read only once a job has run.
 const failures=backgroundFailures({notify:message=>team.notifier.send({agentKey:null,...message})});
-const team=agentTeam({failures,instantly,pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products'),loadExtra:intelHelpGuides(intelFeedReader({features,enabled:true,key:intelFeedSecret}))}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
+const marketingReports = reportingWorker({pool, options:() => ({
+  env:process.env, settings:settings.get, google:adsConfig(process.env,settings.get).google,
+  social:socialConfig(connections.resolvedEnv(),connections.getSetting)
+})});
+const team=agentTeam({marketingReports,failures,instantly,pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products'),loadExtra:intelHelpGuides(intelFeedReader({features,enabled:true,key:intelFeedSecret}))}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
   leadSecrets:leadSecrets(process.env),
   // Website leads followed up by email (Settings → Customer growth → Follow up website leads by email).
   inboundFollowup:setting('growth.inbound_followup'),
@@ -404,6 +409,9 @@ const sendRenewalNotices=()=>!renewalNotices.ready()?undefined:failures.guard('b
    hint:'if the last error is email_service_not_configured, set up the email service in Settings → Email; nothing was sent or counted against a customer. Otherwise the Hub\'s logs on Railway name each subscription and why ("Intel renewal notices need review"). Check it in Stripe: a plan, price or coupon that no longer matches its introductory agreement is not emailed until it does.'});
 const renewalNoticeTimer=setInterval(()=>void sendRenewalNotices(),renewalNoticeEveryMs);renewalNoticeTimer.unref();void sendRenewalNotices();
 // Whether Intel answers: its readiness check and home page every five minutes (server/intel-watch.mjs). Intel can't say it is down.
+const marketingTimer=setInterval(()=>void marketingReports.tick(), 5*60_000);
+marketingTimer.unref();
+void marketingReports.tick();
 const watchIntel=intelWatch();
 const checkIntel=()=>failures.guard('intel.uptime',"CareMetric Intel's website",()=>watchIntel.tick(),{hint:'check the Intel service and its database on Railway (Deployments, then Logs).'});
 const intelTimer=setInterval(()=>void checkIntel(),intelWatchEveryMs);intelTimer.unref();void checkIntel();
@@ -418,4 +426,4 @@ server.listen(Number(process.env.PORT || 8080),'0.0.0.0');
 // A second signal while the first is still closing connections must not end the pool again: pg rejects that, and the
 // unhandled rejection would crash the shutdown it interrupts.
 let stopping=false;
-for(const signal of ['SIGTERM','SIGINT']) process.on(signal,() => { if(stopping)return; stopping=true; settings.stop(); connections.stop(); clearInterval(billingTimer); clearInterval(catalogTimer); clearInterval(cleanupTimer); clearInterval(courseTimer); clearInterval(aiTimer); clearInterval(agentTimer); clearInterval(emailTimer); clearInterval(optOutTimer); server.close(() => { void pool.end(); }); });
+for(const signal of ['SIGTERM','SIGINT']) process.on(signal,() => { if(stopping)return; stopping=true; clearInterval(marketingTimer); settings.stop(); connections.stop(); clearInterval(billingTimer); clearInterval(catalogTimer); clearInterval(cleanupTimer); clearInterval(courseTimer); clearInterval(aiTimer); clearInterval(agentTimer); clearInterval(emailTimer); clearInterval(optOutTimer); server.close(() => { void pool.end(); }); });

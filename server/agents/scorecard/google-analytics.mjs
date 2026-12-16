@@ -185,7 +185,23 @@ export function googleAnalyticsReader({ credentials = '', properties = {}, fetch
     return { products: Object.fromEntries(entries) };
   }
 
-  return { readiness, get configured() { return configured(); }, read };
+  async function dailyReport(id, from, to, dimensions, metrics, signal, dimensionFilter) {
+    if (account.state !== 'ready' || !analyticsProperty(id)) throw failure('analytics_not_configured');
+    const token = await accessToken(signal);
+    const body = await report(id, { dateRanges: [{ startDate: from, endDate: to }],
+      dimensions: dimensions.map(name => ({ name })), metrics: metrics.map(name => ({ name })),
+      dimensionFilter, limit: 1000 }, token, signal);
+    const rows = body.rows ?? [];
+    if (!Array.isArray(rows) || rows.length !== (body.rowCount ?? 0)) throw failure('analytics_response_invalid');
+    return rows.map(row => {
+      const keys = (row.dimensionValues ?? []).map(item => item.value);
+      const values = row.metricValues?.map(item => item.value);
+      if (keys?.length !== dimensions.length || values?.length !== metrics.length ||
+          keys.some(key => typeof key !== 'string') || values.some(n => !/^\d{1,15}(?:\.\d+)?$/.test(n))) throw failure('analytics_response_invalid');
+      return [...keys, ...values.map(Number)];
+    });
+  }
+  return { readiness, get configured() { return configured(); }, read, dailyReport };
 }
 
 const configuredStates = new Set(['read', 'partial', 'unavailable']);

@@ -405,6 +405,29 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
     configured, auth,
 
     /** Dashboard account totals. Account currency is verified separately; never assume dollars. */
+    async conversionSettings(signal) {
+      if (!configured) throw failure('google_not_configured');
+      const token = await accessToken(signal);
+      const [tags,actions] = await Promise.all([
+        search('SELECT customer.id, customer.auto_tagging_enabled FROM customer',token,signal),
+        search('SELECT conversion_action.id, conversion_action.status, conversion_action.include_in_conversions_metric FROM conversion_action WHERE conversion_action.id = 7909754311',token,signal)
+      ]);
+      if (String(tags[0]?.customer?.id) !== '3021386768') throw failure('google_response_invalid');
+      return [['Auto-tagging',tags[0].customer.autoTaggingEnabled === true ? 'On' : 'Off'],
+        ['7909754311 status',actions[0]?.conversionAction?.status ?? 'No action row'],
+        ['7909754311 included',actions.length ? (actions[0].conversionAction.includeInConversionsMetric === true ? 'Yes' : 'No') : null]];
+    },
+    async deliveredAds({ since, until }, signal) {
+      if (!configured || !calendarDay(since) || !calendarDay(until)) throw failure('google_invalid_request');
+      const token = await accessToken(signal);
+      const rows = await search(`SELECT segments.date, customer.id, customer.currency_code, campaign.id, ad_group_ad.ad.final_urls,
+        metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM ad_group_ad
+        WHERE segments.date BETWEEN '${since}' AND '${until}' AND metrics.impressions > 0`, token, signal);
+      return rows.map(row => ({ account: row.customer.id, campaign: String(row.campaign.id), date: row.segments.date, currency: row.customer.currencyCode,
+        spend: Number(row.metrics.costMicros ?? 0) / 1e6, clicks: Number(row.metrics.clicks ?? 0),
+        impressions: Number(row.metrics.impressions), conversions: Number(row.metrics.conversions ?? 0),
+        urls: row.adGroupAd?.ad?.finalUrls ?? [] }));
+    },
     async analyticsReport({ since, until }, { signal } = {}) {
       if (!configured || !calendarDay(since) || !calendarDay(until) || since > until) throw failure('google_invalid_request');
       const token = await accessToken(signal);
