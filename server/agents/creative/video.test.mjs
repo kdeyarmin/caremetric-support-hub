@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +14,8 @@ vi.mock('./render.mjs', async importOriginal => {
     return real.renderElement(...args);
   } };
 });
-const { renderVideo } = await import('./video.mjs');
+const { renderVideo, ffmpegPath } = await import('./video.mjs');
+const { alignNarration, narrationSampleRate } = await import('./narration.mjs');
 const { content, kit } = await import('./fixtures.mjs');
 
 // A stand-in for ffmpeg: a shell script. One that keeps running writes its process id first, so a test can tell whether it was stopped.
@@ -91,3 +93,30 @@ describe('the ffmpeg process behind a video', () => {
     expect(running(Number(await readFile(pidFile, 'utf8')))).toBe(false);
   }, 30_000);
 });
+
+
+it('encodes synchronized speech as an AAC audio track in a real branded MP4', async () => {
+  const ffmpeg = await ffmpegPath();
+  expect(ffmpeg).toBeTruthy();
+  const speech = Buffer.alloc(narrationSampleRate * 4 * 2);
+  for (let i = 0; i < speech.length / 2; i++) speech.writeInt16LE(Math.round(5000 * Math.sin(i * Math.PI * 2 * 440 / narrationSampleRate)), i * 2);
+  const synthesize = vi.fn(async plan => {
+    const characters = Array.from(plan.script);
+    const step = 3.8 / characters.length;
+    return alignNarration(plan, { pcm: speech, alignment: { characters,
+      character_start_times_seconds: characters.map((_, i) => i * step),
+      character_end_times_seconds: characters.map((_, i) => (i + 1) * step) } });
+  });
+  const made = await renderVideo({ ...video, duration: 6, content: { headline: 'Find markets', cta: 'Learn more', overlay: { kicker: 'For agencies' } }, narrator: { synthesize } });
+  expect(synthesize).toHaveBeenCalledTimes(1);
+  expect(made.narrated).toBe(true);
+  expect(made.durationSeconds).toBeCloseTo(6, 1);
+  expect(made.captions).toContain('For agencies. Find markets.');
+  expect(made.captions).toContain('Learn more.');
+  const folder = await mkdtemp(join(tmpdir(), 'narrated-mp4-'));
+  folders.push(folder);
+  const output = join(folder, 'video.mp4');
+  await writeFile(output, made.mp4);
+  const checked = spawnSync(ffmpeg, ['-v', 'error', '-i', output, '-map', '0:a:0', '-f', 'null', '-'], { timeout: 15000 });
+  expect(checked.status, checked.stderr?.toString()).toBe(0);
+}, 30000);
