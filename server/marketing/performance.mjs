@@ -128,7 +128,7 @@ export function addBreakdowns({add,ga,search,bing,social,google,env,facts,since,
   }
   for (const id of Object.keys(accounts.FB)) {
     const client = metaClient({...social.meta,pageId:id,fetchImpl,reportingPageToken:env['HUB_REPORTING_META_PAGE_TOKEN_' + id]});
-    add('FB','Page activity by day',id,['Period ending','Page visits','Media views','Organic media views','Paid media views','Post engagements'],
+    add('FB','Page activity by day',id,['Period ending','Page visits','Media views','Organic media views','Paid media views','Post engagements','Unique media viewers'],
       () => client.pageActivity(start/1000,stop/1000,signal));
     add('FB','Published posts and engagement',id,['Post ID','Published (UTC)','Post views','Reactions','Comments','Shares'],
       () => client.facebookPosts(start/1000,stop/1000,signal,true));

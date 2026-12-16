@@ -508,22 +508,39 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
       return (data.data.find(item => item.name === 'page_views_total')?.values ?? []).map(row => [row.end_time, row.value]);
     },
     async pageActivity(since, until, signal) {
-      const metrics = ['page_views_total','page_media_view','page_media_view_organic','page_media_view_paid','page_post_engagements'];
+      const requests = [
+        {metric:'page_views_total', column:0}, {metric:'page_media_view', column:1},
+        {metric:'page_media_view', breakdown:'is_from_ads'}, {metric:'page_post_engagements', column:4},
+        {metric:'page_total_media_view_unique', column:5},
+      ];
       const dates = new Map();
       let readError, completed = 0;
-      for (const [i,metric] of metrics.entries()) {
+      for (const {metric,column,breakdown} of requests) {
         try {
-          const data = await reportGet(page + '/insights',{metric,period:'day',since,until},signal);
+          const params = {metric,period:'day',since,until,...(breakdown ? {breakdown} : {})};
+          const data = await reportGet(page + '/insights',params,signal);
           if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
-          const series = data.data.find(item=>item.name===metric);
-          if (series && !Array.isArray(series.values)) throw failure('meta_response_invalid');
-          for (const row of series?.values ?? []) {
-            const time = Date.parse(row.end_time);
-            if (!Number.isFinite(time)) throw failure('meta_response_invalid');
-            if (time <= since*1000 || time > until*1000) continue;
-            const values = dates.get(time) ?? Array(metrics.length).fill(null);
-            values[i] = observedMetric(row.value);
-            dates.set(time,values);
+          for (const series of data.data) {
+            if (series.name !== metric || !Array.isArray(series.values)) throw failure('meta_response_invalid');
+            for (const row of series.values) {
+              const time = Date.parse(row.end_time);
+              if (!Number.isFinite(time)) throw failure('meta_response_invalid');
+              if (time <= since*1000 || time > until*1000) continue;
+              const values = dates.get(time) ?? Array(6).fill(null);
+              if (breakdown) {
+                const distribution = row.value;
+                if (distribution == null || typeof distribution !== 'object' || Array.isArray(distribution)) throw failure('meta_response_invalid');
+                for (const [key,value] of Object.entries(distribution)) {
+                  const bucket = key.toLowerCase().replaceAll('-','_');
+                  if (['paid','from_ads','is_from_ads','ads','true','1'].includes(bucket)) values[3] = observedMetric(value);
+                  else if (['organic','unpaid','non_paid','not_from_ads','is_not_from_ads','non_ads','false','0'].includes(bucket)) values[2] = observedMetric(value);
+                  else throw failure('meta_response_invalid');
+                }
+              } else {
+                values[column] = observedMetric(row.value);
+              }
+              dates.set(time,values);
+            }
           }
           completed++;
         } catch (error) { readError ??= error; if (signal?.aborted || error?.code === 'meta_token_invalid') break; }

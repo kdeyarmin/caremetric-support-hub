@@ -2,7 +2,7 @@ import { collectCoverage } from './coverage.mjs';
 import { marketingExplorer } from './explorer.mjs';
 
 const interval = 6 * 3600000;
-const collectorVersion = 4; // Records the independent 28-day performance reports alongside the seven-day checks.
+const collectorVersion = 5; // Uses Meta's native media distribution breakdown and records daily snapshots.
 const lockId = 149422935;
 export function issuesFor(reports, until, previousIssues = []) {
   const issues = [];
