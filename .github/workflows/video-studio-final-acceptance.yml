@@ -1,0 +1,62 @@
+name: Video Studio final synthetic acceptance
+on:
+  push:
+    branches: [test/video-studio-final-acceptance-20261216]
+permissions:
+  contents: read
+jobs:
+  manual-browser:
+    runs-on: ubicloud-standard-2-ubuntu-2404
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix workers/screen-capture --ignore-scripts
+      - name: Install pinned Chromium and Xvfb
+        run: workers/screen-capture/node_modules/.bin/playwright-core install --with-deps chromium
+      - name: Permit sandbox user namespaces only for pinned root-owned browser executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+            test -x "$(command -v apparmor_parser)"
+            browser_root=/opt/caremetric-screen-browser
+            sudo install -d -m 0755 "$browser_root"
+            sudo cp -a "$HOME/.cache/ms-playwright/." "$browser_root/"
+            sudo chown -R root:root "$browser_root"
+            sudo chmod -R go-w "$browser_root"
+            for kind in chrome headless_shell; do
+              mapfile -t binaries < <(find "$browser_root" -type f -name "$kind")
+              test "${#binaries[@]}" -eq 1
+              executable="${binaries[0]}"
+              test -x "$executable"
+              printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile caremetric-manual-$kind $executable flags=(unconfined) {" '  userns,' '}' | sudo tee "/etc/apparmor.d/caremetric-manual-$kind" >/dev/null
+              sudo apparmor_parser -r "/etc/apparmor.d/caremetric-manual-$kind"
+            done
+            echo "PLAYWRIGHT_BROWSERS_PATH=$browser_root" >> "$GITHUB_ENV"
+          fi
+      - name: Exercise actual Chromium display capture and private editor without external network
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -c '
+            set -eu
+            ip link set lo up
+            exec runuser -u "$1" -- env -i HOME="$2" PATH="$3" PLAYWRIGHT_BROWSERS_PATH="$4" xvfb-run -a -s "-screen 0 1440x900x24" "$5" workers/screen-capture/manual-acceptance.mjs
+          ' -- "$(id -un)" "$HOME" "$PATH" "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" "$(command -v node)"
+      - name: Clean disposable sandbox profiles
+        if: always()
+        run: |
+          for kind in chrome headless_shell; do
+            if [ -f "/etc/apparmor.d/caremetric-manual-$kind" ]; then
+              sudo apparmor_parser -R "/etc/apparmor.d/caremetric-manual-$kind"
+              sudo rm -f "/etc/apparmor.d/caremetric-manual-$kind"
+            fi
+          done
+          sudo rm -rf /opt/caremetric-screen-browser
