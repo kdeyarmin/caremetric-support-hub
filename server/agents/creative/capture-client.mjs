@@ -28,7 +28,7 @@ export function captureClient({ origin, token, fetchImpl = fetch } = {}) {
     try {
       const response = await fetchImpl(base + path, { ...init, redirect: 'error',
         headers: { ...init.headers, Authorization: 'Bearer ' + token },
-        signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(95000)]) });
+        signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(path === '/recipes' ? 8000 : 95000)]) });
       if (!response.ok) throw new HttpError(response.status === 409 ? 409 : 502, 'The isolated demo recording is unavailable or busy.');
       return { bytes: await readBounded(response, cap), type: response.headers.get('content-type') };
     } catch (error) {
@@ -44,7 +44,7 @@ export function captureClient({ origin, token, fetchImpl = fetch } = {}) {
       let value;
       try { value = JSON.parse(bytes.toString('utf8')); } catch { throw new HttpError(502, 'Invalid capture recipes.'); }
       if (!Array.isArray(value.recipes) || value.recipes.length > 20 || value.recipes.some(r =>
-        !idPattern.test(r.id) || typeof r.label !== 'string' || r.label.length > 100 || !['caremetric-intel', 'carebase'].includes(r.product))) throw new HttpError(502, 'Invalid capture recipes.');
+        !r || typeof r.id !== 'string' || !idPattern.test(r.id) || typeof r.label !== 'string' || r.label.length > 100 || !['caremetric-intel', 'carebase'].includes(r.product))) throw new HttpError(502, 'Invalid capture recipes.');
       return value.recipes.map(({ id, label, product }) => ({ id, label, product }));
     },
     async capture(recipeId, signal) {
