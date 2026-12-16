@@ -43,7 +43,7 @@ export function captureClient({ origin, token, fetchImpl = fetch } = {}) {
       const { bytes } = await request('/recipes', { method: 'GET' }, signal, 16384);
       let value;
       try { value = JSON.parse(bytes.toString('utf8')); } catch { throw new HttpError(502, 'Invalid capture recipes.'); }
-      if (!Array.isArray(value.recipes) || value.recipes.length > 20 || value.recipes.some(r =>
+      if (!Array.isArray(value?.recipes) || value.recipes.length > 20 || value.recipes.some(r =>
         !r || typeof r.id !== 'string' || !idPattern.test(r.id) || typeof r.label !== 'string' || r.label.length > 100 || !['caremetric-intel', 'carebase'].includes(r.product))) throw new HttpError(502, 'Invalid capture recipes.');
       return value.recipes.map(({ id, label, product }) => ({ id, label, product }));
     },
