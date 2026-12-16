@@ -1,0 +1,74 @@
+import { describe, it, expect, vi } from 'vitest';
+import { once } from 'node:events';
+import { validateCaptureConfig, allowedCaptureRequest, captureWorker } from './capture-worker.mjs';
+import { captureClient } from './capture-client.mjs';
+import { screenStudioAdmin } from './screen-studio.mjs';
+
+const token = 'test_only_' + 'a'.repeat(40);
+const fixture = () => ({ origin: 'http://127.0.0.1:3000', syntheticOnly: true, marker: 'Synthetic demo',
+  recipes: [{ id: 'intel-tour', label: 'Intel tour', product: 'caremetric-intel', steps: [{ path: '/Dashboard', heading: 'Dashboard', holdMs: 6000 }] }],
+  readPostPaths: ['/api/demo/search'] });
+describe('isolated screen recording', () => {
+  it('accepts only reviewed private synthetic recipes and read paths', () => {
+    const config = validateCaptureConfig(fixture());
+    expect(allowedCaptureRequest(config, config.origin + '/Dashboard', 'GET')).toBe(true);
+    expect(allowedCaptureRequest(config, config.origin + '/api/demo/search', 'POST')).toBe(true);
+    expect(allowedCaptureRequest(config, config.origin + '/api/demo/search?x=1', 'POST')).toBe(false);
+    expect(allowedCaptureRequest(config, config.origin + '/api/demo/delete', 'POST')).toBe(false);
+    expect(allowedCaptureRequest(config, 'https://example.com/Dashboard', 'GET')).toBe(false);
+    for (const origin of ['https://example.com', 'http://127.0.0.1:3000/admin', 'http://user@localhost:3000']) {
+      expect(() => validateCaptureConfig({ ...fixture(), origin })).toThrow();
+    }
+    expect(() => validateCaptureConfig({ ...fixture(), syntheticOnly: false })).toThrow();
+    const unsafe = fixture(); unsafe.recipes[0].steps[0].action = { kind: 'click', name: 'Delete' };
+    unsafe.recipes[0].steps[0].afterText = 'Done';
+    expect(() => validateCaptureConfig(unsafe)).toThrow();
+    const login = fixture(); login.recipes[0].steps[0].path = '/login';
+    expect(() => validateCaptureConfig(login)).toThrow();
+  });
+  it('requires worker authentication and refuses user-supplied destinations', async () => {
+    const chromium = { launch: vi.fn() };
+    const server = captureWorker({ config: fixture(), token, chromium });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    try {
+      expect((await fetch(origin + '/recipes')).status).toBe(401);
+      const client = captureClient({ origin, token });
+      expect(await client.recipes()).toEqual([{ id: 'intel-tour', label: 'Intel tour', product: 'caremetric-intel' }]);
+      expect((await fetch(origin + '/capture', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ recipeId: 'intel-tour', url: 'https://example.com' }) })).status).toBe(400);
+      expect((await fetch(origin + '/capture', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ recipeId: 'missing' }) })).status).toBe(400);
+      expect(chromium.launch).not.toHaveBeenCalled();
+    } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  });
+  it('validates worker outputs and does not follow redirects', async () => {
+    const footage = Buffer.alloc(32); Buffer.from('1a45dfa3', 'hex').copy(footage);
+    const fetchImpl = vi.fn().mockResolvedValueOnce(Response.json(null)).mockResolvedValueOnce(new Response(footage, { headers: { 'Content-Type': 'video/webm' } }));
+    const client = captureClient({ origin: fixture().origin, token, fetchImpl });
+    await expect(client.recipes()).rejects.toMatchObject({ status: 502 });
+    await expect(client.capture('https://example.com')).rejects.toMatchObject({ status: 400 });
+    expect((await client.capture('intel-tour')).bytes).toEqual(footage);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl.mock.calls[1][1]).toMatchObject({ redirect: 'error', headers: { Authorization: 'Bearer ' + token } });
+  });
+  it('authorizes commands before capture and rechecks before returning footage', async () => {
+    let allowed = true; const queries = [];
+    const session = async (_, work) => work({ query: async sql => { queries.push(sql); if (!allowed) throw new Error('denied'); return { rows: [] }; } });
+    const capture = { configured: true, capture: vi.fn(async () => { allowed = false; return { bytes: Buffer.alloc(16) }; }) };
+    const studio = screenStudioAdmin({ enabled: true, capture, session });
+    await expect(studio.auto('session', { recipeId: 'intel-tour', attested: false })).rejects.toMatchObject({ status: 400 });
+    expect(capture.capture).not.toHaveBeenCalled();
+    await expect(studio.auto('session', { recipeId: 'intel-tour', attested: true })).rejects.toMatchObject({ status: 409 });
+    expect(capture.capture).toHaveBeenCalledTimes(1);
+    expect(queries).toEqual(Array(3).fill('select hub.authorize_app_command() as actor'));
+  });
+  it('keeps capture disabled by default', async () => {
+    const capture = { configured: true, capture: vi.fn(), recipes: vi.fn() };
+    const session = async (_, work) => work({ query: async () => ({ rows: [] }) });
+    const studio = screenStudioAdmin({ capture, session });
+    expect(await studio.info('session')).toMatchObject({ enabled: false, workerAvailable: false, recipes: [] });
+    await expect(studio.auto('session', { recipeId: 'intel-tour', attested: true })).rejects.toMatchObject({ status: 503 });
+    expect(capture.capture).not.toHaveBeenCalled();
+    expect(capture.recipes).not.toHaveBeenCalled();
+  });
+});
