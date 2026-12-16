@@ -98,7 +98,8 @@ export async function renderScreenClip({ bytes, options: raw, kit = {}, narrator
       ',scale=' + even(width * options.zoom) + ':' + even(screenHeight * options.zoom) + ',crop=' + width + ':' + screenHeight +
       ',pad=' + width + ':' + height + ':0:0:' + canvas + ',setsar=1,fps=24,format=yuv420p';
     await run(binary, [...inputFormat, '-f', format, '-ss', fixed(options.start), '-i', 'source.clip', '-map', '0:v:0', '-an', '-sn', '-dn',
-      '-t', fixed(bodySeconds), '-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-movflags', '+faststart', 'body.mp4'], folder, signal);
+      '-t', fixed(bodySeconds), '-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-fs', String(60 * 1024 * 1024), '-movflags', '+faststart', 'body.mp4'], folder, signal);
+    if ((await stat(join(folder, 'body.mp4'))).size >= 60 * 1024 * 1024) throw bad('The normalized recording exceeds the processing limit.');
     const body = mp4Info(await readFile(join(folder, 'body.mp4')));
     if (!body || Math.abs(body.durationSeconds - bodySeconds) > 0.18) throw bad('The selected trim ends after the recorded footage.');
     const files = await withThemeFiles(options.product);
@@ -147,7 +148,7 @@ export async function renderScreenClip({ bytes, options: raw, kit = {}, narrator
     }
     await run(binary, [...args, '-filter_complex', filters.join(';'), '-map', '[' + previous + ']',
       ...(narration ? ['-map', (3 + cues.length) + ':a:0', '-af', 'atempo=' + narration.speed.toFixed(5) + ',adelay=2000:all=1,apad', '-c:a', 'aac', '-b:a', '128k'] : ['-an']),
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-r', '24', '-t', fixed(total), '-movflags', '+faststart', 'review.mp4'], folder, signal);
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-r', '24', '-t', fixed(total), '-fs', String(60 * 1024 * 1024), '-movflags', '+faststart', 'review.mp4'], folder, signal);
     if ((await stat(join(folder, 'review.mp4'))).size > 60 * 1024 * 1024) throw bad('The finished video exceeds the library limit.');
     const output = await readFile(join(folder, 'review.mp4'));
     const info = mp4Info(output);
