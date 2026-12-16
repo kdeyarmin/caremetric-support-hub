@@ -23,10 +23,16 @@ const listen = async server => {
   return 'http://127.0.0.1:' + server.address().port;
 };
 const folder = await mkdtemp(join(tmpdir(), 'hub-screen-browser-'));
-let outsideRequests = 0, reads = 0, unsafeWrites = 0;
+let outsideRequests = 0, reads = 0, unsafeWrites = 0, scrollReads = 0;
 try {
   const outside = await listen(createServer((_, res) => { outsideRequests++; res.end('must not be requested'); }));
   const demo = await listen(createServer(async (req, res) => {
+    if (req.url === '/api/demo/scroll' && req.method === 'POST') {
+      scrollReads++;
+      for await (const chunk of req) { void chunk; }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end('{}');
+    }
     if (req.url === '/api/demo/search' && req.method === 'POST') {
       reads++;
       for await (const chunk of req) { void chunk; }
@@ -41,13 +47,14 @@ try {
     if (req.url !== '/Dashboard' && req.url !== '/MarketIntelligence?state=OH') { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><html><head><title>Disposable fixture</title><style>
-      body{font:24px Arial;background:#101116;color:white;margin:50px}
+      body{font:24px Arial;background:#101116;color:white;margin:0;overflow:hidden} main{position:fixed;left:280px;right:0;top:50px;bottom:0;overflow:auto;padding:20px} aside{position:fixed;inset:0 auto 0 0;width:260px} .marker{position:fixed;top:0;right:20px;z-index:2;margin:4px}
       section{background:#252936;padding:24px} button{font:inherit;padding:12px}
       .marker{color:#ff7a45}
-    </style></head><body><p class="marker">Synthetic demo</p><h1>Dashboard</h1>
+    </style></head><body><p class="marker">Synthetic demo</p><aside>Fixed navigation</aside><main><h1>Dashboard</h1>
       <section><p>Example healthcare market</p><button>Show comparison</button>
-      <p id="results">Comparison not loaded</p></section>
+      <p id="results">Comparison not loaded</p></section><div style="height:1200px">More fictional results</div></main>
       <img src="${outside}/secret" alt=""><script>
+      document.querySelector('main').addEventListener('scroll',()=>fetch('/api/demo/scroll',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}),{once:true});
       document.querySelector('button').onclick=async()=>{
         fetch('/api/demo/unsafe',{method:'POST'}).catch(()=>{});
         fetch('${outside}/outside').catch(()=>{});
@@ -58,7 +65,7 @@ try {
   }));
   const recipes = [
     { id: 'good', label: 'Synthetic dashboard', product: 'caremetric-intel', steps: [
-      { path: '/MarketIntelligence', query: { state: 'OH' }, heading: 'Dashboard', holdMs: 6500, action: { kind: 'click', name: 'Show comparison' }, afterText: 'Synthetic results ready' }] },
+      { path: '/MarketIntelligence', query: { state: 'OH' }, heading: 'Dashboard', holdMs: 6500, scrollY: 350, action: { kind: 'click', name: 'Show comparison' }, afterText: 'Synthetic results ready' }] },
     { id: 'unmarked', label: 'Missing marker', product: 'caremetric-intel', steps: [
       { path: '/unmarked', heading: 'Dashboard', holdMs: 6000 }] },
     { id: 'redirect', label: 'Redirect refusal', product: 'caremetric-intel', steps: [
@@ -71,7 +78,7 @@ try {
     catch (error) { console.error('Synthetic Chromium startup failed:', error.message); throw error; }
   } };
   const worker = captureWorker({ token, chromium: diagnosticChromium, config: { origin: demo, marker: 'Synthetic demo', syntheticOnly: true,
-    recipes, readPostPaths: ['/api/demo/search'] } });
+    recipes, readPostPaths: ['/api/demo/search', '/api/demo/scroll'] } });
   const origin = await listen(worker);
   const client = captureClient({ origin, token });
   assert.equal((await fetch(origin + '/recipes')).status, 401);
@@ -79,6 +86,7 @@ try {
   const recording = await client.capture('good');
   assert.equal(recording.contentType, 'video/webm');
   assert.equal(reads, 1);
+  assert.equal(scrollReads, 1, 'Wheel event must reach the independently scrolling main pane');
   assert.equal(outsideRequests, 0);
   assert.equal(unsafeWrites, 0);
   const result = await renderScreenClip({ bytes: recording.bytes, options: {
@@ -95,7 +103,7 @@ try {
   await assert.rejects(client.capture('redirect'));
   assert.equal(outsideRequests, 0);
   assert.equal(unsafeWrites, 0);
-  console.log('PASS: real Chromium WebM capture, reviewed click/read, external request and write refusal, missing marker/redirect refusal, branded MP4 encode and full decode.');
+  console.log('PASS: real Chromium WebM capture, reviewed click/read and main-pane scroll, external request and write refusal, missing marker/redirect refusal, branded MP4 encode and full decode.');
 } finally {
   await Promise.all(servers.map(server => new Promise(resolve => {
     server.closeAllConnections();
