@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { CreativeProduct } from "./creativeProtocol";
 import type { ScreenEditOptions } from "./creativeClient";
 
@@ -94,3 +95,28 @@ export const storyboardPresets: StoryboardPreset[] = [
   { id:"carebase-training",label:"CareBase · training walkthrough",product:"carebase",title:"A CareBase walkthrough",cta:"Learn more",
     shots:[{label:"Open workflow",caption:"Open the appropriate section.",seconds:10},{label:"Demonstrate workflow",caption:"Review each step of the workflow.",seconds:12},{label:"Finish",caption:"Review your work before continuing.",seconds:8}] },
 ];
+
+const storyboardFileSchema = z.object({
+  version: z.literal(1), product: z.enum(["caremetric-intel","carebase"]),
+  format: z.enum(["landscape","square","portrait","vertical"]), title: z.string().max(64), cta: z.string().max(40),
+  attested: z.boolean(), narrate:z.boolean(), music:z.enum(["none","quiet","standard"]), transition:z.enum(["cut","fade"]),
+  scenes:z.array(z.object({source:z.number().int().min(-1).max(5),start:z.number().min(0).max(150),
+    end:z.number().min(6).max(180),zoom:z.union([z.literal(1),z.literal(1.15),z.literal(1.3)]),
+    focus:z.enum(["center","top-left","top-right","bottom-left","bottom-right"]),caption:z.string().max(85),
+    label:z.string().min(1).max(80)}).strict()).min(1).max(6)
+}).strict();
+export async function readStoryboard(file: File) {
+  if (!file.size || file.size > 16384) throw new Error("Choose a storyboard JSON file under 16 KB.");
+  let json:unknown;
+  try { json=JSON.parse(await file.text()); } catch { throw new Error("This is not a valid storyboard JSON file."); }
+  const parsed=storyboardFileSchema.safeParse(json);
+  if(!parsed.success) throw new Error("The storyboard file does not match the supported project format.");
+  const {scenes,version,...settings}=parsed.data;
+  void version;
+  if(scenes.some(s=>!Number.isInteger(s.start*4)||!Number.isInteger(s.end*4)||s.end-s.start<6||s.end-s.start>30||/[\u0000-\u001f\u007f]/.test(s.caption))||
+    projectDuration(scenes)>projectDurationLimit) throw new Error("The storyboard timing or captions are invalid.");
+  // A storyboard has no media and no reusable authorization. Reconnect each
+  // file manually and require a fresh attestation and provider selection.
+  return { settings:{...settings,attested:false,narrate:false,music:"none" as const},
+    scenes:scenes.map(({source,...scene})=>{void source;return scene;}) };
+}
