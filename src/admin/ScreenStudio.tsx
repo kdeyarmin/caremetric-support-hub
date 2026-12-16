@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CreativeClient, ScreenEditOptions, ScreenStudioInfo } from "./creativeClient";
 import { creativeProducts, productLabels } from "./creativeProtocol";
 import type { CreativeProduct } from "./creativeProtocol";
+import { VideoProjectStudio } from "./VideoProjectStudio";
 
 const limit = 30 * 1024 * 1024;
 const formatNames = { landscape: "Landscape (1920 × 1080)", square: "Square (1080 × 1080)", portrait: "Portrait (1080 × 1350)", vertical: "Vertical (1080 × 1920)" } as const;
@@ -213,5 +214,6 @@ export function ScreenStudio({ client, disabled, onUse }: { client: CreativeClie
       <p className="muted">This only fills the existing upload form. You still choose placements, confirm privacy and explicitly add the video to the approved library.</p>
     </>}
     {error && <p className="form-message form-error" role="alert">{error}</p>}
+    {client.screenProject && <details className="video-project-details"><summary>Advanced editor · multi-scene projects</summary><VideoProjectStudio client={client} info={info} currentSource={source} initialProduct={product} disabled={locked} onUse={onUse}/></details>}
   </section>;
 }
