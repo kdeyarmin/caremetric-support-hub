@@ -64,7 +64,13 @@ try {
     { id: 'redirect', label: 'Redirect refusal', product: 'caremetric-intel', steps: [
       { path: '/escape', heading: 'Dashboard', holdMs: 6000 }] },
   ];
-  const worker = captureWorker({ token, chromium, config: { origin: demo, marker: 'Synthetic demo', syntheticOnly: true,
+  // This process contains only synthetic fixtures. Preserve the worker's generic
+  // HTTP errors, but print browser startup diagnostics in this disposable CI job.
+  const diagnosticChromium = { launch: async options => {
+    try { return await chromium.launch(options); }
+    catch (error) { console.error('Synthetic Chromium startup failed:', error.message); throw error; }
+  } };
+  const worker = captureWorker({ token, chromium: diagnosticChromium, config: { origin: demo, marker: 'Synthetic demo', syntheticOnly: true,
     recipes, readPostPaths: ['/api/demo/search'] } });
   const origin = await listen(worker);
   const client = captureClient({ origin, token });
