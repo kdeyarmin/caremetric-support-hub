@@ -150,7 +150,12 @@ export async function captureRecipe({ chromium, config, recipeId, storageState, 
       if (actual.origin !== config.origin || actual.pathname + actual.search !== reviewedStepPath(step) || actual.hash) throw fail('The demo redirected away from the reviewed route.');
       // Fixture banner and page heading must both be visible before capturing usable material.
       await page.getByText(config.marker, { exact: true }).waitFor({ state: 'visible' });
-      await page.getByRole('heading', { name: step.heading, exact: true }).waitFor({ state: 'visible' });
+      // CareBase's shell repeats the route title outside the main workspace.
+      // Require the actual main-content H1, not the header's duplicate title.
+      const heading = recipe.product === 'carebase'
+        ? page.getByRole('main').getByRole('heading', { name: step.heading, exact: true, level: 1 })
+        : page.getByRole('heading', { name: step.heading, exact: true });
+      await heading.waitFor({ state: 'visible' });
     };
     for (const step of recipe.steps) {
       signal?.throwIfAborted();
