@@ -112,6 +112,11 @@ const renderErrors: Record<string, string> = {
   video_unavailable: "Video rendering is not available on the server (no ffmpeg). It is tried again.",
   render_stalled: "Rendering stopped three times without finishing.",
   video_encode_failed: "ffmpeg could not make the video.",
+  narration_not_configured: "Set the ElevenLabs key and voice ID in Railway before using narrated mode.",
+  narration_script_invalid: "The narration script is incomplete.", narration_script_too_long: "Shorten the script for the selected duration.",
+  narration_unavailable: "The narration service could not be reached.", narration_refused: "The narration provider refused the request; check its account and credits.",
+  narration_response_invalid: "The narration provider returned invalid audio.", narration_alignment_invalid: "The audio could not be synchronized safely.",
+  narration_too_long: "The narration was too long for the selected video length.", narration_retry_refused: "A previous render attempt may have used credits. Request a new brief instead.", narration_captions_required: "Narrated videos require captions.",
   heygen_failed: "HeyGen could not make the video.", heygen_timeout: "HeyGen did not finish within three hours.", heygen_refused: "HeyGen refused the request.",
   heygen_download_refused: "The finished HeyGen file was not on HeyGen's own asset hosts.", heygen_too_large: "The HeyGen file was larger than 60 MB.",
 };
