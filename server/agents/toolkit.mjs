@@ -147,7 +147,7 @@ export function marketingToolkit({ features = null, growth = null, growthMail = 
     ]);
   const creative = creativeWork?.config?.() ?? {};
   add('creative_production', 'Ad image and video production', ['creative_director'],
-    `Produces branded assets for review. Videos use ${creative.videoProvider === 'heygen' ? 'HeyGen where a brand kit has an avatar and voice, otherwise the Hub renderer' : 'the Hub renderer'}. Approved images can feed social posts and ads; approved videos can feed connected social channels once video publishing is configured.`, [
+    `Produces branded assets for review. Videos use ${creative.videoProvider === 'heygen' ? 'HeyGen where a brand kit has an avatar and voice, otherwise the Hub renderer' : creative.videoProvider === 'narrated' ? 'the Hub renderer with ElevenLabs narration' : creative.videoProvider === 'hybrid' ? 'the Hub renderer with narration and selected HeyGen presenters' : 'the Hub renderer'}. Approved images can feed social posts and ads; approved videos can feed connected social channels once video publishing is configured.`, [
       [creativeWork?.declared === true, schemaStep('Creative Director')],
       [creativeWork?.enabled?.() === true, 'Turn on Settings → Creative → Turn on the Creative Director.'],
       [creative.dailyRenderCap > 0, 'Set Settings → Creative → Most renders a day above zero.'], [ai, modelStep],
