@@ -26,6 +26,24 @@ const routePath = path => typeof path === 'string' && /^\/[A-Za-z0-9/_-]*$/.test
   !/(^|\/)(login|logout|admin|billing|settings|account|reset-password|forgot-password|oauth|auth)(\/|$)/i.test(path);
 const exactKeys = (value, required, optional = []) => value && typeof value === 'object' && !Array.isArray(value) &&
   required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
+// Only reviewed Intel market selectors are allowed; credentials, redirects,
+// arbitrary URL values and user-supplied query strings are not accepted.
+const queryPatterns = Object.freeze({
+  state: /^[A-Z]{2}$/, county: /^\d{5}$/,
+  report: /^[a-z][a-z0-9-]{0,39}$/, setting: /^[a-z][a-z0-9_-]{0,39}$/,
+  view: /^[a-z][a-z0-9_-]{0,39}$/, tab: /^[a-z][a-z0-9_-]{0,39}$/,
+});
+function reviewedStepPath(step) {
+  if (step.query === undefined) return step.path;
+  if (step.query === null || typeof step.query !== 'object' || Array.isArray(step.query))
+    throw fail('Only exact reviewed market selectors are allowed.');
+  const entries = Object.entries(step.query);
+  if (!entries.length || entries.length > Object.keys(queryPatterns).length ||
+      entries.some(([key, value]) => !Object.hasOwn(queryPatterns, key) ||
+        typeof value !== 'string' || !queryPatterns[key].test(value)))
+    throw fail('Only exact reviewed market selectors are allowed.');
+  return step.path + '?' + new URLSearchParams(entries).toString();
+}
 export function validateCaptureConfig(input) {
   if (!exactKeys(input, ['origin', 'syntheticOnly', 'marker', 'recipes'], ['readPostPaths']) || input.syntheticOnly !== true || !shortText(input.marker) ||
     !Array.isArray(input.recipes) || !input.recipes.length || input.recipes.length > 20) throw fail('Use a reviewed synthetic-only demo configuration.');
@@ -38,10 +56,13 @@ export function validateCaptureConfig(input) {
     seen.add(recipe.id);
     let holds = 0;
     const steps = recipe.steps.map(step => {
-      if (!exactKeys(step, ['path', 'heading', 'holdMs'], ['action', 'afterText', 'scrollY']) || !routePath(step.path) || !shortText(step.heading) ||
+      if (!exactKeys(step, ['path', 'heading', 'holdMs'], ['action', 'afterText', 'scrollY', 'query']) || !routePath(step.path) || !shortText(step.heading) ||
           !Number.isInteger(step.holdMs) || step.holdMs < 1200 || step.holdMs > 7000 ||
           (step.scrollY !== undefined && (!Number.isInteger(step.scrollY) || step.scrollY < 0 || step.scrollY > 1800)))
         throw fail('Invalid capture step.');
+      if (step.query !== undefined && (recipe.product !== 'caremetric-intel' || !['/MarketIntelligence', '/CountyIntelligence', '/MarketBriefs', '/Competitors'].includes(step.path)))
+        throw fail('Market selectors are only allowed on reviewed Intel market routes.');
+      reviewedStepPath(step);
       holds += step.holdMs;
       if (step.action) {
         const a = step.action;
@@ -112,14 +133,15 @@ export async function captureRecipe({ chromium, config, recipeId, storageState, 
     context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
     page.on('dialog', dialog => void dialog.dismiss().catch(() => {}));
     const verify = async step => {
-      if (new URL(page.url()).origin !== config.origin || new URL(page.url()).pathname !== step.path) throw fail('The demo redirected away from the reviewed route.');
+      const actual = new URL(page.url());
+      if (actual.origin !== config.origin || actual.pathname + actual.search !== reviewedStepPath(step) || actual.hash) throw fail('The demo redirected away from the reviewed route.');
       // Fixture banner and page heading must both be visible before capturing usable material.
       await page.getByText(config.marker, { exact: true }).waitFor({ state: 'visible' });
       await page.getByRole('heading', { name: step.heading, exact: true }).waitFor({ state: 'visible' });
     };
     for (const step of recipe.steps) {
       signal?.throwIfAborted();
-      await page.goto(config.origin + step.path, { waitUntil: 'domcontentloaded', timeout: 9000 });
+      await page.goto(config.origin + reviewedStepPath(step), { waitUntil: 'domcontentloaded', timeout: 9000 });
       await verify(step);
       if (step.action?.kind === 'click') {
         await page.getByRole('button', { name: step.action.name, exact: true }).click();
