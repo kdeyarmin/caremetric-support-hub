@@ -6,8 +6,45 @@ import { checkPage } from './pages.mjs';
 import { collectCoverage } from './coverage.mjs';
 import { issuesFor, reportingWorker } from './worker.mjs';
 import { parseMicrosoftReport } from './microsoft.mjs';
+import { marketingExplorer } from './explorer.mjs';
+import { publicLabel } from './performance.mjs';
+import { agentAdmin } from '../agents/admin.mjs';
 
 describe('native marketing health', () => {
+  it('omits private dimensions and keeps public paths without their tracking or identifying parameters', () => {
+    expect(publicLabel('/start?contact=user%40example.org','landingPage')).toBe('/start');
+    expect(publicLabel('https://example.org/services?q=one','page')).toBe('https://example.org/services');
+    expect(publicLabel('/patients/private','pagePath')).toBeNull();
+    expect(publicLabel('person@example.org','query')).toBeNull();
+    expect(publicLabel('(not set)','query')).toBe('(not set)');
+  });
+  it('reads the selected collection and preserves blank, missing and measured values', async () => {
+    const item = {name:'Daily audience',platform:'GAWA',account:'564321623',columns:['Date','Sessions','Key events'],rows:[['2026-12-15',0,null]],state:'Reported'};
+    const run = {slot:42,attempt:2,completed_at:'2026-12-16T12:00Z',report:{since:'2026-12-09',until:'2026-12-15',reports:[],
+      performance:{since:'2026-11-18',until:'2026-12-15',reports:[item]}}};
+    const archived = {id:'00000000-0000-4000-8000-000000000002',provider:'Supermetrics',platform:'FB',account:'876688485521294',name:'Post views',
+      since_date:'2026-11-18',until_date:'2026-12-15',captured_at:'2026-12-16T13:00Z',columns:['Post ID','Views'],count:0,blank_rows:1};
+    const db = {query:vi.fn(async (sql,args)=> {
+      if (sql.includes('distinct report')) return {rows:[{day:run.report.until}]};
+      if (sql.includes('performance_archive')) return {rows:[sql.includes('where id=') ? {...archived,data_rows:[]} : archived]};
+      return {rows:sql.includes('where slot=') && String(args[1])!=='2' ? [] : [run]};
+    })};
+    const explorer = marketingExplorer(db);
+    const {reports} = await explorer.catalog('2026-12-15');
+    expect(reports.map(r=>[r.brand,r.state,r.rowCount])).toEqual([['CareMetric Intel','Reported',1],['Breeder Exchange','Blank result',0]]);
+    expect(reports.every(r=>!Object.hasOwn(r,'rows'))).toBe(true);
+    expect((await explorer.read(reports[0].id)).rows).toEqual(item.rows);
+    expect(await explorer.read('n.42.3.1.0')).toBeNull();
+    expect((await explorer.read(reports[1].id)).rows).toEqual([]);
+  });
+  it('authorizes the caller before accessing either report path', async () => {
+    const marketingReports = {catalog:vi.fn(),read:vi.fn()};
+    const denied = agentAdmin({marketingReports,session:async()=>{throw Object.assign(new Error('Denied'),{code:'42501'});}});
+    await expect(denied.marketingPerformance('token',{})).rejects.toMatchObject({status:403});
+    await expect(denied.marketingPerformance('token',{id:'n.12.1.0.2'})).rejects.toMatchObject({status:403});
+    expect(marketingReports.catalog).not.toHaveBeenCalled();
+    expect(marketingReports.read).not.toHaveBeenCalled();
+  });
   it('keeps only safe provider evidence on a failed read', () => {
     expect(reportFailure({code:'meta_permission',metaCode:200,metaSubcode:42,metaHttpStatus:403,message:'private'}))
       .toEqual({state:'Read failed',detail:'Access denied · HTTP 403 · provider 200/42'});
@@ -148,6 +185,11 @@ describe('native marketing health', () => {
       fetchImpl:async url => ['caremetricadvisors.com','www.caremetricintel.com'].includes(url.hostname) ? new Response(null) :
         new Response(null,{status:302,headers:{location:'https://caremetricadvisors.com/'}})});
     expect([report.since,report.until]).toEqual(['2026-12-09','2026-12-15']);
+    expect(report.performance.since).toBe('2026-11-18');
+    expect(report.performance.reports.filter(r=>r.name==='Daily audience').map(r=>r.account).sort()).toEqual(['519325745','564313870','564318607','564321623']);
+    expect(report.performance.reports.filter(r=>r.name==='Web search by search query')).toHaveLength(4);
+    expect(report.performance.reports.filter(r=>r.name==='Follower gains by day')).toHaveLength(5);
+    expect(report.performance.reports.filter(r=>r.name==='Page activity by day')).toHaveLength(4);
     expect(report.reports.find(r=>r.name==='Historical AI redirects')?.rows).toHaveLength(2);
     expect(report.reports.find(r=>r.name==='Intel public landing pages')?.rows).toEqual(
       ['/county-report','/compare','/start'].map(path => ['https://www.caremetricintel.com' + path,'Passed',200,'https://www.caremetricintel.com' + path]));

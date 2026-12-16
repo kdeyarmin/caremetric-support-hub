@@ -179,16 +179,25 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
     }
   }
 
-  async function publicationViews(instagramReport, since, until, signal) {
+  async function publicationViews(instagramReport, since, until, signal, engagement = false) {
     const account = instagramReport ? instagram : page;
     const path = account + (instagramReport ? '/media' : '/published_posts');
     const timestamp = instagramReport ? 'timestamp' : 'created_time';
     const metric = instagramReport ? 'views' : 'post_media_view';
+    const fields = ['id', timestamp];
+    if (engagement) fields.push(...(instagramReport ? ['media_type','like_count','comments_count']
+      : ['reactions.limit(0).summary(total_count)','comments.limit(0).summary(total_count)','shares']));
+    const metrics = engagement && instagramReport ? ['views','reach','saved','shares'] : [metric];
+    const count = value => {
+      if (value == null || value === '') return null;
+      if (!Number.isSafeInteger(value) || value < 0) throw failure('meta_response_invalid');
+      return value;
+    };
     const rows = [], seen = new Set(), cursors = new Set();
     let after, readError;
     try {
       for (let batch = 0; batch < 10; batch++) {
-        const data = await reportGet(path, { fields:'id,' + timestamp, since, until, limit:50, after }, signal);
+        const data = await reportGet(path, { fields:fields.join(','), since, until, limit:50, after }, signal);
         if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
         for (const item of data.data) {
           const ms = Date.parse(item[timestamp]);
@@ -196,13 +205,16 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
           if (ms < since * 1000 || ms >= until * 1000 || seen.has(item.id)) continue;
           seen.add(item.id);
           const row = [item.id,new Date(ms).toISOString(),null];
+          if (engagement && instagramReport) row.push(null,null,null,item.media_type ?? null,count(item.like_count),count(item.comments_count));
+          if (engagement && !instagramReport) row.push(count(item.reactions?.summary?.total_count),count(item.comments?.summary?.total_count),count(item.shares?.count));
           rows.push(row);
           try {
-            const insight = await reportGet(item.id + '/insights', {metric}, signal);
+            const insight = await reportGet(item.id + '/insights', {metric:metrics.join(',')}, signal);
             if (!Array.isArray(insight.data)) throw failure('meta_response_invalid');
-            const value = insight.data.find(entry => entry.name === metric)?.values?.[0]?.value;
-            if (value != null && (!Number.isSafeInteger(value) || value < 0)) throw failure('meta_response_invalid');
-            row[2] = value ?? null;
+            for (const [index,name] of metrics.entries()) {
+              const value = insight.data.find(entry => entry.name === name)?.values?.[0]?.value;
+              row[2 + index] = count(value);
+            }
           } catch (error) {
             readError ??= error;
             if (signal?.aborted || error?.code === 'meta_rate_limited') throw error;
@@ -495,24 +507,65 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
       if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
       return (data.data.find(item => item.name === 'page_views_total')?.values ?? []).map(row => [row.end_time, row.value]);
     },
-    async facebookPosts(since, until, signal) {
-      return publicationViews(false, since, until, signal);
+    async pageActivity(since, until, signal) {
+      const metrics = ['page_views_total','page_media_view','page_media_view_organic','page_media_view_paid','page_post_engagements'];
+      const dates = new Map();
+      let readError, completed = 0;
+      for (const [i,metric] of metrics.entries()) {
+        try {
+          const data = await reportGet(page + '/insights',{metric,period:'day',since,until},signal);
+          if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
+          const series = data.data.find(item=>item.name===metric);
+          if (series && !Array.isArray(series.values)) throw failure('meta_response_invalid');
+          for (const row of series?.values ?? []) {
+            const time = Date.parse(row.end_time);
+            if (!Number.isFinite(time)) throw failure('meta_response_invalid');
+            if (time <= since*1000 || time > until*1000) continue;
+            const values = dates.get(time) ?? Array(metrics.length).fill(null);
+            values[i] = observedMetric(row.value);
+            dates.set(time,values);
+          }
+          completed++;
+        } catch (error) { readError ??= error; if (signal?.aborted || error?.code === 'meta_token_invalid') break; }
+      }
+      if (!completed && readError) throw readError;
+      return {rows:[...dates].sort((a,b)=>a[0]-b[0]).map(([time,values])=>[new Date(time).toISOString(),...values]),readError};
+    },
+    async facebookPosts(since, until, signal, engagement = false) {
+      return publicationViews(false, since, until, signal, engagement);
     },
     async instagramReach(since, until, signal) {
       const data = await reportGet(`${instagram}/insights`, {metric:'reach',period:'day',metric_type:'total_value',since,until}, signal);
       if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
       return data.data.filter(item => item.name === 'reach').map(item => [item.total_value?.value ?? null]);
     },
-    async instagramMedia(since, until, signal) {
-      return publicationViews(true, since, until, signal);
+    async instagramAudience(since,until,signal) {
+      const names = ['reach','views'];
+      const outcomes = await Promise.allSettled(names.map(async metric => {
+        const data = await reportGet(instagram + '/insights',{metric,period:'day',metric_type:'total_value',since,until},signal);
+        if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
+        const item = data.data.find(entry=>entry.name===metric);
+        return {present:Boolean(item),value:observedMetric(item?.total_value?.value)};
+      }));
+      const readError = outcomes.find(result=>result.status==='rejected')?.reason;
+      if (outcomes.every(result=>result.status==='rejected')) throw readError;
+      const present = outcomes.some(result=>result.status==='fulfilled' && result.value.present);
+      return {rows:present ? [outcomes.map(result=>result.status==='fulfilled' ? result.value.value : null)] : [],readError};
+    },
+    async instagramMedia(since, until, signal, engagement = false) {
+      return publicationViews(true, since, until, signal, engagement);
     },
     async marketingCampaigns(since, until, signal) {
       const data = await get(`act_${account}/insights`, { level: 'campaign', fields: 'date_start,campaign_name,account_currency,spend,impressions,inline_link_clicks,actions', time_range: { since, until }, time_increment: 1, limit: 500 }, { signal });
       if (!Array.isArray(data.data) || data.paging?.next) throw failure('meta_response_invalid');
       if (data.data.some(row => !/^\d{4}-\d{2}-\d{2}$/.test(row.date_start) || row.date_start < since || row.date_start > until)) throw failure('meta_response_invalid');
-      return data.data.map(row => [row.date_start, row.campaign_name, metaCampaignCategory(row.campaign_name), row.account_currency,
-        Number(row.spend), Number(row.impressions), Number(row.inline_link_clicks ?? 0),
-        Number(row.actions?.find(a => a.action_type === 'offsite_conversion.fb_pixel_lead')?.value ?? 0)]);
+      return data.data.map(row => {
+        if (!/^[A-Z]{3}$/.test(row.account_currency)) throw failure('meta_response_invalid');
+        const category = metaCampaignCategory(row.campaign_name);
+        return [row.date_start,category === 'CareMetric' ? row.campaign_name : category,category,row.account_currency,
+          observedMetric(row.spend),observedMetric(row.impressions),observedMetric(row.inline_link_clicks),
+          observedMetric(row.actions?.find(a => a.action_type === 'offsite_conversion.fb_pixel_lead')?.value)];
+      });
     },
     async analyticsReport({ since, until }, { signal } = {}) {
       if (!configured.ads || !/^\d{4}-\d{2}-\d{2}$/.test(since) || !/^\d{4}-\d{2}-\d{2}$/.test(until) || since > until) throw failure('meta_invalid_request');
@@ -625,6 +678,12 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
 
 // Results are leads and sign-ups, whichever the ad was optimized for; clicks are clicks to the destination.
 const resultActions = new Set(['lead', 'onsite_conversion.lead_grouped', 'offsite_conversion.fb_pixel_lead', 'complete_registration', 'offsite_conversion.fb_pixel_complete_registration']);
+function observedMetric(value) {
+  if (value == null || value === '') return null;
+  if (!/^\d+(?:\.\d+)?$/.test(String(value)) || !Number.isFinite(Number(value))) throw failure('meta_response_invalid');
+  return Number(value);
+}
+
 function insight(row) {
   const results = (Array.isArray(row.actions) ? row.actions : []).filter(action => resultActions.has(action.action_type)).reduce((sum, action) => sum + Number(action.value ?? 0), 0);
   return { adId: String(row.ad_id ?? ''), impressions: Number(row.impressions ?? 0), clicks: Number(row.inline_link_clicks ?? 0), spendCents: Math.round(Number(row.spend ?? 0) * 100), frequency: Number(row.frequency ?? 0), results };

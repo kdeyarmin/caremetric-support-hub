@@ -39,3 +39,18 @@
 .analytics-coverage li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border, #d9dfe8); border-radius: 6px; font-size: var(--text-sm); }
 @media (max-width: 700px) { .analytics-page .page-heading { align-items: flex-start; flex-direction: column; gap: 12px; } .analytics-section { padding: 13px; } .analytics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .analytics-metric { padding: 10px; } .analytics-select { min-width: 0; flex: 1 1 150px; } .analytics-trend-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; } .analytics-bar-track { grid-column: 1 / -1; grid-row: 2; } .analytics-section .admin-section-title a { white-space: normal; } }
 @media (max-width: 360px) { .analytics-grid { grid-template-columns: 1fr; } }
+.marketing-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); }
+.marketing-filters .analytics-select { min-width: 0; }
+.marketing-report-facts { display: flex; flex-wrap: wrap; gap: 12px 30px; margin: 0; }
+.marketing-report-facts dt { color: var(--muted, #657184); font-size: var(--text-sm); }
+.marketing-report-facts dd { margin: 3px 0 0; font-weight: 600; }
+.marketing-report td { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.marketing-pager { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.marketing-trend { display: grid; gap: 8px; margin: 0; padding-block: 8px; }
+.marketing-trend figcaption { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
+.marketing-trend figcaption > span, .marketing-trend-range, .marketing-trend small { color: var(--muted, #657184); font-size: var(--text-sm); }
+.marketing-trend-bars { display: flex; align-items: end; height: 90px; gap: 3px; border-bottom: 1px solid var(--border, #d9dfe8); }
+.marketing-trend-bars > span { flex: 1; }
+.marketing-trend-bars .is-measured { background: var(--brand, #36588d); border-radius: 3px 3px 0 0; }
+.marketing-trend-bars .is-missing { border-bottom: 2px dashed var(--muted, #657184); }
+.marketing-trend-range { display: flex; justify-content: space-between; }

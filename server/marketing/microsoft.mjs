@@ -3,25 +3,32 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const account = '189422935';
 const columns = ['TimePeriod','AccountId','CurrencyCode','FinalUrl','Spend','Impressions','Clicks','Conversions'];
+const campaignColumns = ['TimePeriod','AccountId','CurrencyCode','CampaignId','CampaignName','Spend','Impressions','Clicks','Conversions'];
 const invalid = () => new Error('Microsoft report unavailable');
 function reportDate(value) {
   const [Year, Month, Day] = value.split('-').map(Number);
   return { Year, Month, Day };
 }
-export function parseMicrosoftReport(tsv) {
+export function parseMicrosoftReport(tsv, byCampaign = false) {
   const lines = tsv.replace(/^\uFEFF/, '').trimEnd().split(/\r?\n/);
   const split = line => line.split('\t').map(cell => cell.replace(/^"(.*)"$/, '$1').replaceAll('""','"'));
-  if (split(lines.shift()).join('|') !== columns.join('|')) throw invalid();
+  const expected = byCampaign ? campaignColumns : columns;
+  if (split(lines.shift()).join('|') !== expected.join('|')) throw invalid();
   return lines.filter(Boolean).map(line => {
     const cells = split(line);
-    const [date, id, currency, url, ...values] = cells;
-    if (cells.length !== columns.length || id !== account || !/^\d{4}-\d\d-\d\d$/.test(date) ||
+    const [date, id, currency, destination] = cells;
+    const values = cells.slice(byCampaign ? 5 : 4);
+    if (cells.length !== expected.length || id !== account || !/^\d{4}-\d\d-\d\d$/.test(date) ||
         !/^[A-Z]{3}$/.test(currency) || values.some(v => !/^\d+(\.\d+)?$/.test(v))) throw invalid();
     const [spend, impressions, clicks, conversions] = values.map(Number);
-    return { date, account: id, currency, urls: url ? [url] : [], spend, impressions, clicks, conversions };
+    if (byCampaign) {
+      if (!/^\d+$/.test(destination)) throw invalid();
+      return [date,destination,cells[4],currency,spend,impressions,clicks,conversions];
+    }
+    return { date, account: id, currency, urls: destination ? [destination] : [], spend, impressions, clicks, conversions };
   });
 }
-export async function microsoftDelivery(env, since, until, signal, fetchImpl = fetch) {
+export async function microsoftDelivery(env, since, until, signal, fetchImpl = fetch, byCampaign = false) {
   const { HUB_MSADS_CLIENT_ID: client, HUB_MSADS_CLIENT_SECRET: secret, HUB_MSADS_REFRESH_TOKEN: refresh,
     HUB_MSADS_DEVELOPER_TOKEN: developer, HUB_MSADS_CUSTOMER_ID: customer } = env;
   if (!client || !refresh || !developer || !customer) throw Object.assign(invalid(), { code:'not_configured' });
@@ -37,9 +44,9 @@ export async function microsoftDelivery(env, since, until, signal, fetchImpl = f
   const request = async (method, body) => (await send('https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/' + method,
     { method:'POST', headers:{ Authorization:'Bearer ' + grant.access_token, DeveloperToken:developer, CustomerId:customer,
       CustomerAccountId:account, 'Content-Type':'application/json' }, body:JSON.stringify(body) })).json();
-  const { ReportRequestId } = await request('Submit', { ReportRequest:{ Type:'DestinationUrlPerformanceReportRequest',
+  const { ReportRequestId } = await request('Submit', { ReportRequest:{ Type:byCampaign ? 'CampaignPerformanceReportRequest' : 'DestinationUrlPerformanceReportRequest',
     Format:'Tsv', FormatVersion:'2.0', ExcludeReportHeader:true, ExcludeReportFooter:true, ExcludeColumnHeaders:false,
-    Aggregation:'Daily', Columns:columns, Scope:{AccountIds:[Number(account)]}, Time:{ CustomDateRangeStart:reportDate(since),
+    Aggregation:'Daily', Columns:byCampaign ? campaignColumns : columns, Scope:{AccountIds:[Number(account)]}, Time:{ CustomDateRangeStart:reportDate(since),
       CustomDateRangeEnd:reportDate(until),ReportTimeZone:'EasternTimeUSCanada' }, ReportName:'Intel delivery' } });
   if (!ReportRequestId) throw invalid();
   for (;;) {
@@ -63,7 +70,7 @@ export async function microsoftDelivery(env, since, until, signal, fetchImpl = f
         return true;
       } }));
       if (files.length !== 1) throw invalid();
-      return parseMicrosoftReport(strFromU8(files[0]));
+      return parseMicrosoftReport(strFromU8(files[0]),byCampaign);
     }
     if (status?.Status !== 'Pending') throw invalid();
     await delay(2500, undefined, { signal });

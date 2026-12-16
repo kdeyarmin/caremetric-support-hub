@@ -1,5 +1,9 @@
 # Native marketing reporting
 
+Open **Administration → Analytics → Marketing performance** to select a source, brand and account. Direct collections cover 28 complete Eastern dates alongside the seven-day health checks. Google reports audience, channel, campaign, landing page, content, device, geography and events. Search Console reports final web-search results by day, query, page, country and device. Paid delivery, social publications, saved Hub requests and live billing trials each retain their own measurement. The collection date selector opens earlier Hub receipts. CSV exports include the source, account, dates, status and available metrics.
+
+**Saved Supermetrics history** opens a dated, read-only copy of the provider report. Some sources supply monthly figures and others have shorter publication or search windows. Individual reports show the covered dates, collection time and available provider-cache date. Unique users and reach can overlap across rows. A source may supply a measured zero, an empty result, a blank row or a partial read. Direct source failures stay visible even when historical figures exist.
+
 Platform administrators can open **Administration → Analytics → Growth & operations → Marketing reporting health**. This panel and its CSV rows use their own seven complete Eastern dates. Provider reporting time zones and attribution can differ. The Hub reads the sources directly. A Supermetrics subscription is unnecessary for this panel.
 
 ## Deployment and verification

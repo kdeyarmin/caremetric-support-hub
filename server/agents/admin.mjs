@@ -22,7 +22,7 @@ const stepCategory = /^[a-z][a-z_]{2,39}$/;
 const offerKeyPattern = /^[a-z][a-z0-9_]{2,39}$/;
 const productSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const couponId = /^[A-Za-z0-9_-]{1,255}$/;
-export const agentAdminActions = new Set(['overview', 'status', 'autonomy', 'budget', 'decide', 'run', 'cancel', 'waiting', 'step', 'email', 'offer', 'addOffer', 'marketing', 'reports', 'analytics', 'financialAnalytics', 'recheckMarketing']);
+export const agentAdminActions = new Set(['overview', 'status', 'autonomy', 'budget', 'decide', 'run', 'cancel', 'waiting', 'step', 'email', 'offer', 'addOffer', 'marketing', 'reports', 'analytics', 'financialAnalytics', 'recheckMarketing', 'marketingPerformance']);
 
 /** A database refusal as an HTTP error with its reviewed wording; anything else unchanged. Shared with the Creative screen (creative/admin.mjs). */
 export function reviewed(error) {
@@ -80,6 +80,18 @@ export function agentAdmin({ pool, actions, services = () => ({}), kick = null, 
   }
 
   return {
+    async marketingPerformance(token, input = {}) {
+      exactly(input,[],['day','id']);
+      await query(token,'hub.authorize_app_admin');
+      if (!marketingReports) throw new HttpError(503,'Marketing reporting is unavailable.');
+      if (input.day !== undefined) matching(input.day,/^20\d\d-\d\d-\d\d$/,'report date');
+      if (input.id === undefined) return marketingReports.catalog(input.day);
+      if (input.day !== undefined) throw new HttpError(400,'Choose a collection or a report.');
+      matching(input.id,/^(?:a\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|n\.\d{1,9}\.\d{1,4}\.[01]\.\d{1,4})$/,'report');
+      const result = await marketingReports.read(input.id);
+      if (!result) throw new HttpError(404,'This reporting collection is no longer available.');
+      return result;
+    },
     async recheckMarketing(token, input = {}) {
       exactly(input, []);
       await query(token, 'hub.authorize_app_admin');

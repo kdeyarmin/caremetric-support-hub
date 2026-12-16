@@ -28,6 +28,21 @@ const fakeGoogle = (answers = {}, firsts = {}) => vi.fn(async (url, init) => {
 const weekly = calls => calls.filter(([url, init]) => url !== tokenUrl && !JSON.parse(init.body).dimensions);
 
 describe('Google Analytics reader', () => {
+  it('uses the property requested and preserves measured zero, missing metrics and provider threshold information',async () => {
+    let exchanges = 0;
+    const reader = googleAnalyticsReader({credentials,fetchImpl:async (url,init) => {
+      if (url === tokenUrl) { exchanges++; return json({access_token:'ya29.synthetic-access-token-value',expires_in:3600}); }
+      expect(url).toContain('/properties/564321623:runReport');
+      const request = JSON.parse(init.body);
+      expect(request.dimensions).toEqual([]);
+      return json({metricHeaders:request.metrics, rowCount:1, rows:[{metricValues:[{value:'0'},{}]}],metadata:{subjectToThresholding:true}});
+    }});
+    const run = ()=>reader.breakdown('564321623','2026-11-18','2026-12-15',[],['sessions','keyEvents']);
+    const [first,second] = await Promise.all([run(),run()]);
+    expect(first.rows).toEqual([[0,null]]);
+    expect(second.detail).toContain('withhold');
+    expect(exchanges).toBe(1);
+  });
   it('reads a property as its number or properties/<number>, and nothing else', () => {
     expect(analyticsProperty('564318607')).toBe('564318607');
     expect(analyticsProperty(' properties/564318607 ')).toBe('564318607');

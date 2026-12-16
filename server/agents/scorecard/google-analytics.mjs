@@ -123,22 +123,34 @@ export function googleAnalyticsReader({ credentials = '', properties = {}, fetch
     return { status: response.status, ok: response.ok, text };
   }
 
-  async function accessToken(signal) {
+  let grant, pendingGrant;
+  async function requestToken(signal) {
     const issuedAt = Math.floor(clock() / 1000);
     const body = new URLSearchParams({ grant_type: grantType, assertion: signAssertion(account, { issuedAt, scope: analyticsScope }) }).toString();
     const answer = await send(tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body }, signal);
     if (answer.status !== 200) throw failure('analytics_token_refused');
-    let token;
-    try { token = JSON.parse(answer.text)?.access_token; } catch { throw failure('analytics_token_invalid'); }
+    let payload;
+    try { payload = JSON.parse(answer.text); } catch { throw failure('analytics_token_invalid'); }
+    const token = payload?.access_token;
     if (typeof token !== 'string' || !tokenShape.test(token)) throw failure('analytics_token_invalid');
-    return token;
+    const lifetime = Number(payload.expires_in);
+    return { token, expires: clock() + (Number.isFinite(lifetime) ? Math.max(0, Math.min(lifetime, 3600) - 60) * 1000 : 0) };
+  }
+
+  async function accessToken(signal) {
+    if (grant && grant.expires > clock()) return grant.token;
+    pendingGrant ??= requestToken(signal).then(value => (grant = value)).finally(() => { pendingGrant = null; });
+    return (await pendingGrant).token;
   }
 
   async function report(id, request, token, signal) {
     const url = `${analyticsDataOrigin}/v1beta/properties/${id}:runReport`;
     const answer = await send(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(request) }, signal);
-    if (!answer.ok) throw failure(statusCode(answer.status));
+    if (!answer.ok) {
+      if (answer.status === 401 && grant?.token === token) grant = null;
+      throw failure(statusCode(answer.status));
+    }
     try { return JSON.parse(answer.text); } catch { throw failure('analytics_response_invalid'); }
   }
 
@@ -197,11 +209,46 @@ export function googleAnalyticsReader({ credentials = '', properties = {}, fetch
       const keys = (row.dimensionValues ?? []).map(item => item.value);
       const values = row.metricValues?.map(item => item.value);
       if (keys?.length !== dimensions.length || values?.length !== metrics.length ||
-          keys.some(key => typeof key !== 'string') || values.some(n => !/^\d{1,15}(?:\.\d+)?$/.test(n))) throw failure('analytics_response_invalid');
-      return [...keys, ...values.map(Number)];
+          keys.some(key => typeof key !== 'string') || values.some(n => n != null && n !== '' && !/^\d{1,15}(?:\.\d+)?$/.test(n))) throw failure('analytics_response_invalid');
+      return [...keys, ...values.map(n=>n == null || n === '' ? null : Number(n))];
     });
   }
-  return { readiness, get configured() { return configured(); }, read, dailyReport };
+  async function breakdown(id, from, to, dimensions, metrics, signal) {
+    if (account.state !== 'ready' || !analyticsProperty(id)) throw failure('analytics_not_configured');
+    const limit = 50;
+    const byDate = dimensions.length === 1 && dimensions[0] === 'date';
+    const data = await report(id, {
+      dateRanges: [{ startDate: from, endDate: to }], dimensions: dimensions.map(name => ({name})), metrics: metrics.map(name => ({name})),
+      limit, orderBys: byDate ? [{dimension:{dimensionName:'date'}}] : [{metric:{metricName:metrics[0]},desc:true}],
+    }, await accessToken(signal), signal);
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) throw failure('analytics_response_invalid');
+    const sourceRows = data.rows ?? [], total = data.rowCount ?? 0;
+    if (!Number.isSafeInteger(total) || total < 0 || !Array.isArray(sourceRows) || sourceRows.length !== Math.min(limit, total) ||
+        (!Array.isArray(data.dimensionHeaders) && (dimensions.length || data.dimensionHeaders != null)) ||
+        (data.dimensionHeaders ?? []).map(h=>h.name).join('|') !== dimensions.join('|') ||
+        !Array.isArray(data.metricHeaders) || data.metricHeaders.map(h=>h.name).join('|') !== metrics.join('|')) throw failure('analytics_response_invalid');
+    const rows = sourceRows.map(row => {
+      const dimensionValues = row.dimensionValues ?? [];
+      if (!Array.isArray(dimensionValues) || dimensionValues.length !== dimensions.length ||
+          !Array.isArray(row.metricValues) || row.metricValues.length !== metrics.length) throw failure('analytics_response_invalid');
+      const keys = dimensionValues.map(item => item?.value);
+      if (keys.some(key => typeof key !== 'string')) throw failure('analytics_response_invalid');
+      const values = row.metricValues.map(item => {
+        const n = item?.value;
+        if (n == null || n === '') return null;
+        if (typeof n !== 'string' || !/^\d{1,15}(?:\.\d+)?$/.test(n)) throw failure('analytics_response_invalid');
+        return Number(n);
+      });
+      return [...keys, ...values];
+    });
+    const notes = [];
+    if (total > limit) notes.push(`Top ${limit} of ${total} reported rows.`);
+    if (data.metadata?.subjectToThresholding) notes.push('Google may withhold low-volume rows.');
+    if (data.metadata?.dataLossFromOtherRow) notes.push('Google grouped some dimension values under Other.');
+    if (data.metadata?.samplingMetadatas?.length) notes.push('Google sampled this report.');
+    return {rows, detail:notes.join(' ')};
+  }
+  return { readiness, get configured() { return configured(); }, read, dailyReport, breakdown };
 }
 
 const configuredStates = new Set(['read', 'partial', 'unavailable']);

@@ -1,5 +1,5 @@
 begin;
-select plan(3);
+select plan(6);
 
 insert into hub.tenants(id, slug, name, status)
 values ('7aca0011-12a0-4658-8142-000000000001', 'marketing-reporting-fixture', 'Valley', 'active');
@@ -20,5 +20,9 @@ select is((select quantity from private.marketing_acquisition_counts('2032-08-19
   where record_kind = 'Live billing trial' and category = 'Internal or QA'), 1::bigint, 'The internal organization designation overrides the contact email');
 select is_empty($$select 1 from private.marketing_acquisition_counts('2032-08-19','2032-08-20')
   where record_kind = 'Live billing trial' and category = 'External candidate'$$, 'Internal trials are excluded from external acquisition');
+select ok(has_table_privilege('hub_app_server','private.marketing_performance_archive','SELECT'), 'Hub reporting server can read saved performance history');
+select ok(not has_table_privilege('hub_app_server','private.marketing_performance_archive','INSERT, UPDATE, DELETE'), 'The reporting server cannot change saved history');
+select ok(not has_table_privilege('authenticated','private.marketing_performance_archive','SELECT') and
+  not has_table_privilege('anon','private.marketing_performance_archive','SELECT'), 'Archive reads require the authorized server path');
 select * from finish();
 rollback;

@@ -1042,6 +1042,9 @@ export function linkedinClient({
       });
     },
     async publishedVideos(start, end, signal) {
+      return client.publishedContent(start,end,signal,true);
+    },
+    async publishedContent(start, end, signal, videoOnly = false) {
       needPage();
       const rows = [], seen = new Set();
       let readError;
@@ -1050,18 +1053,31 @@ export function linkedinClient({
         if (!Array.isArray(data.elements)) throw failure('linkedin_response_invalid');
         for (const post of data.elements) {
           if (post.lastModifiedAt > 0 && post.lastModifiedAt < start) return {rows,readError};
-          if (post.adContext || post.lifecycleState !== 'PUBLISHED' ||
-              !linkedinVideo(post.content?.media?.id) || !linkedinPost(post.id)) continue;
+          if (post.adContext || post.lifecycleState !== 'PUBLISHED' || !linkedinPost(post.id)) continue;
+          const media = post.content?.media?.id;
+          if (videoOnly && !linkedinVideo(media)) continue;
           const published = Number(post.publishedAt);
           if (!Number.isSafeInteger(published) || published <= 0 || post.author !== org) throw failure('linkedin_response_invalid');
           if (published < start || published >= end || seen.has(post.id)) continue;
           seen.add(post.id);
-          const row = [post.id,post.content.media.id,new Date(published).toISOString(),null];
+          const at = new Date(published).toISOString();
+          const mediaId = /^urn:li:(?:video|image|document|digitalmediaAsset):[A-Za-z0-9_-]+$/.test(media ?? '') ? media : null;
+          const row = videoOnly ? [post.id,media,at,null] : [post.id,mediaId,at,null,null];
           rows.push(row);
           try {
-            const report = await get('videoAnalytics', `q=entity&entity=${enc(post.id)}&type=VIDEO_VIEW&aggregation=ALL`, {signal});
-            if (!Array.isArray(report.elements) || report.elements.length > 1) throw failure('linkedin_response_invalid');
-            row[3] = report.elements[0]?.value ?? null;
+            if (videoOnly) {
+              const report = await get('videoAnalytics', `q=entity&entity=${enc(post.id)}&type=VIDEO_VIEW&aggregation=ALL`, {signal});
+              if (!Array.isArray(report.elements) || report.elements.length > 1) throw failure('linkedin_response_invalid');
+              row[3] = report.elements[0]?.value ?? null;
+            } else {
+              const summary = await get('socialMetadata/' + enc(post.id), '', {signal});
+              const counts = summary.reactionSummaries && Object.values(summary.reactionSummaries).map(value => value?.count);
+              const comments = summary.commentSummary?.count;
+              if (counts?.some(n => !Number.isSafeInteger(n) || n < 0) ||
+                  (comments != null && (!Number.isSafeInteger(comments) || comments < 0))) throw failure('linkedin_response_invalid');
+              row[3] = counts ? counts.reduce((sum,n) => sum + n, 0) : null;
+              row[4] = comments ?? null;
+            }
           } catch (error) {
             readError ??= error;
             if (signal?.aborted || error?.code === 'linkedin_rate_limited') return {rows,readError};
@@ -1071,17 +1087,42 @@ export function linkedinClient({
       }
       throw failure('linkedin_response_invalid');
     },
-    async pageStatistics(start, end, signal, reportingToken) {
+    async campaignPerformance(since, until, signal) {
+      needAds();
+      const start = dateParam(new Date(since + 'T00:00Z')), end = dateParam(new Date(until + 'T00:00Z'));
+      const fields = 'pivotValues,costInLocalCurrency,impressions,clicks,landingPageClicks,externalWebsiteConversions,oneClickLeads';
+      const [info,data] = await Promise.all([get('adAccounts/' + account,'',{signal,auth:adsAuth}),
+        get('adAnalytics',`q=analytics&pivot=CAMPAIGN&timeGranularity=ALL&dateRange=(start:${start},end:${end})&accounts=List(${enc(accountUrn)})&fields=${fields}`,{signal,auth:adsAuth})]);
+      if (!/^[A-Z]{3}$/.test(info.currency) || !Array.isArray(data.elements) || data.paging?.links?.some(link=>link.rel==='next'))
+        throw failure('linkedin_response_invalid');
+      return data.elements.map(row => {
+        const id = /^urn:li:sponsoredCampaign:(\d+)$/.exec(row.pivotValues?.[0])?.[1];
+        if (!id) throw failure('linkedin_response_invalid');
+        const metrics = [row.costInLocalCurrency,row.impressions,row.clicks,row.landingPageClicks,row.externalWebsiteConversions,row.oneClickLeads]
+          .map(value => {
+            if (value == null || value === '') return null;
+            if (!/^\d+(?:\.\d+)?$/.test(String(value)) || !Number.isFinite(Number(value))) throw failure('linkedin_response_invalid');
+            return Number(value);
+          });
+        return [id,info.currency,...metrics];
+      });
+    },
+    async pageStatistics(start, end, signal, reportingToken, measure = 'traffic') {
       if (!org || !reportingToken) needPage();
       const query = `q=organizationalEntity&organizationalEntity=${enc(org)}&timeIntervals=(timeRange:(start:${start},end:${end}),timeGranularityType:DAY)`;
       const auth = reportingToken ? credential(reportingToken, '', '', '') : pageAuth;
-      const data = await get('organizationalEntityShareStatistics', query, { signal, auth });
+      const followers = measure === 'followers';
+      const data = await get(followers ? 'organizationalEntityFollowerStatistics' : 'organizationalEntityShareStatistics', query, { signal, auth });
       if (!Array.isArray(data.elements) || data.paging?.links?.some(link => link.rel === 'next')) throw failure('linkedin_response_invalid');
       return data.elements.map(row => {
         const timestamp = Number(row.timeRange?.start);
         if (row.organizationalEntity !== org || !Number.isSafeInteger(timestamp) || timestamp < start || timestamp >= end)
           throw failure('linkedin_response_invalid');
-        const counts = [row.totalShareStatistics?.impressionCount, row.totalShareStatistics?.clickCount].map(value => {
+        const stats = row.totalShareStatistics;
+        const measures = followers ? [row.followerGains?.organicFollowerGain,row.followerGains?.paidFollowerGain] :
+          measure === 'engagement' ? [stats?.impressionCount,stats?.clickCount,stats?.likeCount,stats?.commentCount,stats?.shareCount] :
+          [stats?.impressionCount,stats?.clickCount];
+        const counts = measures.map(value => {
           if (value == null || value === '') return null;
           if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value))) throw failure('linkedin_response_invalid');
           return Number(value);
