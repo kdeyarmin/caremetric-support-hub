@@ -1,12 +1,20 @@
 import { collectCoverage } from './coverage.mjs';
 
 const interval = 6 * 3600000;
+const collectorVersion = 2;
 const lockId = 149422935;
 export function issuesFor(reports, until, previousIssues = []) {
   const issues = [];
   for (const r of reports) {
     const label = r.name + ' (' + r.account + ')';
-    if (['Read failed','Not configured','Delivery unavailable'].includes(r.state)) issues.push(label + ': ' + r.state);
+    if (['Read failed','Partial read','Not configured','Delivery unavailable'].includes(r.state)) {
+      const accessIssue = r.state === 'Partial read' ? 'Read failed' : r.state;
+      issues.push(label + ': ' + accessIssue);
+      for (const issue of previousIssues) {
+        if (issue.startsWith(label + ': ') && !['Read failed','Not configured','Delivery unavailable'].includes(issue.slice(label.length + 2)))
+          issues.push(issue);
+      }
+    }
     if (r.name.endsWith('GA4 sessions') && r.state === 'No rows' && r.account !== '519325745') issues.push(label + ': no session rows this week');
     if (r.name === 'Intel GA4 sessions') {
       const daily = new Map(r.rows.filter(([,sessions]) => Number.isFinite(sessions)));
@@ -52,32 +60,40 @@ export function issuesFor(reports, until, previousIssues = []) {
 export function reportingWorker({ pool, options, collect = collectCoverage, now = Date.now, log = console.warn }) {
   let busy = false;
   async function latest() {
-    const result = await pool.query('select report from private.marketing_reporting_runs order by slot desc limit 1');
+    const result = await pool.query('select report from private.marketing_reporting_runs order by slot desc, attempt desc limit 1');
     return result.rows[0]?.report ?? null;
   }
-  async function tick() {
-    if (busy) return;
+  async function tick({ requested = false } = {}) {
+    if (busy) return 'busy';
     busy = true;
     let client, locked = false, discard = false;
     try {
       client = await pool.connect();
       const slot = Math.floor(now() / interval);
       locked = (await client.query('select pg_try_advisory_lock($1) as locked',[lockId])).rows[0].locked;
-      if (!locked) return;
-      const previous = (await client.query('select slot,report from private.marketing_reporting_runs order by slot desc limit 1')).rows[0];
-      if (previous && Number(previous.slot) >= slot) return;
+      if (!locked) return 'busy';
+      const previous = (await client.query('select slot,attempt,completed_at,report from private.marketing_reporting_runs order by slot desc, attempt desc limit 1')).rows[0];
+      if (previous && Number(previous.slot) > slot) return 'recent';
+      if (previous && Number(previous.slot) === slot && (previous.report.version ?? 1) >= collectorVersion) {
+        if (!requested || now() - new Date(previous.completed_at).getTime() < 10 * 60_000) return 'recent';
+        if (Number(previous.attempt) >= 3) return 'limit';
+      }
+      const attempt = previous && Number(previous.slot) === slot ? Number(previous.attempt ?? 1) + 1 : 1;
       const facts = async (from,to) => (await client.query(
         'select day::text,record_kind,category,quantity::text from private.marketing_acquisition_counts($1,$2)',[from,to])).rows
         .map(r=>[r.day,r.record_kind,r.category,Number(r.quantity)]);
       const snapshot = await collect({...options(),facts,now:new Date(now())});
+      snapshot.version = collectorVersion;
       const prior = previous?.report?.issues ?? [];
       snapshot.issues = issuesFor(snapshot.reports,snapshot.until,prior);
       snapshot.opened = snapshot.issues.filter(v=>!prior.includes(v));
       snapshot.resolved = prior.filter(v=>!snapshot.issues.includes(v));
-      await client.query('insert into private.marketing_reporting_runs(slot,report) values($1,$2) on conflict do nothing',[slot,JSON.stringify(snapshot)]);
+      await client.query('insert into private.marketing_reporting_runs(slot,report,attempt) values($1,$2,$3) on conflict do nothing',[slot,JSON.stringify(snapshot),attempt]);
       await client.query('delete from private.marketing_reporting_runs where slot < $1',[slot-360]);
+      return 'collected';
     } catch (error) {
       log(error?.code === '42P01' ? 'Marketing reporting migration pending.' : 'Marketing reporting collection failed.');
+      return 'failed';
     } finally {
       if (locked) try { await client.query('select pg_advisory_unlock($1)',[lockId]); } catch { discard = true; }
       client?.release(discard);

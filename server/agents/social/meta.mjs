@@ -95,7 +95,7 @@ export function metaCampaignCategory(name) {
   return /caremetric|carebase/i.test(name) ? 'CareMetric' : 'Unclassified';
 }
 
-export function metaClient({ token = '', pageId = '', instagramId = '', adAccountId = '', version = 'v23.0', fetchImpl = fetch, timeoutMs = 15_000, waitForImage = (ms, signal) => delay(ms, undefined, { signal }) } = {}) {
+export function metaClient({ token = '', pageId = '', instagramId = '', adAccountId = '', reportingPageToken = '', version = 'v23.0', fetchImpl = fetch, timeoutMs = 15_000, waitForImage = (ms, signal) => delay(ms, undefined, { signal }) } = {}) {
   const page = metaId(pageId);
   const instagram = metaId(instagramId);
   const account = metaId(String(adAccountId ?? '').replace(/^act_/, ''));
@@ -105,9 +105,10 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
   let pageToken = null;
 
   async function request(method, path, params = {}, { as = 'system', signal, videoUpload = false } = {}) {
-    if (!hasToken) throw failure('meta_not_configured');
+    const reportingOnly = method === 'GET' && as === 'reporting' && typeof reportingPageToken === 'string' && reportingPageToken.length >= 20;
+    if (!hasToken && !reportingOnly) throw failure('meta_not_configured');
     if (!/^[A-Za-z0-9_/]+$/.test(path)) throw failure('meta_invalid_request');
-    const credential = as === 'page' ? await tokenForPage(signal) : token;
+    const credential = reportingOnly ? reportingPageToken : as === 'page' ? await tokenForPage(signal) : token;
     const values = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null) values.set(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
     values.set('access_token', credential);
@@ -164,6 +165,60 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
   const get = (path, params, options) => request('GET', path, params, options);
   const post = (path, params, options) => request('POST', path, params, options);
   const list = data => (Array.isArray(data?.data) ? data.data : []);
+  // Page-scoped reporting credentials are never used by a publishing or advertising operation.
+  async function reportGet(path, params, signal) {
+    if (reportingPageToken) {
+      if (typeof reportingPageToken !== 'string' || reportingPageToken.length < 20) throw failure('meta_token_invalid');
+      return get(path, params, { as:'reporting', signal });
+    }
+    try { return await get(path, params, { as:'page', signal }); }
+    catch (error) {
+      // A business token may have Insights access without permission to mint a Page token.
+      if (pageToken === token || signal?.aborted || !['meta_permission','meta_invalid_request','meta_token_invalid'].includes(error?.code)) throw error;
+      return get(path, params, { signal });
+    }
+  }
+
+  async function publicationViews(instagramReport, since, until, signal) {
+    const account = instagramReport ? instagram : page;
+    const path = account + (instagramReport ? '/media' : '/published_posts');
+    const timestamp = instagramReport ? 'timestamp' : 'created_time';
+    const metric = instagramReport ? 'views' : 'post_media_view';
+    const rows = [], seen = new Set(), cursors = new Set();
+    let after, readError;
+    try {
+      for (let batch = 0; batch < 10; batch++) {
+        const data = await reportGet(path, { fields:'id,' + timestamp, since, until, limit:50, after }, signal);
+        if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
+        for (const item of data.data) {
+          const ms = Date.parse(item[timestamp]);
+          if (!metaId(item.id) || !Number.isFinite(ms) || (!instagramReport && item.id.includes('_') && !item.id.startsWith(page + '_'))) throw failure('meta_response_invalid');
+          if (ms < since * 1000 || ms >= until * 1000 || seen.has(item.id)) continue;
+          seen.add(item.id);
+          const row = [item.id,new Date(ms).toISOString(),null];
+          rows.push(row);
+          try {
+            const insight = await reportGet(item.id + '/insights', {metric}, signal);
+            if (!Array.isArray(insight.data)) throw failure('meta_response_invalid');
+            const value = insight.data.find(entry => entry.name === metric)?.values?.[0]?.value;
+            if (value != null && (!Number.isSafeInteger(value) || value < 0)) throw failure('meta_response_invalid');
+            row[2] = value ?? null;
+          } catch (error) {
+            readError ??= error;
+            if (signal?.aborted || error?.code === 'meta_rate_limited') throw error;
+          }
+        }
+        if (!data.paging?.next) return { rows, readError };
+        after = data.paging.cursors?.after;
+        if (!after || cursors.has(after)) break;
+        cursors.add(after);
+      }
+      throw failure('meta_response_invalid');
+    } catch (error) {
+      if (rows.length) return { rows, readError: error };
+      throw error;
+    }
+  }
   // An image upload is asynchronous too. A successful creation receipt is not proof it is ready to publish.
   // Check at one-minute intervals, at most three times; retry only read-only status calls. Never recreate a
   // container or replay an uncertain publish. This stays well inside the ten-minute action execution lease.
@@ -436,40 +491,20 @@ export function metaClient({ token = '', pageId = '', instagramId = '', adAccoun
 
     /** Exact account-level dates, including spend by campaigns that are no longer active. */
     async pageVisits(since, until, signal) {
-      const data = await get(`${page}/insights`, { metric: 'page_views_total', period: 'day', since, until }, { as: 'page', signal });
+      const data = await reportGet(`${page}/insights`, { metric: 'page_views_total', period: 'day', since, until }, signal);
       if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
       return (data.data.find(item => item.name === 'page_views_total')?.values ?? []).map(row => [row.end_time, row.value]);
     },
     async facebookPosts(since, until, signal) {
-      const rows = [];
-      let after;
-      for (let i = 0; i < 10; i++) {
-        const data = await get(`${page}/published_posts`, { fields:'id,created_time,insights.metric(post_media_view){values}', since, until, limit:50, ...(after ? {after} : {}) }, {as:'page',signal});
-        if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
-        for (const item of data.data) rows.push([item.id,item.created_time,item.insights?.data?.[0]?.values?.[0]?.value ?? null]);
-        if (!data.paging?.next) return rows;
-        after = data.paging.cursors?.after;
-        if (!after) break;
-      }
-      throw failure('meta_response_invalid');
+      return publicationViews(false, since, until, signal);
     },
     async instagramReach(since, until, signal) {
-      const data = await get(`${instagram}/insights`, {metric:'reach',period:'day',metric_type:'total_value',since,until}, {signal});
+      const data = await reportGet(`${instagram}/insights`, {metric:'reach',period:'day',metric_type:'total_value',since,until}, signal);
       if (!Array.isArray(data.data)) throw failure('meta_response_invalid');
       return data.data.filter(item => item.name === 'reach').map(item => [item.total_value?.value ?? null]);
     },
     async instagramMedia(since, until, signal) {
-      const rows = [];
-      let after;
-      for (let i = 0; i < 10; i++) {
-        const pageData = await get(`${instagram}/media`, { fields: 'id,timestamp,insights.metric(views){name,values}', since, until, limit: 50, ...(after ? { after } : {}) }, { signal });
-        if (!Array.isArray(pageData.data)) throw failure('meta_response_invalid');
-        for (const media of pageData.data) rows.push([media.id, media.timestamp, media.insights?.data?.find(metric => metric.name === 'views')?.values?.[0]?.value ?? null]);
-        if (!pageData.paging?.next) return rows;
-        after = pageData.paging.cursors?.after;
-        if (!after) break;
-      }
-      throw failure('meta_response_invalid');
+      return publicationViews(true, since, until, signal);
     },
     async marketingCampaigns(since, until, signal) {
       const data = await get(`act_${account}/insights`, { level: 'campaign', fields: 'date_start,campaign_name,account_currency,spend,impressions,inline_link_clicks,actions', time_range: { since, until }, time_increment: 1, limit: 500 }, { signal });

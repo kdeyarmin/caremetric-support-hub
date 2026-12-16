@@ -152,7 +152,7 @@ export function agentTeam({
   // Settings → AI team → Tasks at once: how many tasks may run side by side.
   const scheduler = agentScheduler({ store, handlers: registry, actions, enabled, log, now, claimLimit: concurrentTasks, failures, notifier });
   const admin = agentAdmin({
-    pool, actions, kick: () => scheduler.tick(), waiting: scheduler.runWaiting,
+    pool, actions, marketingReports, kick: () => scheduler.tick(), waiting: scheduler.runWaiting,
     financialAnalytics: financialDashboard({ now }),
     analytics: analyticsDashboard({ store, marketingReports, visitors: visitorMetrics, ads: socialWork.ads, google: adsWork.declared ? adsWork.google : null,
       searchCredentials: searchConsoleCredentials, searchSites: searchConsoleSites, fetchImpl, budget: () => adsWork.config().monthlyBudgetCents, now }),
