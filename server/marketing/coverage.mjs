@@ -73,6 +73,9 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
   });
   add('Historical AI redirects','caremetricai.com', pageColumns, () => Promise.all(['https://caremetricai.com/','https://www.caremetricai.com/']
     .map(url => checkPage(url,AbortSignal.any([signal,AbortSignal.timeout(15000)]),fetchImpl,'caremetricadvisors.com'))));
+  add('Intel public landing pages','www.caremetricintel.com',pageColumns,() => Promise.all(
+    ['/county-report','/compare','/start'].map(path => checkPage('https://www.caremetricintel.com' + path,
+      AbortSignal.any([signal,AbortSignal.timeout(15000)]),fetchImpl,'www.caremetricintel.com'))));
   const destinations = new Map();
   const campaigns = new Map();
   function remember(key,urls) { destinations.set(key,urls); }

@@ -40,10 +40,12 @@ describe('native marketing health', () => {
   it('keeps billing facts and redirects available when provider credentials are missing',async () => {
     const report = await collectCoverage({env:{}, settings:()=>null, social:{meta:{},linkedin:{}}, google:{},
       now:new Date('2026-12-16T14:00Z'),facts:async()=>[['2026-12-14','Live billing trial','Unclassified',1]],
-      fetchImpl:async url => url.hostname === 'caremetricadvisors.com' ? new Response(null) :
+      fetchImpl:async url => ['caremetricadvisors.com','www.caremetricintel.com'].includes(url.hostname) ? new Response(null) :
         new Response(null,{status:302,headers:{location:'https://caremetricadvisors.com/'}})});
     expect([report.since,report.until]).toEqual(['2026-12-09','2026-12-15']);
     expect(report.reports.find(r=>r.name==='Historical AI redirects')?.rows).toHaveLength(2);
+    expect(report.reports.find(r=>r.name==='Intel public landing pages')?.rows).toEqual(
+      ['/county-report','/compare','/start'].map(path => ['https://www.caremetricintel.com' + path,'Passed',200]));
     expect(report.reports.find(r=>r.name==='Microsoft Ads landing pages')?.state).toBe('Delivery unavailable');
     expect(report.reports.find(r=>r.name==='Intel Hub acquisition')?.rows[0][3]).toBe(1);
     expect(report.reports.filter(r=>r.name.endsWith('GA4 sessions')).every(r=>r.state==='Not configured')).toBe(true);
