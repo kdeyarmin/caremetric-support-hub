@@ -23,7 +23,7 @@ function archivedEntry(row) {
   return {id:'a.' + row.id,platform:platformNames[row.platform],brand:accounts[row.platform]?.[row.account] ?? row.account,
     account:row.account,origin:row.provider,name:row.name,since:row.since_date,until:row.until_date,capturedAt:iso(row.captured_at),
     state:row.count ? 'Reported' : row.blank_rows ? 'Blank result' : 'No rows',
-    detail:[row.detail,row.blank_rows ? 'The provider returned ' + row.blank_rows + ' entirely blank row(s).' : '',
+    detail:[row.detail,row.platform === 'LIP' && row.columns.includes('Share impressions') ? 'Organic likes can be negative after unlikes on sponsored shares.' : '',row.blank_rows ? 'The provider returned ' + row.blank_rows + ' entirely blank row(s).' : '',
       row.source_cache_at ? 'Provider cache from ' + iso(row.source_cache_at) + '.' : ''].filter(Boolean).join(' ') || null,
     columns:row.columns,rowCount:row.count,...(row.data_rows ? {rows:row.data_rows} : {})};
 }

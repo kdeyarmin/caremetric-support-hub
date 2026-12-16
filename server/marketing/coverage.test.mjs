@@ -128,9 +128,11 @@ describe('native marketing health', () => {
     const li = linkedinClient({organizationId:'701', fetchImpl:async url => {
       expect(new URL(url).searchParams.get('timeIntervals')).toBe(`(timeRange:(start:${start},end:${end}),timeGranularityType:DAY)`);
       return Response.json({elements:[{organizationalEntity:organization,timeRange:{start:String(start)},
-        totalShareStatistics:{impressionCount:'0',clickCount:null}}]});
+        totalShareStatistics:{impressionCount:'0',clickCount:null,likeCount:'-12',commentCount:'1',shareCount:'0'}}]});
     }});
     expect(await li.pageStatistics(start,end,undefined,'synthetic-organization-reporting-token')).toEqual([['2026-12-09',0,null]]);
+    expect(await li.pageStatistics(start,end,undefined,'synthetic-organization-reporting-token','engagement'))
+      .toEqual([['2026-12-09',0,null,-12,1,0]]);
     organization = 'urn:li:organization:999';
     await expect(li.pageStatistics(start,end,undefined,'synthetic-organization-reporting-token')).rejects.toMatchObject({code:'linkedin_response_invalid'});
   });

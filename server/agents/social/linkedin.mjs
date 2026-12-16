@@ -1122,9 +1122,11 @@ export function linkedinClient({
         const measures = followers ? [row.followerGains?.organicFollowerGain,row.followerGains?.paidFollowerGain] :
           measure === 'engagement' ? [stats?.impressionCount,stats?.clickCount,stats?.likeCount,stats?.commentCount,stats?.shareCount] :
           [stats?.impressionCount,stats?.clickCount];
-        const counts = measures.map(value => {
+        const counts = measures.map((value,index) => {
           if (value == null || value === '') return null;
-          if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value))) throw failure('linkedin_response_invalid');
+          // LinkedIn counts an unlike on a previously sponsored share against organic likes.
+          const integer = measure === 'engagement' && index === 2 ? /^-?\d+$/ : /^\d+$/;
+          if (!integer.test(String(value)) || !Number.isSafeInteger(Number(value))) throw failure('linkedin_response_invalid');
           return Number(value);
         });
         return [new Date(timestamp).toISOString().slice(0,10), ...counts];
