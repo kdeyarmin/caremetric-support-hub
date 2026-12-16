@@ -12,14 +12,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Checkout exact release candidate alongside test-only harness
+        uses: actions/checkout@v4
+        with:
+          ref: aa1f995f08e7f653a9b901c813cc79c576d29aaa
+          path: .release-candidate
+          persist-credentials: false
+      - name: Overlay only the acceptance harness
+        run: |
+          cp workers/screen-capture/manual-fixture.tsx workers/screen-capture/manual-acceptance.mjs .release-candidate/workers/screen-capture/
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: .release-candidate/package-lock.json
       - run: npm ci
+        working-directory: .release-candidate
       - run: npm ci --prefix workers/screen-capture --ignore-scripts
+        working-directory: .release-candidate
       - name: Install pinned Chromium and Xvfb
         run: workers/screen-capture/node_modules/.bin/playwright-core install --with-deps chromium
+        working-directory: .release-candidate
       - name: Permit sandbox user namespaces only for pinned root-owned browser executables
         shell: bash
         run: |
@@ -42,6 +55,7 @@ jobs:
             echo "PLAYWRIGHT_BROWSERS_PATH=$browser_root" >> "$GITHUB_ENV"
           fi
       - name: Exercise actual Chromium display capture and private editor without external network
+        working-directory: .release-candidate
         shell: bash
         run: |
           set -euo pipefail
