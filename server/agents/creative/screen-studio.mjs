@@ -11,6 +11,9 @@ export function screenStudioAdmin({ pool, enabled = false, capture = null, narra
     await authorize(token, true);
     if (!enabled) throw new HttpError(503, 'The private screen editor is not enabled.');
   };
+  const reauthorize = async token => {
+    try { await authorize(token, true); } catch { throw new HttpError(409, 'The session changed; the private preview was discarded.'); }
+  };
   const exclusive = async work => {
     if (busy) throw new HttpError(409, 'A screen preview is already being prepared.');
     busy = true;
@@ -32,7 +35,7 @@ export function screenStudioAdmin({ pool, enabled = false, capture = null, narra
         throw new HttpError(400, 'Choose a reviewed synthetic demo recording.');
       return exclusive(async () => {
         const file = await capture.capture(input.recipeId, signal);
-        await authorize(token, true);
+        await reauthorize(token);
         signal?.throwIfAborted();
         return file;
       });
@@ -49,7 +52,7 @@ export function screenStudioAdmin({ pool, enabled = false, capture = null, narra
         const kit = result?.brandKits?.find(item => item.product === options.product);
         if (!kit) throw new HttpError(409, 'The current product brand kit could not be loaded.');
         const file = await render({ bytes, options, kit, narrator, signal });
-        await authorize(token, true);
+        await reauthorize(token);
         signal?.throwIfAborted();
         return file;
       });
