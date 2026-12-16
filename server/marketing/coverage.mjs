@@ -8,11 +8,8 @@ import { analyticsWindow } from '../agents/analytics.mjs';
 import { checkPage } from './pages.mjs';
 import { microsoftDelivery } from './microsoft.mjs';
 import { reportFailure } from './report-failure.mjs';
-
-const properties = { Intel:'564321623', Advisors:'564313870', CareBase:'564318607', 'Historical AI':'519325745' };
-const sites = ['https://www.caremetricintel.com/','sc-domain:caremetricadvisors.com','sc-domain:cmcarebase.com','sc-domain:caremetricai.com'];
-const organizations = { Intel:'147049306', Advisors:'111034576', Practice:'144098881', Breathe:'144119176', CareBase:'144120143' };
-const pages = { Advisors:'921764454357420','Penn Home Health':'965649979963863','Penn Hospice':'858105510970282','Breeder Exchange':'876688485521294' };
+import { properties, sites, organizations, pages } from './inventory.mjs';
+import { addBreakdowns, bingTraffic } from './performance.mjs';
 const shift = (day, n) => new Date(Date.parse(day + 'T12:00Z') + n * 86400000).toISOString().slice(0,10);
 const displayDate = s => s.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
 const pageColumns = ['Destination','Check','HTTP','Final page'];
@@ -20,6 +17,7 @@ const noAccess = () => { throw Object.assign(new Error('Not configured'), {code:
 export async function collectCoverage({ env, settings, social, google, facts, fetchImpl = fetch, now = new Date(), signal = AbortSignal.timeout(150000) }) {
   const {start:since,end} = analyticsWindow('7',now);
   const until = shift(end,-1);
+  const performanceSince = shift(end,-28);
   const first = easternMidnight(since).getTime(), last = easternMidnight(end).getTime();
   const ga = googleAnalyticsReader({ credentials:env.HUB_SEARCH_CONSOLE_CREDENTIALS, fetchImpl });
   const search = searchConsoleReader({ credentials:env.HUB_SEARCH_CONSOLE_CREDENTIALS, sites:sites.join(','), fetchImpl });
@@ -31,7 +29,8 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
       if (!Array.isArray(rows) || rows.some(row => !Array.isArray(row) || row.length !== columns.length ||
         row.some(v => v != null && typeof v !== 'string' && !Number.isFinite(v)))) throw new Error('Invalid report');
       if (result?.readError) return {name,account,columns,rows,state:'Partial read',detail:reportFailure(result.readError).detail};
-      return {name,account,columns,rows,state:rows.length ? 'Reported' : columns===pageColumns ? 'No eligible URLs' : 'No rows'};
+      return {name,account,columns,rows,state:rows.length ? 'Reported' : result?.withheld ? 'Withheld' : columns===pageColumns ? 'No eligible URLs' : 'No rows',
+        ...(result?.detail ? {detail:result.detail} : {})};
     } catch (error) {
       return {name,account,columns,rows:[],...reportFailure(error)};
     }
@@ -59,22 +58,9 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
   });
   for (const site of sites) add('Google Search Console',site,['Final date','Clicks','Impressions'],async () =>
     (await search.daily(site,since,until,signal)).map(row => [row.keys[0],row.clicks,row.impressions]));
-  add('Bing Webmaster',sites[0],['Date','Clicks','Impressions'],async () => {
-    if (!env.HUB_BING_WEBMASTER_API_KEY) noAccess();
-    const url = new URL('https://ssl.bing.com/webmaster/api.svc/json/GetRankAndTrafficStats');
-    url.search = new URLSearchParams({siteUrl:sites[0],apikey:env.HUB_BING_WEBMASTER_API_KEY}).toString();
-    const response = await fetchImpl(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),redirect:'error'});
-    if (!response.ok) throw Object.assign(new Error('Bing Webmaster read failed'), {status:response.status,
-      code:response.status === 403 ? 'not_permitted' : response.status === 401 ? 'token_refused' : 'request_rejected'});
-    const body = await response.json();
-    if (!Array.isArray(body.d)) throw new Error('Invalid Bing Webmaster report');
-    return body.d.map(item => {
-      const ms = /^\/Date\((\d+)(?:[+-]\d{4})?\)\/$/.exec(item.Date)?.[1];
-      const date = new Date(ms ? Number(ms) : item.Date).toISOString().slice(0,10);
-      if (!Number.isSafeInteger(item.Clicks) || !Number.isSafeInteger(item.Impressions)) throw new Error('Invalid Bing counts');
-      return [date,item.Clicks,item.Impressions];
-    }).filter(([date]) => date >= since && date <= until);
-  });
+  let bingRead;
+  const bing = () => (bingRead ??= bingTraffic(env.HUB_BING_WEBMASTER_API_KEY,sites[0],performanceSince,until,signal,fetchImpl));
+  add('Bing Webmaster',sites[0],['Date','Clicks','Impressions'],async () => (await bing()).filter(([day]) => day >= since));
   add('Historical AI redirects','caremetricai.com', pageColumns, () => Promise.all(['https://caremetricai.com/','https://www.caremetricai.com/']
     .map(url => checkPage(url,AbortSignal.any([signal,AbortSignal.timeout(15000)]),fetchImpl,'caremetricadvisors.com'))));
   add('Intel public landing pages','www.caremetricintel.com',pageColumns,() => Promise.all(
@@ -158,16 +144,25 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
     }
     return result;
   }
-  const rows = new Array(checks.length);
-  // A slow reporting job occupies only one slot. Other platforms can keep collecting.
-  let next = 0;
-  async function consume() {
-    while (next < checks.length) {
-      const index = next++;
-      rows[index] = await checks[index]();
+  const healthCount = checks.length;
+  const platforms = [];
+  addBreakdowns({ga, search, bing, social, google, env, facts, since:performanceSince, until, end, fetchImpl, signal,
+    add:(platform,name,account,columns,read) => { platforms.push(platform); add(name,account,columns,read); }});
+  // Keep source health and its landing-page probes independent of slower detailed reports.
+  async function run(tasks, concurrency) {
+    const results = new Array(tasks.length);
+    let next = 0;
+    async function consume() {
+      while (next < tasks.length) {
+        const index = next++;
+        results[index] = await tasks[index]();
+      }
     }
+    await Promise.all(Array.from({length:Math.min(concurrency,tasks.length)}, consume));
+    return results;
   }
-  await Promise.all(Array.from({length:Math.min(6,checks.length)}, consume));
+  const details = run(checks.splice(healthCount),3);
+  const rows = await run(checks,6);
   for (const [key,account] of [['Google Ads','3021386768'],['Microsoft Ads','189422935']]) {
     const urls = destinations.get(key);
     rows.push({name:key+' landing pages',account,columns:pageColumns,rows:urls ? await probe(urls) : [],
@@ -176,5 +171,6 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
   rows.push({name:'Google Ads campaign conversion coverage',account:'3021386768',columns:['Campaign','Currency','Spend','Clicks','Platform conversions'],
     rows:destinations.has('Google Ads') ? [...campaigns.values()] : [],
     state:!destinations.has('Google Ads') ? 'Delivery unavailable' : campaigns.size ? 'Reported' : 'No rows'});
-  return {since,until,checkedAt:new Date().toISOString(),reports:rows};
+  const performance = (await details).map((report,index) => ({...report,platform:platforms[index]}));
+  return {since,until,checkedAt:new Date().toISOString(),reports:rows,performance:{since:performanceSince,until,reports:performance}};
 }

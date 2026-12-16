@@ -1,7 +1,8 @@
 import { collectCoverage } from './coverage.mjs';
+import { marketingExplorer } from './explorer.mjs';
 
 const interval = 6 * 3600000;
-const collectorVersion = 3; // Landing-page rows include the observed final URL without tracking parameters.
+const collectorVersion = 4; // Records the independent 28-day performance reports alongside the seven-day checks.
 const lockId = 149422935;
 export function issuesFor(reports, until, previousIssues = []) {
   const issues = [];
@@ -60,7 +61,7 @@ export function issuesFor(reports, until, previousIssues = []) {
 export function reportingWorker({ pool, options, collect = collectCoverage, now = Date.now, log = console.warn }) {
   let busy = false;
   async function latest() {
-    const result = await pool.query('select report from private.marketing_reporting_runs order by slot desc, attempt desc limit 1');
+    const result = await pool.query("select report - 'performance' as report from private.marketing_reporting_runs order by slot desc, attempt desc limit 1");
     return result.rows[0]?.report ?? null;
   }
   async function tick({ requested = false } = {}) {
@@ -100,5 +101,5 @@ export function reportingWorker({ pool, options, collect = collectCoverage, now 
       busy = false;
     }
   }
-  return {tick,latest};
+  return {tick,latest,...marketingExplorer(pool)};
 }

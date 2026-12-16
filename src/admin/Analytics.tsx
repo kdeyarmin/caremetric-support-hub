@@ -10,6 +10,7 @@ import { intelReportBreakdown, intelInboundMetrics, intelFeatureFields, intelFea
 import "./admin.css";
 import "./analytics.css";
 import { MarketingHealth } from "./MarketingHealth";
+import { MarketingPerformance } from "./MarketingPerformance";
 
 const periodOptions: { value: AnalyticsPeriod; label: string }[] = [
   { value: "month", label: "Month to date" }, { value: "lastMonth", label: "Last calendar month" },
@@ -154,14 +155,18 @@ function Dashboard({ data, scope }: { data: AnalyticsData; scope: ProductScope }
       <li><span>Stripe live billing</span><Status state={data.billing ? "read" : "unavailable"} /></li>
       <li><span>Hub recorded agent cost</span><Status state={data.current.aiSpendCents === null ? "unavailable" : "read"} /></li>
       <li><span>Organic search</span><Status state={data.search ? Object.values(data.search.products).some(row => row.properties > 0) ? Object.values(data.search.products).every(row => row.failed === 0 && row.properties > 0) ? "read" : "partial" : "unavailable" : "unavailable"} /></li>
-    </ul><p className="analytics-note">Traffic and acquisition measurement currently supports Intel and CareBase. Other products' traffic, detailed attribution by campaign, realized revenue, infrastructure expenses and external subscription invoices require additional verified sources. No data is estimated to fill these gaps.</p></section>
+    </ul><p className="analytics-note">This growth comparison covers Intel and CareBase. Open <Link to="/admin/analytics?view=marketing">Marketing performance</Link> for individual accounts, campaigns, search terms and published content.</p></section>
   </>;
 }
 export function Analytics() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("view") === "finance" ? "finance" : "growth";
-  const setTab = (view: "growth" | "finance") => setParams(previous => { const next = new URLSearchParams(previous); if (view === "growth") next.delete("view"); else next.set("view", view); return next; });
-  return <><div className="panel analytics-filters" role="group" aria-label="Analytics view"><button type="button" className="button button-secondary" aria-pressed={tab === "growth"} onClick={() => setTab("growth")}>Growth &amp; operations</button><button type="button" className="button button-secondary" aria-pressed={tab === "finance"} onClick={() => setTab("finance")}>Financial performance</button></div>{tab === "finance" ? <FinancialAnalytics /> : <GrowthAnalytics />}</>;
+  const tabs = {growth:"Growth & operations", marketing:"Marketing performance", finance:"Financial performance"} as const;
+  const selected = params.get("view");
+  const tab = selected === "finance" || selected === "marketing" ? selected : "growth";
+  const setTab = (view: keyof typeof tabs) => setParams(previous => { const next = new URLSearchParams(previous); if (view === "growth") next.delete("view"); else next.set("view", view); return next; });
+  return <><div className="panel analytics-filters" role="group" aria-label="Analytics view">
+    {(Object.keys(tabs) as (keyof typeof tabs)[]).map(view => <button key={view} type="button" className="button button-secondary" aria-pressed={tab === view} onClick={() => setTab(view)}>{tabs[view]}</button>)}
+  </div>{tab === "finance" ? <FinancialAnalytics /> : tab === "marketing" ? <MarketingPerformance /> : <GrowthAnalytics />}</>;
 }
 function GrowthAnalytics() {
   const [period, setPeriod] = useState<AnalyticsPeriod>("month");

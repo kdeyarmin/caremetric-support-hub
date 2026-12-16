@@ -234,7 +234,7 @@ export function searchConsoleReader({
   }
 
   /** One searchAnalytics.query call for one property. Resolves to its rows; rejects with a coded error. */
-  async function query(property, request, signal) {
+  async function query(property, request, signal, strict = false) {
     const url = `${apiOrigin}/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`;
     const send = async () => attempt(fetchImpl, url, {
       method: 'POST', body: JSON.stringify(request),
@@ -252,19 +252,30 @@ export function searchConsoleReader({
     if (result.status !== 200) throw searchConsoleError(failureCode(result, 'api'), result.status || null);
     let body;
     try { body = JSON.parse(result.text); } catch { throw searchConsoleError('response_invalid', 200); }
-    if (request.dimensions?.length === 1 && request.dimensions[0] === 'date') {
+    if (strict || (request.dimensions?.length === 1 && request.dimensions[0] === 'date')) {
       if (!body || typeof body !== 'object' || Array.isArray(body) || (body.rows !== undefined && !Array.isArray(body.rows)))
         throw searchConsoleError('response_invalid');
       return (body.rows ?? []).map(row => {
-        const day = row?.keys?.[0];
-        if (row?.keys?.length !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < request.startDate || day > request.endDate)
+        if (!Array.isArray(row?.keys) || row.keys.length !== 1 || typeof row.keys[0] !== 'string')
+          throw searchConsoleError('response_invalid');
+        const key = row.keys[0];
+        if (request.dimensions[0] === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(key) || key < request.startDate || key > request.endDate))
           throw searchConsoleError('response_invalid');
         const count = value => {
           if (value == null || value === '') return null;
           if (!Number.isSafeInteger(value) || value < 0) throw searchConsoleError('response_invalid');
           return value;
         };
-        return {keys:[day], clicks:count(row.clicks), impressions:count(row.impressions)};
+        const result = {keys:[key], clicks:count(row.clicks), impressions:count(row.impressions)};
+        if (strict) {
+          for (const name of ['ctr','position']) {
+            const value = row[name];
+            if (value != null && value !== '' && (!Number.isFinite(value) || value < 0 || (name === 'ctr' && value > 1)))
+              throw searchConsoleError('response_invalid');
+            result[name] = value == null || value === '' ? null : value;
+          }
+        }
+        return result;
       });
     }
     return rowsOf(body, request.dimensions?.length ?? 0, config.rowLimit);
@@ -327,5 +338,10 @@ export function searchConsoleReader({
     if (state !== 'ready' || !properties.includes(property)) throw searchConsoleError('not_configured');
     return query(property, { startDate, endDate, dimensions: ['date'], type: 'web', dataState: 'final' }, signal);
   }
-  return { daily, state, configured: state === 'ready', properties, invalidProperties: invalid, account: credentials.state === 'ready' ? credentials.clientEmail : null, read, totals };
+  async function breakdown(property, startDate, endDate, dimension, signal) {
+    if (state !== 'ready' || !properties.includes(property)) throw searchConsoleError('not_configured');
+    if (!['date','query','page','country','device'].includes(dimension)) throw searchConsoleError('request_rejected');
+    return query(property, {startDate, endDate, dimensions:[dimension], type:'web', dataState:'final', rowLimit:100}, signal, true);
+  }
+  return { daily, breakdown, state, configured: state === 'ready', properties, invalidProperties: invalid, account: credentials.state === 'ready' ? credentials.clientEmail : null, read, totals };
 }

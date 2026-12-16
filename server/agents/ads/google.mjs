@@ -428,6 +428,25 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
         impressions: Number(row.metrics.impressions), conversions: Number(row.metrics.conversions ?? 0),
         urls: row.adGroupAd?.ad?.finalUrls ?? [] }));
     },
+    async campaignPerformance(since, until, signal) {
+      if (!configured || !calendarDay(since) || !calendarDay(until) || since > until) throw failure('google_invalid_request');
+      const rows = await search(`SELECT segments.date, customer.id, customer.currency_code, campaign.id, campaign.name,
+        metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.all_conversions, metrics.conversions_value
+        FROM campaign WHERE segments.date BETWEEN '${since}' AND '${until}'`, await accessToken(signal), signal);
+      return rows.map(row => {
+        const date = row.segments?.date, id = String(row.campaign?.id ?? ''), currency = row.customer?.currencyCode;
+        if (String(row.customer?.id) !== '3021386768' || !/^\d+$/.test(id) || !calendarDay(date) ||
+            date < since || date > until || !/^[A-Z]{3}$/.test(currency)) throw failure('google_response_invalid');
+        const metrics = ['costMicros','impressions','clicks','conversions','allConversions','conversionsValue'].map(key => {
+          const value = row.metrics?.[key];
+          if (value == null || value === '') return null;
+          if (!Number.isFinite(Number(value))) throw failure('google_response_invalid');
+          return Number(value);
+        });
+        if (metrics[0] !== null) metrics[0] /= 1e6;
+        return [date,id,row.campaign.name ?? null,currency,...metrics];
+      });
+    },
     async analyticsReport({ since, until }, { signal } = {}) {
       if (!configured || !calendarDay(since) || !calendarDay(until) || since > until) throw failure('google_invalid_request');
       const token = await accessToken(signal);
