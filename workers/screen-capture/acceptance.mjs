@@ -44,6 +44,13 @@ try {
     if (req.url === '/unmarked') {
       res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<h1>Dashboard</h1>');
     }
+    if (req.url === '/carebase-roster' || req.url === '/carebase-shell-only') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      const content = req.url === '/carebase-roster'
+        ? '<h1>Residents</h1><p>Fictional roster ready</p>'
+        : '<p>Workspace unavailable</p>';
+      return res.end('<!doctype html><html><body><p>Synthetic demo</p><header><h2>Residents</h2></header><main>' + content + '</main></body></html>');
+    }
     if (req.url !== '/Dashboard' && req.url !== '/MarketIntelligence?state=OH') { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><html><head><title>Disposable fixture</title><style>
@@ -103,7 +110,20 @@ try {
   await assert.rejects(client.capture('redirect'));
   assert.equal(outsideRequests, 0);
   assert.equal(unsafeWrites, 0);
-  console.log('PASS: real Chromium WebM capture, reviewed click/read and main-pane scroll, external request and write refusal, missing marker/redirect refusal, branded MP4 encode and full decode.');
+  const carebaseOrigin = await listen(captureWorker({ token, chromium: diagnosticChromium, config: {
+    origin: demo, marker: 'Synthetic demo', syntheticOnly: true,
+    recipes: [
+      { id: 'carebase-roster', label: 'Synthetic CareBase roster', product: 'carebase', steps: [
+        { path: '/carebase-roster', heading: 'Residents', afterText: 'Fictional roster ready', holdMs: 6000 }] },
+      { id: 'carebase-shell-only', label: 'Missing workspace', product: 'carebase', steps: [
+        { path: '/carebase-shell-only', heading: 'Residents', holdMs: 6000 }] },
+    ], readPostPaths: [],
+  } }));
+  const carebaseClient = captureClient({ origin: carebaseOrigin, token });
+  const carebaseRecording = await carebaseClient.capture('carebase-roster');
+  assert.equal(carebaseRecording.contentType, 'video/webm', 'Repeated header title must not prevent a real workspace capture');
+  await assert.rejects(carebaseClient.capture('carebase-shell-only'), 'Header-only title must not satisfy the workspace heading gate');
+  console.log('PASS: real Chromium WebM capture, reviewed click/read and main-pane scroll, external request and write refusal, missing marker/redirect refusal, CareBase duplicate-title and header-only checks, branded MP4 encode and full decode.');
 } finally {
   await Promise.all(servers.map(server => new Promise(resolve => {
     server.closeAllConnections();
