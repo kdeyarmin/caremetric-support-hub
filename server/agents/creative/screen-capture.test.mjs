@@ -47,6 +47,22 @@ describe('isolated screen recording', () => {
     delete step.query;
     expect(() => validateCaptureConfig(config)).toThrow();
   });
+  it('permits only the explicitly reviewed CareBase read RPCs', () => {
+    const config = fixture();
+    config.recipes[0].product = 'carebase';
+    config.readPostPaths = ['/rest/v1/rpc/get_product_module_access', '/rest/v1/rpc/get_resident_list_summary'];
+    const checked = validateCaptureConfig(config);
+    for (const path of config.readPostPaths) {
+      expect(allowedCaptureRequest(checked, checked.origin + path, 'POST')).toBe(true);
+      expect(allowedCaptureRequest(checked, checked.origin + path + '?x=1', 'POST')).toBe(false);
+      expect(allowedCaptureRequest(checked, checked.origin + path, 'PATCH')).toBe(false);
+    }
+    for (const path of ['/rest/v1/residents', '/rest/v1/rpc/set_profile_facility_assignments', '/auth/v1/token', '/functions/v1/send-email', '/storage/v1/object']) {
+      expect(() => validateCaptureConfig({ ...config, readPostPaths: [path] })).toThrow();
+    }
+    config.recipes[0].product = 'caremetric-intel';
+    expect(() => validateCaptureConfig(config)).toThrow();
+  });
   it('requires worker authentication and refuses user-supplied destinations', async () => {
     const chromium = { launch: vi.fn() };
     const server = captureWorker({ config: fixture(), token, chromium });
