@@ -61,6 +61,9 @@ import { nativeVisitorReader } from './agents/scorecard/visitors.mjs';
 import { googleAnalyticsReader, websiteVisitors } from './agents/scorecard/google-analytics.mjs';
 import { creativeConfig } from './agents/creative/index.mjs';
 import { creativeAdmin } from './agents/creative/admin.mjs';
+import { screenStudioAdmin } from './agents/creative/screen-studio.mjs';
+import { captureClient } from './agents/creative/capture-client.mjs';
+import { narrationClient } from './agents/creative/narration.mjs';
 import { organicReleaseAdmin, intelOrganicClients } from './agents/social/organic-release.mjs';
 import { creativeJpegFiles } from './agents/creative/jpeg.mjs';
 import { learningMediaImport, mediaImportFeature } from './learning-media-import.mjs';
@@ -334,7 +337,10 @@ const help=helpCenter({load:()=>api.rpc('list_published_content',{}),...(publicA
 const creativePublicFile=token=>team.store.creativePublicFile(token);
 // Instagram publishes JPEG only: the same approved image, re-encoded on request (server/agents/creative/jpeg.mjs).
 const paidLinkedin=rebuilt(()=>socialConfig(connections.resolvedEnv(),connections.getSetting).linkedin,input=>linkedinClient(input));
-const creativeWeb=features.has('platform.agents.creative.v1')?{admin:creativeAdmin({pool,kick:()=>team.tick(),paidVideoEnabled:features.has('platform.agents.intel-paid-video-release.v1'),paidStartAmendmentEnabled:features.has('platform.agents.intel-paid-start-amendment.v1'),paidCampaignRetryEnabled:features.has('platform.agents.intel-paid-campaign-retry.v1'),paidReleaseCloseEnabled:features.has('platform.agents.intel-paid-release-close.v1'),paidLinkedin,paidActions:team.actions}),publicFile:creativePublicFile,publicJpeg:creativeJpegFiles({publicFile:creativePublicFile})}:null;
+const screenStudio=screenStudioAdmin({pool,enabled:process.env.HUB_SCREEN_STUDIO_ENABLED==='true',
+  capture:captureClient({origin:process.env.HUB_SCREEN_WORKER_ORIGIN,token:process.env.HUB_SCREEN_WORKER_TOKEN}),
+  narrator:narrationClient({apiKey:process.env.HUB_ELEVENLABS_API_KEY,voiceId:process.env.HUB_ELEVENLABS_VOICE_ID,record:sqlAiUsageRecorder(pool).record})});
+const creativeWeb=features.has('platform.agents.creative.v1')?{screenStudio,admin:creativeAdmin({pool,kick:()=>team.tick(),paidVideoEnabled:features.has('platform.agents.intel-paid-video-release.v1'),paidStartAmendmentEnabled:features.has('platform.agents.intel-paid-start-amendment.v1'),paidCampaignRetryEnabled:features.has('platform.agents.intel-paid-campaign-retry.v1'),paidReleaseCloseEnabled:features.has('platform.agents.intel-paid-release-close.v1'),paidLinkedin,paidActions:team.actions}),publicFile:creativePublicFile,publicJpeg:creativeJpegFiles({publicFile:creativePublicFile})}:null;
 const organicRelease=organicReleaseAdmin({pool,features,publicOrigin,uploadVideo:creativeWeb?.admin.video,resolveClient:intelOrganicClients({social:()=>socialConfig(connections.resolvedEnv(),connections.getSetting)})});
 // When the AI team's scheduler last finished a tick, for /api/health (AI workforce review, 2026-12-09): nothing else watched the scheduler itself.
 let schedulerLastRanAt=null;
