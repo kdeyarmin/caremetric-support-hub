@@ -3,7 +3,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { VideoProjectStudio } from "./VideoProjectStudio";
 import type { CreativeClient } from "./creativeClient";
-import { projectVtt, projectCharacters, projectProblems, storyboardPresets } from "./videoProject";
+import { projectVtt, projectCharacters, projectProblems, readStoryboard, storyboardPresets } from "./videoProject";
 import type { VideoProjectOptions } from "./videoProject";
 
 const info={enabled:true,projectEditor:true,projectMusic:false,narration:true,workerAvailable:false,recipes:[]};
@@ -21,6 +21,20 @@ describe("advanced project helpers",()=>{
     expect(projectProblems([clip("a.mp4"),clip("b.mp4")],project)).toEqual([]);
     expect(projectProblems([clip("a.mp4")],project)).not.toEqual([]);
     expect(storyboardPresets.filter(p=>p.product==="caremetric-intel")).toHaveLength(7);
+  });
+});
+describe("saved storyboards",()=>{
+  it("restores only editable settings, never footage or paid consent",async()=>{
+    const stored={version:1,...project,attested:true,music:"standard",scenes:project.scenes.map(s=>({...s,label:"Example scene"}))};
+    const json=JSON.stringify(stored);
+    const file=new File([json],"storyboard.json",{type:"application/json"});
+    Object.defineProperty(file,"text",{value:async()=>json,configurable:true});
+    const restored=await readStoryboard(file);
+    expect(restored.settings).toMatchObject({attested:false,narrate:false,music:"none",title:project.title});
+    expect(restored.scenes).toHaveLength(2);
+    expect(restored.scenes[0]).not.toHaveProperty("source");
+    Object.defineProperty(file,"text",{value:async()=>JSON.stringify({...stored,url:"https://example.com"}),configurable:true});
+    await expect(readStoryboard(file)).rejects.toThrow();
   });
 });
 describe("advanced private project review",()=>{
