@@ -12,6 +12,99 @@ permissions:
 # installed November 25, 2026), about a seventh of GitHub's per-minute price. `ubicloud-standard-2` is
 # 2 vCPU / 8 GB like GitHub's standard runner. To go back, set `runs-on` to `ubuntu-latest` again.
 jobs:
+  screen-browser:
+    runs-on: ubicloud-standard-2
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix workers/screen-capture --ignore-scripts
+      - name: Install pinned Chromium and capture dependencies
+        run: workers/screen-capture/node_modules/.bin/playwright-core install --with-deps chromium
+      - name: Allow pinned Chromium sandbox user namespace on disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ubuntu Noble restricts user namespaces for downloaded Chromium.
+          # Allow only the root-owned, pinned headless browser executable.
+          # Never disable the Chromium sandbox or relax the global sysctl.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+            test -x "$(command -v apparmor_parser)"
+            browser_root=/opt/caremetric-screen-browser
+            sudo install -d -m 0755 "$browser_root"
+            sudo cp -a "$HOME/.cache/ms-playwright/." "$browser_root/"
+            sudo chown -R root:root "$browser_root"
+            sudo chmod -R go-w "$browser_root"
+            mapfile -t binaries < <(find "$browser_root" -type f -name headless_shell)
+            test "${#binaries[@]}" -eq 1
+            executable="${binaries[0]}"
+            test -x "$executable"
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile caremetric-screen-ci $executable flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/caremetric-screen-ci >/dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/caremetric-screen-ci
+            echo "PLAYWRIGHT_BROWSERS_PATH=$browser_root" >> "$GITHUB_ENV"
+          fi
+      - name: Record and decode an isolated browser fixture without provider credentials
+        run: npm --prefix workers/screen-capture run test:browser
+      - name: Remove disposable browser profile
+        if: always()
+        run: |
+          if [ -f /etc/apparmor.d/caremetric-screen-ci ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/caremetric-screen-ci
+            sudo rm -f /etc/apparmor.d/caremetric-screen-ci
+          fi
+          sudo rm -rf /opt/caremetric-screen-browser
+
+  screen-worker-image:
+    runs-on: ubicloud-standard-2
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build separate pinned private worker
+        run: docker build -f workers/screen-capture/Dockerfile -t screen-worker-check .
+      - name: Check unprivileged package, fail-closed startup and authenticated loopback listener
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint node screen-worker-check --input-type=module -e 'import assert from "node:assert/strict"; import { chromium } from "playwright-core"; assert.notEqual(process.getuid(), 0); assert.ok(chromium.executablePath()); for (const key of ["HUB_DATABASE_URL", "HUB_ELEVENLABS_API_KEY", "HUB_ELEVENLABS_VOICE_ID"]) assert.equal(process.env[key], undefined);'
+          set +e
+          docker run --rm --network none screen-worker-check > worker-startup.log 2>&1
+          result=$?
+          set -e
+          test "$result" -ne 0
+          grep -Fq 'Explicit synthetic-only worker configuration is required.' worker-startup.log
+          docker run --rm --network none -i --entrypoint node screen-worker-check --input-type=module - <<'NODE'
+          import assert from 'node:assert/strict';
+          import { randomBytes } from 'node:crypto';
+          import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+          import { tmpdir } from 'node:os';
+          import { join } from 'node:path';
+          import { spawn } from 'node:child_process';
+          import { once } from 'node:events';
+          const dir = await mkdtemp(join(tmpdir(), 'screen-package-'));
+          const file = join(dir, 'recipe.json');
+          const token = randomBytes(32).toString('base64url');
+          await writeFile(file, JSON.stringify({ origin: 'http://127.0.0.1:8000', syntheticOnly: true, marker: 'Synthetic demo', recipes: [{ id: 'fixture', label: 'Synthetic fixture', product: 'caremetric-intel', steps: [{ path: '/Dashboard', heading: 'Dashboard', holdMs: 6000 }] }] }));
+          const worker = spawn(process.execPath, ['start.mjs'], { stdio: 'inherit', env: { ...process.env, SCREEN_SYNTHETIC_ONLY: 'true', SCREEN_DEMO_RECIPE_FILE: file, SCREEN_WORKER_TOKEN: token, SCREEN_WORKER_BIND: '127.0.0.1', PORT: '8091' } });
+          try {
+            const url = 'http://127.0.0.1:8091/recipes';
+            let response;
+            for (let attempt = 0; attempt < 50; attempt++) {
+              try { response = await fetch(url, { signal: AbortSignal.timeout(500) }); break; } catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+            }
+            assert.equal(response?.status, 401);
+            const authenticated = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+            assert.equal(authenticated.status, 200);
+            assert.deepEqual(await authenticated.json(), { recipes: [{ id: 'fixture', label: 'Synthetic fixture', product: 'caremetric-intel' }] });
+          } finally {
+            if (worker.exitCode === null) { worker.kill('SIGTERM'); await once(worker, 'exit'); }
+            await rm(dir, { recursive: true, force: true });
+          }
+          NODE
+
   runtime-image:
     runs-on: ubicloud-standard-2
     timeout-minutes: 15

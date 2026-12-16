@@ -38,6 +38,7 @@ import {
   rewriteUserMessage, variantsPromptVersion, variantsSchema, variantsSystem,
 } from './copy.mjs';
 import { heygenScript } from './heygen.mjs';
+import { videoRoute } from './narration.mjs';
 import { productNames } from './layouts.mjs';
 import { offerFor } from './offers.mjs';
 import { campaignResults, fatigueReason, joinResults, learningsFrom, marketNames, marketResults, refreshPlan, scorecard } from './performance.mjs';
@@ -82,11 +83,11 @@ export function copyFindings({ product, platform, copy, offerCode = null, kit = 
 
 /**
  * @param {object} options
- * @param {object} options.settings { dailyRenderCap, videoProvider: 'internal' | 'heygen' }
+ * @param {object} options.settings { dailyRenderCap, videoProvider: 'internal' | 'heygen' | 'narrated' | 'hybrid' }
  * @param {object} [options.heygen] heygen.mjs client (used only when the provider is heygen and it is configured)
  * @param {object} [options.meta] @param {object} [options.linkedin] the Social Media Manager's clients, read for ad results
  */
-export function creativeHandlers({ store, notifier, model = null, meta = null, linkedin = null, heygen = null, settings = {}, publicOrigin = null, marketed = null, features = null,
+export function creativeHandlers({ store, notifier, model = null, meta = null, linkedin = null, heygen = null, narrator = null, settings = {}, publicOrigin = null, marketed = null, features = null,
   renderBudgetMs = 150_000, log = line => console.warn(line) }) {
   // Read on each run: the cap and the video provider are Hub settings (Settings → Creative) that change without a restart.
   const capNow = () => (Number.isInteger(settings.dailyRenderCap) && settings.dailyRenderCap >= 0 ? settings.dailyRenderCap : 40);
@@ -100,7 +101,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
   // Ad copy the public reads: high effort unless the agent's own setting says otherwise.
   const effort = task => (['low', 'medium', 'high'].includes(task.agent?.config?.effort) ? task.agent.config.effort : 'high');
   const origin = /^https:\/\//i.test(publicOrigin ?? '') ? publicOrigin.replace(/\/+$/, '') : null;
-  const useHeygen = kit => settings.videoProvider === 'heygen' && heygen?.configured === true && Boolean(kit?.videoAvatarId) && Boolean(kit?.videoVoiceId);
+  const routeFor = (kit, asset) => videoRoute(settings.videoProvider, asset, heygen?.configured === true && Boolean(kit?.videoAvatarId) && Boolean(kit?.videoVoiceId));
   // When the image review last found the budget spent (the agent's day or the team's month): until the next budget day, no new render
   // starts while the review is on, since an image the review cannot look at is never used (AI workforce review, 2026-12-09: four images
   // were rendered and blocked on December 5 only because the review had no budget left). Held in this process; a restart costs one render.
@@ -311,12 +312,12 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     if (signal?.aborted) throw aborted();
     const others = more.outcome === 'completed' ? (more.output.variants ?? []).map(raw => withFacts({ ...normalizeVariant(raw, { screenshots, offer, target }), concept: hero.concept }, facts)) : [];
     let chosen = chooseVariants(hero, others);
-    const provider = brief.formats.includes('video') && useHeygen(kit) ? 'heygen' : 'internal';
+    const provider = 'internal';
     // A county snapshot goes to the page its facts name (Intel's free county report); other briefs to the concept's choice.
     const landingBase = landingFor(brief.product, facts?.landing ?? concept.output.concept.landingPageId);
     const checked = variants => planPlacements({ brief, variants, landingBase, provider }).map(row => {
       const copy = { layout: row.layout, headline: row.headline, primaryText: row.primaryText, description: row.description, cta: row.cta, altText: row.altText, overlay: row.overlay };
-      return { ...row, compliance: verdictOf([...copyFindings({ product: brief.product, platform: row.platform, copy, offerCode: brief.offerCode, kit, facts }), ...checkText(row.platform, copy),
+      return { ...row, provider: row.kind === 'video' && routeFor(kit, row) === 'heygen' ? 'heygen' : 'internal', compliance: verdictOf([...copyFindings({ product: brief.product, platform: row.platform, copy, offerCode: brief.offerCode, kit, facts }), ...checkText(row.platform, copy),
         ...checkAudience({ copy, target })]) };
     });
     const blockedRows = (rows, hook) => rows.filter(row => row.hookType === hook && row.compliance.verdict === 'block');
@@ -391,21 +392,30 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
     let type;
     let report = null;
     const meta = { provider: 'internal' };
+    const mode = settings.videoProvider;
+    const route = asset.kind === 'video' ? routeFor(kit, asset) : 'internal';
+    const narrated = route === 'narrated';
     try {
       const files = await brandFiles(asset, kit);
       if (asset.kind === 'static') {
         const out = await renderStatic({ layout: asset.layout, width: asset.width, height: asset.height, product: asset.product, content, kit, files });
         findings.push(...checkVisual(out.report), ...checkPlatform({ placement: asset.placement, width: out.width, height: out.height, bytes: out.png.length, contentType: 'image/png', copy: content }));
         file = out.png; type = 'image/png'; report = out.report;
-      } else if (useHeygen(kit)) {
+      } else if (route === 'heygen') {
         const seconds = videoLengths[asset.lengthKey]?.target ?? 15;
         const job = await heygen.submit({ script: heygenScript(content, seconds), avatarId: kit.videoAvatarId, voiceId: kit.videoVoiceId, width: asset.width, height: asset.height,
           background: effectiveKit(asset.product, kit).colors.background, title: `${productNames[asset.product]} ${asset.variantLabel}` }, { signal });
-        await store.creativeRenderJob(asset.id, { provider: 'heygen', videoId: job.videoId, submittedAt: new Date().toISOString() });
+        await store.creativeRenderJob(asset.id, { provider: 'heygen', videoId: job.videoId, submittedAt: new Date().toISOString(), ...(mode === 'hybrid' ? { studioReview: true } : {}) });
         return 'submitted';
       } else {
+        if (narrated && narrator?.configured !== true) throw Object.assign(new Error('Narration is not configured.'), { code: 'narration_not_configured' });
+        // The database increments renderAttempts at claim time. Do not risk a
+        // second paid request after an interrupted or ambiguous first attempt.
+        if (narrated && asset.renderAttempts !== 1) throw Object.assign(new Error('Narration already attempted.'), { code: 'narration_retry_refused' });
+        if (narrated && kit.captionsDefault === false) throw Object.assign(new Error('Narration requires captions.'), { code: 'narration_captions_required' });
         const out = await renderVideo({ id: asset.id, width: asset.width, height: asset.height, product: asset.product, content, kit, files, lengthKey: asset.lengthKey,
-          captions: kit.captionsDefault !== false, signal });
+          captions: kit.captionsDefault !== false, signal, narrator: narrated ? narrator : null });
+        if (out.narrated) findings.push({ level: 'warn', rule: 'studio_narration_review', message: 'Listen to the AI narration and check its captions and timing before approving this video.' });
         findings.push(...checkVisual(out.report), ...checkVideo({ burned: out.burned, cues: out.cues }),
           ...checkPlatform({ placement: asset.placement, width: out.width, height: out.height, bytes: out.mp4.length, contentType: 'video/mp4', durationSeconds: out.durationSeconds,
             lengthKey: asset.lengthKey, captions: out.burned, copy: content }));
@@ -413,7 +423,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
         Object.assign(meta, { durationSeconds: Number(out.durationSeconds.toFixed(2)), captions: out.captions });
       }
     } catch (error) {
-      if (signal?.aborted) { await store.creativeRenderFinish(asset.id, 'retry', null, null, null, { error: 'render_aborted' }).catch(() => {}); throw aborted(); }
+      if (signal?.aborted) { await store.creativeRenderFinish(asset.id, narrated ? 'failed' : 'retry', null, null, null, { error: 'render_aborted' }).catch(() => {}); throw aborted(); }
       const code = /^[a-z][a-z_]{0,59}$/.test(error?.code ?? '') ? error.code : 'render_failed';
       log(JSON.stringify({ event: 'hub_creative_render_error', asset: asset.id, code }));
       await store.creativeRenderFinish(asset.id, error?.transient || ['renderer_unavailable', 'video_unavailable', 'heygen_unavailable'].includes(code) ? 'retry' : 'failed', null, null, null, { error: code });
@@ -470,6 +480,7 @@ export function creativeHandlers({ store, notifier, model = null, meta = null, l
       const script = heygenScript(content, videoLengths[asset.lengthKey]?.target ?? 15);
       const verdict = verdictOf([...checkCopy({ product: asset.product, platform: asset.platform, copy: { ...content, overlay: { ...content.overlay, beats: [script] } }, brandKit: asset.brandKit ?? {} }),
         ...checkVideo({ burned: state.captioned, cues: state.captioned ? 1 : 0 }),
+        ...(job.studioReview ? [{ level: 'warn', rule: 'studio_presenter_review', message: 'Review the presenter, spoken copy and captions before approving this video.' }] : []),
         ...checkPlatform({ placement: asset.placement, width: info.width, height: info.height, bytes: bytes.length, contentType: 'video/mp4', durationSeconds: info.durationSeconds ?? state.durationSeconds, lengthKey: null, captions: state.captioned, copy: content })]);
       if (verdict.verdict === 'block') { await store.creativeRenderFinish(asset.id, 'blocked', null, null, verdict, {}); counts.blocked += 1; continue; }
       const durationSeconds = Number((info.durationSeconds ?? state.durationSeconds ?? 0).toFixed(2));

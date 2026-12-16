@@ -70,7 +70,7 @@ describe('registration', () => {
   });
 
   it('reads Settings → Creative with safe defaults, and HeyGen only with its key', () => {
-    expect(creativeConfig({})).toEqual({ enabled: false, dailyRenderCap: 40, visionReview: false, visionMinScore: 3, stockWeeks: 2, videoProvider: 'internal', heygenKey: '' });
+    expect(creativeConfig({})).toEqual({ enabled: false, dailyRenderCap: 40, visionReview: false, visionMinScore: 3, stockWeeks: 2, videoProvider: 'internal', heygenKey: '', narrationKey: '', narrationVoice: '' });
     expect(creativeConfig({}, settingsOf({ 'creative.stock_weeks': 0 })).stockWeeks).toBe(0);
     expect(creativeConfig({}, settingsOf({ 'creative.stock_weeks': 9 })).stockWeeks).toBe(2);
     expect(creativeConfig({}, settingsOf({ 'creative.vision_review': true, 'creative.vision_min_score': 4 }))).toMatchObject({ visionReview: true, visionMinScore: 4 });
@@ -79,6 +79,8 @@ describe('registration', () => {
     expect(creativeConfig({}, settingsOf({ 'creative.county_snapshots_per_week': 3 }))).not.toHaveProperty('countySnapshotsPerWeek');
     expect(creativeConfig({}, settingsOf({ 'creative.daily_render_cap': 12, 'creative.video_provider': 'heygen' })).videoProvider).toBe('internal');
     expect(creativeConfig({ HUB_HEYGEN_API_KEY: 'k'.repeat(20) }, settingsOf({ 'creative.daily_render_cap': 12, 'creative.video_provider': 'heygen' }))).toMatchObject({ dailyRenderCap: 12, videoProvider: 'heygen' });
+    expect(creativeConfig({ HUB_ELEVENLABS_API_KEY: 'example-key', HUB_ELEVENLABS_VOICE_ID: 'voice' }, settingsOf({ 'creative.video_provider': 'narrated' }))).toMatchObject({ videoProvider: 'narrated', narrationVoice: 'voice' });
+    expect(creativeConfig({}, settingsOf({ 'creative.video_provider': 'hybrid' })).videoProvider).toBe('hybrid');
     expect(creativeConfig({}, settingsOf({ 'creative.daily_render_cap': -1 })).dailyRenderCap).toBe(40);
     expect(creativeConfig({}, settingsOf({ 'creative.daily_render_cap': 0 })).dailyRenderCap).toBe(0);
     // The old variables are not read.

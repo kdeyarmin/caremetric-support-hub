@@ -1,0 +1,17 @@
+{
+  "name": "caremetric-private-screen-capture",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node start.mjs",
+    "install:browser": "playwright-core install chromium",
+    "test:browser": "node acceptance.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.56.1"
+  }
+}

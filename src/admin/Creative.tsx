@@ -7,6 +7,7 @@ import { useAdminRead } from "./useAdminRead";
 import { TeamApiError } from "./teamClient";
 import { creativeClient, fileAsBase64 } from "./creativeClient";
 import { PaidVideoRelease } from "./PaidVideoRelease";
+import { ScreenStudio } from "./ScreenStudio";
 import type { CreativeClient, NewBrief, StudioFilter } from "./creativeClient";
 import {
   creativePlatforms, creativeProducts, creativeStatuses, fileUrl, fittingPlacements, healthWords, hookLabels, placementLabel, platformLabels, productLabels, renderErrorLabel, sizeLabel,
@@ -207,7 +208,12 @@ function VideoUpload({ client, busy, change }: { client: CreativeClient; busy: s
       `Added to the library, approved for ${places}. ${product === "caremetric-intel" && videoScope !== "all_markets" ? "Held for verified industry-matched paid distribution; not eligible for organic posts." : "The Social Media Manager can use it for an approved weekly post."}`);
     if (ok) { setFile(null); setInfo(null); setChosen([]); setLabel(""); setAttested(false); setVideoScope(""); key.current = null; }
   };
-  return <section className="panel creative-video-upload" aria-labelledby="creative-video-title">
+  return <>
+    {client.screenInfo && client.screenAuto && client.screenRender && <ScreenStudio client={client} disabled={Boolean(busy)} onUse={(reviewedFile, reviewedProduct) => {
+      setProduct(reviewedProduct); setVideoScope(""); setAttested(false); setLabel(""); void pick(reviewedFile);
+      document.getElementById("creative-video-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }} />}
+    <section className="panel creative-video-upload" aria-labelledby="creative-video-title">
     <div className="admin-section-title"><div><h2 id="creative-video-title"><Clapperboard size={16} aria-hidden="true" /> Add a finished video</h2>
       <p>Your own MP4, at most 60 MB: 1080 x 1920 for Reels and vertical LinkedIn, 1080 x 1080 or 1080 x 1350 for feeds, 1920 x 1080 for Facebook and LinkedIn. LinkedIn landscape accepts up to three minutes; other placements accept up to two minutes, or one minute for Reels. Adding it approves the video for the selected placements.</p></div></div>
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
@@ -230,7 +236,7 @@ function VideoUpload({ client, busy, change }: { client: CreativeClient; busy: s
       {error && <p className="form-message form-error" role="alert">{error}</p>}
       <div className="button-row"><button type="submit" className="button button-primary button-small" disabled={Boolean(busy) || !file || !fits.length}><Upload size={14} aria-hidden="true" />{busy === "video" ? "Adding…" : "Add to the library"}</button></div>
     </form>
-  </section>;
+  </section></>;
 }
 
 const colorFields = [["primaryColor", "Primary"], ["secondaryColor", "Secondary"], ["accentColor", "Accent"], ["textColor", "Text"], ["backgroundColor", "Background"]] as const;

@@ -15,7 +15,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ import { band, colorsIn, cta, dataUri, drawingContext, h, header, imageSize, img
 import { renderElement } from './render.mjs';
 import { videoLengths } from './specs.mjs';
 import { withThemeFiles } from './themes.mjs';
+import { narrationPlan, narrationSampleRate } from './narration.mjs';
 
 export const musicDirectory = fileURLToPath(new URL('./music/', import.meta.url));
 const fps = 24;
@@ -77,7 +78,7 @@ const stamp = seconds => {
 };
 /** The captions as WebVTT: one cue per scene, the words the scene shows. */
 export function captionsVtt(timeline) {
-  return ['WEBVTT', '', ...timeline.scenes.filter(scene => scene.text).flatMap((scene, index) => [String(index + 1), `${stamp(scene.start)} --> ${stamp(scene.end)}`, scene.text, ''])].join('\n');
+  return ['WEBVTT', '', ...timeline.scenes.filter(scene => scene.text).flatMap((scene, index) => [String(index + 1), `${stamp(scene.start)} --> ${stamp(scene.end)}`, scene.spokenText ?? scene.text, ''])].join('\n');
 }
 
 const ease = t => 1 - (1 - Math.min(Math.max(t, 0), 1)) ** 3;
@@ -143,7 +144,7 @@ export function drawFrame({ ctx, timeline, t, content, captions }) {
   }
   const mark = Math.round(frame.u * 5.5);
   return wrap(ctx, [header(ctx, { size: mark }),
-    h('div', { flexDirection: 'column', justifyContent: 'center', width: frame.inner, height: frame.height - frame.top - safeBottom - bandHeight - mark * 2.6 }, body)], captions ? scene.text : null, bandHeight, safeBottom);
+    h('div', { flexDirection: 'column', justifyContent: 'center', width: frame.inner, height: frame.height - frame.top - safeBottom - bandHeight - mark * 2.6 }, body)], captions ? (scene.spokenText ?? scene.text) : null, bandHeight, safeBottom);
 }
 
 /**
@@ -219,21 +220,31 @@ export function mp4Info(bytes) {
  * report }`; the report is every text run any frame drew, for the compliance checks. `duration` overrides the length (the smoke test makes
  * a one-second video).
  */
-export async function renderVideo({ id = 'video', width, height, product, content, kit, files: given = {}, lengthKey = '15s', duration = null, captions = true, music = true, signal = null, musicDir = musicDirectory, ffmpeg = null }) {
+export async function renderVideo({ id = 'video', width, height, product, content, kit, files: given = {}, lengthKey = '15s', duration = null, captions = true, music = true, signal = null, musicDir = musicDirectory, ffmpeg = null, narrator = null }) {
   const binary = ffmpeg ?? await ffmpegPath();
   if (!binary) throw unavailable();
   const files = await withThemeFiles(product, given);
   const ctx = drawingContext({ width, height, product, kit, files });
-  const timeline = buildTimeline({ content, lengthKey, duration, screenshot: Boolean(given.screenshots && Object.keys(given.screenshots).length) });
+  let timeline = buildTimeline({ content, lengthKey, duration, screenshot: Boolean(given.screenshots && Object.keys(given.screenshots).length) });
+  const narration = narrator ? await narrator.synthesize(narrationPlan(timeline, content), { signal }) : null;
+  if (narration) timeline = narration.timeline;
+  signal?.throwIfAborted();
   const frames = Math.max(1, Math.round(timeline.duration * fps));
   const track = music ? await pickMusic(id, musicDir) : null;
   const folder = await mkdtemp(join(tmpdir(), 'creative-'));
   const out = join(folder, 'video.mp4');
   let peakArea = 0;
   try {
+    const voicePath = join(folder, 'narration.pcm');
+    if (narration) await writeFile(voicePath, narration.pcm, { mode: 0o600 });
+    const fade = `afade=t=in:st=0:d=0.5,afade=t=out:st=${Math.max(0, timeline.duration - 1).toFixed(2)}:d=1`;
+    const voiceFilter = `atempo=${narration?.speed.toFixed(5) ?? '1'},apad`;
+    const audioInputs = narration ? ['-f', 's16le', '-ar', String(narrationSampleRate), '-ac', '1', '-i', voicePath, ...(track ? ['-stream_loop', '-1', '-i', track] : [])] : track ? ['-i', track] : [];
+    const audioOutput = narration && track
+      ? ['-filter_complex', `[1:a]${voiceFilter}[speech];[2:a]volume=0.10,${fade}[music];[speech][music]amix=inputs=2:duration=first:normalize=0[audio]`, '-map', '[audio]']
+      : narration ? ['-map', '1:a', '-af', voiceFilter] : track ? ['-map', '1:a', '-af', fade] : ['-an'];
     const args = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', 'pipe:0',
-      ...(track ? ['-i', track] : []), '-map', '0:v',
-      ...(track ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '128k', '-af', `afade=t=in:st=0:d=0.5,afade=t=out:st=${Math.max(0, timeline.duration - 1).toFixed(2)}:d=1`] : ['-an']),
+      ...audioInputs, '-map', '0:v', ...audioOutput, ...(narration || track ? ['-c:a', 'aac', '-b:a', '128k'] : []),
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-r', String(fps), '-t', (frames / fps).toFixed(3), '-movflags', '+faststart', out];
     const child = spawn(binary, args, { stdio: ['pipe', 'ignore', 'pipe'] });
     let failed = null;
@@ -289,7 +300,7 @@ export async function renderVideo({ id = 'video', width, height, product, conten
     const info = mp4Info(mp4);
     const report = { ...reportOf(ctx, 'video'), textArea: peakArea };
     return { mp4, durationSeconds: info?.durationSeconds ?? frames / fps, width: info?.width ?? width, height: info?.height ?? height, captions: captionsVtt(timeline),
-      cues: timeline.scenes.filter(scene => scene.text).length, burned: captions === true, report, music: Boolean(track) };
+      cues: timeline.scenes.filter(scene => scene.text).length, burned: captions === true, report, music: Boolean(track), narrated: Boolean(narration) };
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

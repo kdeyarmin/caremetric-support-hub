@@ -40,7 +40,7 @@ export const marketingToolSchema = z.object({
 });
 export const servicesSchema = z.object({ enabled: z.boolean(), handlers: z.array(taskKind), sms: z.boolean(), email: z.boolean(), ownerEmail: z.boolean(), ai: z.boolean(), customerTextToAi: z.boolean(), externalEmail: z.boolean().optional(),
   marketingTools: z.array(marketingToolSchema).optional(),
-  creative: z.object({ declared: z.boolean(), enabled: z.boolean(), videoProvider: z.enum(["internal", "heygen"]).nullable(), dailyRenderCap: z.number().int().min(0) }).optional() });
+  creative: z.object({ declared: z.boolean(), enabled: z.boolean(), videoProvider: z.enum(["internal", "heygen", "narrated", "hybrid"]).nullable(), dailyRenderCap: z.number().int().min(0) }).optional() });
 /**
  * One kind of work the owner hands over: off, a supervised week (they approve each item until `automaticAt`), automatic (the agent
  * does it on its own) or held (they keep approving). `ready` says whether its code is on the Hub; a supervised step whose code is
