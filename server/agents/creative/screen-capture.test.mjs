@@ -26,6 +26,27 @@ describe('isolated screen recording', () => {
     const login = fixture(); login.recipes[0].steps[0].path = '/login';
     expect(() => validateCaptureConfig(login)).toThrow();
   });
+  it('allows only exact operator-reviewed Intel market selectors', () => {
+    const config = fixture();
+    const step = config.recipes[0].steps[0];
+    step.path = '/MarketIntelligence';
+    step.query = { state: 'OH', county: '39095' };
+    expect(validateCaptureConfig(config).recipes[0].steps[0].query).toEqual({ state: 'OH', county: '39095' });
+    for (const query of [{ redirect: 'https://example.com' }, { state: 'https://example.com' }, { token: 'abc' }, { state: ['OH'] }, { county: '123' }, {}, null, 'state=OH', { report: '../login' }, { constructor: 'x' }]) {
+      step.query = query;
+      expect(() => validateCaptureConfig(config)).toThrow();
+    }
+    step.query = { state: 'OH' };
+    step.path = '/Dashboard';
+    expect(() => validateCaptureConfig(config)).toThrow();
+    step.path = '/MarketIntelligence';
+    config.recipes[0].product = 'carebase';
+    expect(() => validateCaptureConfig(config)).toThrow();
+    config.recipes[0].product = 'caremetric-intel';
+    step.path = '/MarketIntelligence?state=OH';
+    delete step.query;
+    expect(() => validateCaptureConfig(config)).toThrow();
+  });
   it('requires worker authentication and refuses user-supplied destinations', async () => {
     const chromium = { launch: vi.fn() };
     const server = captureWorker({ config: fixture(), token, chromium });
