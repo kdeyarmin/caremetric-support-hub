@@ -76,9 +76,13 @@ export function validateCaptureConfig(input) {
     if (holds < 6000 || holds > 36000) throw fail('A recipe must hold its scenes for 6–36 seconds.');
     return { ...recipe, steps };
   });
+  // The CareBase resident roster requires two reviewed read-only SQL RPCs.
+  // No arbitrary /rest, auth, function, or storage POST paths are accepted.
+  const carebaseReadRpcs = ['/rest/v1/rpc/get_product_module_access', '/rest/v1/rpc/get_resident_list_summary'];
+  const carebaseOnly = recipes.every(recipe => recipe.product === 'carebase');
   const readPostPaths = input.readPostPaths ?? [];
   if (!Array.isArray(readPostPaths) || readPostPaths.length > 20 ||
-      readPostPaths.some(p => !routePath(p) || !p.startsWith('/api/'))) throw fail('Only exact reviewed read-only demo API paths are allowed.');
+      readPostPaths.some(p => !routePath(p) || !(p.startsWith('/api/') || (carebaseOnly && carebaseReadRpcs.includes(p))))) throw fail('Only exact reviewed read-only demo API paths are allowed.');
   return { origin, marker: input.marker, recipes, readPostPaths };
 }
 
