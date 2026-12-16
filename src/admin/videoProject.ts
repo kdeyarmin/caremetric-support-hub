@@ -29,6 +29,11 @@ export function projectPacket(files: File[], options: VideoProjectOptions) {
   new DataView(size.buffer).setUint32(0, manifest.length);
   return new Blob([size, manifest, ...files], { type: "application/octet-stream" });
 }
+// Preserve the exact ASCII control-character exclusion without disabling lint.
+const hasControlCharacters = (value: string) => Array.from(value).some(character => {
+  const code = character.charCodeAt(0);
+  return code <= 31 || code === 127;
+});
 export function projectProblems(files: File[], options: VideoProjectOptions): string[] {
   const problems: string[] = [];
   if (!options.attested) problems.push("Confirm the footage uses only synthetic or authorized non-personal content.");
@@ -46,7 +51,7 @@ export function projectProblems(files: File[], options: VideoProjectOptions): st
         !Number.isInteger(s.start * 4) || !Number.isInteger(s.end * 4) ||
         s.start < 0 || s.start > 150 || s.end > 180 || duration < 6 || duration > 30)
       problems.push("Scene " + (i+1) + ": choose a valid clip and 6–30 seconds, in quarter-second increments.");
-    if (s.caption.length > 85 || /[\u0000-\u001f\u007f]/.test(s.caption) ||
+    if (s.caption.length > 85 || hasControlCharacters(s.caption) ||
         (options.narrate && (!s.caption.trim() || s.caption.trim().split(/\s+/).length > Math.floor(duration * 3.1))))
       problems.push("Scene " + (i+1) + ": use a short caption (85 characters maximum) that fits the narration time.");
   });
@@ -113,7 +118,7 @@ export async function readStoryboard(file: File) {
   if(!parsed.success) throw new Error("The storyboard file does not match the supported project format.");
   const {scenes,version,...settings}=parsed.data;
   void version;
-  if(scenes.some(s=>!Number.isInteger(s.start*4)||!Number.isInteger(s.end*4)||s.end-s.start<6||s.end-s.start>30||/[\u0000-\u001f\u007f]/.test(s.caption))||
+  if(scenes.some(s=>!Number.isInteger(s.start*4)||!Number.isInteger(s.end*4)||s.end-s.start<6||s.end-s.start>30||hasControlCharacters(s.caption))||
     projectDuration(scenes)>projectDurationLimit) throw new Error("The storyboard timing or captions are invalid.");
   // A storyboard has no media and no reusable authorization. Reconnect each
   // file manually and require a fresh attestation and provider selection.

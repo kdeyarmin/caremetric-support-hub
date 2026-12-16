@@ -23,6 +23,21 @@ describe("advanced project helpers",()=>{
     expect(storyboardPresets.filter(p=>p.product==="caremetric-intel")).toHaveLength(7);
   });
 });
+describe("caption control-character validation",()=>{
+  it("rejects ASCII controls in both project and saved-storyboard validation without rejecting Unicode text",async()=>{
+    const files=[clip("a.mp4"),clip("b.mp4")];
+    for(const caption of ["Market"+String.fromCharCode(0)+"review","Market\nreview","Market"+String.fromCharCode(31)+"review","Market"+String.fromCharCode(127)+"review","Marché — 比較"]){
+      const changed={...project,scenes:project.scenes.map((scene,i)=>i===0?{...scene,caption}:scene)};
+      const invalid=caption!=="Marché — 比較";
+      expect(projectProblems(files,changed).some(problem=>problem.includes("short caption"))).toBe(invalid);
+      const json=JSON.stringify({version:1,...changed,scenes:changed.scenes.map(scene=>({...scene,label:"Example scene"}))});
+      const file=new File([json],"storyboard.json",{type:"application/json"});
+      Object.defineProperty(file,"text",{value:async()=>json,configurable:true});
+      if(invalid) await expect(readStoryboard(file)).rejects.toThrow("timing or captions are invalid");
+      else await expect(readStoryboard(file)).resolves.toMatchObject({scenes:[expect.objectContaining({caption}),expect.anything()]});
+    }
+  });
+});
 describe("saved storyboards",()=>{
   it("restores only editable settings, never footage or paid consent",async()=>{
     const stored={version:1,...project,attested:true,music:"standard",scenes:project.scenes.map(s=>({...s,label:"Example scene"}))};
