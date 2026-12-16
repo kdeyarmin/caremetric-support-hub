@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { metaCampaignCategory } from '../agents/social/meta.mjs';
+import { linkedinClient } from '../agents/social/linkedin.mjs';
 import { checkPage } from './pages.mjs';
 import { collectCoverage } from './coverage.mjs';
 import { issuesFor, reportingWorker } from './worker.mjs';
@@ -29,6 +30,30 @@ describe('native marketing health', () => {
     const ai = {...intel,name:'Historical AI GA4 sessions',account:'519325745',rows:[],state:'No rows'};
     expect(issuesFor([intel,ai],'2026-12-15')).toHaveLength(1);
     expect(issuesFor([{...intel,rows:[...intel.rows,['2026-12-13',0]]},ai],'2026-12-15')).toEqual([]);
+    const opened = issuesFor([intel],'2026-12-15');
+    const ongoing = {...intel,rows:intel.rows.slice(2)};
+    expect(issuesFor([ongoing],'2026-12-17',opened)).toEqual(opened);
+    expect(issuesFor([{...intel,state:'No rows',rows:[]}],'2026-12-22',opened)).toContain(opened[0]);
+    expect(issuesFor([{...intel,state:'Read failed',rows:[]}],'2026-12-22',opened)).toContain(opened[0]);
+    expect(issuesFor([{...intel,rows:[['2026-12-21',0]]}],'2026-12-22',opened)).toEqual([]);
+  });
+  it('reads destinations of delivered LinkedIn creatives even after a pause or beyond the active-ad review limit', async () => {
+    const creative = i => `urn:li:sponsoredCreative:${820001+i}`;
+    const post = i => `urn:li:share:${7100000000000000000n+BigInt(i)}`;
+    const used = [];
+    const fetchImpl = async url => {
+      const path = decodeURIComponent(new URL(url).pathname);
+      if (path.endsWith('/creatives')) return Response.json({elements:Array.from({length:22}, (_,i) => ({
+        id:creative(i),campaign:'urn:li:sponsoredCampaign:610001',intendedStatus:i === 21 ? 'PAUSED' : 'ACTIVE',content:{reference:post(i)}
+      }))});
+      if (path.endsWith('/adAnalytics')) return Response.json({elements:[20,21].map(i => ({pivotValues:[creative(i)],impressions:1}))});
+      if (path.includes('/posts/')) { used.push(path.split('/').at(-1)); return Response.json({contentLandingPage:'https://www.caremetricintel.com/county-report'}); }
+      return Response.json({elements:[]});
+    };
+    const li = linkedinClient({token:'AQX-synthetic-ad-token-0123456789',organizationId:'5550001',adAccountId:'5080001',fetchImpl});
+    const result = await li.adsOverview({requireComplete:true});
+    expect(used).toEqual([post(20),post(21)]);
+    expect(result.ads.filter(ad => ad.landingPage).map(ad => ad.id)).toEqual(['820021','820022']);
   });
   it('preserves Microsoft account, currency, spend and delivery and rejects incompatible files',() => {
     const tsv = 'TimePeriod\tAccountId\tCurrencyCode\tFinalUrl\tSpend\tImpressions\tClicks\tConversions\n';

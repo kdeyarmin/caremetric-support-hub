@@ -25,7 +25,8 @@ as $$
     where p.slug='caremetric-intel' and l.occurred_at >= lo and l.occurred_at < hi
     union all
     select (b.trial_start at time zone 'America/New_York')::date,'Live billing trial',
-      case when c.internal then 'Internal or QA' when c.known then 'External candidate' else 'Unclassified' end
+      case when private.growth_internal_tenant(b.tenant_id) or c.internal then 'Internal or QA'
+           when c.known then 'External candidate' else 'Unclassified' end
     from private.billing_subscriptions b join hub.products p on p.id=b.product_id cross join bounds
     left join lateral (select bool_or(private.growth_internal_address(bc.email) or
       concat_ws(' ',bc.name,bc.email) ~* '(deyarmin|caremetric|synthetic|smoke|\m(qa|test|e2e)\M)') as internal,

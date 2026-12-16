@@ -1097,6 +1097,7 @@ export function linkedinClient({
         analytics(windows[0]), analytics(windows[1]),
       ]);
       if (requireComplete && [creatives,current].some(data => !Array.isArray(data?.elements) || data.metadata?.nextPageToken || data.paging?.links?.some(link => link.rel === 'next') || data.paging?.total > data.elements.length)) throw failure('linkedin_response_invalid');
+      const delivered = new Set(elements(current).filter(row => Number(row.impressions) > 0).map(row => row.pivotValues?.[0]));
       const ads = [];
       for (const creative of elements(creatives)) {
         const id = bareId(creative.id, /^urn:li:sponsoredCreative:/);
@@ -1112,8 +1113,9 @@ export function linkedinClient({
         const legacyReference = creative.content?.reference;
         const videoReference = creative.content?.videoAd?.reference;
         const reference = legacyReference != null && videoReference != null && legacyReference !== videoReference ? null : linkedinPost(videoReference ?? legacyReference);
-        // The copy lives on the post the creative sponsors; read it for active creatives only (at most 20).
-        if (active && reference && ads.filter(ad => ad.active).length < 20) {
+        // The daily ad review reads up to 20 active ads. Reporting follows every creative with actual delivery in the window.
+        const readPost = requireComplete ? delivered.has(`urn:li:sponsoredCreative:${id}`) : active && ads.filter(ad => ad.active).length < 20;
+        if (reference && readPost) {
           try {
             const post = await get(`posts/${enc(reference)}`, '', { signal, auth: adsAuth });
             const article = post?.content?.article ?? {};
@@ -1594,7 +1596,8 @@ export function onceADay(client) {
   const forget = method => async (...args) => { kept = null; return method(...args); };
   return {
     ...client,
-    async adsOverview({ signal, now = new Date() } = {}) {
+    async adsOverview({ signal, now = new Date(), requireComplete = false } = {}) {
+      if (requireComplete) return client.adsOverview({ signal, now, requireComplete });
       const day = easternDay.format(now);
       if (kept?.day === day) return kept.overview;
       const overview = await client.adsOverview({ signal, now });
