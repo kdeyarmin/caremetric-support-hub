@@ -13,7 +13,7 @@ test('validates exact canonical metadata and strips unrelated fields', () => {
   assert.deepEqual(validateIntelInventory({ ...payload, articles: [{ ...article, body: 'Do not forward' }] }, now), [{ product: 'caremetric-intel', ...article }]);
 });
 test('fails closed for wrong source, schema, product, duplicates and oversize', () => {
-  for (const value of [{ ...payload, schemaVersion: 2 }, { ...payload, source: 'hub' }, { ...payload, product: 'carebase' }, { ...payload, articles: [article, article] }, { ...payload, articles: Array(101).fill(article) }]) assert.equal(validateIntelInventory(value, now), null);
+  for (const value of [{ ...payload, schemaVersion: 2 }, { ...payload, source: 'hub' }, { ...payload, product: 'carebase' }, { ...payload, articles: [article, article] }, { ...payload, articles: Array(201).fill(article) }]) assert.equal(validateIntelInventory(value, now), null);
 });
 test('refuses foreign hosts, credentials, queries, fragments, future and impossible dates', () => {
   for (const change of [{ url: 'https://evil.example/resources/native-one' }, { url: 'https://x@www.caremetricintel.com/resources/native-one' }, { url: url + '?utm_source=x' }, { url: url + '#other' }, { slug: '../native-one' }, { published: '2026-02-30' }, { modified: '2026-11-30' }, { revision: 'x' }, { title: '<script>' }]) assert.equal(validateIntelInventory({ ...payload, articles: [{ ...article, ...change }] }, now), null);
@@ -57,4 +57,16 @@ test('records only actual destinations and refuses retired, changed or mismatche
   assert.deepEqual(proof, [{ url, revision }]);
   assert.equal(validNativeArticleProof(proof, [url], parsed), true);
   for (const [p, dest, inv] of [[proof, [url], []], [proof, [url], [{ ...parsed[0], revision: 'b'.repeat(64) }]], [proof, [], parsed], [[...proof, ...proof], [url], parsed], [proof, [url], null]]) assert.equal(validNativeArticleProof(p, dest, inv), false);
+});
+
+test('accepts the expanded 108-article inventory without changing the bounded probe or approval rules', async () => {
+  const rows = Array.from({ length: 108 }, (_, n) => ({ ...article, slug: `article-${n}`, url: `https://www.caremetricintel.com/resources/article-${n}` }));
+  const expanded = { ...payload, articles: rows };
+  const result = await readIntelInventory({ now, fetchImpl: async () => Response.json(expanded) });
+  assert.equal(result.length, 108);
+  assert.equal(recentIntelInventory(result, now).length, 24);
+  const last = result.at(-1);
+  assert.equal(validNativeArticleProof([{ url: last.url, revision }], [last.url], result), true);
+  const tooMany = Array.from({ length: 201 }, (_, n) => ({ ...article, slug: `article-${n}`, url: `https://www.caremetricintel.com/resources/article-${n}` }));
+  assert.equal(validateIntelInventory({ ...payload, articles: tooMany }, now), null);
 });

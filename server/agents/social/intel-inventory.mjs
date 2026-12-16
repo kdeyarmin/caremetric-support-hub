@@ -6,6 +6,8 @@ const origin = 'https://www.caremetricintel.com';
 const day = /^\d{4}-\d{2}-\d{2}$/;
 const slug = /^[a-z0-9-]{1,120}$/;
 const revision = /^[a-f0-9]{64}$/;
+// Shared v1 inventory bound; keep the independent byte cap and probe budget.
+const maxArticles = 200;
 const maxBytes = 128 * 1024;
 const dayMs = 86_400_000;
 const validDay = value => typeof value === 'string' && day.test(value) && Number.isFinite(Date.parse(value)) &&
@@ -14,7 +16,7 @@ const validDay = value => typeof value === 'string' && day.test(value) && Number
 export function validateIntelInventory(value, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
   if (value?.schemaVersion !== 1 || value.source !== 'intel-native-insights' || value.product !== intelProduct ||
-      !Array.isArray(value.articles) || value.articles.length > 100) return null;
+      !Array.isArray(value.articles) || value.articles.length > maxArticles) return null;
   const seen = new Set();
   const result = [];
   for (const item of value.articles) {
