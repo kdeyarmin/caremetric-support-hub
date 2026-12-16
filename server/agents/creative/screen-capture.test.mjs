@@ -50,14 +50,28 @@ describe('isolated screen recording', () => {
   it('permits only the explicitly reviewed CareBase read RPCs', () => {
     const config = fixture();
     config.recipes[0].product = 'carebase';
-    config.readPostPaths = ['/rest/v1/rpc/get_product_module_access', '/rest/v1/rpc/get_resident_list_summary'];
+    config.readPostPaths = [
+      '/rest/v1/rpc/get_product_module_access',
+      '/rest/v1/rpc/get_resident_list_summary',
+      '/rest/v1/rpc/get_my_mfa_policy',
+      '/rest/v1/rpc/get_my_mfa_status',
+      '/rest/v1/rpc/identity_assurance_is_current',
+      '/rest/v1/rpc/get_current_idle_session_lock',
+    ];
     const checked = validateCaptureConfig(config);
     for (const path of config.readPostPaths) {
       expect(allowedCaptureRequest(checked, checked.origin + path, 'POST')).toBe(true);
       expect(allowedCaptureRequest(checked, checked.origin + path + '?x=1', 'POST')).toBe(false);
       expect(allowedCaptureRequest(checked, checked.origin + path, 'PATCH')).toBe(false);
+      expect(allowedCaptureRequest(checked, 'https://example.com' + path, 'POST')).toBe(false);
     }
-    for (const path of ['/rest/v1/residents', '/rest/v1/rpc/set_profile_facility_assignments', '/auth/v1/token', '/functions/v1/send-email', '/storage/v1/object']) {
+    for (const path of [
+      '/rest/v1/residents', '/rest/v1/rpc/set_profile_facility_assignments',
+      '/rest/v1/rpc/record_idle_session_unlock', '/rest/v1/rpc/record_idle_session_lock',
+      '/rest/v1/rpc/prepare_sms_mfa_challenge', '/rest/v1/rpc/complete_sms_mfa_check',
+      '/auth/v1/token', '/functions/v1/send-email', '/storage/v1/object',
+    ]) {
+      expect(allowedCaptureRequest(checked, checked.origin + path, 'POST')).toBe(false);
       expect(() => validateCaptureConfig({ ...config, readPostPaths: [path] })).toThrow();
     }
     config.recipes[0].product = 'caremetric-intel';
