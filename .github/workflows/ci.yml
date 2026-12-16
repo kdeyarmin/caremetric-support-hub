@@ -25,8 +25,38 @@ jobs:
       - run: npm ci --prefix workers/screen-capture --ignore-scripts
       - name: Install pinned Chromium and capture dependencies
         run: workers/screen-capture/node_modules/.bin/playwright-core install --with-deps chromium
+      - name: Allow pinned Chromium sandbox user namespace on disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ubuntu Noble restricts user namespaces for downloaded Chromium.
+          # Allow only the root-owned, pinned headless browser executable.
+          # Never disable the Chromium sandbox or relax the global sysctl.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+            test -x "$(command -v apparmor_parser)"
+            browser_root=/opt/caremetric-screen-browser
+            sudo install -d -m 0755 "$browser_root"
+            sudo cp -a "$HOME/.cache/ms-playwright/." "$browser_root/"
+            sudo chown -R root:root "$browser_root"
+            sudo chmod -R go-w "$browser_root"
+            mapfile -t binaries < <(find "$browser_root" -type f -name headless_shell)
+            test "${#binaries[@]}" -eq 1
+            executable="${binaries[0]}"
+            test -x "$executable"
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile caremetric-screen-ci $executable flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/caremetric-screen-ci >/dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/caremetric-screen-ci
+            echo "PLAYWRIGHT_BROWSERS_PATH=$browser_root" >> "$GITHUB_ENV"
+          fi
       - name: Record and decode an isolated browser fixture without provider credentials
         run: npm --prefix workers/screen-capture run test:browser
+      - name: Remove disposable browser profile
+        if: always()
+        run: |
+          if [ -f /etc/apparmor.d/caremetric-screen-ci ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/caremetric-screen-ci
+            sudo rm -f /etc/apparmor.d/caremetric-screen-ci
+          fi
+          sudo rm -rf /opt/caremetric-screen-browser
 
   runtime-image:
     runs-on: ubicloud-standard-2
