@@ -15,7 +15,7 @@ const organizations = { Intel:'147049306', Advisors:'111034576', Practice:'14409
 const pages = { Advisors:'921764454357420','Penn Home Health':'965649979963863','Penn Hospice':'858105510970282','Breeder Exchange':'876688485521294' };
 const shift = (day, n) => new Date(Date.parse(day + 'T12:00Z') + n * 86400000).toISOString().slice(0,10);
 const displayDate = s => s.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
-const pageColumns = ['Destination','Check','HTTP'];
+const pageColumns = ['Destination','Check','HTTP','Final page'];
 const noAccess = () => { throw Object.assign(new Error('Not configured'), {code:'not_configured'}); };
 export async function collectCoverage({ env, settings, social, google, facts, fetchImpl = fetch, now = new Date(), signal = AbortSignal.timeout(150000) }) {
   const {start:since,end} = analyticsWindow('7',now);
@@ -153,8 +153,8 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
   async function probe(urls) {
     const result = [];
     for (const url of new Set(urls)) {
-      if (signal.aborted || result.length >= 100) {result.push(['Remaining destinations','Incomplete',null]);break;}
-      result.push(url ? await checkPage(url,AbortSignal.any([signal,AbortSignal.timeout(15000)]),fetchImpl) : ['Missing destination','Unavailable',null]);
+      if (signal.aborted || result.length >= 100) {result.push(['Remaining destinations','Incomplete',null,null]);break;}
+      result.push(url ? await checkPage(url,AbortSignal.any([signal,AbortSignal.timeout(15000)]),fetchImpl) : ['Missing destination','Unavailable',null,null]);
     }
     return result;
   }

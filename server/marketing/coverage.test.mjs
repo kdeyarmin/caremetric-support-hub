@@ -70,7 +70,7 @@ describe('native marketing health', () => {
   it('revalidates the host on redirect and keeps query strings out of receipts', async () => {
     const get = vi.fn(async () => new Response(null,{status:302,headers:{location:'https://example.org/private'}}));
     expect(await checkPage('https://caremetricintel.com/start?click=private',undefined,get))
-      .toEqual(['https://caremetricintel.com/start','Outside monitored sites',null]);
+      .toEqual(['https://caremetricintel.com/start','Outside monitored sites',null,null]);
     expect(get).toHaveBeenCalledTimes(1);
   });
   it('checks the final redirect destination for both AI hosts',async () => {
@@ -79,6 +79,30 @@ describe('native marketing health', () => {
     for (const host of ['caremetricai.com','www.caremetricai.com']) {
       expect((await checkPage('https://'+host,undefined,get,'caremetricadvisors.com'))[1]).toBe('Passed');
     }
+  });
+  it('reports the actual page when an allowed redirect returns HTTP 200 on the wrong route or brand', async () => {
+    const cases = [
+      ['https://www.caremetricintel.com/county-report', 'https://www.caremetricintel.com/'],
+      ['https://www.caremetricintel.com/start', 'https://www.caremetricintel.com/login'],
+      ['https://caremetricai.com/', 'https://caremetricadvisors.com/other'],
+      ['https://www.caremetricintel.com/compare', 'https://cmcarebase.com/compare'],
+    ];
+    for (const [from, to] of cases) {
+      const get = vi.fn().mockResolvedValueOnce(new Response(null, {status:302,headers:{location:to + '?utm_source=private'}}))
+        .mockResolvedValueOnce(new Response(null));
+      expect(await checkPage(from + '?utm_source=private', undefined, get))
+        .toEqual([from, 'Unexpected destination', 200, to]);
+      expect(get).toHaveBeenLastCalledWith(expect.any(URL), expect.objectContaining({method:'GET',credentials:'omit',redirect:'manual'}));
+    }
+  });
+  it('recognizes canonical host and trailing slash redirects and identifies a timed out request', async () => {
+    const get = vi.fn().mockResolvedValueOnce(new Response(null, {status:301,
+      headers:{location:'https://www.caremetricintel.com/compare/?utm_source=private#ref'}})).mockResolvedValueOnce(new Response(null));
+    expect(await checkPage('https://caremetricintel.com/compare', undefined, get))
+      .toEqual(['https://caremetricintel.com/compare','Passed',200,'https://www.caremetricintel.com/compare/']);
+    const signal = AbortSignal.abort(new DOMException('expired', 'TimeoutError'));
+    expect(await checkPage('https://www.caremetricintel.com/start', signal, async () => { throw signal.reason; }))
+      .toEqual(['https://www.caremetricintel.com/start','Timed out',null,null]);
   });
   it('separates missing mature rows from a reported zero and excludes historical AI', () => {
     const intel = {name:'Intel GA4 sessions',account:'564321623',state:'Reported',columns:['Date','Sessions'],
@@ -126,7 +150,7 @@ describe('native marketing health', () => {
     expect([report.since,report.until]).toEqual(['2026-12-09','2026-12-15']);
     expect(report.reports.find(r=>r.name==='Historical AI redirects')?.rows).toHaveLength(2);
     expect(report.reports.find(r=>r.name==='Intel public landing pages')?.rows).toEqual(
-      ['/county-report','/compare','/start'].map(path => ['https://www.caremetricintel.com' + path,'Passed',200]));
+      ['/county-report','/compare','/start'].map(path => ['https://www.caremetricintel.com' + path,'Passed',200,'https://www.caremetricintel.com' + path]));
     expect(report.reports.find(r=>r.name==='Microsoft Ads landing pages')?.state).toBe('Delivery unavailable');
     expect(report.reports.find(r=>r.name==='Intel Hub acquisition')?.rows[0][3]).toBe(1);
     expect(report.reports.filter(r=>r.name.endsWith('GA4 sessions')).every(r=>r.state==='Not configured')).toBe(true);

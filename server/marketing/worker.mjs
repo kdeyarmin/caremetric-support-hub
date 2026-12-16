@@ -1,7 +1,7 @@
 import { collectCoverage } from './coverage.mjs';
 
 const interval = 6 * 3600000;
-const collectorVersion = 2;
+const collectorVersion = 3; // Landing-page rows include the observed final URL without tracking parameters.
 const lockId = 149422935;
 export function issuesFor(reports, until, previousIssues = []) {
   const issues = [];
