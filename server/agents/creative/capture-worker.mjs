@@ -76,9 +76,18 @@ export function validateCaptureConfig(input) {
     if (holds < 6000 || holds > 36000) throw fail('A recipe must hold its scenes for 6–36 seconds.');
     return { ...recipe, steps };
   });
-  // The CareBase resident roster requires two reviewed read-only SQL RPCs.
+  // The CareBase resident roster and its application shell require reviewed,
+  // read-only SQL RPCs. Forward the real security checks to the synthetic
+  // service; never fabricate their responses or bypass its authorization.
   // No arbitrary /rest, auth, function, or storage POST paths are accepted.
-  const carebaseReadRpcs = ['/rest/v1/rpc/get_product_module_access', '/rest/v1/rpc/get_resident_list_summary'];
+  const carebaseReadRpcs = [
+    '/rest/v1/rpc/get_product_module_access',
+    '/rest/v1/rpc/get_resident_list_summary',
+    '/rest/v1/rpc/get_my_mfa_policy',
+    '/rest/v1/rpc/get_my_mfa_status',
+    '/rest/v1/rpc/identity_assurance_is_current',
+    '/rest/v1/rpc/get_current_idle_session_lock',
+  ];
   const carebaseOnly = recipes.every(recipe => recipe.product === 'carebase');
   const readPostPaths = input.readPostPaths ?? [];
   if (!Array.isArray(readPostPaths) || readPostPaths.length > 20 ||
