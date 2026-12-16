@@ -6,6 +6,8 @@ import type { BrandKit, CreativeBrief, CreativePlatform, CreativeProduct, Creati
 import { TeamApiError, teamClient } from "./teamClient";
 import type { Decision } from "./teamProtocol";
 import { hubFetch } from "../lib/stepUp";
+import { projectPacket, projectTotalLimit } from "./videoProject";
+import type { VideoProjectOptions } from "./videoProject";
 
 async function post<S extends z.ZodType>(path: string, body: unknown, schema: S, signal?: AbortSignal): Promise<z.infer<S>> {
   if (config.demoMode) throw new TeamApiError(503, "The Creative Director is not available in the preview.");
@@ -38,6 +40,7 @@ export interface ScreenEditOptions {
   title: string; cta: string; captionLines: string[]; narrate: boolean; attested: boolean;
 }
 const screenInfoSchema = z.object({ enabled: z.boolean(), narration: z.boolean(), workerAvailable: z.boolean(),
+  projectEditor: z.boolean().optional(), projectMusic: z.boolean().optional(),
   recipes: z.array(z.object({ id: z.string(), label: z.string(), product: z.enum(["caremetric-intel", "carebase"]) })) });
 export type ScreenStudioInfo = z.infer<typeof screenInfoSchema>;
 async function screenFile(path: string, init: RequestInit, expected: "video/webm" | "video/mp4", max: number): Promise<File> {
@@ -58,6 +61,7 @@ export interface CreativeClient {
   screenInfo?(): Promise<ScreenStudioInfo>;
   screenAuto?(recipeId: string, attested: boolean): Promise<File>;
   screenRender?(file: File, options: ScreenEditOptions): Promise<File>;
+  screenProject?(files: File[], options: VideoProjectOptions, signal?: AbortSignal): Promise<File>;
   studio(filter: StudioFilter, options: { signal: AbortSignal }): Promise<CreativeStudio>;
   setBrandKit(input: { product: CreativeProduct; kit: Record<string, unknown>; expectedVersion: number }): Promise<BrandKit>;
   addBrandFile(input: { product: CreativeProduct; kind: "logo" | "screenshot"; data: string; label?: string; attested: boolean }): Promise<BrandKit>;
@@ -79,6 +83,8 @@ export const creativeClient: CreativeClient = {
     body: JSON.stringify({ recipeId, attested }) }, "video/webm", 30 * 1024 * 1024),
   screenRender: (file, options) => screenFile("screen-render", { headers: { "Content-Type": file.type, "X-Screen-Edit": encodeURIComponent(JSON.stringify(options)) },
     body: file }, "video/mp4", 60 * 1024 * 1024),
+  screenProject: (files, options, signal) => screenFile("screen-project", { headers: { "Content-Type": "application/octet-stream" },
+    body: projectPacket(files, options), signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(240000)]) }, "video/mp4", projectTotalLimit),
   studio: (filter, { signal }) => post("studio", Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== null)), studioSchema, signal),
   setBrandKit: input => post("brandKit", input, brandKitSchema),
   addBrandFile: input => post("brandFile", input, brandKitSchema),
