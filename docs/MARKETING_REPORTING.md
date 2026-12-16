@@ -17,3 +17,11 @@ After deployment, compare a completed date range with each platform account. Con
 A missing signup row and a live billing trial can coexist. Review the separate event counts, key events, saved requests, billing classifications and source dates before diagnosing a tracking problem. The historical AI property is expected to be quiet while both redirects and Advisors tracking work. Search Console final dates may trail other sources. A 200 response verifies reachability only.
 
 Receipts are retained for approximately 90 days. An unavailable provider or missing permission appears on its own row. Compare source-level results before retiring any existing monitoring. A successful deployment without provider readback does not establish parity.
+
+The account detail shows the provider's failure category and numeric code when available. A partial media read retains the verified publication IDs and dates. A blank view count means the provider supplied no measurement. A corrected collector can create another receipt in the same six-hour interval and preserves the original run.
+
+After reconnecting a source, select **Recheck reporting** in the marketing health panel. The Hub saves a fresh receipt, with at least ten minutes between manual runs and up to three receipts per six-hour interval.
+
+Facebook and Instagram reporting first use the linked Facebook Page credential. An administrator can supply a Page-specific reporting token in `HUB_REPORTING_META_PAGE_TOKEN_<numeric Page ID>` when different businesses manage Pages separately. Advisors Instagram uses its linked Advisors Facebook Page. The reporting reader uses these credentials only for GET requests. Assign only the intended reporting assets and Page/Instagram insight permissions.
+
+LinkedIn organization reporting uses the Page connection by default. If the organization administrator authorized a separate connection for reporting, set `HUB_REPORTING_LINKEDIN_TOKEN` or the organization-specific `HUB_REPORTING_LINKEDIN_TOKEN_<numeric organization ID>`. LinkedIn's organic share statistics require its organization-admin scope on the selected organization. Dates on this report are UTC dates returned by LinkedIn. The Hub uses these optional tokens only to read share statistics.

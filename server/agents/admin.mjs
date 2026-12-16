@@ -22,7 +22,7 @@ const stepCategory = /^[a-z][a-z_]{2,39}$/;
 const offerKeyPattern = /^[a-z][a-z0-9_]{2,39}$/;
 const productSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const couponId = /^[A-Za-z0-9_-]{1,255}$/;
-export const agentAdminActions = new Set(['overview', 'status', 'autonomy', 'budget', 'decide', 'run', 'cancel', 'waiting', 'step', 'email', 'offer', 'addOffer', 'marketing', 'reports', 'analytics', 'financialAnalytics']);
+export const agentAdminActions = new Set(['overview', 'status', 'autonomy', 'budget', 'decide', 'run', 'cancel', 'waiting', 'step', 'email', 'offer', 'addOffer', 'marketing', 'reports', 'analytics', 'financialAnalytics', 'recheckMarketing']);
 
 /** A database refusal as an HTTP error with its reviewed wording; anything else unchanged. Shared with the Creative screen (creative/admin.mjs). */
 export function reviewed(error) {
@@ -47,7 +47,7 @@ function oneOf(value, allowed, label) {
   return value;
 }
 
-export function agentAdmin({ pool, actions, services = () => ({}), kick = null, waiting = null, externalEmailReady = null, analytics = null, financialAnalytics = null, session = (token, work) => withSession(pool, token, work) }) {
+export function agentAdmin({ pool, actions, services = () => ({}), kick = null, waiting = null, externalEmailReady = null, analytics = null, marketingReports = null, financialAnalytics = null, session = (token, work) => withSession(pool, token, work) }) {
   const query = (token, operation, args = []) => session(token, async db =>
     (await db.query(`select ${operation}(${args.map((_, index) => `$${index + 1}`).join(', ')}) as result`, args)).rows[0].result).catch(error => { throw reviewed(error); });
   // A queued task starts within a second instead of waiting for the next minute's tick.
@@ -80,6 +80,14 @@ export function agentAdmin({ pool, actions, services = () => ({}), kick = null, 
   }
 
   return {
+    async recheckMarketing(token, input = {}) {
+      exactly(input, []);
+      await query(token, 'hub.authorize_app_admin');
+      if (!marketingReports) throw new HttpError(503, 'Marketing reporting is unavailable.');
+      const status = await marketingReports.tick({requested:true});
+      if (status === 'failed') throw new HttpError(503, 'The Hub could not save a new marketing receipt.');
+      return {status, report:await marketingReports.latest()};
+    },
     async financialAnalytics(token, input = {}) {
       exactly(input, ['month', 'count']);
       if (typeof input.month !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(input.month) || !Number.isInteger(input.count) || input.count < 1 || input.count > 12) throw new HttpError(400, 'Invalid financial period.');

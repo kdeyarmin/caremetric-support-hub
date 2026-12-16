@@ -252,6 +252,21 @@ export function searchConsoleReader({
     if (result.status !== 200) throw searchConsoleError(failureCode(result, 'api'), result.status || null);
     let body;
     try { body = JSON.parse(result.text); } catch { throw searchConsoleError('response_invalid', 200); }
+    if (request.dimensions?.length === 1 && request.dimensions[0] === 'date') {
+      if (!body || typeof body !== 'object' || Array.isArray(body) || (body.rows !== undefined && !Array.isArray(body.rows)))
+        throw searchConsoleError('response_invalid');
+      return (body.rows ?? []).map(row => {
+        const day = row?.keys?.[0];
+        if (row?.keys?.length !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < request.startDate || day > request.endDate)
+          throw searchConsoleError('response_invalid');
+        const count = value => {
+          if (value == null || value === '') return null;
+          if (!Number.isSafeInteger(value) || value < 0) throw searchConsoleError('response_invalid');
+          return value;
+        };
+        return {keys:[day], clicks:count(row.clicks), impressions:count(row.impressions)};
+      });
+    }
     return rowsOf(body, request.dimensions?.length ?? 0, config.rowLimit);
   }
 

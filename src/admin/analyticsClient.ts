@@ -63,7 +63,7 @@ const analyticsSchema = z.object({
   }).nullable().optional(),
   marketingHealth: z.object({
     since: date, until: date, checkedAt: z.string(), issues: z.array(z.string()), opened: z.array(z.string()), resolved: z.array(z.string()),
-    reports: z.array(z.object({name:z.string(), account:z.string(), columns:z.array(z.string()), state:z.string(),
+    reports: z.array(z.object({name:z.string(), account:z.string(), columns:z.array(z.string()), state:z.string(), detail:z.string().optional(),
       rows:z.array(z.array(z.union([z.string(),z.number(),z.null()]))) })),
   }).nullable().optional(),
   monthlyNewCampaignBudgetCents: money,
@@ -72,6 +72,18 @@ const analyticsSchema = z.object({
 export type AnalyticsData = z.infer<typeof analyticsSchema>;
 export type AnalyticsFacts = z.infer<typeof facts>;
 export type AnalyticsProduct = z.infer<typeof product>;
+
+export async function recheckMarketing() {
+  if (config.demoMode) throw new TeamApiError(503, "Live reporting is unavailable in the preview.");
+  const response = await hubFetch("/api/admin/team/recheckMarketing", { method:"POST", credentials:"same-origin",
+    cache:"no-store", redirect:"error", headers:{"Content-Type":"application/json"}, body:"{}", signal:AbortSignal.timeout(180_000) });
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event(sessionEvent));
+    throw new TeamApiError(response.status, responseErrorMessage(data) ?? "The reporting check could not be completed.");
+  }
+  return z.object({status:z.enum(["collected","busy","recent","limit"]),report:analyticsSchema.shape.marketingHealth}).parse(data);
+}
 
 export async function loadAnalytics(period: AnalyticsPeriod, signal: AbortSignal): Promise<AnalyticsData> {
   if (config.demoMode) throw new TeamApiError(503, "Live analytics is not available in the preview.");

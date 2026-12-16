@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { metaCampaignCategory } from '../agents/social/meta.mjs';
+import { metaCampaignCategory, metaClient } from '../agents/social/meta.mjs';
+import { reportFailure } from './report-failure.mjs';
 import { linkedinClient } from '../agents/social/linkedin.mjs';
 import { checkPage } from './pages.mjs';
 import { collectCoverage } from './coverage.mjs';
@@ -7,6 +8,61 @@ import { issuesFor, reportingWorker } from './worker.mjs';
 import { parseMicrosoftReport } from './microsoft.mjs';
 
 describe('native marketing health', () => {
+  it('keeps only safe provider evidence on a failed read', () => {
+    expect(reportFailure({code:'meta_permission',metaCode:200,metaSubcode:42,metaHttpStatus:403,message:'private'}))
+      .toEqual({state:'Read failed',detail:'Access denied · HTTP 403 · provider 200/42'});
+    expect(reportFailure({code:'some private provider text',status:200,message:'private'}).detail).toBe('Read failed');
+  });
+  it('preserves identified publications, missing views and measured zero when an individual insight fails', async () => {
+    const pageToken = 'synthetic-page-token-for-testing';
+    const start = Date.parse('2026-12-09T05:00Z') / 1000, end = Date.parse('2026-12-16T05:00Z') / 1000;
+    const calls = [];
+    const fetchImpl = async input => {
+      const url = new URL(input);
+      expect(url.searchParams.get('access_token')).toBe(pageToken);
+      calls.push(url.pathname);
+      if (url.pathname.endsWith('/media')) return Response.json({data:[
+        {id:'1',timestamp:'2026-12-09T04:59Z'}, {id:'2',timestamp:'2026-12-09T05:00Z'},
+        {id:'3',timestamp:'2026-12-15T15:00Z'}, {id:'4',timestamp:'2026-12-15T20:00Z'}, {id:'5',timestamp:'2026-12-16T05:00Z'}]});
+      if (url.pathname.endsWith('/2/insights')) return Response.json({data:[{name:'views',values:[{value:0}]}]});
+      if (url.pathname.endsWith('/3/insights')) return Response.json({data:[]});
+      return Response.json({error:{code:200}},{status:403});
+    };
+    const client = metaClient({reportingPageToken:pageToken,pageId:'900',instagramId:'800',fetchImpl});
+    const {rows, readError} = await client.instagramMedia(start,end);
+    expect(calls.map(path => path.split('/').slice(-2).join('/'))).toEqual(['800/media','2/insights','3/insights','4/insights']);
+    expect(rows.map(([id,,count]) => [id,count])).toEqual([['2',0],['3',null],['4',null]]);
+    expect(readError.code).toBe('meta_permission');
+  });
+  it('uses the actual LinkedIn publication date even when a video was drafted outside the window',async () => {
+    const start = Date.parse('2026-12-09T05:00Z'), end = start + 86400000;
+    const id = 'urn:li:ugcPost:7281999999000001', mediaId = 'urn:li:video:abcd001';
+    const li = linkedinClient({token:'synthetic-page-token-for-testing',organizationId:'701',fetchImpl:async input => {
+      if (new URL(input).pathname.endsWith('/posts')) return Response.json({elements:[{author:'urn:li:organization:701',
+        id,content:{media:{id:mediaId}},lifecycleState:'PUBLISHED',createdAt:start-86400000,publishedAt:start+1000,lastModifiedAt:start+2000}]});
+      return Response.json({elements:[{value:0}]});
+    }});
+    expect((await li.publishedVideos(start,end)).rows).toEqual([[id,mediaId,new Date(start+1000).toISOString(),0]]);
+  });
+  it('uses the Page token for Instagram reach and reports numeric timestamps for the requested LinkedIn organization', async () => {
+    const meta = metaClient({token:'synthetic-business-token-for-testing',pageId:'900',instagramId:'800',fetchImpl:async input => {
+      const url = new URL(input);
+      if (url.pathname.endsWith('/900')) return Response.json({id:'900',access_token:'synthetic-page-token-for-testing'});
+      expect(url.searchParams.get('access_token')).toBe('synthetic-page-token-for-testing');
+      return Response.json({data:[{name:'reach',total_value:{value:0}}]});
+    }});
+    expect(await meta.instagramReach(100,200)).toEqual([[0]]);
+    const start = Date.parse('2026-12-09T00:00Z'), end = start + 86400000;
+    let organization = 'urn:li:organization:701';
+    const li = linkedinClient({organizationId:'701', fetchImpl:async url => {
+      expect(new URL(url).searchParams.get('timeIntervals')).toBe(`(timeRange:(start:${start},end:${end}),timeGranularityType:DAY)`);
+      return Response.json({elements:[{organizationalEntity:organization,timeRange:{start:String(start)},
+        totalShareStatistics:{impressionCount:'0',clickCount:null}}]});
+    }});
+    expect(await li.pageStatistics(start,end,undefined,'synthetic-organization-reporting-token')).toEqual([['2026-12-09',0,null]]);
+    organization = 'urn:li:organization:999';
+    await expect(li.pageStatistics(start,end,undefined,'synthetic-organization-reporting-token')).rejects.toMatchObject({code:'linkedin_response_invalid'});
+  });
   it('keeps Marketplace boosts and unidentified campaigns outside CareMetric destination checks', () => {
     expect(['CareMetric Intel launch','CareBase', 'CareMetric Marketplace boost','Local boost',null].map(metaCampaignCategory))
       .toEqual(['CareMetric','CareMetric','Marketplace','Unclassified','Unclassified']);
@@ -91,5 +147,25 @@ describe('native marketing health', () => {
     timestamp+=21600000;
     await worker.tick();
     expect(previous.report.opened).toEqual([]);
+  });
+  it('preserves the first receipt on upgrade and bounds manual rechecks within a slot', async () => {
+    let clock = 3600000;
+    const receipts = [{slot:0,attempt:1,completed_at:0,report:{issues:[]}}];
+    const client = {release:vi.fn(), query:async (sql,args) => {
+      if (sql.includes('pg_try')) return {rows:[{locked:true}]};
+      if (sql.startsWith('select slot')) return {rows:receipts.slice(-1)};
+      if (sql.startsWith('insert')) receipts.push({slot:args[0],report:JSON.parse(args[1]),attempt:args[2],completed_at:clock});
+      return {rows:[]};
+    }};
+    const worker = reportingWorker({pool:{connect:async()=>client},options:()=>({}),now:()=>clock,collect:async()=>({reports:[]})});
+    expect(await worker.tick()).toBe('collected');
+    expect(await worker.tick({requested:true})).toBe('recent');
+    clock += 11 * 60000;
+    expect(await worker.tick()).toBe('recent');
+    expect(await worker.tick({requested:true})).toBe('collected');
+    clock += 11 * 60000;
+    expect(await worker.tick({requested:true})).toBe('limit');
+    expect(receipts.map(r=>r.attempt)).toEqual([1,2,3]);
+    expect(receipts[0].report).toEqual({issues:[]});
   });
 });

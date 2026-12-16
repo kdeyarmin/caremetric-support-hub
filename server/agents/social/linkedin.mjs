@@ -1043,29 +1043,51 @@ export function linkedinClient({
     },
     async publishedVideos(start, end, signal) {
       needPage();
-      const rows = [];
+      const rows = [], seen = new Set();
+      let readError;
       for (let offset=0; offset<500; offset+=50) {
-        const data = await get('posts', `author=${enc(org)}&q=author&count=50&start=${offset}&sortBy=CREATED`, {signal});
+        const data = await get('posts', `author=${enc(org)}&q=author&count=50&start=${offset}&sortBy=LAST_MODIFIED`, {signal});
         if (!Array.isArray(data.elements)) throw failure('linkedin_response_invalid');
         for (const post of data.elements) {
-          if (post.createdAt < start) return rows;
-          if (post.createdAt >= end || post.adContext || post.lifecycleState !== 'PUBLISHED' ||
+          if (post.lastModifiedAt > 0 && post.lastModifiedAt < start) return {rows,readError};
+          if (post.adContext || post.lifecycleState !== 'PUBLISHED' ||
               !linkedinVideo(post.content?.media?.id) || !linkedinPost(post.id)) continue;
-          const report = await get('videoAnalytics', `q=entity&entity=${enc(post.id)}&type=VIDEO_VIEW&aggregation=ALL`, {signal});
-          if (!Array.isArray(report.elements)) throw failure('linkedin_response_invalid');
-          rows.push([post.id,post.content.media.id,new Date(post.createdAt).toISOString(),report.elements[0]?.value ?? null]);
+          const published = Number(post.publishedAt);
+          if (!Number.isSafeInteger(published) || published <= 0 || post.author !== org) throw failure('linkedin_response_invalid');
+          if (published < start || published >= end || seen.has(post.id)) continue;
+          seen.add(post.id);
+          const row = [post.id,post.content.media.id,new Date(published).toISOString(),null];
+          rows.push(row);
+          try {
+            const report = await get('videoAnalytics', `q=entity&entity=${enc(post.id)}&type=VIDEO_VIEW&aggregation=ALL`, {signal});
+            if (!Array.isArray(report.elements) || report.elements.length > 1) throw failure('linkedin_response_invalid');
+            row[3] = report.elements[0]?.value ?? null;
+          } catch (error) {
+            readError ??= error;
+            if (signal?.aborted || error?.code === 'linkedin_rate_limited') return {rows,readError};
+          }
         }
-        if (data.elements.length < 50) return rows;
+        if (data.elements.length < 50) return {rows,readError};
       }
       throw failure('linkedin_response_invalid');
     },
-    async pageStatistics(start, end, signal) {
-      needPage();
-      const query = `q=organizationalEntity&organizationalEntity=${enc(org)}&timeIntervals=(timeGranularityType:DAY,timeRange:(start:${start},end:${end}))`;
-      const data = await get('organizationalEntityShareStatistics', query, { signal, auth: pageAuth });
+    async pageStatistics(start, end, signal, reportingToken) {
+      if (!org || !reportingToken) needPage();
+      const query = `q=organizationalEntity&organizationalEntity=${enc(org)}&timeIntervals=(timeRange:(start:${start},end:${end}),timeGranularityType:DAY)`;
+      const auth = reportingToken ? credential(reportingToken, '', '', '') : pageAuth;
+      const data = await get('organizationalEntityShareStatistics', query, { signal, auth });
       if (!Array.isArray(data.elements) || data.paging?.links?.some(link => link.rel === 'next')) throw failure('linkedin_response_invalid');
-      return data.elements.map(row => [new Date(row.timeRange.start).toISOString().slice(0, 10),
-        row.totalShareStatistics?.impressionCount ?? null, row.totalShareStatistics?.clickCount ?? null]);
+      return data.elements.map(row => {
+        const timestamp = Number(row.timeRange?.start);
+        if (row.organizationalEntity !== org || !Number.isSafeInteger(timestamp) || timestamp < start || timestamp >= end)
+          throw failure('linkedin_response_invalid');
+        const counts = [row.totalShareStatistics?.impressionCount, row.totalShareStatistics?.clickCount].map(value => {
+          if (value == null || value === '') return null;
+          if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value))) throw failure('linkedin_response_invalid');
+          return Number(value);
+        });
+        return [new Date(timestamp).toISOString().slice(0,10), ...counts];
+      }).sort((a,b) => a[0].localeCompare(b[0]));
     },
     async analyticsReport({ since, until }, { signal } = {}) {
       needAds();

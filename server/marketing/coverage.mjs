@@ -7,6 +7,7 @@ import { easternMidnight } from '../agents/accounts/week.mjs';
 import { analyticsWindow } from '../agents/analytics.mjs';
 import { checkPage } from './pages.mjs';
 import { microsoftDelivery } from './microsoft.mjs';
+import { reportFailure } from './report-failure.mjs';
 
 const properties = { Intel:'564321623', Advisors:'564313870', CareBase:'564318607', 'Historical AI':'519325745' };
 const sites = ['https://www.caremetricintel.com/','sc-domain:caremetricadvisors.com','sc-domain:cmcarebase.com','sc-domain:caremetricai.com'];
@@ -20,17 +21,19 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
   const {start:since,end} = analyticsWindow('7',now);
   const until = shift(end,-1);
   const first = easternMidnight(since).getTime(), last = easternMidnight(end).getTime();
-  const ga = googleAnalyticsReader({ credentials:env.HUB_SEARCH_CONSOLE_CREDENTIALS });
-  const search = searchConsoleReader({ credentials:env.HUB_SEARCH_CONSOLE_CREDENTIALS, sites:sites.join(',') });
+  const ga = googleAnalyticsReader({ credentials:env.HUB_SEARCH_CONSOLE_CREDENTIALS, fetchImpl });
+  const search = searchConsoleReader({ credentials:env.HUB_SEARCH_CONSOLE_CREDENTIALS, sites:sites.join(','), fetchImpl });
   const checks = [];
   const add = (name, account, columns, run) => checks.push(async () => {
     try {
-      const rows = await run();
+      const result = await run();
+      const rows = Array.isArray(result) ? result : result?.rows;
       if (!Array.isArray(rows) || rows.some(row => !Array.isArray(row) || row.length !== columns.length ||
         row.some(v => v != null && typeof v !== 'string' && !Number.isFinite(v)))) throw new Error('Invalid report');
+      if (result?.readError) return {name,account,columns,rows,state:'Partial read',detail:reportFailure(result.readError).detail};
       return {name,account,columns,rows,state:rows.length ? 'Reported' : columns===pageColumns ? 'No eligible URLs' : 'No rows'};
     } catch (error) {
-      return {name,account,columns,rows:[],state:String(error?.code).includes('not_configured') ? 'Not configured' : 'Read failed'};
+      return {name,account,columns,rows:[],...reportFailure(error)};
     }
   });
   for (const [name,id] of Object.entries(properties)) {
@@ -61,7 +64,8 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
     const url = new URL('https://ssl.bing.com/webmaster/api.svc/json/GetRankAndTrafficStats');
     url.search = new URLSearchParams({siteUrl:sites[0],apikey:env.HUB_BING_WEBMASTER_API_KEY}).toString();
     const response = await fetchImpl(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),redirect:'error'});
-    if (!response.ok) throw new Error('Bing Webmaster read failed');
+    if (!response.ok) throw Object.assign(new Error('Bing Webmaster read failed'), {status:response.status,
+      code:response.status === 403 ? 'not_permitted' : response.status === 401 ? 'token_refused' : 'request_rejected'});
     const body = await response.json();
     if (!Array.isArray(body.d)) throw new Error('Invalid Bing Webmaster report');
     return body.d.map(item => {
@@ -108,18 +112,21 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
     if (google.customerId !== '3021386768') noAccess();
     return googleAdsClient(google).conversionSettings(signal);
   });
-  add('Microsoft Ads','189422935',adColumns,async () => paidRows('Microsoft Ads','189422935',await microsoftDelivery(env,since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]))));
+  add('Microsoft Ads','189422935',adColumns,async () => paidRows('Microsoft Ads','189422935',await microsoftDelivery(env,since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl)));
   for (const [name,id] of Object.entries(organizations)) {
-    const client = linkedinClient({...social.linkedin,paidIdentity:null,organizationId:id});
+    const client = linkedinClient({...social.linkedin,paidIdentity:null,organizationId:id, fetchImpl});
     add(name + ' LinkedIn videos',id,['Post ID','Media ID','Published','Video views'],() => client.publishedVideos(first,last,signal));
-    add(name + ' LinkedIn page',id,['Date','Share impressions','Share clicks'],() => client.pageStatistics(first,last,signal));
+    add(name + ' LinkedIn page',id,['Date (UTC)','Organic share impressions','Organic share clicks'],() =>
+      client.pageStatistics(Date.parse(since + 'T00:00Z'),Date.parse(end + 'T00:00Z'),signal,
+        env['HUB_REPORTING_LINKEDIN_TOKEN_' + id] || env.HUB_REPORTING_LINKEDIN_TOKEN));
   }
   for (const [name,id] of Object.entries(pages)) {
-    const client = metaClient({...social.meta,pageId:id});
+    const client = metaClient({...social.meta,pageId:id,fetchImpl,reportingPageToken:env['HUB_REPORTING_META_PAGE_TOKEN_' + id]});
     add(name + ' Facebook posts',id,['Post ID','Published','Post views'],() => client.facebookPosts(first/1000,last/1000,signal));
     add(name + ' Facebook page',id,['Period ending','Page visits'],() => client.pageVisits(first/1000,last/1000,signal));
   }
-  const ig = metaClient({...social.meta,pageId:pages.Advisors,instagramId:'17841480097789214'});
+  const ig = metaClient({...social.meta,pageId:pages.Advisors,instagramId:'17841480097789214',fetchImpl,
+    reportingPageToken:env['HUB_REPORTING_META_PAGE_TOKEN_' + pages.Advisors]});
   add('Advisors Instagram reach','17841480097789214',['Unique accounts that saw content, including paid and organic'],() => ig.instagramReach(first/1000,last/1000,signal));
   add('Advisors Instagram media','17841480097789214',['Media ID','Published','Views'],() => ig.instagramMedia(first/1000,last/1000,signal));
   const adMeta = metaClient({...social.meta,adAccountId:'1184381443678342'});
