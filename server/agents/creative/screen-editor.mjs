@@ -34,10 +34,10 @@ export function screenSourceType(bytes) {
 
 /** No arbitrary filters, paths, URLs, scripts, or filenames are accepted. */
 export function screenEditOptions(input) {
-  if (!input || Object.keys(input).sort().join(',') !== 'attested,captionLines,cta,format,narrate,product,start,end,title,zoom'.split(',').sort().join(',') ||
+  if (!input || Object.keys(input).sort().join(',') !== 'attested,captionLines,cta,format,focus,narrate,product,start,end,title,zoom'.split(',').sort().join(',') ||
       input.attested !== true || !['caremetric-intel', 'carebase'].includes(input.product) || !Object.hasOwn(screenFormats, input.format) ||
       !number(input.start, 0, 120) || !number(input.end, 0, 180) || !number(input.end - input.start, 6, 54) ||
-      ![1, 1.15, 1.3].includes(input.zoom) || typeof input.narrate !== 'boolean' || !validText(input.title, 64) ||
+      ![1, 1.15, 1.3].includes(input.zoom) || !['center', 'top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(input.focus) || typeof input.narrate !== 'boolean' || !validText(input.title, 64) ||
       !validText(input.cta, 40) || !Array.isArray(input.captionLines) || input.captionLines.length > 6 ||
       input.captionLines.some(line => !validText(line, 85)) || (input.narrate && !input.captionLines.length))
     throw bad('Choose a 6–54 second demo-only clip, title, call to action, format, and up to six short caption lines.');
@@ -93,9 +93,10 @@ export async function renderScreenClip({ bytes, options: raw, kit = {}, narrator
     const canvas = '0x101116';
     const captionSpace = options.captionLines.length ? even(height * 0.17) : 0;
     const screenHeight = height - captionSpace;
+    const focus = { center: [0.5, 0.5], 'top-left': [0, 0], 'top-right': [1, 0], 'bottom-left': [0, 1], 'bottom-right': [1, 1] }[options.focus];
     const vf = 'scale=' + width + ':' + screenHeight + ':force_original_aspect_ratio=decrease:force_divisible_by=2,' +
       'pad=' + width + ':' + screenHeight + ':(ow-iw)/2:(oh-ih)/2:' + canvas +
-      ',scale=' + even(width * options.zoom) + ':' + even(screenHeight * options.zoom) + ',crop=' + width + ':' + screenHeight +
+      ',scale=' + even(width * options.zoom) + ':' + even(screenHeight * options.zoom) + ',crop=' + width + ':' + screenHeight + ':(iw-ow)*' + focus[0] + ':(ih-oh)*' + focus[1] +
       ',pad=' + width + ':' + height + ':0:0:' + canvas + ',setsar=1,fps=24,format=yuv420p';
     await run(binary, [...inputFormat, '-f', format, '-ss', fixed(options.start), '-i', 'source.clip', '-map', '0:v:0', '-an', '-sn', '-dn',
       '-t', fixed(bodySeconds), '-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-fs', String(60 * 1024 * 1024), '-movflags', '+faststart', 'body.mp4'], folder, signal);
