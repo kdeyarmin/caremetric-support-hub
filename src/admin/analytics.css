@@ -65,3 +65,5 @@
 .marketing-overview-details > :not(summary) { margin-top: 12px; }
 .marketing-overview-access { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .marketing-overview-access + .marketing-overview-access { border-top: 1px solid var(--border, #d9dfe8); margin-top: 7px; padding-top: 7px; }
+.marketing-social-controls input { width: 100%; min-height: 39px; padding: 7px 10px; font: inherit; color: inherit; background: var(--surface, #fff); border: 1px solid var(--border, #d9dfe8); border-radius: 7px; }
+.marketing-social-id { min-width: 180px; overflow-wrap: anywhere; }

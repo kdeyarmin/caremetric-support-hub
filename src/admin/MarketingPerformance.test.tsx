@@ -68,3 +68,33 @@ it("opens the overview by default and drills through to the selected property re
   expect(await screen.findByRole("heading",{name:"Daily audience"})).toBeTruthy();
   expect(loadPerformanceReport).toHaveBeenCalledWith(intel.id,expect.any(AbortSignal));
 });
+
+it("keeps direct and saved social measurements in their own report windows and preserves the chosen source",async()=>{
+  const direct: PerformanceReport = {...intel,id:"n.42.2.1.4",platform:"Instagram Insights",account:"17841480097789214",
+    brand:"CareMetric Healthcare Advisors",name:"Published media and engagement",state:"Partial read",detail:"Access denied",
+    columns:["Media ID","Published (UTC)","Views","Media type"],rows:[["18040132187912572","2026-12-15T15:03:09.000Z",null,"VIDEO"]]};
+  const archive: PerformanceReport = {...direct,id:"a.00000000-0000-4000-8000-000000000030",origin:"Supermetrics",detail:null,
+    name:"Instagram publications",state:"Reported",columns:["Media ID","Media added (provider time)","Views","Media type"],
+    rows:[["18477838846139571","2026-12-02 01:35:00",21,"VIDEO"]]};
+  const audience: PerformanceReport = {...archive,id:"a.00000000-0000-4000-8000-000000000031",name:"Daily Instagram audience",
+    columns:["Date","Unique accounts reached that day (paid and organic)","Account-wide content views"],rows:[["2026-12-15",1,3]]};
+  const reports = [direct,archive,audience];
+  vi.mocked(loadPerformanceCatalog).mockResolvedValue({days:[intel.until],nativeDay:intel.until,reports});
+  vi.mocked(loadPerformanceReport).mockImplementation(async id=>reports.find(report=>report.id===id)!);
+  render(<MarketingPerformance/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Social content"}));
+  expect(await screen.findByRole("heading",{name:"Published media and engagement"})).toBeTruthy();
+  expect(screen.getByText("0 of 1")).toBeTruthy();
+  expect(screen.getByText("18040132187912572")).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox",{name:"Data source"}),{target:{value:"Supermetrics"}});
+  expect(await screen.findByRole("heading",{name:"Instagram publications"})).toBeTruthy();
+  expect(screen.getByText("1 of 1")).toBeTruthy();
+  expect(screen.getByText("18477838846139571")).toBeTruthy();
+  expect(screen.queryByText("18040132187912572")).toBeNull();
+  expect(await screen.findByText("Unique accounts reached that day (paid and organic)")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Open report and CSV"}));
+  expect(await screen.findByRole("button",{name:"Export CSV"})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Social content"}));
+  expect(await screen.findByRole("heading",{name:"Instagram publications"})).toBeTruthy();
+  expect((screen.getByRole("combobox",{name:"Data source"}) as HTMLSelectElement).value).toBe("Supermetrics");
+});

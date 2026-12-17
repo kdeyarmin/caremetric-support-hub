@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { Loading, ReadFailure } from "./AdminReads";
 import { MarketingOverview } from "./MarketingOverview";
+import { MarketingSocial, type SocialSelection } from "./MarketingSocial";
 import { useAdminRead } from "./useAdminRead";
 import { loadPerformanceCatalog, loadPerformanceReport, performanceCsv, type PerformanceCatalog, type PerformanceReport, type ReportMetadata } from "./marketingPerformanceClient";
 
@@ -129,7 +130,8 @@ function ReportPicker({catalog,initial}: {catalog: PerformanceCatalog; initial: 
 
 export function MarketingPerformance() {
   const [day,setDay] = useState("");
-  const [view,setView] = useState<"overview" | "reports">("overview");
+  const [view,setView] = useState<"overview" | "social" | "reports">("overview");
+  const [socialSelection,setSocialSelection] = useState<SocialSelection>({accountKey:"",origin:"Support Hub",reportId:""});
   const [initial,setInitial] = useState<ReportMetadata | null>(null);
   const [revision,setRevision] = useState(0);
   const reportsTab = useRef<HTMLButtonElement>(null);
@@ -148,6 +150,7 @@ export function MarketingPerformance() {
       <div className="panel analytics-filters marketing-overview-toolbar">
         <div className="marketing-overview-switch" role="group" aria-label="Marketing performance view">
           <button type="button" className="button button-secondary" aria-pressed={view==="overview"} onClick={()=>setView("overview")}>Overview</button>
+          <button type="button" className="button button-secondary" aria-pressed={view==="social"} onClick={()=>setView("social")}>Social content</button>
           <button ref={reportsTab} type="button" className="button button-secondary" aria-pressed={view==="reports"} onClick={()=>setView("reports")}>Reports</button>
         </div>
         <label className="analytics-select"><span>Hub reporting through</span><select value={day} onChange={e=>setDay(e.target.value)}>
@@ -155,7 +158,9 @@ export function MarketingPerformance() {
           {state.data.days.map(date=><option key={date} value={date}>{date}</option>)}
         </select></label>
       </div>
-      {view==="reports" ? <ReportPicker catalog={state.data} initial={initial}/> : state.data.overview
+      {view==="reports" ? <ReportPicker catalog={state.data} initial={initial}/> : view==="social"
+        ? <MarketingSocial catalog={state.data} open={openReport} selection={socialSelection} onSelect={setSocialSelection}/>
+        : state.data.overview
         ? <MarketingOverview overview={state.data.overview} open={openReport}/>
         : <section className="panel analytics-section"><p>No detailed Hub collection is available for this date.</p>
           <button type="button" className="button button-secondary" onClick={()=>setView("reports")}>Browse reports</button></section>}
