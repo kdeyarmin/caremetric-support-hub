@@ -11,8 +11,8 @@ const dates = (period: {since: string; until: string}) => `${period.since} to ${
 const money = (value: number | null, currency: string | null) => value === null || currency === null ? "—" :
   new Intl.NumberFormat("en-US", {style:"currency",currency,currencyDisplay:"code"}).format(value);
 
-function OpenButton({id,label,open}: {id: string | null; label: string; open: OpenReport}) {
-  return id && <button type="button" className="button button-secondary button-small" onClick={()=>open(id)} aria-label={`Open ${label} report`}>View report</button>;
+function OpenButton({id,label,open,text = "View report"}: {id: string | null; label: string; open: OpenReport; text?: string}) {
+  return id && <button type="button" className="button button-secondary button-small" onClick={()=>open(id)} aria-label={`Open ${label} report`}>{text}</button>;
 }
 
 function WeeklyValues({metrics,period}: {metrics: WeeklyMetric[]; period: "current" | "previous"}) {
@@ -81,7 +81,7 @@ function AcquisitionSection({overview,open}: {overview: PerformanceOverview; ope
 }
 
 function PaidSection({overview,open}: {overview: PerformanceOverview; open: OpenReport}) {
-  const {paid,paidSessions} = overview;
+  const {paid,paidSessions,googleAdsLeads} = overview;
   return <section className="panel analytics-section">
     <div className="admin-section-title"><div><h2>Paid advertising</h2><p>{dates(overview)} · CareMetric campaigns only for Meta</p></div></div>
     <div className="analytics-table-wrap"><table className="analytics-table">
@@ -100,6 +100,10 @@ function PaidSection({overview,open}: {overview: PerformanceOverview; open: Open
         <td><OpenButton id={account.reportId} label={`${account.platform} ${account.account}`} open={open}/></td>
       </tr>))}</tbody>
     </table></div>
+    {(googleAdsLeads?.actions || googleAdsLeads?.settings) && <div className="marketing-overview-links">
+      <OpenButton id={googleAdsLeads.actions} label="Google Ads Intel lead actions by conversion date" text="Intel lead actions by date" open={open}/>
+      <OpenButton id={googleAdsLeads.settings} label="Google Ads conversion settings" text="Google Ads conversion settings" open={open}/>
+    </div>}
     <details className="marketing-overview-details">
       <summary>Intel paid sessions in GA4</summary>
       {(paidSessions.state !== "Reported" || paidSessions.note) && <p className="analytics-note">

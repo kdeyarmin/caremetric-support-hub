@@ -7,6 +7,41 @@ import { resetAppCatalogFacts, useAppCatalogFacts } from '../content/facts.mjs';
 import { parseAppCatalog } from '../../app-catalog-sync.mjs';
 import { campaignDailyBudget } from './index.mjs';
 
+it('reads Intel Ads actions by conversion date and preserves secondary credits, zero and blanks', async () => {
+  const account = '3021386768', hub = '7909754311', ga4 = '7937439569';
+  const row = (action, metrics, owner = account) => ({
+    customer:{id:account}, campaign:{id:'24609947701'},
+    segments:{date:'2026-12-14',conversionAction:`customers/${owner}/conversionActions/${action}`}, metrics,
+  });
+  const fetchImpl = vi.fn(async (url, init) => {
+    if (String(url).includes('oauth2')) return Response.json({access_token:'synthetic-token'});
+    const {query} = JSON.parse(init.body);
+    if (query.endsWith('FROM customer')) return Response.json({results:[{customer:{id:account,autoTaggingEnabled:true,timeZone:'America/New_York'}}]});
+    if (query.includes('FROM conversion_action')) return Response.json({results:[
+      {conversionAction:{id:ga4,status:'ENABLED',primaryForGoal:false,includeInConversionsMetric:false}},
+      {conversionAction:{id:hub,status:'ENABLED',primaryForGoal:true}},
+    ]});
+    expect(String(url)).toContain(`/customers/${account}/googleAds:search`);
+    expect(query).toContain(`'customers/${account}/conversionActions/${hub}'`);
+    expect(query).toContain('metrics.conversions_by_conversion_date, metrics.all_conversions_by_conversion_date');
+    return Response.json({results:[row(hub,{conversionsByConversionDate:0,allConversionsByConversionDate:1.25}),
+      row(ga4,{allConversionsByConversionDate:1})]});
+  });
+  const client = googleAdsClient({customerId:account,clientId:'example.apps',clientSecret:'synthetic-secret',
+    refreshToken:'synthetic-refresh-token',fetchImpl});
+  expect(Object.fromEntries(await client.conversionSettings())).toMatchObject({
+    'Auto-tagging':'On','Reporting time zone':'America/New_York',
+    [hub + ' primary']:'Yes',[hub + ' included']:null,[ga4 + ' primary']:'No',[ga4 + ' included']:'No',
+  });
+  expect(await client.leadConversionPerformance('2026-12-10','2026-12-16')).toEqual([
+    ['2026-12-14','24609947701',hub,'Hub lead (Google ad click)',0,1.25],
+    ['2026-12-14','24609947701',ga4,'GA4 generate_lead',null,1],
+  ]);
+  fetchImpl.mockImplementation(async url => String(url).includes('oauth2') ? Response.json({access_token:'synthetic-token'}) :
+    Response.json({results:[row(hub,{conversionsByConversionDate:1},'1234567890')]}));
+  await expect(client.leadConversionPerformance('2026-12-10','2026-12-16')).rejects.toMatchObject({code:'google_response_invalid'});
+});
+
 const plan = (over = {}) => ({
   headlines: ['Referral sources in one place', 'Plan visits by county', 'Free county report', 'See your territory'],
   descriptions: ['CareMetric Intel brings territory analysis and a marketing CRM into one place.', 'Start with the free county report for your market.'],

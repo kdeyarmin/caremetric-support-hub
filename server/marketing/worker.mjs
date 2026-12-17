@@ -1,8 +1,9 @@
 import { collectCoverage } from './coverage.mjs';
 import { marketingExplorer } from './explorer.mjs';
+import { intelLeadActionIds } from '../agents/ads/google.mjs';
 
 const interval = 6 * 3600000;
-const collectorVersion = 5; // Uses Meta's native media distribution breakdown and records daily snapshots.
+const collectorVersion = 6;
 const lockId = 149422935;
 export function issuesFor(reports, until, previousIssues = []) {
   const issues = [];
@@ -36,9 +37,17 @@ export function issuesFor(reports, until, previousIssues = []) {
       }
     }
     if (r.name === 'Google Ads conversion settings' && r.state === 'Reported') {
+      const {hub,ga4} = intelLeadActionIds;
+      const expectations = new Map([['Auto-tagging','On'],[hub + ' status','ENABLED'],[hub + ' included','Yes']]);
       for (const [key,value] of r.rows) {
-        if ((key === 'Auto-tagging' && value !== 'On') || (key.endsWith('status') && value !== 'ENABLED') ||
-          (key.endsWith('included') && value !== 'Yes')) issues.push(label + ': ' + key + ' = ' + (value ?? 'unknown'));
+        if (expectations.has(key) && value !== expectations.get(key)) issues.push(label + ': ' + key + ' = ' + (value ?? 'unknown'));
+      }
+      const settings = new Map(r.rows);
+      if (settings.get(hub + ' primary') === 'No' && settings.get(hub + ' included') === 'Yes') {
+        issues.push(label + ': ' + hub + ' primary = No');
+      }
+      if (settings.get(ga4 + ' primary') === 'Yes' || settings.get(ga4 + ' included') === 'Yes') {
+        issues.push(label + ': ' + ga4 + ' can count as an additional primary lead');
       }
     }
     if (r.columns.includes('Check')) {

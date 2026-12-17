@@ -51,7 +51,10 @@ it('keeps GA events, saved requests, and billing trials distinct when a metric o
 
 it('keeps paid currency and platform results distinct and reports both LinkedIn attribution tags', () => {
   const google = report('Google Ads','3021386768','Campaign delivery and conversions',
-    ['Currency','Spend','Impressions','Clicks','Primary conversions'],[['USD',4,500,10,0],['CAD',3,100,1,null],['USD',2,0,0,1]]);
+    ['Currency','Spend','Impressions','Clicks','Primary conversions','All conversions'],
+    [['USD',4,500,10,0,1],['CAD',3,100,1,null,null],['USD',2,0,0,1,2]]);
+  const googleActions = report('Google Ads','3021386768','Intel lead actions by conversion date',
+    ['Date','Action ID','Primary conversions','All conversions'],[[day(14),'7909754311',0,1],[day(14),'7937439569',0,1]]);
   const meta = report('Meta Ads','act_1184381443678342','Campaign delivery by category',
     ['Category','Currency','Spend','Impressions','Link clicks','Website pixel leads'],[
       ['Marketplace','USD',100,1000,20,2],['Unclassified','USD',45,500,8,0],['CareMetric','USD',12,200,15,0],
@@ -60,11 +63,12 @@ it('keeps paid currency and platform results distinct and reports both LinkedIn 
     ['Session source / medium','Session campaign','Sessions'],[
       ['linkedin / paid','Launch',5],['linkedin / paid-social','Launch',2],['linkedin / organic','Article',20],
     ]);
-  const data = marketingOverview(receipt,[google,meta,sessions]);
+  const data = marketingOverview(receipt,[google,googleActions,meta,sessions]);
   expect(data.paid[0].totals).toEqual([
-    {currency:'USD',spend:6,impressions:500,clicks:10,conversions:[{label:'Primary conversions',value:1}]},
-    {currency:'CAD',spend:3,impressions:100,clicks:1,conversions:[{label:'Primary conversions',value:null}]},
+    {currency:'USD',spend:6,impressions:500,clicks:10,conversions:[{label:'Primary conversions',value:1},{label:'All conversions',value:3}]},
+    {currency:'CAD',spend:3,impressions:100,clicks:1,conversions:[{label:'Primary conversions',value:null},{label:'All conversions',value:null}]},
   ]);
+  expect(data.googleAdsLeads).toEqual({actions:googleActions.id,settings:null});
   expect(data.paid.find(row => row.platform === 'Meta Ads').totals[0]).toMatchObject({spend:12,impressions:200,clicks:15});
   expect(data.paidSessions.rows.map(row => row.source)).toEqual(['linkedin / paid','linkedin / paid-social']);
 });

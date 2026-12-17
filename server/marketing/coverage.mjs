@@ -89,8 +89,8 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
     remember(key,urls);
     return [...totals.values()].sort().map(([date,currency,cost,...rest]) => [date,currency,Number(cost.toFixed(4)),...rest]);
   }
-  const adColumns = ['Date','Currency','Spend','Impressions','Clicks','Platform conversions'];
-  add('Google Ads','3021386768',adColumns,async () => {
+  const adColumns = ['Date','Currency','Spend','Impressions','Clicks'];
+  add('Google Ads','3021386768',[...adColumns,'Primary conversions'],async () => {
     if (google.customerId !== '3021386768') noAccess();
     return paidRows('Google Ads','3021386768',await googleAdsClient(google).deliveredAds({since,until},signal));
   });
@@ -98,7 +98,7 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
     if (google.customerId !== '3021386768') noAccess();
     return googleAdsClient(google).conversionSettings(signal);
   });
-  add('Microsoft Ads','189422935',adColumns,async () => paidRows('Microsoft Ads','189422935',await microsoftDelivery(env,since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl)));
+  add('Microsoft Ads','189422935',[...adColumns,'Platform conversions'],async () => paidRows('Microsoft Ads','189422935',await microsoftDelivery(env,since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl)));
   for (const [name,id] of Object.entries(organizations)) {
     const client = linkedinClient({...social.linkedin,paidIdentity:null,organizationId:id, fetchImpl});
     add(name + ' LinkedIn videos',id,['Post ID','Media ID','Published','Video views'],() => client.publishedVideos(first,last,signal));
@@ -168,8 +168,9 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
     rows.push({name:key+' landing pages',account,columns:pageColumns,rows:urls ? await probe(urls) : [],
       state:!urls ? 'Delivery unavailable' : urls.length ? 'Reported' : 'No eligible URLs'});
   }
-  rows.push({name:'Google Ads campaign conversion coverage',account:'3021386768',columns:['Campaign','Currency','Spend','Clicks','Platform conversions'],
+  rows.push({name:'Google Ads campaign conversion coverage',account:'3021386768',columns:['Campaign','Currency','Spend','Clicks','Primary conversions'],
     rows:destinations.has('Google Ads') ? [...campaigns.values()] : [],
+    detail:'The campaign threshold uses the Google Ads Conversions metric. See Intel lead actions by conversion date for All conversions.',
     state:!destinations.has('Google Ads') ? 'Delivery unavailable' : campaigns.size ? 'Reported' : 'No rows'});
   const performance = (await details).map((report,index) => ({...report,platform:platforms[index]}));
   return {since,until,checkedAt:new Date().toISOString(),reports:rows,performance:{since:performanceSince,until,reports:performance}};
