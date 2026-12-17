@@ -84,7 +84,7 @@ function intelAcquisition(events, hub) {
 }
 
 const paidSources = {
-  AW:{clicks:'Clicks',conversions:['Primary conversions']},
+  AW:{clicks:'Clicks',conversions:['Primary conversions','All conversions']},
   AC:{clicks:'Clicks',conversions:['Platform conversions']},
   LIA:{clicks:'Clicks',conversions:['Website conversions','Lead-form leads']},
   FA:{clicks:'Link clicks',conversions:['Website pixel leads']},
@@ -134,6 +134,9 @@ export function marketingOverview(receipt, entries) {
   const events = detail.find(item => item.account === properties.Intel && item.name === 'Events and key events');
   const sessionCampaigns = detail.find(item => item.account === properties.Intel && item.name === 'Source, medium and campaign');
   const hub = detail.find(item => item.name === 'Requests and live billing trials');
+  const googleAds = entries.filter(item => item.platform === platformNames.AW && item.account === '3021386768');
+  const leadActions = googleAds.find(item => item.name === 'Intel lead actions by conversion date');
+  const leadSettings = googleAds.find(item => item.name === 'Google Ads conversion settings');
   const landing = entries.filter(item => item.platform === platformNames.SITE).flatMap(report =>
     currentRows(report).map(([destination,status,http,final]) => ({destination,status,http,final,reportId:report.id})));
   const access = new Map();
@@ -150,5 +153,6 @@ export function marketingOverview(receipt, entries) {
     traffic:weekly(traffic,activeProperties,['Sessions'],until),
     search:weekly(search,accounts.GW,['Clicks','Impressions'],latestSearchDate(search)),
     acquisition:intelAcquisition(events,hub),paid:paidOverview(detail),paidSessions:paidSessions(sessionCampaigns),
+    googleAdsLeads:{actions:leadActions?.id ?? null,settings:leadSettings?.id ?? null},
     landing,access:[...access.values()]};
 }

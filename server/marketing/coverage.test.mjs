@@ -190,6 +190,18 @@ describe('native marketing health', () => {
     expect(issuesFor([{...intel,state:'Read failed',rows:[]}],'2026-12-22',opened)).toContain(opened[0]);
     expect(issuesFor([{...intel,rows:[['2026-12-21',0]]}],'2026-12-22',opened)).toEqual([]);
   });
+  it('keeps the existing Hub action alert and accepts the expected secondary GA4 goal', () => {
+    const rows = [['Auto-tagging','On'],['7909754311 status','ENABLED'],['7909754311 included','No'],
+      ['7909754311 primary','No'],['7937439569 status','ENABLED'],['7937439569 included','No'],['7937439569 primary','No']];
+    const report = {name:'Google Ads conversion settings',account:'3021386768',state:'Reported',columns:['Setting','Value'],rows};
+    const until = '2026-12-16';
+    expect(issuesFor([report],until)).toEqual(['Google Ads conversion settings (3021386768): 7909754311 included = No']);
+    rows[2][1] = 'Yes';
+    rows[3][1] = 'Yes';
+    expect(issuesFor([report],until)).toEqual([]);
+    rows[6][1] = 'Yes';
+    expect(issuesFor([report],until)).toEqual(['Google Ads conversion settings (3021386768): 7937439569 can count as an additional primary lead']);
+  });
   it('reads destinations of delivered LinkedIn creatives even after a pause or beyond the active-ad review limit', async () => {
     const creative = i => `urn:li:sponsoredCreative:${820001+i}`;
     const post = i => `urn:li:share:${7100000000000000000n+BigInt(i)}`;

@@ -28,6 +28,7 @@ const paid = z.object({platform:z.string(),brand:z.string(),account:z.string(),s
 const overviewSchema = period.extend({capturedAt:z.iso.datetime(),traffic:comparison.nullable(),search:comparison.nullable(),acquisition,
   paid:z.array(paid),paidSessions:z.object({state:z.string(),note:z.string().nullable(),reportId:z.string().nullable(),
     rows:z.array(z.object({source:z.string(),campaign:z.string().nullable(),sessions:z.number().nullable()}))}),
+  googleAdsLeads:z.object({actions:z.string().nullable(),settings:z.string().nullable()}).optional(),
   landing:z.array(z.object({destination:z.string(),status:z.string(),http:z.number().nullable(),final:z.string().nullable(),reportId:z.string()})),
   access:z.array(z.object({platform:z.string(),account:z.string(),brand:z.string(),reports:z.array(z.object({id:z.string(),name:z.string(),state:z.string()}))})),
 });

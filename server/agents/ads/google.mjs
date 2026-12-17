@@ -92,6 +92,19 @@ const csvCell = value => (/[",\n]/.test(String(value ?? '')) ? `"${String(value)
  * CareBase has none yet.
  */
 const intelSite = 'https://www.caremetricintel.com';
+const careMetricAdsCustomer = '3021386768';
+export const intelLeadActionIds = Object.freeze({ hub: '7909754311', ga4: '7937439569' });
+const intelLeadActions = {
+  [intelLeadActionIds.hub]: 'Hub lead (Google ad click)',
+  [intelLeadActionIds.ga4]: 'GA4 generate_lead',
+};
+
+function reportedMetric(value) {
+  if (value == null || (typeof value === 'string' && !value.trim())) return null;
+  if ((typeof value !== 'number' && typeof value !== 'string') || !Number.isFinite(Number(value)))
+    throw failure('google_response_invalid');
+  return Number(value);
+}
 // Intel's published sales and support line (caremetricintel.com footer), never anyone's own number.
 const intelPhone = '(877) 521-2890';
 const passes = (text, max) => typeof text === 'string' && text.length > 0 && text.length <= max && textProblems(text, { product: 'intel' }).length === 0;
@@ -404,18 +417,51 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
   return {
     configured, auth,
 
-    /** Dashboard account totals. Account currency is verified separately; never assume dollars. */
+    /** Current Google Ads settings for the authorized account and its two Intel lead actions. */
     async conversionSettings(signal) {
-      if (!configured) throw failure('google_not_configured');
+      if (!configured || customer !== careMetricAdsCustomer) throw failure('google_not_configured');
       const token = await accessToken(signal);
       const [tags,actions] = await Promise.all([
-        search('SELECT customer.id, customer.auto_tagging_enabled FROM customer',token,signal),
-        search('SELECT conversion_action.id, conversion_action.status, conversion_action.include_in_conversions_metric FROM conversion_action WHERE conversion_action.id = 7909754311',token,signal)
+        search('SELECT customer.id, customer.auto_tagging_enabled, customer.time_zone FROM customer',token,signal),
+        search(`SELECT conversion_action.id, conversion_action.status, conversion_action.include_in_conversions_metric,
+          conversion_action.primary_for_goal FROM conversion_action
+          WHERE conversion_action.id IN (${Object.values(intelLeadActionIds).join(', ')})`,token,signal)
       ]);
-      if (String(tags[0]?.customer?.id) !== '3021386768') throw failure('google_response_invalid');
-      return [['Auto-tagging',tags[0].customer.autoTaggingEnabled === true ? 'On' : 'Off'],
-        ['7909754311 status',actions[0]?.conversionAction?.status ?? 'No action row'],
-        ['7909754311 included',actions.length ? (actions[0].conversionAction.includeInConversionsMetric === true ? 'Yes' : 'No') : null]];
+      if (tags.length !== 1 || String(tags[0]?.customer?.id) !== careMetricAdsCustomer) throw failure('google_response_invalid');
+      const byId = new Map();
+      for (const {conversionAction} of actions) {
+        const id = String(conversionAction?.id ?? '');
+        if (!Object.hasOwn(intelLeadActions,id) || byId.has(id)) throw failure('google_response_invalid');
+        byId.set(id,conversionAction);
+      }
+      const flag = (value, on, off) => typeof value === 'boolean' ? (value ? on : off) : null;
+      return [['Auto-tagging',flag(tags[0].customer.autoTaggingEnabled,'On','Off')],
+        ['Reporting time zone',tags[0].customer.timeZone ?? null],
+        ...Object.values(intelLeadActionIds).flatMap(id => {
+          const action = byId.get(id);
+          return [[id + ' status',action?.status ?? 'No action row'],
+            [id + ' included',flag(action?.includeInConversionsMetric,'Yes','No')],
+            [id + ' primary',flag(action?.primaryForGoal,'Yes','No')]];
+        })];
+    },
+    async leadConversionPerformance(since, until, signal) {
+      if (!configured || customer !== careMetricAdsCustomer || !calendarDay(since) || !calendarDay(until) || since > until)
+        throw failure('google_invalid_request');
+      const prefix = `customers/${customer}/conversionActions/`;
+      const resources = Object.values(intelLeadActionIds).map(id => `'${prefix}${id}'`).join(', ');
+      const rows = await search(`SELECT segments.date, customer.id, campaign.id, segments.conversion_action,
+        metrics.conversions_by_conversion_date, metrics.all_conversions_by_conversion_date FROM campaign
+        WHERE segments.date BETWEEN '${since}' AND '${until}' AND segments.conversion_action IN (${resources})
+        ORDER BY segments.date, campaign.id`, await accessToken(signal), signal);
+      return rows.map(row => {
+        const date = row.segments?.date, campaign = String(row.campaign?.id ?? '');
+        const resource = row.segments?.conversionAction;
+        const id = typeof resource === 'string' && resource.startsWith(prefix) ? resource.slice(prefix.length) : '';
+        if (String(row.customer?.id) !== customer || !Object.hasOwn(intelLeadActions,id) || !/^\d+$/.test(campaign) ||
+            !calendarDay(date) || date < since || date > until) throw failure('google_response_invalid');
+        return [date,campaign,id,intelLeadActions[id],reportedMetric(row.metrics?.conversionsByConversionDate),
+          reportedMetric(row.metrics?.allConversionsByConversionDate)];
+      });
     },
     async deliveredAds({ since, until }, signal) {
       if (!configured || !calendarDay(since) || !calendarDay(until)) throw failure('google_invalid_request');
@@ -435,14 +481,10 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
         FROM campaign WHERE segments.date BETWEEN '${since}' AND '${until}'`, await accessToken(signal), signal);
       return rows.map(row => {
         const date = row.segments?.date, id = String(row.campaign?.id ?? ''), currency = row.customer?.currencyCode;
-        if (String(row.customer?.id) !== '3021386768' || !/^\d+$/.test(id) || !calendarDay(date) ||
+        if (String(row.customer?.id) !== careMetricAdsCustomer || !/^\d+$/.test(id) || !calendarDay(date) ||
             date < since || date > until || !/^[A-Z]{3}$/.test(currency)) throw failure('google_response_invalid');
-        const metrics = ['costMicros','impressions','clicks','conversions','allConversions','conversionsValue'].map(key => {
-          const value = row.metrics?.[key];
-          if (value == null || value === '') return null;
-          if (!Number.isFinite(Number(value))) throw failure('google_response_invalid');
-          return Number(value);
-        });
+        const metrics = ['costMicros','impressions','clicks','conversions','allConversions','conversionsValue']
+          .map(key => reportedMetric(row.metrics?.[key]));
         if (metrics[0] !== null) metrics[0] /= 1e6;
         return [date,id,row.campaign.name ?? null,currency,...metrics];
       });

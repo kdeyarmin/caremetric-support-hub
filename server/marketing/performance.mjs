@@ -102,6 +102,14 @@ export function addBreakdowns({add,ga,search,bing,social,google,env,facts,since,
     return (await googleAdsClient({...google,fetchImpl}).campaignPerformance(since,until,signal))
       .map(row=>row.map((v,i)=>i === 2 ? publicLabel(v,'campaign') : v));
   });
+  add('AW','Intel lead actions by conversion date','3021386768',
+    ['Date','Campaign ID','Action ID','Conversion action','Primary conversions','All conversions'],async () => {
+      if (google.customerId !== '3021386768') throw missing();
+      return {
+        rows:await googleAdsClient({...google,fetchImpl}).leadConversionPerformance(since,until,signal),
+        detail:'Dates use the Google Ads account time zone. Both actions can credit the same request.',
+      };
+    });
   add('AC','Campaign delivery and conversions','189422935',[...columns,'Platform conversions'],async () =>
     (await microsoftDelivery(env,since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl,true))
       .map(row=>row.map((v,i)=>i === 2 ? publicLabel(v,'campaign') : v)));
