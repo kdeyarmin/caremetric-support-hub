@@ -8,7 +8,7 @@ import { analyticsWindow } from '../agents/analytics.mjs';
 import { checkPage } from './pages.mjs';
 import { microsoftDelivery } from './microsoft.mjs';
 import { reportFailure } from './report-failure.mjs';
-import { properties, sites, organizations, pages } from './inventory.mjs';
+import { properties, sites, organizations, pages, intelPaidSources } from './inventory.mjs';
 import { addBreakdowns, bingTraffic } from './performance.mjs';
 const shift = (day, n) => new Date(Date.parse(day + 'T12:00Z') + n * 86400000).toISOString().slice(0,10);
 const displayDate = s => s.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
@@ -50,7 +50,7 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
   }
   add('Intel paid sessions',properties.Intel,['Source / medium','Campaign','Sessions'],() => ga.dailyReport(properties.Intel,since,until,
     ['sessionSourceMedium','sessionCampaignName'],['sessions'],signal,{filter:{fieldName:'sessionSourceMedium',
-      inListFilter:{values:['google / cpc','bing / cpc','linkedin / paid','linkedin / paid-social','facebook / paid','facebook / cpc','instagram / paid']}}}));
+      inListFilter:{values:intelPaidSources}}}));
   add('Intel Hub acquisition','caremetric-intel',['Date','Record','Classification','Count'],facts.bind(null,since,end));
   add('Hub GA4 setting',properties.Intel,['Configured property','Check'],async () => {
     const value = String(settings('analytics.google_intel_property') ?? '').replace(/^properties\//,'');

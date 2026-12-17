@@ -1,4 +1,5 @@
 import { accounts, platformNames, sourceOf } from './inventory.mjs';
+import { marketingOverview } from './overview.mjs';
 
 const archiveTable = 'private.marketing_performance_archive';
 const receiptTable = 'private.marketing_reporting_runs';
@@ -43,8 +44,9 @@ export function marketingExplorer(pool) {
     ]);
     const current = run.rows[0] ?? (await pool.query(`select ${retainedFields} from ${dailyTable}
       where ($1::text is null or through_date::text=$1) order by through_date desc limit 1`,[day ?? null])).rows[0];
+    const entries = nativeEntries(current);
     return {days:dates.rows.map(r=>r.day),nativeDay:current?.report.until ?? null,
-      reports:[...nativeEntries(current).map(metadata),...saved.rows.map(archivedEntry)]};
+      reports:[...entries.map(metadata),...saved.rows.map(archivedEntry)],overview:marketingOverview(current,entries)};
   }
   async function read(id) {
     if (id.startsWith('a.')) {

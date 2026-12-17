@@ -15,6 +15,7 @@ export const accounts = {
   SITE:{'www.caremetricintel.com':brands.Intel,'caremetricai.com':brands['Historical AI']},
 };
 export const sites = Object.keys(accounts.GW);
+export const intelPaidSources = ['google / cpc','bing / cpc','linkedin / paid','linkedin / paid-social','facebook / paid','facebook / cpc','instagram / paid'];
 export const platformNames = {GAWA:'Google Analytics 4', GW:'Google Search Console', BW:'Bing Webmaster Tools', AW:'Google Ads',
   AC:'Microsoft Advertising', LIA:'LinkedIn Ads', FA:'Meta Ads', LIP:'LinkedIn Pages', FB:'Facebook Pages', IGI:'Instagram Insights',
   HUB:'Support Hub', SITE:'Public landing pages'};

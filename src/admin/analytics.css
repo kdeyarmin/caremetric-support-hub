@@ -54,3 +54,14 @@
 .marketing-trend-bars .is-measured { background: var(--brand, #36588d); border-radius: 3px 3px 0 0; }
 .marketing-trend-bars .is-missing { border-bottom: 2px dashed var(--muted, #657184); }
 .marketing-trend-range { display: flex; justify-content: space-between; }
+.marketing-overview-toolbar { justify-content: space-between; }
+.marketing-overview-switch, .marketing-overview-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.marketing-overview-switch .button[aria-pressed="true"] { background: var(--brand, #36588d); border-color: var(--brand, #36588d); color: #fff; }
+.marketing-overview-account { min-width: 165px; overflow-wrap: anywhere; }
+.marketing-overview-values { display: grid; gap: 4px; }
+.marketing-overview-values strong { font-variant-numeric: tabular-nums; }
+.marketing-overview-url { min-width: 180px; overflow-wrap: anywhere; }
+.marketing-overview-details summary { cursor: pointer; font-weight: 700; }
+.marketing-overview-details > :not(summary) { margin-top: 12px; }
+.marketing-overview-access { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.marketing-overview-access + .marketing-overview-access { border-top: 1px solid var(--border, #d9dfe8); margin-top: 7px; padding-top: 7px; }
