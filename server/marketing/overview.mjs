@@ -5,6 +5,8 @@ const shift = (day, days) => new Date(Date.parse(day + 'T12:00Z') + days * 86400
 const count = value => Number.isFinite(value) && value >= 0 ? value : null;
 const hasRows = report => ['Reported', 'Partial read'].includes(report?.state);
 const currentRows = report => hasRows(report) ? report.rows : [];
+const stateOf = report => report?.state === 'Reported' && /top \d+|sampled|withhold|grouped some|omitted/i.test(report.detail ?? '')
+  ? 'Partial read' : report?.state ?? 'Unavailable';
 
 function columnTotal(rows, index) {
   const values = rows.map(row => count(row[index]));
@@ -35,18 +37,17 @@ function weekly(reports, inventory, labels, through) {
   const previous = {since:shift(through, 1 - 2 * week),until:shift(through, -week)};
   return {current,previous,properties:Object.entries(inventory).map(([account,brand]) => {
     const report = reports.find(item => item.account === account);
+    const state = stateOf(report);
     const dates = byDate(report);
     const metrics = labels.map(label => {
       const index = report?.columns.indexOf(label);
       const now = weekTotal(dates, index, current), prior = weekTotal(dates, index, previous);
-      const comparable = report?.state === 'Reported' && !/sampled|withhold|omitted/i.test(report.detail ?? '') &&
-        now.days === week && prior.days === week;
+      const comparable = state === 'Reported' && now.days === week && prior.days === week;
       return {label,current:now,previous:prior,change:comparable ? now.value - prior.value : null};
     });
     const last = [...dates].filter(([, row]) => labels.some(label => count(row?.[report.columns.indexOf(label)]) !== null))
       .map(([date]) => date).sort().at(-1) ?? null;
-    return {account,brand,reportId:report?.id ?? null,state:report?.state ?? 'Unavailable',last,metrics,
-      note:report?.detail ?? null};
+    return {account,brand,reportId:report?.id ?? null,state,last,metrics,note:report?.detail ?? null};
   })};
 }
 
@@ -57,10 +58,11 @@ function latestSearchDate(reports) {
 }
 
 function intelAcquisition(events, hub) {
+  const eventState = stateOf(events);
   const analytics = ['generate_lead','sign_up'].map(event => {
     const matches = currentRows(events).filter(row => row[events.columns.indexOf('Event')] === event);
     const row = matches.length === 1 ? matches[0] : null;
-    const state = row ? events.state : hasRows(events) ? 'No event row' : events?.state ?? 'Unavailable';
+    const state = !row && eventState === 'Reported' ? 'No event row' : eventState;
     return {event,raw:count(row?.[events?.columns.indexOf('Raw events')]),
       keyEvents:count(row?.[events?.columns.indexOf('Key events')]),state};
   });
@@ -78,7 +80,7 @@ function intelAcquisition(events, hub) {
     return {kind,external:classified('External candidate'),internal:classified('Internal or QA'),
       test:kind === 'Live billing trial' ? null : classified('Test'),unclassified:classified('Unclassified')};
   });
-  return {eventReport:events?.id ?? null,hubReport:hub?.id ?? null,hubState:hub?.state ?? 'Unavailable',analytics,records};
+  return {eventReport:events?.id ?? null,eventNote:events?.detail ?? null,hubReport:hub?.id ?? null,hubState:hub?.state ?? 'Unavailable',analytics,records};
 }
 
 const paidSources = {
@@ -119,7 +121,7 @@ function paidSessions(report) {
   const rows = currentRows(report).filter(row => intelPaidSources.includes(row[sourceIndex])).map(row => ({
     source:row[sourceIndex],campaign:row[campaignIndex] ?? null,sessions:count(row[sessionsIndex]),
   })).sort((a, b) => (b.sessions ?? -1) - (a.sessions ?? -1));
-  return {state:report?.state ?? 'Unavailable',reportId:report?.id ?? null,rows};
+  return {state:stateOf(report),note:report?.detail ?? null,reportId:report?.id ?? null,rows};
 }
 
 export function marketingOverview(receipt, entries) {

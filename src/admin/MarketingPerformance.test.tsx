@@ -55,8 +55,8 @@ it("opens the overview by default and drills through to the selected property re
       {brand:intel.brand,account:intel.account,reportId:intel.id,state:"Reported",last:intel.until,note:null,
         metrics:[{label:"Sessions",current:{value:0,days:5},previous:{value:20,days:7},change:null}]},
     ]},
-    search:null,acquisition:{eventReport:null,hubReport:null,hubState:"No rows",analytics:[],records:[]},
-    paid:[],paidSessions:{state:"No rows",reportId:null,rows:[]},landing:[],access:[],
+    search:null,acquisition:{eventReport:null,eventNote:null,hubReport:null,hubState:"No rows",analytics:[],records:[]},
+    paid:[],paidSessions:{state:"No rows",note:null,reportId:null,rows:[]},landing:[],access:[],
   };
   vi.mocked(loadPerformanceCatalog).mockResolvedValue({days:[intel.until],nativeDay:intel.until,reports:[intel],overview});
   vi.mocked(loadPerformanceReport).mockResolvedValue(intel);

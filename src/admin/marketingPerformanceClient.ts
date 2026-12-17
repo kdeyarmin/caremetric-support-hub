@@ -16,7 +16,7 @@ const comparison = z.object({current:period,previous:period,properties:z.array(z
   account:z.string(),brand:z.string(),state:z.string(),reportId:z.string().nullable(),last:z.iso.date().nullable(),note:z.string().nullable(),
   metrics:z.array(z.object({label:z.string(),current:measure,previous:measure,change:z.number().nullable()})),
 }))});
-const acquisition = z.object({eventReport:z.string().nullable(),hubReport:z.string().nullable(),hubState:z.string(),
+const acquisition = z.object({eventReport:z.string().nullable(),eventNote:z.string().nullable(),hubReport:z.string().nullable(),hubState:z.string(),
   analytics:z.array(z.object({event:z.string(),raw:z.number().nullable(),keyEvents:z.number().nullable(),state:z.string()})),
   records:z.array(z.object({kind:z.string(),external:z.number().nullable(),internal:z.number().nullable(),test:z.number().nullable(),unclassified:z.number().nullable()})),
 });
@@ -26,7 +26,8 @@ const paid = z.object({platform:z.string(),brand:z.string(),account:z.string(),s
   })),
 });
 const overviewSchema = period.extend({capturedAt:z.iso.datetime(),traffic:comparison.nullable(),search:comparison.nullable(),acquisition,
-  paid:z.array(paid),paidSessions:z.object({state:z.string(),reportId:z.string().nullable(),rows:z.array(z.object({source:z.string(),campaign:z.string().nullable(),sessions:z.number().nullable()}))}),
+  paid:z.array(paid),paidSessions:z.object({state:z.string(),note:z.string().nullable(),reportId:z.string().nullable(),
+    rows:z.array(z.object({source:z.string(),campaign:z.string().nullable(),sessions:z.number().nullable()}))}),
   landing:z.array(z.object({destination:z.string(),status:z.string(),http:z.number().nullable(),final:z.string().nullable(),reportId:z.string()})),
   access:z.array(z.object({platform:z.string(),account:z.string(),brand:z.string(),reports:z.array(z.object({id:z.string(),name:z.string(),state:z.string()}))})),
 });

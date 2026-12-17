@@ -64,6 +64,7 @@ function AcquisitionSection({overview,open}: {overview: PerformanceOverview; ope
       <small>{display(event.keyEvents)} GA4 key events · {event.event}</small>
       {event.state !== "Reported" && <small>{event.state}</small>}
     </div>)}</div>
+    {acquisition.eventNote && <p className="analytics-note">GA4 events · {acquisition.eventNote}</p>}
     <div className="marketing-overview-links"><OpenButton id={acquisition.eventReport} label="Intel GA4 events" open={open}/></div>
     <div className="analytics-table-wrap"><table className="analytics-table">
       <caption className="sr-only">Intel Support Hub aggregate records</caption>
@@ -101,12 +102,15 @@ function PaidSection({overview,open}: {overview: PerformanceOverview; open: Open
     </table></div>
     <details className="marketing-overview-details">
       <summary>Intel paid sessions in GA4</summary>
+      {(paidSessions.state !== "Reported" || paidSessions.note) && <p className="analytics-note">
+        {[paidSessions.state !== "Reported" && paidSessions.state,paidSessions.note].filter(Boolean).join(" · ")}
+      </p>}
       {paidSessions.rows.length ? <div className="analytics-table-wrap"><table className="analytics-table">
         <thead><tr><th scope="col">Session source / medium</th><th scope="col">Session campaign</th><th scope="col">Sessions</th></tr></thead>
         <tbody>{paidSessions.rows.map((row,index)=><tr key={`${row.source}/${row.campaign}/${index}`}>
           <th scope="row">{row.source}</th><td>{row.campaign ?? "Unavailable"}</td><td>{display(row.sessions)}</td>
         </tr>)}</tbody>
-      </table></div> : <p className="analytics-note">{paidSessions.state === "Reported" ? "No rows matched the paid sources." : paidSessions.state}</p>}
+      </table></div> : paidSessions.state === "Reported" && <p className="analytics-note">No rows matched the paid sources.</p>}
       <OpenButton id={paidSessions.reportId} label="Intel session source, medium and campaign" open={open}/>
     </details>
   </section>;

@@ -68,3 +68,14 @@ it('keeps paid currency and platform results distinct and reports both LinkedIn 
   expect(data.paid.find(row => row.platform === 'Meta Ads').totals[0]).toMatchObject({spend:12,impressions:200,clicks:15});
   expect(data.paidSessions.rows.map(row => row.source)).toEqual(['linkedin / paid','linkedin / paid-social']);
 });
+
+it('retains source limits when filtering a paid breakdown or looking up a GA event', () => {
+  const sessions = {...report('Google Analytics 4',intel,'Source, medium and campaign',
+    ['Session source / medium','Session campaign','Sessions'],[['linkedin / organic','Article',20]]),detail:'Top 50 of 80 reported rows.'};
+  const events = {...report('Google Analytics 4',intel,'Events and key events',['Event','Raw events','Key events'],
+    [['generate_lead',4,4]]),detail:'Google may withhold low-volume rows.'};
+  const data = marketingOverview(receipt,[sessions,events]);
+  expect(data.paidSessions).toMatchObject({state:'Partial read',note:sessions.detail,rows:[]});
+  expect(data.acquisition.eventNote).toBe(events.detail);
+  expect(data.acquisition.analytics.find(item => item.event === 'sign_up')).toMatchObject({state:'Partial read',raw:null,keyEvents:null});
+});
