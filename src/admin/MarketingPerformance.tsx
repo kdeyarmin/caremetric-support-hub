@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { Loading, ReadFailure } from "./AdminReads";
+import { MarketingOverview } from "./MarketingOverview";
 import { useAdminRead } from "./useAdminRead";
-import { loadPerformanceCatalog, loadPerformanceReport, performanceCsv, type PerformanceCatalog, type PerformanceReport } from "./marketingPerformanceClient";
+import { loadPerformanceCatalog, loadPerformanceReport, performanceCsv, type PerformanceCatalog, type PerformanceReport, type ReportMetadata } from "./marketingPerformanceClient";
 
 const pageSize = 25;
 const collected = new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"America/New_York"});
@@ -99,42 +100,65 @@ function SelectedReport({id}: {id: string}) {
   return <ReportTable key={id} report={state.data}/>;
 }
 
-function ReportPicker({catalog,day,onDay}: {catalog: PerformanceCatalog; day: string; onDay: (value: string)=>void}) {
-  const [platform,setPlatform] = useState("Google Analytics 4");
-  const [account,setAccount] = useState("564321623");
-  const [reportId,setReportId] = useState("");
+function ReportPicker({catalog,initial}: {catalog: PerformanceCatalog; initial: ReportMetadata | null}) {
+  const [platform,setPlatform] = useState(initial?.platform ?? "Google Analytics 4");
+  const [account,setAccount] = useState(initial?.account ?? "564321623");
+  const [reportId,setReportId] = useState(initial?.id ?? "");
   const platforms = [...new Set(catalog.reports.map(r=>r.platform))].sort();
   const source = platforms.includes(platform) ? platform : platforms[0];
   const available = catalog.reports.filter(r=>r.platform === source);
   const accounts = [...new Map(available.map(r=>[r.account,r.brand])).entries()].sort((a,b)=>a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
   const selectedAccount = accounts.some(([id])=>id===account) ? account : accounts[0]?.[0];
   const reports = available.filter(r=>r.account === selectedAccount);
-  const current = reports.find(r=>r.id===reportId) ?? reports.find(r=>r.name==="Daily audience") ?? reports.find(r=>r.state==="Reported") ?? reports[0];
+  const current = reports.find(r=>r.id===reportId) ?? reports.find(r=>r.name===initial?.name && r.origin===initial?.origin) ??
+    reports.find(r=>r.name==="Daily audience") ?? reports.find(r=>r.state==="Reported") ?? reports[0];
   return <>
-    <div className="panel analytics-filters marketing-filters">
-      <label className="analytics-select"><span>Hub reporting through</span><select value={day} onChange={e=>onDay(e.target.value)}>
-        <option value="">Latest{catalog.days[0] ? " · " + catalog.days[0] : ""}</option>{catalog.days.map(d=><option key={d} value={d}>{d}</option>)}
-      </select></label>
-      {source && <><label className="analytics-select"><span>Source</span><select value={source} onChange={e=>setPlatform(e.target.value)}>{platforms.map(p=><option key={p}>{p}</option>)}</select></label>
+    {source && <div className="panel analytics-filters marketing-filters">
+      <label className="analytics-select"><span>Source</span><select value={source} onChange={e=>setPlatform(e.target.value)}>{platforms.map(p=><option key={p}>{p}</option>)}</select></label>
         <label className="analytics-select"><span>Account or property</span><select value={selectedAccount} onChange={e=>setAccount(e.target.value)}>{accounts.map(([id,name])=><option value={id} key={id}>{name} · {id}</option>)}</select></label>
         <label className="analytics-select"><span>Report</span><select value={current?.id} onChange={e=>setReportId(e.target.value)}>
           {(["Support Hub","Supermetrics"] as const).map(origin=>{
             const group = reports.filter(r=>r.origin===origin);
             return group.length ? <optgroup key={origin} label={origin==="Support Hub" ? "Hub collections" : "Saved Supermetrics history"}>{group.map(r=><option key={r.id} value={r.id}>{r.name} · {r.since} to {r.until} · {r.state}</option>)}</optgroup> : null;
           })}
-        </select></label></>}
-    </div>
+        </select></label>
+    </div>}
     {current ? <SelectedReport id={current.id}/> : <p>No collections are available for this date.</p>}
   </>;
 }
 
 export function MarketingPerformance() {
   const [day,setDay] = useState("");
+  const [view,setView] = useState<"overview" | "reports">("overview");
+  const [initial,setInitial] = useState<ReportMetadata | null>(null);
   const [revision,setRevision] = useState(0);
+  const reportsTab = useRef<HTMLButtonElement>(null);
   const reader = useCallback((signal: AbortSignal)=>{void revision; return loadPerformanceCatalog(day,signal);},[day,revision]);
   const state = useAdminRead(reader);
+  function openReport(id: string) {
+    const selected = state.status === "ready" ? state.data.reports.find(report=>report.id===id) : null;
+    if (!selected) return;
+    setInitial(selected);
+    setView("reports");
+    reportsTab.current?.focus();
+  }
   return <div className="analytics-page"><header className="page-heading"><div><h1>Marketing performance</h1>
-    <p>Explore traffic, search, advertising and published content by account. Choose a Hub collection or a saved historical report.</p></div></header>
-    {state.status==="loading" ? <Loading label="Loading marketing reports" app="CareMetric"/> : state.status==="error" ? <ReadFailure error={state.error} retry={()=>setRevision(r=>r+1)}/> : <ReportPicker catalog={state.data} day={day} onDay={setDay}/>}
+    <p>Track traffic, search, advertising, published content and acquisition.</p></div></header>
+    {state.status==="loading" ? <Loading label="Loading marketing reports" app="CareMetric"/> : state.status==="error" ? <ReadFailure error={state.error} retry={()=>setRevision(r=>r+1)}/> : <>
+      <div className="panel analytics-filters marketing-overview-toolbar">
+        <div className="marketing-overview-switch" role="group" aria-label="Marketing performance view">
+          <button type="button" className="button button-secondary" aria-pressed={view==="overview"} onClick={()=>setView("overview")}>Overview</button>
+          <button ref={reportsTab} type="button" className="button button-secondary" aria-pressed={view==="reports"} onClick={()=>setView("reports")}>Reports</button>
+        </div>
+        <label className="analytics-select"><span>Hub reporting through</span><select value={day} onChange={e=>setDay(e.target.value)}>
+          <option value="">Latest{state.data.days[0] ? " · " + state.data.days[0] : ""}</option>
+          {state.data.days.map(date=><option key={date} value={date}>{date}</option>)}
+        </select></label>
+      </div>
+      {view==="reports" ? <ReportPicker catalog={state.data} initial={initial}/> : state.data.overview
+        ? <MarketingOverview overview={state.data.overview} open={openReport}/>
+        : <section className="panel analytics-section"><p>No detailed Hub collection is available for this date.</p>
+          <button type="button" className="button button-secondary" onClick={()=>setView("reports")}>Browse reports</button></section>}
+    </>}
   </div>;
 }
