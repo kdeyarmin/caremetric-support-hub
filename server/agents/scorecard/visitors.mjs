@@ -12,8 +12,15 @@ const maxBytes = 16_384;
 const period = z.object({ count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable(), complete: z.boolean() }).strict();
 // Sessions that arrived from a link in the Hub's own outreach email, by its campaign tag (an arm code, links.mjs): anonymous counts only.
 const campaign = z.object({ campaign: z.string().regex(/^[a-z0-9-]{1,60}$/), sessions: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) }).strict();
+// The trial sign-up form's steps (Intel, 2026-12-18): opened, and first typed in. Counts only, by the link's tag at most.
+const steps = z.object({ current: period, previous: period }).strict();
+const signupCampaign = z.object({ campaign: z.string().regex(/^[a-z0-9-]{1,60}$/), page: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  form: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) }).strict();
+const signupSchema = z.object({ startedAt: z.iso.datetime({ offset: true }).nullable(), page: steps, form: steps,
+  campaigns: z.array(signupCampaign).max(30) }).strict();
 const responseSchema = z.object({ version: z.literal(1), metric: z.literal('anonymous_sessions'),
-  collectionStartedAt: z.iso.datetime({ offset: true }).nullable(), current: period, previous: period, campaigns: z.array(campaign).max(30).optional() }).strict();
+  collectionStartedAt: z.iso.datetime({ offset: true }).nullable(), current: period, previous: period, campaigns: z.array(campaign).max(30).optional(),
+  signup: signupSchema.optional() }).strict();
 const failure = code => Object.assign(new Error('Website session counts could not be read.'), { code });
 const validKey = key => typeof key === 'string' && key.length >= 32;
 
@@ -59,8 +66,9 @@ export function nativeVisitorReader({ features = null, enabled = false, key = ''
     if (!configured()) return result('not_configured');
     if (signal?.aborted) throw failure('visitor_aborted');
     const window = requestWindow({ before, since, until }, now());
-    // Per-campaign counts are asked for; an Intel that predates them refuses the field (400), and is asked once more without it.
-    const bodies = [JSON.stringify({ ...window, campaigns: true }), JSON.stringify(window)];
+    // Per-campaign counts and the sign-up form's steps are asked for; an Intel that predates a field refuses it (400), and is asked again
+    // without the newer one, then without both.
+    const bodies = [JSON.stringify({ ...window, campaigns: true, signup: true }), JSON.stringify({ ...window, campaigns: true }), JSON.stringify(window)];
     const timestamp = String(Math.floor(now() / 1000));
     const timeout = AbortSignal.timeout(timeoutMs);
     const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -75,7 +83,11 @@ export function nativeVisitorReader({ features = null, enabled = false, key = ''
           headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CareMetric-Timestamp': timestamp,
             'X-CareMetric-Signature': visitorMetricsSignature(key, timestamp, raw) }, body: raw });
         let response = await post(bodies[0]);
-        if (response.status === 400) { await response.body?.cancel?.().catch(() => {}); response = await post(bodies[1]); }
+        for (const fallback of bodies.slice(1)) {
+          if (response.status !== 400) break;
+          await response.body?.cancel?.().catch(() => {});
+          response = await post(fallback);
+        }
         if (!response.ok) throw failure(response.status === 401 || response.status === 403 ? 'visitor_not_permitted'
           : response.status === 404 || response.status === 503 ? 'visitor_not_ready' : 'visitor_unavailable');
         const parsed = responseSchema.safeParse(await readJson(response));
@@ -91,7 +103,13 @@ export function nativeVisitorReader({ features = null, enabled = false, key = ''
         const visitors = count(answer.current, since);
         const previous = count(answer.previous, before);
         const state = visitors !== null && previous !== null ? 'read' : visitors !== null || previous !== null ? 'partial' : 'unavailable';
-        return result(state, { state, visitors, previous, ...(answer.campaigns && visitors !== null ? { campaigns: answer.campaigns } : {}) });
+        // The form's steps, current week only, each a count only when Intel counted the whole week (null otherwise, never a guessed 0).
+        const signup = answer.signup ? { startedAt: answer.signup.startedAt,
+          opened: answer.signup.page.current.complete ? answer.signup.page.current.count : null,
+          started: answer.signup.form.current.complete ? answer.signup.form.current.count : null,
+          campaigns: answer.signup.page.current.complete ? answer.signup.campaigns : [] } : null;
+        return result(state, { state, visitors, previous, ...(answer.campaigns && visitors !== null ? { campaigns: answer.campaigns } : {}),
+          ...(signup ? { signup } : {}) });
       };
       return await Promise.race([work(), stopped]);
     } catch (error) {

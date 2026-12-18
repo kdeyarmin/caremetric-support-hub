@@ -245,6 +245,50 @@ describe('native marketing health', () => {
     expect(report.reports.find(r=>r.name==='Intel Hub acquisition')?.rows[0][3]).toBe(1);
     expect(report.reports.filter(r=>r.name.endsWith('GA4 sessions')).every(r=>r.state==='Not configured')).toBe(true);
   });
+  // Owner review, 2026-12-18: a month of trial button clicks and no trial, with nothing showing where people stopped.
+  it('reports the trial funnel end to end, with the sign-up form steps Intel counts, and by the link people came from', async () => {
+    const reads = [];
+    const visitors = {configured:true, read:async input => { reads.push(input); return {state:'read',products:{'caremetric-intel':{state:'read',visitors:90,previous:70,
+      signup:{startedAt:'2026-12-01T05:00:00.000Z',opened:5,started:2,campaigns:[{campaign:'cold-email-pa-snf',page:3,form:1}]}}}}; }};
+    const report = await collectCoverage({env:{}, settings:()=>null, social:{meta:{},linkedin:{}}, google:{}, visitors,
+      now:new Date('2026-12-16T14:00Z'),facts:async()=>[['2026-12-14','Live billing trial','Internal or QA',1]],
+      fetchImpl:async () => new Response(null)});
+    expect(reads).toHaveLength(1);
+    expect(reads[0].since.toISOString()).toBe('2026-12-09T05:00:00.000Z');
+    expect(reads[0].until.toISOString()).toBe('2026-12-16T05:00:00.000Z');
+    expect(reads[0].before.toISOString()).toBe('2026-12-02T05:00:00.000Z');
+    const funnel = report.reports.find(r=>r.name==='Intel trial funnel');
+    // GA4 isn't configured here: its count is unknown, never 0, and the report says so. A QA trial is not a trial.
+    expect(funnel.rows).toEqual([['Trial button clicks (GA4)',null],['Sign-up form opened (Intel)',5],['Sign-up form started (Intel)',2],['Live billing trials (Hub)',0]]);
+    expect(funnel.detail).toBe('Not read: GA4 trial button clicks.');
+    expect(report.reports.find(r=>r.name==='Intel sign-up form by link').rows).toEqual([['cold-email-pa-snf',3,1]]);
+    expect(issuesFor(report.reports,report.until)).toContain('Intel trial funnel: people started the sign-up form this week with no live trial; check sign-up errors');
+  });
+  it('flags a trial funnel that stops, foreign traffic and ad spend that buys nothing, in words that stay the same run to run', () => {
+    const funnel = (clicks,opened,started,trials) => ({name:'Intel trial funnel',account:'caremetric-intel',columns:['Step','Count'],state:'Reported',
+      rows:[['Trial button clicks (GA4)',clicks],['Sign-up form opened (Intel)',opened],['Sign-up form started (Intel)',started],['Live billing trials (Hub)',trials]]});
+    expect(issuesFor([funnel(3,2,0,0)],'2026-12-15')).toEqual(['Intel trial funnel: the sign-up form was opened this week with no live trial']);
+    expect(issuesFor([funnel(3,0,0,0)],'2026-12-15')).toEqual(['Intel trial funnel: trial buttons were clicked this week but the sign-up form was never counted as opened']);
+    expect(issuesFor([funnel(3,2,1,1)],'2026-12-15')).toEqual([]);
+    // Unknown counts (Intel not counting the whole week yet) raise nothing.
+    expect(issuesFor([funnel(null,null,null,0)],'2026-12-15')).toEqual([]);
+    const countries = rows => ({name:'Intel GA4 sessions by country',account:'564321623',columns:['Country','Sessions','Engaged sessions'],state:'Reported',rows});
+    expect(issuesFor([countries([['United States',60,30],['France',20,0],['Netherlands',10,0]])],'2026-12-15'))
+      .toEqual(['Intel GA4 sessions by country (564321623): 30% or more of sessions from outside the United States; check the bot and internal traffic filters']);
+    expect(issuesFor([countries([['United States',90,30],['France',10,0]])],'2026-12-15')).toEqual([]);
+    expect(issuesFor([countries([['France',30,0]])],'2026-12-15')).toEqual([]);
+    const groups = {name:'Google Ads ad group conversion coverage',account:'3021386768',state:'Reported',
+      columns:['Campaign','Ad group','Status','Currency','Spend','Clicks','Primary conversions'],
+      rows:[['Search','Market entry','PAUSED','USD',31.2,5,0],['Search','Home health','ENABLED','USD',40,12,0],['Search','Hospice','ENABLED','USD',40,12,1],
+        ['Search','Skilled nursing','ENABLED','USD',8,16,0],['Search','Assisted living','ENABLED','USD',8,3,0]]};
+    const terms = {name:'Google Ads search terms without conversions',account:'3021386768',state:'Reported',columns:['Search term','Ad group','Currency','Spend','Clicks'],
+      rows:[['health insurance profits','Market entry','USD',11.5,2],['cerner market share','Market entry','USD',6,1]]};
+    expect(issuesFor([groups,terms],'2026-12-15')).toEqual([
+      'Google Ads ad group conversion coverage (3021386768): ad group Home health has spend or clicks without conversions over four weeks',
+      'Google Ads ad group conversion coverage (3021386768): ad group Skilled nursing has spend or clicks without conversions over four weeks',
+      'Google Ads search terms without conversions (3021386768): searches that cost $10 or more without a conversion over four weeks; review them and add negative keywords']);
+    expect(issuesFor([{...terms,rows:[['cerner market share','Market entry','USD',6,1]]}],'2026-12-15')).toEqual([]);
+  });
   it('persists a slot once and suppresses repeated findings across later slots', async () => {
     let timestamp=0, previous;
     const client={release:vi.fn(),query:vi.fn(async (sql,args) => {

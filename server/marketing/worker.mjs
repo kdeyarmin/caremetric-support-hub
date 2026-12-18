@@ -3,7 +3,7 @@ import { marketingExplorer } from './explorer.mjs';
 import { intelLeadActionIds } from '../agents/ads/google.mjs';
 
 const interval = 6 * 3600000;
-const collectorVersion = 6;
+const collectorVersion = 7;
 const lockId = 149422935;
 export function issuesFor(reports, until, previousIssues = []) {
   const issues = [];
@@ -35,6 +35,28 @@ export function issuesFor(reports, until, previousIssues = []) {
       for (const [campaign,currency,spend,clicks,conversions] of r.rows) {
         if (conversions === 0 && (clicks >= 20 || (currency === 'USD' && spend >= 25))) issues.push(label + ': campaign ' + campaign + ' has spend or clicks without conversions');
       }
+    }
+    if (r.name === 'Google Ads ad group conversion coverage') {
+      for (const [, adGroup, status, currency, spend, clicks, conversions] of r.rows) {
+        if (status === 'ENABLED' && conversions === 0 && (clicks >= 15 || (currency === 'USD' && spend >= 25)))
+          issues.push(label + ': ad group ' + adGroup + ' has spend or clicks without conversions over four weeks');
+      }
+    }
+    if (r.name === 'Google Ads search terms without conversions' && r.rows.some(([, , currency, spend]) => currency === 'USD' && spend >= 10)) {
+      issues.push(label + ': searches that cost $10 or more without a conversion over four weeks; review them and add negative keywords');
+    }
+    if (r.name === 'Intel GA4 sessions by country' && r.state === 'Reported') {
+      const total = r.rows.reduce((sum, [, sessions]) => sum + (sessions ?? 0), 0);
+      const abroad = r.rows.filter(([country]) => country !== 'United States').reduce((sum, [, sessions]) => sum + (sessions ?? 0), 0);
+      if (total >= 50 && abroad / total >= 0.3) issues.push(label + ': 30% or more of sessions from outside the United States; check the bot and internal traffic filters');
+    }
+    if (r.name === 'Intel trial funnel' && r.state === 'Reported') {
+      const step = new Map(r.rows);
+      const [clicks, opened, started, trials] = ['Trial button clicks (GA4)', 'Sign-up form opened (Intel)', 'Sign-up form started (Intel)',
+        'Live billing trials (Hub)'].map(key => step.get(key));
+      if (trials === 0 && started > 0) issues.push('Intel trial funnel: people started the sign-up form this week with no live trial; check sign-up errors');
+      else if (trials === 0 && opened > 0) issues.push('Intel trial funnel: the sign-up form was opened this week with no live trial');
+      if (clicks > 0 && opened === 0) issues.push('Intel trial funnel: trial buttons were clicked this week but the sign-up form was never counted as opened');
     }
     if (r.name === 'Google Ads conversion settings' && r.state === 'Reported') {
       const {hub,ga4} = intelLeadActionIds;

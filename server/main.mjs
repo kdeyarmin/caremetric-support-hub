@@ -231,9 +231,12 @@ const customerMail=bulkSender({from:supportFrom,replyTo:supportReplyTo,category:
 // row of one job, once a job a day, through the AI team's notifier, and again when it works. The
 // AI team's scheduler steps are counted too (they swallow their errors); the notifier is read only once a job has run.
 const failures=backgroundFailures({notify:message=>team.notifier.send({agentKey:null,...message})});
+// Intel's own website measurement (Settings → Website analytics): the Monday scorecard's sessions, and the trial sign-up form's steps in
+// the marketing reports.
+const intelVisitors=nativeVisitorReader({features,enabled:setting('analytics.intel_visitors'),key:process.env.HUB_VISITOR_METRICS_KEY});
 const marketingReports = reportingWorker({pool, options:() => ({
   env:process.env, settings:settings.get, google:adsConfig(process.env,settings.get).google,
-  social:socialConfig(connections.resolvedEnv(),connections.getSetting)
+  social:socialConfig(connections.resolvedEnv(),connections.getSetting), visitors:intelVisitors
 })});
 const team=agentTeam({marketingReports,failures,instantly,pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products'),loadExtra:intelHelpGuides(intelFeedReader({features,enabled:true,key:intelFeedSecret}))}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
   leadSecrets:leadSecrets(process.env),
@@ -258,7 +261,7 @@ const team=agentTeam({marketingReports,failures,instantly,pool,growth,growthMail
   searchConsoleCredentials:process.env.HUB_SEARCH_CONSOLE_CREDENTIALS,
   // Website visitors for the Monday scorecard: Intel's own session measurement, and Google Analytics (Settings → Website analytics) with
   // the Search Console service account key from Railway.
-  visitorMetrics:websiteVisitors({native:nativeVisitorReader({features,enabled:setting('analytics.intel_visitors'),key:process.env.HUB_VISITOR_METRICS_KEY}),
+  visitorMetrics:websiteVisitors({native:intelVisitors,
     analytics:googleAnalyticsReader({credentials:process.env.HUB_SEARCH_CONSOLE_CREDENTIALS,properties:{carebase:setting('analytics.google_carebase_property'),'caremetric-intel':setting('analytics.google_intel_property')}})}),
   lifecycle:{mail:customerMail,get postalAddress(){return postalAddress().trim();},saveEmails:setting('growth.save_emails')},
   // Offers from the owner's menu: platform billing (created below) makes them, so the call is deferred until an offer is approved.
