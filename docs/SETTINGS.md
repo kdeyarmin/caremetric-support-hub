@@ -66,6 +66,8 @@ does nothing. A setting you saved, or cleared back to its default, is never over
 | Social media | LinkedIn app client id | `HUB_LINKEDIN_CLIENT_ID` |
 | Social media | LinkedIn advertising app client id | `HUB_LINKEDIN_ADS_CLIENT_ID` |
 | Social media | LinkedIn API version | `HUB_LINKEDIN_API_VERSION` |
+| Paid ads | Microsoft Advertising app client ID | `HUB_MSADS_CLIENT_ID` |
+| Paid ads | Microsoft Advertising customer ID | `HUB_MSADS_CUSTOMER_ID` |
 | Social media | LinkedIn API tier (Development or Standard) | none: a setting from the start ([Social media](SOCIAL_MEDIA.md#linkedins-development-and-standard-tiers)) |
 | Social media | Approved brand images (one per line) | `HUB_SOCIAL_IMAGE_URLS` |
 | Social media | Target cost per lead or sign-up (dollars) | `HUB_SOCIAL_TARGET_COST_PER_RESULT_CENTS` |
@@ -207,7 +209,8 @@ Secrets, which are never shown on screen or stored in the database:
 - `HUNTER_API_KEY` (Settings → Customer growth → Find owners' addresses with Hunter, the roster's website search when Brave finds no confirmed site, and the people of each state launch)
 - `INSTANTLY_API_KEY` (an Instantly API key with all scopes, from Instantly's Settings → Integrations: state launches build and start their campaigns with it, and the AI team reads and answers their replies with it, [STATE_LAUNCHES.md](STATE_LAUNCHES.md)). Instantly's webhook key is made from `HUB_GROWTH_SIGNING_KEY`, so it needs no variable of its own.
 - `HUB_LEAD_SECRET_CAREBASE`, `HUB_LEAD_SECRET_INTEL`, `HUB_LEAD_SECRET_ADVISORS`
-- `HUB_SOCIAL_CREDENTIALS_KEY` (server encryption key for the Meta and LinkedIn connection cards)
+- `HUB_SOCIAL_CREDENTIALS_KEY` (server encryption key for the Meta, LinkedIn and Microsoft Advertising connection cards)
+- `HUB_MSADS_CLIENT_SECRET` (optional: only for a Microsoft app registration whose redirect is on the Web platform; a "Mobile and desktop" redirect needs none). `HUB_MSADS_REFRESH_TOKEN` and `HUB_MSADS_DEVELOPER_TOKEN` are legacy fallbacks, read only while Microsoft Advertising is not connected on Settings → Paid ads
 - `HUB_META_ACCESS_TOKEN` (legacy fallback until the Meta card is first saved)
 - `HUB_LINKEDIN_ACCESS_TOKEN`, `HUB_LINKEDIN_REFRESH_TOKEN`, `HUB_LINKEDIN_CLIENT_SECRET`,
   `HUB_LINKEDIN_ADS_ACCESS_TOKEN`, `HUB_LINKEDIN_ADS_REFRESH_TOKEN`, `HUB_LINKEDIN_ADS_CLIENT_SECRET`,

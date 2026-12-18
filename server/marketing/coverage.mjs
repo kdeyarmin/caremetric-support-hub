@@ -6,7 +6,7 @@ import { linkedinClient } from '../agents/social/linkedin.mjs';
 import { easternMidnight } from '../agents/accounts/week.mjs';
 import { analyticsWindow } from '../agents/analytics.mjs';
 import { checkPage } from './pages.mjs';
-import { microsoftDelivery } from './microsoft.mjs';
+import { microsoftAccessFromEnv, microsoftDelivery } from './microsoft.mjs';
 import { reportFailure } from './report-failure.mjs';
 import { properties, sites, organizations, pages, intelPaidSources } from './inventory.mjs';
 import { addBreakdowns, bingTraffic } from './performance.mjs';
@@ -14,7 +14,7 @@ const shift = (day, n) => new Date(Date.parse(day + 'T12:00Z') + n * 86400000).t
 const displayDate = s => s.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
 const pageColumns = ['Destination','Check','HTTP','Final page'];
 const noAccess = () => { throw Object.assign(new Error('Not configured'), {code:'not_configured'}); };
-export async function collectCoverage({ env, settings, social, google, facts, visitors = null, fetchImpl = fetch, now = new Date(), signal = AbortSignal.timeout(150000) }) {
+export async function collectCoverage({ env, settings, social, google, facts, visitors = null, microsoft = null, fetchImpl = fetch, now = new Date(), signal = AbortSignal.timeout(150000) }) {
   const {start:since,end} = analyticsWindow('7',now);
   const until = shift(end,-1);
   const performanceSince = shift(end,-28);
@@ -145,7 +145,7 @@ export async function collectCoverage({ env, settings, social, google, facts, vi
     if (google.customerId !== '3021386768') noAccess();
     return googleAdsClient(google).searchTermsWithoutConversions(performanceSince,until,signal);
   });
-  add('Microsoft Ads','189422935',[...adColumns,'Platform conversions'],async () => paidRows('Microsoft Ads','189422935',await microsoftDelivery(env,since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl)));
+  add('Microsoft Ads','189422935',[...adColumns,'Platform conversions'],async () => paidRows('Microsoft Ads','189422935',await microsoftDelivery(microsoft ?? microsoftAccessFromEnv(env),since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl)));
   for (const [name,id] of Object.entries(organizations)) {
     const client = linkedinClient({...social.linkedin,paidIdentity:null,organizationId:id, fetchImpl});
     add(name + ' LinkedIn videos',id,['Post ID','Media ID','Published','Video views'],() => client.publishedVideos(first,last,signal));
@@ -193,7 +193,7 @@ export async function collectCoverage({ env, settings, social, google, facts, vi
   }
   const healthCount = checks.length;
   const platforms = [];
-  addBreakdowns({ga, search, bing, social, google, env, facts, since:performanceSince, until, end, fetchImpl, signal,
+  addBreakdowns({ga, search, bing, social, google, env, microsoft, facts, since:performanceSince, until, end, fetchImpl, signal,
     add:(platform,name,account,columns,read) => { platforms.push(platform); add(name,account,columns,read); }});
   // Keep source health and its landing-page probes independent of slower detailed reports.
   async function run(tasks, concurrency) {

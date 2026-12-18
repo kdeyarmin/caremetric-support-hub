@@ -70,6 +70,7 @@ import { creativeJpegFiles } from './agents/creative/jpeg.mjs';
 import { learningMediaImport, mediaImportFeature } from './learning-media-import.mjs';
 import { hubSettings } from './hub-settings.mjs';
 import { socialConnections } from './social-connections.mjs';
+import { microsoftConnection } from './marketing/microsoft-connection.mjs';
 import { customerInvitations, invitationsFeature } from './customer-invitations.mjs';
 
 const storageUrl='https://xgauehtwksmnoqhgqegm.supabase.co';
@@ -234,9 +235,11 @@ const failures=backgroundFailures({notify:message=>team.notifier.send({agentKey:
 // Intel's own website measurement (Settings → Website analytics): the Monday scorecard's sessions, and the trial sign-up form's steps in
 // the marketing reports.
 const intelVisitors=nativeVisitorReader({features,enabled:setting('analytics.intel_visitors'),key:process.env.HUB_VISITOR_METRICS_KEY});
+// Microsoft Advertising reporting, connected by signing in on Settings → Paid ads (server/marketing/microsoft-connection.mjs).
+const microsoftAds=microsoftConnection({pool,settings,features,publicOrigin});
 const marketingReports = reportingWorker({pool, options:() => ({
   env:process.env, settings:settings.get, google:adsConfig(process.env,settings.get).google,
-  social:socialConfig(connections.resolvedEnv(),connections.getSetting), visitors:intelVisitors
+  social:socialConfig(connections.resolvedEnv(),connections.getSetting), visitors:intelVisitors, microsoft:microsoftAds.access
 })});
 const team=agentTeam({marketingReports,failures,instantly,pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products'),loadExtra:intelHelpGuides(intelFeedReader({features,enabled:true,key:intelFeedSecret}))}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
   leadSecrets:leadSecrets(process.env),
@@ -353,7 +356,7 @@ const creativeWeb=features.has('platform.agents.creative.v1')?{screenStudio,admi
 const organicRelease=organicReleaseAdmin({pool,features,publicOrigin,uploadVideo:creativeWeb?.admin.video,resolveClient:intelOrganicClients({social:()=>socialConfig(connections.resolvedEnv(),connections.getSetting)})});
 // When the AI team's scheduler last finished a tick, for /api/health (AI workforce review, 2026-12-09): nothing else watched the scheduler itself.
 let schedulerLastRanAt=null;
-const server=appServer({auth:smsAuth({pool,provider}),password:passwordAuth({pool}),owner:ownerAccess(pool),gateway:api,delegations:capabilities,publications:publicationService,aiCases,readiness,integrationSetup:setup,settings,socialConnections:connections,communications:messaging,bulkEmail:announcements,billing,selfService:customerSelfService,agents:team.admin,growth,leads,leadAdmin:leadDesk,mediaImport,health:async()=>{await pool.query({text:'select 1',query_timeout:2000});return {schedulerLastRanAt};},origins:['https://support-hub-web-production.up.railway.app','https://help.caremetric.ai'],helpCenter:help,publicArticles,creative:creativeWeb,organicRelease,invitations});
+const server=appServer({auth:smsAuth({pool,provider}),password:passwordAuth({pool}),owner:ownerAccess(pool),gateway:api,delegations:capabilities,publications:publicationService,aiCases,readiness,integrationSetup:setup,settings,socialConnections:connections,microsoftAds,communications:messaging,bulkEmail:announcements,billing,selfService:customerSelfService,agents:team.admin,growth,leads,leadAdmin:leadDesk,mediaImport,health:async()=>{await pool.query({text:'select 1',query_timeout:2000});return {schedulerLastRanAt};},origins:['https://support-hub-web-production.up.railway.app','https://help.caremetric.ai'],helpCenter:help,publicArticles,creative:creativeWeb,organicRelease,invitations});
 let cleanupRunning=false;
 const cleanup=async()=>{
   if(cleanupRunning) return;

@@ -112,6 +112,7 @@ const GoLiveReadiness = lazy(() => import("./admin/GoLiveReadiness").then(module
 const Team = lazy(() => import("./admin/Team").then(module => ({ default: module.Team })));
 const Creative = lazy(() => import("./admin/Creative").then(module => ({ default: module.Creative })));
 const Settings = lazy(() => import("./admin/Settings").then(module => ({ default: module.Settings })));
+const MicrosoftAdsCallback = lazy(() => import("./admin/MicrosoftAdsConnection").then(module => ({ default: module.MicrosoftAdsCallback })));
 const Leads = lazy(() => import("./admin/Leads").then(module => ({ default: module.Leads })));
 const BulkEmail = lazy(() => import("./admin/BulkEmail").then(module => ({ default: module.BulkEmail })));
 const BillingWorkspace = lazy(() => import("./billing/BillingWorkspace").then(module => ({ default: module.BillingWorkspace })));
@@ -423,6 +424,7 @@ function AppShell({ data, onPersonaChange }: { data: HubData; onPersonaChange: (
             <Route path="/admin/launches" element={data.actor.role === "platform_admin" ? <StateLaunches key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/team" element={data.actor.role === "platform_admin" ? <Team key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/creative" element={data.actor.role === "platform_admin" ? <Creative key={data.actor.id} /> : <Navigate to="/overview" replace />} />
+            <Route path="/admin/microsoft-ads/callback" element={data.actor.role === "platform_admin" ? <MicrosoftAdsCallback /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/settings" element={data.actor.role === "platform_admin" ? <Settings key={ownerSearchText(location.state) ? `${data.actor.id}:${location.key}` : data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/admin/leads" element={data.actor.role === "platform_admin" ? <Leads key={data.actor.id} /> : <Navigate to="/overview" replace />} />
             <Route path="/communications" element={staff ? <CommunicationsRoute data={data} communications={demoCommunications} /> : <Navigate to="/overview" replace />} />
