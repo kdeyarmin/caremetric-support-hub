@@ -17,7 +17,7 @@ import { screenClipLimit } from './agents/creative/screen-editor.mjs';
 import { projectPacketLimit } from './agents/creative/video-project.mjs';
 import { organicReleaseActions } from './agents/social/organic-release.mjs';
 import { welcomePagePolicy, welcomePageReferrerPolicy } from './customer-invitations.mjs';
-import { microsoftStateCookie } from './marketing/microsoft-connection.mjs';
+import { microsoftStateCookie, readMicrosoftStateCookie } from './marketing/microsoft-connection.mjs';
 import { EMAIL_IMAGE_ORIGIN } from './email-layout.mjs';
 
 export const securityHeaders = {
@@ -477,7 +477,7 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
           }
           if(input?.action==='finish') {
             const {action,...rest}=input;
-            const done=await microsoftAds.finish(session,rest,readCookie(req.headers.cookie,microsoftStateCookie));
+            const done=await microsoftAds.finish(session,rest,readMicrosoftStateCookie(req.headers.cookie));
             return json(done,200,[cookie(microsoftStateCookie,'',0)]);
           }
           return json(await microsoftAds.admin(session,input));

@@ -60,6 +60,17 @@ export function openMicrosoft(purpose, sealed, key) {
     return object(value) ? value : null;
   } catch { return null; }
 }
+/**
+ * The sealed state cookie from a Cookie header, or null. The session cookies' reader (readCookie) takes only a 43-character token, so it
+ * never returned this longer, dot-separated value and every callback read as expired (Codex review of #514). Same rule otherwise: the
+ * cookie must appear exactly once, and the value must be the sealed format and bounded.
+ */
+export function readMicrosoftStateCookie(header) {
+  const values = String(header || '').split(';').map(part => part.trim()).filter(part => part.startsWith(`${microsoftStateCookie}=`));
+  if (values.length !== 1) return null;
+  const value = values[0].slice(microsoftStateCookie.length + 1);
+  return value.length <= 4096 && /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value) ? value : null;
+}
 const sameText = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const secretProblem = value => typeof value !== 'string' || value.length < 8 || value.length > 4096 || /\s|[\u0000-\u001f\u007f]/.test(value);
 
