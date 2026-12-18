@@ -28,7 +28,8 @@ export async function collectCoverage({ env, settings, social, google, facts, vi
       const rows = Array.isArray(result) ? result : result?.rows;
       if (!Array.isArray(rows) || rows.some(row => !Array.isArray(row) || row.length !== columns.length ||
         row.some(v => v != null && typeof v !== 'string' && !Number.isFinite(v)))) throw new Error('Invalid report');
-      if (result?.readError) return {name,account,columns,rows,state:'Partial read',detail:reportFailure(result.readError).detail};
+      if (result?.readError) return {name,account,columns,rows,state:'Partial read',
+        detail:[reportFailure(result.readError).detail,result.detail].filter(Boolean).join(' · ')};
       return {name,account,columns,rows,state:rows.length ? 'Reported' : result?.withheld ? 'Withheld' : columns===pageColumns ? 'No eligible URLs' : 'No rows',
         ...(result?.detail ? {detail:result.detail} : {})};
     } catch (error) {
@@ -55,8 +56,9 @@ export async function collectCoverage({ env, settings, social, google, facts, vi
   // Where the week's traffic came from by country: automated browsers that hide what they are show up as foreign sessions that do
   // nothing (owner review, 2026-12-18: about a third of a month's GA4 users).
   add('Intel GA4 sessions by country',properties.Intel,['Country','Sessions','Engaged sessions'],async () =>
+    // Every country GA4 returns (up to its 1,000 rows), never a top few: the share from abroad is worked out from all of them.
     (await ga.dailyReport(properties.Intel,since,until,['country'],['sessions','engagedSessions'],signal))
-      .sort((a,b) => (b[1] ?? 0) - (a[1] ?? 0)).slice(0,25));
+      .sort((a,b) => (b[1] ?? 0) - (a[1] ?? 0)));
   // The trial funnel, end to end (owner review, 2026-12-18: a month without a trial, and no way to see where people stopped). The
   // sign-up form has a password field, so GA4 never sees it; Intel counts its two steps itself (docs: Intel WEBSITE_SESSION_METRICS.md).
   let signupRead;
@@ -67,20 +69,24 @@ export async function collectCoverage({ env, settings, social, google, facts, vi
     return { state:intel?.state ?? 'unavailable', signup:intel?.signup ?? null, error:answer?.error ?? null };
   })().catch(error => ({ state:'unavailable', signup:null, error:String(error?.code ?? 'failed') })));
   add('Intel trial funnel','caremetric-intel',['Step','Count'],async () => {
-    let clicks = null;
+    let clicks = null, readError = null;
     try {
       const rows = await ga.dailyReport(properties.Intel,since,until,['date'],['eventCount'],signal,
         { filter:{fieldName:'eventName',stringFilter:{matchType:'EXACT',value:'trial_cta_click'}} });
       clicks = rows.reduce((sum,[,n]) => sum + (n ?? 0),0);
-    } catch { clicks = null; }
+    } catch (error) { clicks = null; readError = error; }
     const steps = await signupSteps();
+    // Intel not answering (or not set up) is a partial read, so a finding it raised is kept rather than closed unmeasured. A week Intel
+    // hasn't counted whole is not a failure: its counts are blank and the findings that need them wait (issuesFor).
+    if (!readError && (steps.error || steps.state === 'not_configured'))
+      readError = Object.assign(new Error('Intel sign-up steps unavailable'),{code:steps.state === 'not_configured' ? 'not_configured' : 'unavailable'});
     const trials = (await facts(since,end)).filter(([,kind,category]) => kind === 'Live billing trial' && category !== 'Internal or QA')
       .reduce((sum,[,,,count]) => sum + count,0);
     const missing = [clicks === null ? 'GA4 trial button clicks' : null,
       steps.signup?.opened == null ? 'Intel sign-up steps (' + (steps.error ?? steps.state) + ')' : null].filter(Boolean);
     return { rows:[['Trial button clicks (GA4)',clicks],['Sign-up form opened (Intel)',steps.signup?.opened ?? null],
       ['Sign-up form started (Intel)',steps.signup?.started ?? null],['Live billing trials (Hub)',trials]],
-      ...(missing.length ? { detail:'Not read: ' + missing.join(', ') + '.' } : {}) };
+      ...(missing.length ? { detail:'Not read: ' + missing.join(', ') + '.' } : {}), ...(readError ? { readError } : {}) };
   });
   add('Intel sign-up form by link','caremetric-intel',['Link tag','Form opened','Started typing'],async () =>
     ((await signupSteps()).signup?.campaigns ?? []).map(row => [row.campaign,row.page,row.form]));
