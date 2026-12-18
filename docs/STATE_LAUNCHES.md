@@ -303,6 +303,13 @@ chains), so a trial started from it is counted for it. Until December 6, 2026 th
 clients link without tags; Pennsylvania's campaigns were changed in Instantly the same day, before any email went out. Campaigns
 built before December 10 also carry `e1-ps`, `e2-trial` and `e3-competitors` on the emails sent before that day.
 
+Since December 18, 2026 the first and second emails also close with one line naming the free 30-day trial with no credit card
+(owner: every Intel email names it), linked and tagged `e1-trial` and `e2-trial`; the report stays the first email's main ask. The
+Marketing Manager's `outreach.launch` task brings the running campaigns a launch built up to it, a few each run (`trial-lines.mjs`):
+only the first and second emails change, every version of them, just before the signature; Pennsylvania's campaigns built by hand and
+finished campaigns are left as they are. The trial links still open Intel's sign-up form tagged `utm_source=cold-email`, which Intel
+now counts by campaign (`cold-email-<campaign>`) in the marketing reports' **Intel sign-up form by link**.
+
 Each email in the copy names the day it goes out (1, 4, 9), and `copy.mjs` turns those days into Instantly's waits. Instantly reads a
 step's wait as the time after that email, before the next one ([its help](https://help.instantly.ai/en/articles/7916860-time-to-wait-between-steps)).
 Until December 6, 2026 the waits were 0, 3 and 5, written as if each were the wait before its own email. That would have sent every

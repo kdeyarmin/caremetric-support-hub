@@ -49,6 +49,7 @@ import { chainBuilding, defaultLocalCounties, defaultResidentialMinBeds, launchT
 import { keyMatches, readEvent, replyKey, reportProblem, reportRetryMinutes, sendCountyReport, webhookHeader, webhookKeyFor } from './webhook.mjs';
 import { outreachReplies } from './replies.mjs';
 import { reportLinkBackfill } from './report-links.mjs';
+import { trialLineBackfill } from './trial-lines.mjs';
 import { agencyReportBackfill } from './agency-report.mjs';
 import { linkRefSigner } from './link-refs.mjs';
 
@@ -138,6 +139,8 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   const countyFacts = countyFactBackfill({ instantly, feed, store, now });
   // Each home health agency and hospice moved to its own report (agency-report.mjs; owner, 2026-12-13, "Do 1"), a little each run.
   const agencyReports = agencyReportBackfill({ instantly, store, secret: reportSecret, now, fetchImpl });
+  // The free trial in the first and second emails of the campaigns built before it (trial-lines.mjs; owner, 2026-12-18, "FIX"), a few each run.
+  const trialLines = trialLineBackfill({ instantly, store, now });
   // Each county's answer from Intel's feed, kept between launches (county-fact.mjs countyAnswers).
   const factCache = new Map();
   // Each lead's report link signed with its own reference, so Intel credits its opens (link-refs.mjs; owner, 2026-12-10), a little each run.
@@ -805,8 +808,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
     // And each agency's own report in the home health and hospice owners' first email; one that fails is tried again on the next run.
     let agencies = null;
     try { agencies = await agencyReports.run({ signal }); } catch (error) { if (signal?.aborted) throw error; agencies = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
+    // And the trial line in the first and second emails; one that fails is tried again on the next run.
+    let trials = null;
+    try { trials = await trialLines.run({ signal }); } catch (error) { if (signal?.aborted) throw error; trials = { error: String(error?.code ?? 'failed').slice(0, 60) }; }
     const seen = { ...(replies ? { replies } : {}), ...(opens?.updated?.length || opens?.error ? { openTracking: opens } : {}), ...(links ? { reportLinks: links } : {}),
       ...(refs ? { linkRefs: refs } : {}), ...(facts ? { countyFacts: facts } : {}), ...(agencies ? { agencyReports: agencies } : {}),
+      ...(trials ? { trialLines: trials } : {}),
       ...(subscribeError ? { subscribeError } : {}) };
     const launch = await store.next();
     if (!launch) {

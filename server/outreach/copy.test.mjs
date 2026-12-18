@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { campaignName, countyFactCopy, launchSequences, legacyCopy, legacyText, REPORT_OFFER, reportSentences, segments, unpublishedOffers, utmCampaigns,
-  withCountyFact } from './copy.mjs';
+import { campaignName, countyFactCopy, launchSequences, legacyCopy, legacyText, REPORT_OFFER, reportSentences, segments, trialLineCopy, unpublishedOffers, utmCampaigns,
+  withCountyFact, withTrialLines } from './copy.mjs';
 
 const fixture = async name => JSON.parse(await readFile(new URL(`./fixtures/pa-${name}.json`, import.meta.url), 'utf8'));
 const all = sequences => JSON.stringify(sequences);
@@ -18,15 +18,54 @@ describe('the owner\'s cold email copy', () => {
   // Rewritten reader-first on 2026-12-10 at the owner's request; the campaigns in Instantly were brought up to it the same week. Since
   // December 15, 2026 the copy names the county whole ({{place}}), and the campaigns built before keep "{{county}} County": the copy is
   // theirs word for word once its {{place}} is written as they write it (legacyCopy).
+  // Since December 18, 2026 the first and second emails close with the trial line, which the running campaigns take from trial-lines.mjs:
+  // the fixtures are the campaigns before it, so the copy is theirs once withTrialLines has written it in.
   it('is, for Pennsylvania, word for word the copy its campaigns in Instantly carry, but for naming the county whole', async () => {
     const pa = launchSequences('PA');
-    expect(legacyCopy(pa.agency)).toEqual(await fixture('hh'));
-    expect(legacyCopy(pa.snf)).toEqual(await fixture('snf'));
-    expect(legacyCopy(pa.local)).toEqual(await fixture('snf_local'));
-    expect(legacyCopy(pa.chain)).toEqual(await fixture('chain'));
-    expect(legacyCopy(pa.regional)).toEqual(await fixture('regional'));
-    expect(legacyCopy(pa.residential)).toEqual(await fixture('assisted_living'));
-    expect(legacyCopy(pa.personal_care)).toEqual(await fixture('personal_care'));
+    expect(legacyCopy(pa.agency)).toEqual(withTrialLines(await fixture('hh')));
+    expect(legacyCopy(pa.snf)).toEqual(withTrialLines(await fixture('snf')));
+    expect(legacyCopy(pa.local)).toEqual(withTrialLines(await fixture('snf_local')));
+    expect(legacyCopy(pa.chain)).toEqual(withTrialLines(await fixture('chain')));
+    expect(legacyCopy(pa.regional)).toEqual(withTrialLines(await fixture('regional')));
+    expect(legacyCopy(pa.residential)).toEqual(withTrialLines(await fixture('assisted_living')));
+    expect(legacyCopy(pa.personal_care)).toEqual(withTrialLines(await fixture('personal_care')));
+  });
+
+  // Owner, 2026-12-18: every Intel email names the free 30-day trial with no credit card, not only the third.
+  it('names the free 30-day trial, no credit card, in every email, each linked and tagged with its own email', () => {
+    for (const segment of segments) {
+      const steps = launchSequences('OH')[segment][0].steps;
+      steps.forEach((step, index) => {
+        for (const variant of step.variants) {
+          expect(plain(variant.body), `${segment} ${index + 1}`).toMatch(/free for 30 days, no credit card required/);
+          expect(variant.body, `${segment} ${index + 1}`).toMatch(new RegExp(`utm_campaign=${utmCampaigns('OH')[segment]}&amp;utm_content=e${index + 1}-(trial|pilot)"`));
+        }
+      });
+      // A campaign that has the line takes nothing more, and one with the owner's own words (no signature of this copy) is left alone.
+      const sequences = launchSequences('OH')[segment];
+      expect(trialLineCopy(sequences), segment).toBe('with');
+      expect(withTrialLines(sequences), segment).toBe(sequences);
+    }
+    const own = [{ steps: [1, 2, 3].map(n => ({ type: 'email', delay: 3, variants: [{ subject: '', body: `<div>Email ${n}</div>` }] })) }];
+    expect(withTrialLines(own)).toBe(own);
+    expect(trialLineCopy(own)).toBe('other');
+  });
+
+  it('writes the trial line into a running campaign\'s first and second emails, every version, and nothing else', async () => {
+    const before = await fixture('snf');
+    const withFact = withCountyFact(before);
+    const after = withTrialLines(withFact);
+    expect(trialLineCopy(withFact)).toBe('ready');
+    expect(trialLineCopy(after)).toBe('with');
+    expect(after[0].steps[2]).toEqual(withFact[0].steps[2]);
+    for (const [index, step] of after[0].steps.slice(0, 2).entries()) {
+      expect(step.delay).toBe(withFact[0].steps[index].delay);
+      for (const [v, variant] of step.variants.entries()) {
+        expect(variant.subject).toBe(withFact[0].steps[index].variants[v].subject);
+        expect(variant.body).toContain(`{{county}} County free for 30 days, no credit card required: <a href="https://www.caremetricintel.com/login?signup=true&amp;utm_source=cold-email&amp;utm_medium=email&amp;utm_campaign=pa-snf&amp;utm_content=e${index + 1}-trial">`);
+        expect(variant.body.replace(/<div>You can also try CareMetric Intel[^]*?<\/div><div><br \/><\/div>/, '')).toBe(withFact[0].steps[index].variants[v].body);
+      }
+    }
   });
 
   // A Louisiana parish read "Orleans County", a Virginia city "Richmond city County" and Washington "District of Columbia County".

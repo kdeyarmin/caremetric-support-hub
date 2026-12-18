@@ -489,6 +489,38 @@ export function googleAdsClient({ developerToken = '', clientId = '', clientSecr
         return [date,id,row.campaign.name ?? null,currency,...metrics];
       });
     },
+    /**
+     * Each ad group's spend, clicks and primary conversions over the dates, totalled (owner, 2026-12-18: an ad group spent $31 on 5 clicks
+     * of searches such as "health insurance profits" and converted nothing, and nothing said so). Read-only.
+     */
+    async adGroupPerformance(since, until, signal) {
+      if (!configured || customer !== careMetricAdsCustomer || !calendarDay(since) || !calendarDay(until) || since > until) throw failure('google_invalid_request');
+      const rows = await search(`SELECT customer.id, customer.currency_code, campaign.name, ad_group.id, ad_group.name, ad_group.status,
+        metrics.cost_micros, metrics.clicks, metrics.conversions FROM ad_group
+        WHERE segments.date BETWEEN '${since}' AND '${until}' AND metrics.impressions > 0`, await accessToken(signal), signal);
+      return rows.map(row => {
+        const currency = row.customer?.currencyCode;
+        if (String(row.customer?.id) !== careMetricAdsCustomer || !/^\d+$/.test(String(row.adGroup?.id ?? '')) || !/^[A-Z]{3}$/.test(currency)) throw failure('google_response_invalid');
+        const spend = reportedMetric(row.metrics?.costMicros);
+        return [row.campaign?.name ?? null, row.adGroup?.name ?? String(row.adGroup.id), row.adGroup?.status ?? null, currency,
+          spend === null ? null : spend / 1e6, reportedMetric(row.metrics?.clicks), reportedMetric(row.metrics?.conversions)];
+      });
+    },
+    /** The searches that cost money over the dates without a primary conversion, most spent first, at most `limit`. Read-only. */
+    async searchTermsWithoutConversions(since, until, signal, limit = 25) {
+      if (!configured || customer !== careMetricAdsCustomer || !calendarDay(since) || !calendarDay(until) || since > until) throw failure('google_invalid_request');
+      const rows = await search(`SELECT customer.id, customer.currency_code, ad_group.name, search_term_view.search_term,
+        metrics.cost_micros, metrics.clicks, metrics.conversions FROM search_term_view
+        WHERE segments.date BETWEEN '${since}' AND '${until}' AND metrics.cost_micros > 0 AND metrics.conversions = 0
+        ORDER BY metrics.cost_micros DESC LIMIT ${Math.max(1, Math.min(100, Math.floor(limit)))}`, await accessToken(signal), signal);
+      return rows.map(row => {
+        const currency = row.customer?.currencyCode;
+        if (String(row.customer?.id) !== careMetricAdsCustomer || !/^[A-Z]{3}$/.test(currency)) throw failure('google_response_invalid');
+        const spend = reportedMetric(row.metrics?.costMicros);
+        return [String(row.searchTermView?.searchTerm ?? '').slice(0, 200), row.adGroup?.name ?? null, currency,
+          spend === null ? null : spend / 1e6, reportedMetric(row.metrics?.clicks)];
+      });
+    },
     async analyticsReport({ since, until }, { signal } = {}) {
       if (!configured || !calendarDay(since) || !calendarDay(until) || since > until) throw failure('google_invalid_request');
       const token = await accessToken(signal);

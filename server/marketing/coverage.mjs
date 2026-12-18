@@ -14,7 +14,7 @@ const shift = (day, n) => new Date(Date.parse(day + 'T12:00Z') + n * 86400000).t
 const displayDate = s => s.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
 const pageColumns = ['Destination','Check','HTTP','Final page'];
 const noAccess = () => { throw Object.assign(new Error('Not configured'), {code:'not_configured'}); };
-export async function collectCoverage({ env, settings, social, google, facts, fetchImpl = fetch, now = new Date(), signal = AbortSignal.timeout(150000) }) {
+export async function collectCoverage({ env, settings, social, google, facts, visitors = null, fetchImpl = fetch, now = new Date(), signal = AbortSignal.timeout(150000) }) {
   const {start:since,end} = analyticsWindow('7',now);
   const until = shift(end,-1);
   const performanceSince = shift(end,-28);
@@ -52,6 +52,38 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
     ['sessionSourceMedium','sessionCampaignName'],['sessions'],signal,{filter:{fieldName:'sessionSourceMedium',
       inListFilter:{values:intelPaidSources}}}));
   add('Intel Hub acquisition','caremetric-intel',['Date','Record','Classification','Count'],facts.bind(null,since,end));
+  // Where the week's traffic came from by country: automated browsers that hide what they are show up as foreign sessions that do
+  // nothing (owner review, 2026-12-18: about a third of a month's GA4 users).
+  add('Intel GA4 sessions by country',properties.Intel,['Country','Sessions','Engaged sessions'],async () =>
+    (await ga.dailyReport(properties.Intel,since,until,['country'],['sessions','engagedSessions'],signal))
+      .sort((a,b) => (b[1] ?? 0) - (a[1] ?? 0)).slice(0,25));
+  // The trial funnel, end to end (owner review, 2026-12-18: a month without a trial, and no way to see where people stopped). The
+  // sign-up form has a password field, so GA4 never sees it; Intel counts its two steps itself (docs: Intel WEBSITE_SESSION_METRICS.md).
+  let signupRead;
+  const signupSteps = () => (signupRead ??= (async () => {
+    if (!visitors?.configured || typeof visitors.read !== 'function') return { state:'not_configured' };
+    const answer = await visitors.read({ before:easternMidnight(shift(since,-7)), since:easternMidnight(since), until:easternMidnight(end), signal });
+    const intel = answer?.products?.['caremetric-intel'];
+    return { state:intel?.state ?? 'unavailable', signup:intel?.signup ?? null, error:answer?.error ?? null };
+  })().catch(error => ({ state:'unavailable', signup:null, error:String(error?.code ?? 'failed') })));
+  add('Intel trial funnel','caremetric-intel',['Step','Count'],async () => {
+    let clicks = null;
+    try {
+      const rows = await ga.dailyReport(properties.Intel,since,until,['date'],['eventCount'],signal,
+        { filter:{fieldName:'eventName',stringFilter:{matchType:'EXACT',value:'trial_cta_click'}} });
+      clicks = rows.reduce((sum,[,n]) => sum + (n ?? 0),0);
+    } catch { clicks = null; }
+    const steps = await signupSteps();
+    const trials = (await facts(since,end)).filter(([,kind,category]) => kind === 'Live billing trial' && category !== 'Internal or QA')
+      .reduce((sum,[,,,count]) => sum + count,0);
+    const missing = [clicks === null ? 'GA4 trial button clicks' : null,
+      steps.signup?.opened == null ? 'Intel sign-up steps (' + (steps.error ?? steps.state) + ')' : null].filter(Boolean);
+    return { rows:[['Trial button clicks (GA4)',clicks],['Sign-up form opened (Intel)',steps.signup?.opened ?? null],
+      ['Sign-up form started (Intel)',steps.signup?.started ?? null],['Live billing trials (Hub)',trials]],
+      ...(missing.length ? { detail:'Not read: ' + missing.join(', ') + '.' } : {}) };
+  });
+  add('Intel sign-up form by link','caremetric-intel',['Link tag','Form opened','Started typing'],async () =>
+    ((await signupSteps()).signup?.campaigns ?? []).map(row => [row.campaign,row.page,row.form]));
   add('Hub GA4 setting',properties.Intel,['Configured property','Check'],async () => {
     const value = String(settings('analytics.google_intel_property') ?? '').replace(/^properties\//,'');
     return [[/^\d+$/.test(value) ? value : null,value === properties.Intel ? 'Passed' : 'Failed']];
@@ -97,6 +129,15 @@ export async function collectCoverage({ env, settings, social, google, facts, fe
   add('Google Ads conversion settings','3021386768',['Setting','Value'],async () => {
     if (google.customerId !== '3021386768') noAccess();
     return googleAdsClient(google).conversionSettings(signal);
+  });
+  // Spend that buys nothing, over four weeks (owner review, 2026-12-18: an ad group spent $31 on searches such as "cerner market share").
+  add('Google Ads ad group conversion coverage','3021386768',['Campaign','Ad group','Status','Currency','Spend','Clicks','Primary conversions'],async () => {
+    if (google.customerId !== '3021386768') noAccess();
+    return (await googleAdsClient(google).adGroupPerformance(performanceSince,until,signal)).sort((a,b) => (b[4] ?? 0) - (a[4] ?? 0));
+  });
+  add('Google Ads search terms without conversions','3021386768',['Search term','Ad group','Currency','Spend','Clicks'],async () => {
+    if (google.customerId !== '3021386768') noAccess();
+    return googleAdsClient(google).searchTermsWithoutConversions(performanceSince,until,signal);
   });
   add('Microsoft Ads','189422935',[...adColumns,'Platform conversions'],async () => paidRows('Microsoft Ads','189422935',await microsoftDelivery(env,since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl)));
   for (const [name,id] of Object.entries(organizations)) {

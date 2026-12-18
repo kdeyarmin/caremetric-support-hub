@@ -43,7 +43,7 @@ describe('native website session reader', () => {
     const [url, request] = fetchImpl.mock.calls[0];
     expect(url).toBe(visitorMetricsUrl);
     expect(request).toMatchObject({ method: 'POST', redirect: 'error', cache: 'no-store' });
-    expect(JSON.parse(request.body)).toEqual({ before: '2026-10-19T04:00:00.000Z', since: '2026-10-26T04:00:00.000Z', until: '2026-11-02T05:00:00.000Z', campaigns: true });
+    expect(JSON.parse(request.body)).toEqual({ before: '2026-10-19T04:00:00.000Z', since: '2026-10-26T04:00:00.000Z', until: '2026-11-02T05:00:00.000Z', campaigns: true, signup: true });
     const timestamp = request.headers['X-CareMetric-Timestamp'];
     expect(request.headers['X-CareMetric-Signature']).toBe(createHmac('sha256', key).update(`${timestamp}.visitor-metrics.${request.body}`).digest('hex'));
     expect(JSON.stringify([result, reader.readiness(), request.headers])).not.toContain(key);
@@ -53,10 +53,26 @@ describe('native website session reader', () => {
     const tagged = vi.fn(async () => response(answer({ campaigns: [{ campaign: 'new-agency-territory-plain', sessions: 4 }] })));
     expect(intel(await setup({ fetchImpl: tagged }).reader.read(window))).toEqual({ state: 'read', visitors: 100, previous: 80,
       campaigns: [{ campaign: 'new-agency-territory-plain', sessions: 4 }] });
-    const older = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 400 })).mockResolvedValueOnce(response(answer()));
+    const older = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 400 })).mockResolvedValueOnce(new Response('{}', { status: 400 }))
+      .mockResolvedValueOnce(response(answer()));
     expect(intel(await setup({ fetchImpl: older }).reader.read(window))).toEqual({ state: 'read', visitors: 100, previous: 80 });
-    expect(JSON.parse(older.mock.calls[1][1].body)).not.toHaveProperty('campaigns');
+    expect(JSON.parse(older.mock.calls[1][1].body)).not.toHaveProperty('signup');
+    expect(JSON.parse(older.mock.calls[1][1].body)).toHaveProperty('campaigns', true);
+    expect(JSON.parse(older.mock.calls[2][1].body)).not.toHaveProperty('campaigns');
     const bad = setup({ fetchImpl: async () => response(answer({ campaigns: [{ campaign: 'Not A Tag', sessions: 1 }] })) });
+    expect(await bad.reader.read(window)).toMatchObject({ state: 'unavailable', error: 'visitor_response_invalid' });
+  });
+
+  // Intel, 2026-12-18: the trial sign-up form's steps, which no analytics provider sees (the page has a password field).
+  it('reads how many opened and started the trial sign-up form, and leaves a week Intel did not count whole unknown', async () => {
+    const step = (count, complete = true) => ({ current: { count, complete }, previous: { count: null, complete: false } });
+    const signup = { startedAt: '2026-10-20T00:00:00Z', page: step(6), form: step(2), campaigns: [{ campaign: 'cold-email-pa-snf', page: 3, form: 1 }] };
+    expect(intel(await setup({ fetchImpl: async () => response(answer({ signup })) }).reader.read(window))).toEqual({ state: 'read', visitors: 100, previous: 80,
+      signup: { startedAt: '2026-10-20T00:00:00Z', opened: 6, started: 2, campaigns: [{ campaign: 'cold-email-pa-snf', page: 3, form: 1 }] } });
+    const partial = { startedAt: null, page: step(null, false), form: step(null, false), campaigns: [] };
+    expect(intel(await setup({ fetchImpl: async () => response(answer({ signup: partial })) }).reader.read(window)).signup)
+      .toEqual({ startedAt: null, opened: null, started: null, campaigns: [] });
+    const bad = setup({ fetchImpl: async () => response(answer({ signup: { ...signup, campaigns: [{ campaign: 'x', page: -1, form: 0 }] } })) });
     expect(await bad.reader.read(window)).toMatchObject({ state: 'unavailable', error: 'visitor_response_invalid' });
   });
 

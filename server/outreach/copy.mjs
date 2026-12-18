@@ -16,7 +16,8 @@
  * customers"), after 398 emails of the December 9 wording drew no reply: each first email opens with a question about the reader's own
  * county, the owner's story follows in a sentence or two, and its one ask is the free county report, described as Intel draws it (the
  * hospitals residents use most, the physicians who see the most Medicare patients, the largest providers of each kind; never "every").
- * The second email offers the report again and the third the trial, the starting price and an easy reply. No email refers to an
+ * The second email offers the report again and the third the trial, the starting price and an easy reply. Since December 18, 2026 the
+ * first and second emails also close with one line naming the free 30-day trial (TRIAL_LINE; owner: every Intel email names it). No email refers to an
  * earlier one, so a lead part-way through a sequence when the copy changes still reads it sensibly. A lead with no first name is
  * greeted "Hi there," (Instantly's fallback, help.instantly.ai "How to Use Spintax?").
  *
@@ -79,6 +80,12 @@ const seq = (...steps) => [{ steps: steps.map(([day, subject, text], i) => {
 // unknown (owner request, 2026-12-06).
 const STARTING = 'Plans start at $99 a month.';
 const trial = (utm, who = 'it') => `You can try ${who} on {{place}} free for 30 days, no credit card required: ${link(utm, 'e3-trial')}. ${STARTING}`;
+/**
+ * The trial in the first and second emails too (owner, 2026-12-18: "FIX" to "the trial only in email 3", and his rule that every Intel
+ * marketing email names the free 30-day trial with no credit card). One line after the email's own ask, its link tagged e1-trial or
+ * e2-trial so a trial started from it is credited to that email. The report stays each first email's main ask.
+ */
+const TRIAL_LINE = (utm, content, place = PLACE) => `You can also try CareMetric Intel on ${place} free for 30 days, no credit card required: ${link(utm, content)}.`;
 // The reader's county report is one click away beside "reply yes" (owner, 2026-12-08: "add a link to the email to their county report in
 // addition to replying yes ... so they can at least click on it if they don't want to send an email"). The address is fixed here and
 // {{report_path}} is each lead's own part (county-link.mjs): its county's PDF on Intel, or the free report form when a lead has none.
@@ -186,12 +193,13 @@ const agency = utm => seq(
     "I'm COO of a home health and hospice agency, and for almost 20 years in post-acute care I never had a good answer. So I built CareMetric Intel. "
       + 'It ranks the physicians in your counties for home health and hospice outreach and shows where you rank among the agencies serving them.',
     REPORT_OFFER,
+    TRIAL_LINE(utm, 'e1-trial'),
   ])],
   [4, '', body([
     "Most agencies know their top referral sources. Fewer know which physicians in their counties they should be seeing and aren't.",
     'CareMetric Intel ranks the physicians in your counties for home health and hospice outreach, so a new marketer starts on day one with a ranked list instead of guessing. '
       + 'It is built with our proprietary formulas using CMS data.',
-    REPORT_AGAIN])],
+    REPORT_AGAIN, TRIAL_LINE(utm, 'e2-trial')])],
   [9, '', body([LAST,
     `The referral source that quietly stops sending patients is usually the one nobody notices until census drops. ${SLIPPING('marketers')}`,
     trial(utm),
@@ -207,6 +215,7 @@ const nursingHome = (utm, { opener = null } = {}) => {
       + "Today I'm COO of a home health and hospice agency, and I built CareMetric Intel to get it. "
       + 'It ranks the nursing homes around you on star ratings, staffing, inspections and Medicare share.',
     `Want a free {{place}} report? ${REPORT_SNF} ${OFFER}`,
+    TRIAL_LINE(utm, 'e1-trial'),
   ];
   if (opener) first.unshift(opener);
   return seq(
@@ -214,7 +223,7 @@ const nursingHome = (utm, { opener = null } = {}) => {
     [4, '', body([
       'One thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until census drops.',
       `${SLIPPING('liaisons')} ${PACKET}`,
-      REPORT_AGAIN])],
+      REPORT_AGAIN, TRIAL_LINE(utm, 'e2-trial')])],
     [9, '', body([LAST,
       `${NO_REPORTS} CareMetric Intel also ${WATCH}`,
       trial(utm), PRIVATE_SNF, QUESTION])],
@@ -229,12 +238,13 @@ const chain = utm => seq(
     "I couldn't, in almost 20 years from nursing home administrator to hospice Executive Director to COO of a home health and hospice agency. So I built CareMetric Intel. "
       + "Leadership gets one view of every liaison's calls, referrals and expenses, and each building sees how it compares with the nursing homes it competes against.",
     `Want a free {{place}} report, where {{companyName}} has a building? ${REPORT_SNF} ${OFFER}`,
+    TRIAL_LINE(utm, 'e1-trial'),
   ])],
   [4, '', body([
     'One thing I learned managing marketing teams: the referral source that quietly stops sending patients is usually the one nobody notices until census drops. '
       + 'Across a portfolio, those slips are easy to miss.',
     "CareMetric Intel flags the referral sources that are slipping at each building, so every liaison knows who to see next. You see every building's referrals in one place.",
-    REPORT_AGAIN])],
+    REPORT_AGAIN, TRIAL_LINE(utm, 'e2-trial')])],
   [9, '', body([LAST,
     `If it's easier, start with one market. You can try CareMetric Intel on {{place}} free for 30 days, no credit card required: ${link(utm, 'e3-pilot')}. ${STARTING}`,
     PRIVATE_CORP,
@@ -249,12 +259,13 @@ const regional = utm => seq(
       + "Today I'm COO of a home health and hospice agency, and I built CareMetric Intel to stop chasing them. "
       + 'Your liaisons log a visit by simply saying what happened, and you see every call, referral and expense in one place.',
     `Want a free {{place}} report? ${REPORT_SNF} ${OFFER}`,
+    TRIAL_LINE(utm, 'e1-trial'),
   ])],
   [4, '', body([
     'One thing I learned as an administrator: the case manager who quietly stops sending you patients is usually the one nobody notices until census drops. '
       + "With several buildings, it can happen at one while you're looking at another.",
     `CareMetric Intel flags the referral sources that are slipping at each building, so your liaisons know who to see next. ${PACKET}`,
-    REPORT_AGAIN])],
+    REPORT_AGAIN, TRIAL_LINE(utm, 'e2-trial')])],
   [9, '', body([LAST,
     'Each of your buildings competes in its own county. CareMetric Intel ranks the nursing homes around each one on star ratings, staffing, inspections and Medicare share. '
       + `It also ${WATCH}`,
@@ -276,11 +287,12 @@ const residential = utm => seq(
     FIRST_QUESTIONS.residential,
     STORY_HOMES,
     `Want a free {{place}} report? ${reportHolds('assisted living and personal care homes')} ${OFFER}`,
+    TRIAL_LINE(utm, 'e1-trial'),
   ])],
   [4, '', body([
     'Filling beds comes down to knowing who actually sends residents your way, and most communities guess.',
     SLIPPING_HOMES,
-    REPORT_AGAIN])],
+    REPORT_AGAIN, TRIAL_LINE(utm, 'e2-trial')])],
   [9, '', body([LAST,
     'When a new community opens near you, you want to know before your referral sources do. '
       + "CareMetric Intel tells you when a new assisted living community appears on the state's licensing list in your counties. "
@@ -295,11 +307,12 @@ const personalCare = utm => seq(
     FIRST_QUESTIONS.personal_care,
     STORY_HOMES,
     `Want a free {{place}} report? ${reportHolds('personal care and assisted living homes')} ${OFFER}`,
+    TRIAL_LINE(utm, 'e1-trial'),
   ])],
   [4, '', body([
     'Filling beds comes down to knowing who actually sends residents your way, and most homes guess.',
     SLIPPING_HOMES,
-    REPORT_AGAIN])],
+    REPORT_AGAIN, TRIAL_LINE(utm, 'e2-trial')])],
   [9, '', body([LAST,
     'When a new home opens near you, you want to know before your referral sources do. '
       + "CareMetric Intel tells you when a new personal care or assisted living home appears on the state's licensing list in your counties. "
@@ -308,6 +321,44 @@ const personalCare = utm => seq(
     'Your data stays private. No other home or agency, mine included, can see it.',
     QUESTION])],
 );
+
+// The third email's trial link, which names the campaign's utm_campaign: the trial lines take it, so they credit the same campaign.
+const THIRD_TRIAL = /utm_source=cold-email&amp;utm_medium=email&amp;utm_campaign=([a-z0-9-]{1,60})&amp;utm_content=e3-(?:trial|pilot)"/;
+const TRIAL_CONTENT = ['e1-trial', 'e2-trial'];
+
+/**
+ * `sequences` with the trial line (TRIAL_LINE) closing the first and second emails, every other field and word as it was: in every
+ * version of those emails, just before the signature, written as the campaign writes the county ({{place}}, or "{{county}} County" in
+ * a campaign built before December 15, 2026). Unchanged when the third email has no trial link of this copy to take the campaign from,
+ * or the first and second emails already have it, or a version has no signature of this copy (the owner's own wording).
+ */
+export function withTrialLines(sequences) {
+  if (!Array.isArray(sequences) || !sequences.length || !Array.isArray(sequences[0]?.steps)) return sequences;
+  const steps = sequences[0].steps;
+  const texts = steps.flatMap(step => (Array.isArray(step?.variants) ? step.variants : [])).map(variant => String(variant?.body ?? ''));
+  const utm = texts.map(text => THIRD_TRIAL.exec(text)?.[1]).find(Boolean);
+  if (!utm || steps.length < 3) return sequences;
+  const place = texts.some(text => text.includes(PLACE)) ? PLACE : '{{county}} County';
+  let changed = false;
+  const next = steps.map((step, index) => {
+    if (index > 1 || !Array.isArray(step?.variants)) return step;
+    const content = TRIAL_CONTENT[index];
+    return { ...step, variants: step.variants.map(variant => {
+      const text = String(variant?.body ?? '');
+      if (typeof variant?.body !== 'string' || text.includes(`utm_content=${content}"`) || text.split(SIG).length !== 2) return variant;
+      changed = true;
+      return { ...variant, body: text.replace(SIG, `<div>${TRIAL_LINE(utm, content, place)}</div>${BR}${SIG}`) };
+    }) };
+  });
+  return changed ? [{ ...sequences[0], steps: next }, ...sequences.slice(1)] : sequences;
+}
+
+/** Whether `sequences`' first and second emails have the trial line ('with'), could take it ('ready'), or neither ('other'). */
+export function trialLineCopy(sequences) {
+  if (withTrialLines(sequences) !== sequences) return 'ready';
+  const texts = Array.isArray(sequences) ? (sequences[0]?.steps ?? []).slice(0, 2).flatMap(step => step?.variants ?? []).map(v => String(v?.body ?? '')) : [];
+  return texts.length && TRIAL_CONTENT.some(content => texts.some(text => text.includes(`utm_content=${content}"`))) ? 'with' : 'other';
+}
 
 export const segments = Object.freeze(['agency', 'snf', 'local', 'chain', 'regional', 'residential', 'personal_care']);
 

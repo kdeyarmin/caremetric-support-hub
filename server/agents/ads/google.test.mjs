@@ -42,6 +42,31 @@ it('reads Intel Ads actions by conversion date and preserves secondary credits, 
   await expect(client.leadConversionPerformance('2026-12-10','2026-12-16')).rejects.toMatchObject({code:'google_response_invalid'});
 });
 
+// Owner review, 2026-12-18: an ad group spent $31 on searches such as "cerner market share" and converted nothing, and nothing said so.
+it('reads ad groups and the searches that cost money without a conversion, read-only and for CareMetric\'s account only', async () => {
+  const account = '3021386768';
+  const queries = [];
+  const fetchImpl = vi.fn(async (url, init) => {
+    if (String(url).includes('oauth2')) return Response.json({access_token:'synthetic-token'});
+    const {query} = JSON.parse(init.body);
+    queries.push(query);
+    expect(String(url)).toContain(`/customers/${account}/googleAds:search`);
+    if (/FROM ad_group\s/.test(query)) return Response.json({results:[{customer:{id:account,currencyCode:'USD'},campaign:{name:'Search'},
+      adGroup:{id:'205740302147',name:'Market entry',status:'PAUSED'},metrics:{costMicros:'31200000',clicks:'5',conversions:0}}]});
+    return Response.json({results:[{customer:{id:account,currencyCode:'USD'},adGroup:{name:'Market entry'},
+      searchTermView:{searchTerm:'cerner market share'},metrics:{costMicros:'6000000',clicks:'1',conversions:0}}]});
+  });
+  const client = googleAdsClient({customerId:account,clientId:'example.apps',clientSecret:'synthetic-secret',refreshToken:'synthetic-refresh-token',fetchImpl});
+  expect(await client.adGroupPerformance('2026-11-18','2026-12-15')).toEqual([['Search','Market entry','PAUSED','USD',31.2,5,0]]);
+  expect(await client.searchTermsWithoutConversions('2026-11-18','2026-12-15')).toEqual([['cerner market share','Market entry','USD',6,1]]);
+  expect(queries[1]).toContain("metrics.conversions = 0");
+  expect(queries[1]).toContain('LIMIT 25');
+  expect(queries.every(query => /^\s*SELECT /.test(query))).toBe(true);
+  await expect(client.adGroupPerformance('2026-12-15','2026-11-18')).rejects.toMatchObject({code:'google_invalid_request'});
+  await expect(googleAdsClient({customerId:'1234567890',clientId:'example.apps',clientSecret:'synthetic-secret',refreshToken:'synthetic-refresh-token',fetchImpl})
+    .adGroupPerformance('2026-11-18','2026-12-15')).rejects.toMatchObject({code:'google_invalid_request'});
+});
+
 const plan = (over = {}) => ({
   headlines: ['Referral sources in one place', 'Plan visits by county', 'Free county report', 'See your territory'],
   descriptions: ['CareMetric Intel brings territory analysis and a marketing CRM into one place.', 'Start with the free county report for your market.'],
