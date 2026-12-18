@@ -260,7 +260,9 @@ describe('native marketing health', () => {
     const funnel = report.reports.find(r=>r.name==='Intel trial funnel');
     // GA4 isn't configured here: its count is unknown, never 0, and the report says so. A QA trial is not a trial.
     expect(funnel.rows).toEqual([['Trial button clicks (GA4)',null],['Sign-up form opened (Intel)',5],['Sign-up form started (Intel)',2],['Live billing trials (Hub)',0]]);
-    expect(funnel.detail).toBe('Not read: GA4 trial button clicks.');
+    // GA4 unread is a partial read, said with what wasn't read.
+    expect(funnel.state).toBe('Partial read');
+    expect(funnel.detail).toContain('Not read: GA4 trial button clicks.');
     expect(report.reports.find(r=>r.name==='Intel sign-up form by link').rows).toEqual([['cold-email-pa-snf',3,1]]);
     expect(issuesFor(report.reports,report.until)).toContain('Intel trial funnel: people started the sign-up form this week with no live trial; check sign-up errors');
   });
@@ -277,6 +279,8 @@ describe('native marketing health', () => {
       .toEqual(['Intel GA4 sessions by country (564321623): 30% or more of sessions from outside the United States; check the bot and internal traffic filters']);
     expect(issuesFor([countries([['United States',90,30],['France',10,0]])],'2026-12-15')).toEqual([]);
     expect(issuesFor([countries([['France',30,0]])],'2026-12-15')).toEqual([]);
+    // Spread over many countries, the share abroad still counts every one of them.
+    expect(issuesFor([countries([['United States',100,50],...Array.from({length:60},(_,i) => ['Country ' + i,1,0])])],'2026-12-15')).toHaveLength(1);
     const groups = {name:'Google Ads ad group conversion coverage',account:'3021386768',state:'Reported',
       columns:['Campaign','Ad group','Status','Currency','Spend','Clicks','Primary conversions'],
       rows:[['Search','Market entry','PAUSED','USD',31.2,5,0],['Search','Home health','ENABLED','USD',40,12,0],['Search','Hospice','ENABLED','USD',40,12,1],
@@ -288,6 +292,24 @@ describe('native marketing health', () => {
       'Google Ads ad group conversion coverage (3021386768): ad group Skilled nursing has spend or clicks without conversions over four weeks',
       'Google Ads search terms without conversions (3021386768): searches that cost $10 or more without a conversion over four weeks; review them and add negative keywords']);
     expect(issuesFor([{...terms,rows:[['cerner market share','Market entry','USD',6,1]]}],'2026-12-15')).toEqual([]);
+  });
+  it('keeps a trial funnel finding until a measurement shows the funnel recovered, never closing it on a failed or unwhole read', () => {
+    const funnel = (state,clicks,opened,started,trials) => ({name:'Intel trial funnel',account:'caremetric-intel',columns:['Step','Count'],state,
+      rows:state === 'Read failed' ? [] : [['Trial button clicks (GA4)',clicks],['Sign-up form opened (Intel)',opened],
+        ['Sign-up form started (Intel)',started],['Live billing trials (Hub)',trials]]});
+    const stalled = issuesFor([funnel('Reported',3,2,1,0)],'2026-12-15');
+    expect(stalled).toEqual(['Intel trial funnel: people started the sign-up form this week with no live trial; check sign-up errors']);
+    // Intel stops answering, or the week isn't counted whole: the finding stays open.
+    expect(issuesFor([funnel('Partial read',3,null,null,0)],'2026-12-16',stalled)).toEqual(expect.arrayContaining(stalled));
+    expect(issuesFor([funnel('Reported',3,null,null,0)],'2026-12-16',stalled)).toEqual(stalled);
+    expect(issuesFor([funnel('Read failed')],'2026-12-16',stalled)).toEqual(expect.arrayContaining(stalled));
+    // A measured week with a trial closes it.
+    expect(issuesFor([funnel('Reported',3,2,1,1)],'2026-12-16',stalled)).toEqual([]);
+    // GA4 unread leaves the click finding as it was, while the form findings are still judged.
+    const clicked = ['Intel trial funnel: trial buttons were clicked this week but the sign-up form was never counted as opened'];
+    expect(issuesFor([funnel('Partial read',null,0,0,0)],'2026-12-16',clicked)).toEqual(['Intel trial funnel (caremetric-intel): Read failed',...clicked]);
+    expect(issuesFor([funnel('Reported',4,0,0,0)],'2026-12-16',clicked)).toEqual(clicked);
+    expect(issuesFor([funnel('Reported',0,0,0,0)],'2026-12-16',clicked)).toEqual([]);
   });
   it('persists a slot once and suppresses repeated findings across later slots', async () => {
     let timestamp=0, previous;

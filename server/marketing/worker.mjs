@@ -50,13 +50,24 @@ export function issuesFor(reports, until, previousIssues = []) {
       const abroad = r.rows.filter(([country]) => country !== 'United States').reduce((sum, [, sessions]) => sum + (sessions ?? 0), 0);
       if (total >= 50 && abroad / total >= 0.3) issues.push(label + ': 30% or more of sessions from outside the United States; check the bot and internal traffic filters');
     }
-    if (r.name === 'Intel trial funnel' && r.state === 'Reported') {
-      const step = new Map(r.rows);
+    if (r.name === 'Intel trial funnel') {
+      const step = new Map(r.state === 'Reported' || r.state === 'Partial read' ? r.rows : []);
       const [clicks, opened, started, trials] = ['Trial button clicks (GA4)', 'Sign-up form opened (Intel)', 'Sign-up form started (Intel)',
         'Live billing trials (Hub)'].map(key => step.get(key));
-      if (trials === 0 && started > 0) issues.push('Intel trial funnel: people started the sign-up form this week with no live trial; check sign-up errors');
-      else if (trials === 0 && opened > 0) issues.push('Intel trial funnel: the sign-up form was opened this week with no live trial');
-      if (clicks > 0 && opened === 0) issues.push('Intel trial funnel: trial buttons were clicked this week but the sign-up form was never counted as opened');
+      // Each finding is judged only on counts that were measured. One whose counts couldn't be read (a failed or not yet whole week)
+      // stays as it was, so it closes only when a measurement shows the funnel recovered.
+      const findings = [
+        ['Intel trial funnel: people started the sign-up form this week with no live trial; check sign-up errors', [started, trials],
+          () => trials === 0 && started > 0],
+        ['Intel trial funnel: the sign-up form was opened this week with no live trial', [opened, started, trials],
+          () => trials === 0 && opened > 0 && !(started > 0)],
+        ['Intel trial funnel: trial buttons were clicked this week but the sign-up form was never counted as opened', [clicks, opened],
+          () => clicks > 0 && opened === 0],
+      ];
+      for (const [text, inputs, raised] of findings) {
+        if (inputs.every(Number.isFinite)) { if (raised()) issues.push(text); }
+        else if (previousIssues.includes(text)) issues.push(text);
+      }
     }
     if (r.name === 'Google Ads conversion settings' && r.state === 'Reported') {
       const {hub,ga4} = intelLeadActionIds;
