@@ -28,10 +28,19 @@ export function parseMicrosoftReport(tsv, byCampaign = false) {
     return { date, account: id, currency, urls: destination ? [destination] : [], spend, impressions, clicks, conversions };
   });
 }
-export async function microsoftDelivery(env, since, until, signal, fetchImpl = fetch, byCampaign = false) {
-  const { HUB_MSADS_CLIENT_ID: client, HUB_MSADS_CLIENT_SECRET: secret, HUB_MSADS_REFRESH_TOKEN: refresh,
-    HUB_MSADS_DEVELOPER_TOKEN: developer, HUB_MSADS_CUSTOMER_ID: customer } = env;
-  if (!client || !refresh || !developer || !customer) throw Object.assign(invalid(), { code:'not_configured' });
+/**
+ * How the reader signs in: the Hub's Microsoft Advertising connection (microsoft-connection.mjs `access`), or, given the environment,
+ * the Railway variables the reports read before it. Null when neither is complete.
+ */
+export function microsoftAccessFromEnv(env) {
+  const { HUB_MSADS_CLIENT_ID: clientId, HUB_MSADS_CLIENT_SECRET: clientSecret, HUB_MSADS_REFRESH_TOKEN: refreshToken,
+    HUB_MSADS_DEVELOPER_TOKEN: developerToken, HUB_MSADS_CUSTOMER_ID: customerId } = env ?? {};
+  return clientId && refreshToken && developerToken && customerId ? { clientId, clientSecret: clientSecret || '', refreshToken, developerToken, customerId, rotate: null } : null;
+}
+export async function microsoftDelivery(access, since, until, signal, fetchImpl = fetch, byCampaign = false) {
+  const signIn = typeof access === 'function' ? await access() : access;
+  if (!signIn?.clientId || !signIn.refreshToken || !signIn.developerToken || !signIn.customerId) throw Object.assign(invalid(), { code:'not_configured' });
+  const { clientId: client, clientSecret: secret, refreshToken: refresh, developerToken: developer, customerId: customer } = signIn;
   async function send(url, init) {
     const res = await fetchImpl(url, { ...init, signal, redirect:'error' });
     if (!res.ok) throw invalid();
@@ -41,6 +50,9 @@ export async function microsoftDelivery(env, since, until, signal, fetchImpl = f
     body:new URLSearchParams({ client_id:client, ...(secret ? {client_secret:secret} : {}), refresh_token:refresh,
       grant_type:'refresh_token', scope:'https://ads.microsoft.com/msads.manage offline_access' }) })).json();
   if (!grant.access_token) throw invalid();
+  // Microsoft hands back a new refresh token with each use; keeping it keeps the connection alive (a failure to store it is not a
+  // failed read: the one used still works until it lapses).
+  if (typeof grant.refresh_token === 'string' && typeof signIn.rotate === 'function') await signIn.rotate(grant.refresh_token).catch(() => false);
   const request = async (method, body) => (await send('https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/' + method,
     { method:'POST', headers:{ Authorization:'Bearer ' + grant.access_token, DeveloperToken:developer, CustomerId:customer,
       CustomerAccountId:account, 'Content-Type':'application/json' }, body:JSON.stringify(body) })).json();

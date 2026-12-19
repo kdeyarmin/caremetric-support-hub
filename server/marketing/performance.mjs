@@ -3,7 +3,7 @@ import { linkedinClient } from '../agents/social/linkedin.mjs';
 import { metaClient } from '../agents/social/meta.mjs';
 import { easternMidnight } from '../agents/accounts/week.mjs';
 import { accounts, pages, sites } from './inventory.mjs';
-import { microsoftDelivery } from './microsoft.mjs';
+import { microsoftAccessFromEnv, microsoftDelivery } from './microsoft.mjs';
 
 const traffic = ['sessions','engagedSessions','activeUsers','newUsers','screenPageViews','keyEvents'];
 const trafficColumns = ['Sessions','Engaged sessions','Active users','New users','Page and screen views','GA4 key events'];
@@ -65,7 +65,7 @@ export async function bingTraffic(key, site, since, until, signal, fetchImpl) {
   }).filter(([date])=>date >= since && date <= until).sort();
 }
 
-export function addBreakdowns({add,ga,search,bing,social,google,env,facts,since,until,end,fetchImpl,signal}) {
+export function addBreakdowns({add,ga,search,bing,social,google,env,microsoft = null,facts,since,until,end,fetchImpl,signal}) {
   for (const id of Object.keys(accounts.GAWA)) {
     function addGa(name,dimensions,keys,metrics,labels) {
       add('GAWA',name,id,[...keys,...labels],async () => {
@@ -111,7 +111,7 @@ export function addBreakdowns({add,ga,search,bing,social,google,env,facts,since,
       };
     });
   add('AC','Campaign delivery and conversions','189422935',[...columns,'Platform conversions'],async () =>
-    (await microsoftDelivery(env,since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl,true))
+    (await microsoftDelivery(microsoft ?? microsoftAccessFromEnv(env),since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl,true))
       .map(row=>row.map((v,i)=>i === 2 ? publicLabel(v,'campaign') : v)));
   for (const id of Object.keys(accounts.LIA)) {
     const client = linkedinClient({...social.linkedin,paidIdentity:null,adAccountId:id,fetchImpl});

@@ -8,6 +8,7 @@ import { fieldText, fieldValue } from "./settingsFields";
 import { timeLabel } from "./readState";
 import { useAdminRead } from "./useAdminRead";
 import { SocialConnections } from "./SocialConnections";
+import { MicrosoftAdsConnection } from "./MicrosoftAdsConnection";
 import { guidedSocialSettings } from "./socialConnectionsClient";
 import { isEssentialSetting, isMaintenanceView } from "./ownerSettings";
 import { ownerSearchText } from "../ownerWorkspaces";
@@ -122,7 +123,9 @@ export function Settings({ client = settingsClient }: { client?: SettingsClient 
     if (technical && !selectedGroup && !term) return [];
     const rows = group.settings.filter(setting => !guidedSocialSettings.has(setting.key) && (technical ? !isEssentialSetting(setting.key) : isEssentialSetting(setting.key)) && (!term || (group.label + " " + setting.label + " " + setting.help + (technical ? " " + setting.key : "")).toLowerCase().includes(term)));
     const connections = technical && group.id === "social" && (!term || /meta|linkedin|facebook|instagram|social|connection/.test(term));
-    return rows.length || connections ? [{ group, rows, connections }] : [];
+    // Microsoft Advertising reporting is connected by signing in, in Paid ads, in either view.
+    const microsoft = group.id === "ads" && (!term || /microsoft|bing|advertising|connection/.test(term));
+    return rows.length || connections || microsoft ? [{ group, rows, connections, microsoft }] : [];
   }) ?? [];
   useEffect(() => {
     if (loaded && hash.startsWith("#settings-")) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
@@ -160,10 +163,11 @@ export function Settings({ client = settingsClient }: { client?: SettingsClient 
       {!shown.view.editable && <p className="admin-explanation settings-readonly" role="status">Read-only for now: settings storage is not ready. {technical ? "Apply the settings migration and its contract." : "Open Technical maintenance for setup details."}</p>}
       {technical && !selectedGroup && !query.trim() && <p className="admin-explanation">Choose a maintenance category or search for a specific setting. Normal operation does not require changing these values.</p>}
       {term && !matches.length && <p role="status">No settings match this search. Try another term or switch between business preferences and technical maintenance.</p>}
-      {matches.map(({ group, rows, connections }) => {
+      {matches.map(({ group, rows, connections, microsoft }) => {
         return <section key={group.id} className="panel settings-group" aria-labelledby={`settings-${group.id}`}>
           <div className="admin-section-title"><div><h2 id={`settings-${group.id}`}>{group.label}</h2>{technical && <p>{group.description}</p>}</div></div>
           {connections && <SocialConnections key={refresh} />}
+          {microsoft && <MicrosoftAdsConnection key={`microsoft-${refresh}`} />}
           <ul className="settings-list">{rows.map(setting => <SettingRow key={`${setting.key}:${setting.changedAt ?? ""}:${JSON.stringify(setting.effective)}:${JSON.stringify(setting.value)}`} setting={setting} editable={shown.view.editable && Boolean(setting.changedAt)} technical={technical} busy={Boolean(busy)} onSave={onSave} />)}</ul>
         </section>;
       })}

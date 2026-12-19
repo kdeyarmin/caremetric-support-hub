@@ -7,6 +7,8 @@ const essential = new Set([
   "growth.inbound_followup", "growth.bounce_guard_percent", "growth.owner_sequences", "growth.owner_sequence_batches",
   "growth.owner_sequence_batch_approve", "outreach.instantly_states", "outreach.instantly_daily_limit",
   "billing.customer_purchasing", "ads.monthly_budget_cents", "ads.flight_days",
+  // The Microsoft Advertising card's own inputs, shown beside it in Paid ads (Codex review of #514: the card asked for a hidden field).
+  "ads.microsoft_client_id", "ads.microsoft_customer_id",
   "social.target_cost_cents", "social.max_daily_budget_cents", "creative.enabled", "creative.daily_render_cap",
 ]);
 export const isEssentialSetting = (key: string) => essential.has(key);

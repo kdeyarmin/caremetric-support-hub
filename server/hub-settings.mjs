@@ -359,6 +359,14 @@ export const settingsCatalog = Object.freeze([
     label: 'Meta retargeting audience', help: 'The id of a Custom Audience of your website visitors (Ads Manager → Audiences). New Meta campaigns show ads only to it.' },
   { key: 'ads.meta_pixel_id', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{5,30}$/),
     label: 'Meta Pixel (dataset) id', help: 'Where leads from Meta ads are reported, when reporting leads is on.' },
+  // Microsoft Advertising reporting (server/marketing/microsoft-connection.mjs): not secrets. The developer token and the sign-in are on
+  // the Microsoft Advertising card on this page.
+  { key: 'ads.microsoft_client_id', group: 'ads', kind: 'text', input: 'text', default: null, env: 'HUB_MSADS_CLIENT_ID', fromEnv: fromText,
+    valid: matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+    label: 'Microsoft Advertising app client ID', help: 'The Application (client) ID of the app registration the Hub signs in to Microsoft Advertising with (Microsoft Entra → App registrations). Its redirect address is shown on the Microsoft Advertising card. Used only to read reports.' },
+  { key: 'ads.microsoft_customer_id', group: 'ads', kind: 'text', input: 'text', default: '255204751', env: 'HUB_MSADS_CUSTOMER_ID', fromEnv: fromText,
+    valid: matches(/^[1-9]\d{0,14}$/),
+    label: 'Microsoft Advertising customer ID', help: 'The customer (manager) ID the Intel ad account 189422935 belongs to: the cid in a Microsoft Advertising address.' },
   { key: 'ads.linkedin_intel_identity', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[1-9]\d{0,29}:[1-9]\d{0,29}$/),
     label: 'Intel LinkedIn ad account and Company Page', help: 'Enter the Intel ad account id, a colon, and the Intel Company Page id. This selects Intel only for LinkedIn paid campaigns, leaving organic publishing unchanged. The provider must confirm the account belongs to the Page. Leads are reported to Intel LinkedIn conversion rule id, not the other account\'s rule. Clear this setting to use the other paid connection.' },
   { key: 'ads.linkedin_conversion_id', group: 'ads', kind: 'text', input: 'text', default: null, env: null, valid: matches(/^[0-9]{3,30}$/),

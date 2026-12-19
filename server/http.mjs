@@ -17,6 +17,7 @@ import { screenClipLimit } from './agents/creative/screen-editor.mjs';
 import { projectPacketLimit } from './agents/creative/video-project.mjs';
 import { organicReleaseActions } from './agents/social/organic-release.mjs';
 import { welcomePagePolicy, welcomePageReferrerPolicy } from './customer-invitations.mjs';
+import { microsoftStateCookie, readMicrosoftStateCookie } from './marketing/microsoft-connection.mjs';
 import { EMAIL_IMAGE_ORIGIN } from './email-layout.mjs';
 
 export const securityHeaders = {
@@ -84,7 +85,7 @@ export const privateHubMessage='This Hub is private. Only its owner can sign in.
  * treated as signed out, a sign-in that fails it is revoked at once, and the routes that create
  * sign-ins for anyone else (invitation claims and application self-service) are closed.
  */
-export function appServer({auth,password,gateway,delegations,publications,aiCases,readiness,integrationSetup,settings=null,socialConnections=null,communications,bulkEmail,billing,selfService,agents,growth,leads,leadAdmin,mediaImport=null,health,owner,origins,helpCenter=null,publicArticles=null,creative=null,organicRelease=null,invitations=null,dist=resolve('dist')}) {
+export function appServer({auth,password,gateway,delegations,publications,aiCases,readiness,integrationSetup,settings=null,socialConnections=null,microsoftAds=null,communications,bulkEmail,billing,selfService,agents,growth,leads,leadAdmin,mediaImport=null,health,owner,origins,helpCenter=null,publicArticles=null,creative=null,organicRelease=null,invitations=null,dist=resolve('dist')}) {
   // After a sign-in the browser is (or stays) a known device of its account, held only to its own sign-in limits
   // (sign-in review of November 29, 2026). A failure here never fails the sign-in.
   const deviceCookies=async(req,value)=>{
@@ -463,6 +464,23 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
           if(req.method!=='POST'||url.search) throw new HttpError(400,'Use Social media in Settings.');
           if(!socialConnections) throw new HttpError(503,'Social connection setup is unavailable.');
           return json(await socialConnections.admin(session,await jsonBody(req,65536)));
+        }
+        // Microsoft Advertising reporting, connected by signing in (server/marketing/microsoft-connection.mjs). `start` sets a strict,
+        // sealed state cookie bound to this session; the callback page posts Microsoft's code back here with it.
+        if(path==='/api/admin/microsoft-ads') {
+          if(req.method!=='POST'||url.search) throw new HttpError(400,'Use Microsoft Advertising in Settings.');
+          if(!microsoftAds) throw new HttpError(503,'Microsoft Advertising connection is unavailable.');
+          const input=await jsonBody(req,16384);
+          if(input?.action==='start') {
+            const started=await microsoftAds.start(session,{action:'start',developerToken:input.developerToken});
+            return json({url:started.url},200,[cookie(microsoftStateCookie,started.cookie,started.seconds)]);
+          }
+          if(input?.action==='finish') {
+            const {action,...rest}=input;
+            const done=await microsoftAds.finish(session,rest,readMicrosoftStateCookie(req.headers.cookie));
+            return json(done,200,[cookie(microsoftStateCookie,'',0)]);
+          }
+          return json(await microsoftAds.admin(session,input));
         }
         if(path==='/api/admin/growth') {
           if(req.method!=='POST'||url.search)throw new HttpError(400,'Use the growth workspace.');

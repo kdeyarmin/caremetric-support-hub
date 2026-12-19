@@ -1,0 +1,13 @@
+begin;
+select plan(9);
+select ok(hub.get_backend_contract() -> 'features' @> '["platform.ads.microsoft-connection.v1"]'::jsonb, 'Microsoft Advertising connection is declared');
+select ok((select relrowsecurity from pg_class where oid='private.ad_connections'::regclass), 'Ad credential state has RLS');
+select is((select count(*) from pg_policies where schemaname='private' and tablename='ad_connections'), 0::bigint, 'No direct ad credential policies');
+select is((select array_agg(provider) from private.ad_connections), array['microsoft'], 'Exactly the supported provider');
+select ok(not exists(select 1 from unnest(array['anon','authenticated','service_role','hub_app_server']) r where has_table_privilege(r,'private.ad_connections','select,insert,update,delete,truncate')), 'No role has direct ad credential access');
+select ok(not exists(select 1 from unnest(array['anon','authenticated','service_role']) r, unnest(array['private.ad_connection_value(text)','private.save_ad_connection(text,text)','private.rotate_ad_connection(text,uuid,text)']) f where has_function_privilege(r,f,'execute')), 'Browser and service roles cannot read, save or rotate ciphertext');
+select ok(position('hub.authorize_app_command()' in pg_get_functiondef('private.save_ad_connection(text,text)'::regprocedure))>0, 'Connecting and disconnecting authorize the owner');
+select ok(position('revision = p_revision' in pg_get_functiondef('private.rotate_ad_connection(text,uuid,text)'::regprocedure))>0, 'Rotation only replaces the revision it read');
+select ok(exists(select 1 from private.hub_settings where key='ads.microsoft_client_id') and exists(select 1 from private.hub_settings where key='ads.microsoft_customer_id'), 'The client and customer IDs are Hub settings');
+select * from finish();
+rollback;
