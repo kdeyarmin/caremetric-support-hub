@@ -35,6 +35,11 @@ const analyticsSchema = z.object({
     window: z.object({ current: searchPeriod, previous: searchPeriod }),
     products: z.record(z.string(), z.object({ clicks: count, previous: count, properties: z.number().int().nonnegative(), failed: z.number().int().nonnegative() })),
   }).nullable(),
+  // Bing organic search for Intel's site (Bing Webmaster Tools); null when Bing isn't connected or couldn't be read.
+  bing: z.object({ site: z.string(), latest: date.nullable(),
+    current: z.object({ clicks: z.number().int().nonnegative(), impressions: z.number().int().nonnegative(), days: z.number().int().nonnegative() }),
+    previous: z.object({ clicks: z.number().int().nonnegative(), impressions: z.number().int().nonnegative(), days: z.number().int().nonnegative() }),
+  }).nullable().optional(),
   advertising: z.array(z.object({ name: z.string(), state: sourceState, current: adPeriod, previous: adPeriod })),
   intelTrials: z.object({
     asOf: z.string(), trials: z.number().int().nonnegative(), expiredTrialing: z.number().int().nonnegative(),

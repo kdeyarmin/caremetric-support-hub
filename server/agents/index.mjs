@@ -76,7 +76,7 @@ export function agentTeam({
   anthropicApiKey = null, record = null, model = null, guides = null, customerTextToAi = false, autoAcknowledge = false, contentCountyTopics = false, leadSecrets = {}, lifecycle = null, offerBilling = null,
   social = null, meta = null, marketed = null, searchConsoleSites = undefined, searchConsoleCredentials = '', creative = null, visitorMetrics = null,
   inboundFollowup = false, concurrentTasks = 3, ads = null, watchdogIdleDays = 3, salesContext = false, strategist = false, summary = null,
-  failures = null, instantly = null, marketingReports = null,
+  failures = null, instantly = null, marketingReports = null, microsoftAds = null, bingWebmasterKey = null,
 }) {
   // Fenced operations (the attempt a task was claimed under, the execution an action started) exist once the database declares the hardening feature.
   const marketing = features?.has?.(marketingFeature) === true;
@@ -155,7 +155,8 @@ export function agentTeam({
     pool, actions, marketingReports, kick: () => scheduler.tick(), waiting: scheduler.runWaiting,
     financialAnalytics: financialDashboard({ now }),
     analytics: analyticsDashboard({ store, marketingReports, visitors: visitorMetrics, ads: socialWork.ads, google: adsWork.declared ? adsWork.google : null,
-      searchCredentials: searchConsoleCredentials, searchSites: searchConsoleSites, fetchImpl, budget: () => adsWork.config().monthlyBudgetCents, now }),
+      searchCredentials: searchConsoleCredentials, searchSites: searchConsoleSites, microsoft: microsoftAds, bingKey: bingWebmasterKey,
+      fetchImpl, budget: () => adsWork.config().monthlyBudgetCents, now }),
     externalEmailReady: externalEmailRecovery({ store, features }),
     services: ({ marketing: products } = {}) => ({
       enabled: scheduler.active(), handlers: scheduler.kinds(),

@@ -6,6 +6,9 @@ import { readAccountsSnapshot } from './tasks/accounts.mjs';
 import { searchConsoleReader } from './seo/search-console.mjs';
 import { searchFigures } from './scorecard/compose.mjs';
 import { live } from '../live.mjs';
+import { microsoftDelivery } from '../marketing/microsoft.mjs';
+import { bingTraffic } from '../marketing/performance.mjs';
+import { accounts } from '../marketing/inventory.mjs';
 
 export const periods = ['month', 'lastMonth', '7', '30', '90'];
 const dayMs = 86_400_000;
@@ -213,7 +216,8 @@ export function intelFeatureEvidence(snapshot) {
   return {asOf, receiverInstalledAt, ...Object.fromEntries(keys.map(key => [key,raw[key]])), metrics};
 }
 
-export function analyticsDashboard({ store, marketingReports = null, visitors, ads, google, searchCredentials, searchSites, fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
+export function analyticsDashboard({ store, marketingReports = null, visitors, ads, google, searchCredentials, searchSites, microsoft = null, bingKey = null,
+  bingSite = Object.keys(accounts.BW)[0], fetchImpl = fetch, budget = () => null, now = () => new Date() }) {
   const cache = new Map();
   const quiet = async work => { try { return await work(); } catch { return null; } };
   async function read(period, moment, window) {
@@ -254,13 +258,37 @@ export function analyticsDashboard({ store, marketingReports = null, visitors, a
     const googleClient = google?.();
     const channels = ['Meta', 'LinkedIn'].map(name => { const source = sources.find(s => s.name === name); return readAd(name, source?.client, Boolean(source)); });
     channels.push(readAd('Google Ads', googleClient, googleClient?.configured === true));
-    const [data, traffic, billing, search, advertising, intelSnapshot, marketingHealth] = await Promise.all([
+    // Microsoft Advertising (the Bing search ads), read with the Hub's connection (Settings → Paid ads) through the campaign report the
+    // marketing reports use (owner, 2026-12-19: the table listed Meta, LinkedIn and Google only). A read with no delivery in its dates is a
+    // measured zero, which needs no currency; a report in two currencies is not added up.
+    const signIn = microsoft ? await quiet(microsoft) : null;
+    channels.push(readAd('Microsoft Ads', { analyticsReport: async ({ since, until }, options) => {
+      const rows = await microsoftDelivery(microsoft, since, until, options?.signal, fetchImpl, true);
+      const currencies = [...new Set(rows.map(row => row[3]))];
+      if (currencies.length > 1) return null;
+      const total = index => rows.reduce((a, row) => a + row[index], 0);
+      return { spendCents: Math.round(total(4) * 100), impressions: total(5), clicks: total(6), currency: currencies[0] ?? 'USD' };
+    } }, Boolean(signIn?.refreshToken && signIn?.developerToken)));
+    // Bing organic search for Intel's site (Bing Webmaster Tools, its key in Railway). Bing publishes a day's figures a few days late, so
+    // the answer says the newest day it had.
+    const readBing = async () => {
+      const key = live(bingKey);
+      if (!key) return null;
+      const rows = await bingTraffic(key, bingSite, previousStart, shift(end, -1), signal, fetchImpl);
+      const total = (a, b) => {
+        const days = rows.filter(([day]) => day >= a && day < b);
+        return { clicks: days.reduce((n, row) => n + row[1], 0), impressions: days.reduce((n, row) => n + row[2], 0), days: days.length };
+      };
+      return { site: bingSite, latest: rows.at(-1)?.[0] ?? null, current: total(start, end), previous: total(previousStart, start) };
+    };
+    const [data, traffic, billing, search, advertising, intelSnapshot, marketingHealth, bing] = await Promise.all([
       facts(),
       visitors?.dashboardRead ? quiet(() => visitors.dashboardRead({ before: easternMidnight(previousStart), since: easternMidnight(start), until: easternMidnight(end), signal })) : null,
       quiet(async () => billingSummary(await readAccountsSnapshot(store))),
       quiet(readSearch), Promise.all(channels),
       quiet(() => store.lifecycleSnapshot({ limit: 200, product: 'caremetric-intel' })),
       marketingReports ? quiet(() => marketingReports.latest()) : null,
+      quiet(readBing),
     ]);
     const currentBudget = count(await quiet(budget));
     return { version: 1, period, ...window, loadedAt: now().toISOString(), ...data,
@@ -268,7 +296,7 @@ export function analyticsDashboard({ store, marketingReports = null, visitors, a
         const value = traffic?.products?.[product];
         return { product, metric: value?.metric ?? null, state: value?.state ?? (visitors ? 'unavailable' : 'not_configured'), current: count(value?.visitors), previous: count(value?.previous) };
       }),
-      billing, search, advertising, marketingHealth, intelTrials: intelTrialCohort(intelSnapshot), intelGrowth: intelGrowthEvidence(intelSnapshot), intelFeatures: intelFeatureEvidence(intelSnapshot), monthlyNewCampaignBudgetCents: currentBudget };
+      billing, search, bing, advertising, marketingHealth, intelTrials: intelTrialCohort(intelSnapshot), intelGrowth: intelGrowthEvidence(intelSnapshot), intelFeatures: intelFeatureEvidence(intelSnapshot), monthlyNewCampaignBudgetCents: currentBudget };
   }
   return async period => {
     const moment = now();
