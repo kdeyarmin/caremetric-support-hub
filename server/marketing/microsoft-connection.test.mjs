@@ -33,7 +33,11 @@ describe('the sealed Microsoft values', () => {
     expect(openMicrosoft('connection', sealed, key)).toEqual({ refreshToken: 'x'.repeat(30) });
     expect(openMicrosoft('state', sealed, key)).toBeNull();
     expect(openMicrosoft('connection', sealed, 'b'.repeat(64))).toBeNull();
-    expect(openMicrosoft('connection', sealed.slice(0, -2) + 'AA', key)).toBeNull();
+    // One character of the sealed data changed. Not its last characters: their spare bits can leave the bytes as they were (one run in
+    // about a thousand, as main's CI on December 19, 2026), and the value then opens.
+    const parts = sealed.split('.');
+    parts[3] = (parts[3][0] === 'A' ? 'B' : 'A') + parts[3].slice(1);
+    expect(openMicrosoft('connection', parts.join('.'), key)).toBeNull();
     expect(JSON.stringify(sealed)).not.toContain('xxxx');
   });
 });

@@ -247,11 +247,16 @@ async function getJson(fetchImpl, url, headers, signal) {
 /**
  * Hunter, for a state launch: `company({ name })` is the Domain Search by company name, `domain({ domain })` the same search by a domain,
  * and `person({ name, domain })` the Email Finder.
- * Each answers { result: 'found' | 'not_found' | 'refused' | 'limited' | 'error', charged } with the domain and people, or the address.
+ * Each answers { result: 'found' | 'not_found' | 'refused' | 'exhausted' | 'limited' | 'error', charged } with the domain and people, or the
+ * address. Hunter's own codes (hunter.io/api-documentation/v2): 401 no valid key ('refused'), 429 the plan's usage limit reached
+ * ('exhausted': no search answers until Hunter is topped up), 403 the per-second rate limit ('limited': wait and ask again). Until
+ * December 19, 2026 the two were read the other way round: once Hunter's searches ran out, California's launch waited "for the rate" every
+ * five minutes from December 14, never told anyone, and its 72 people found never reached a campaign.
  */
 export function hunterSearch({ apiKey = '', fetchImpl = globalThis.fetch } = {}) {
   const key = () => String(live(apiKey) ?? '').trim();
-  const failed = status => ([401, 403].includes(status) ? 'refused' : status === 429 ? 'limited' : [400, 404, 451].includes(status) ? 'not_found' : 'error');
+  const failed = status => (status === 401 ? 'refused' : status === 429 ? 'exhausted' : status === 403 ? 'limited'
+    : [400, 404, 451].includes(status) ? 'not_found' : 'error');
   return {
     get configured() { return key().length > 0 && typeof fetchImpl === 'function'; },
     async company({ name, signal } = {}) {
@@ -389,8 +394,10 @@ export async function webSite(target, { research, site, state, tried = new Set()
 /**
  * Looks one facility's person up: { status: 'found', domain, email, personName, firstName, lastName, title, source, searches } or
  * { status: 'not_found', note, searches }; `web: true` when the domain came from the web search. Throws { code: 'hunter_refused' |
- * 'hunter_limited' } when Hunter refuses the key or the rate, and { code: 'search_unavailable' } when the web search is refused before
- * anything else was asked: the facility is then not looked up at all, and stays to look up.
+ * 'hunter_exhausted' | 'hunter_limited' } when Hunter refuses the key, has no searches left on its plan, or asks to slow down, and
+ * { code: 'search_unavailable' } when the web search is refused before anything else was asked: the facility is then not looked up at
+ * all, and stays to look up. With `budget()` at 0 no Hunter search is made: a published address is still kept, and a website that needs
+ * Hunter to name its person is saved (`site_found`).
  * `owners`: the agency's CMS owners (Intel's agency_facts); `npi`: npiOfficials(); `research`: the web search (growth/research.mjs);
  * `budget()`: the searches the launch may still use.
  */
@@ -398,6 +405,7 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
   let searches = 0;
   const stop = answer => {
     if (answer.result === 'refused') throw Object.assign(new Error('Hunter refused the key'), { code: 'hunter_refused' });
+    if (answer.result === 'exhausted') throw Object.assign(new Error('Hunter has no searches left'), { code: 'hunter_exhausted' });
     if (answer.result === 'limited') throw Object.assign(new Error('Hunter asked to slow down'), { code: 'hunter_limited', retryable: true });
   };
   // A chain's or group's building is written to its own administrator. On the chain's own domain Hunter lists the chain's people, not
@@ -496,7 +504,11 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
     // No website, and no Hunter searches left: record that on a website pass and keep going. A first build stops, so the rest stay to look up.
     if (budget() - searches < 1) return webFirst ? { status: 'not_found', note: 'no_domain', searches: 0 } : { status: 'not_found', note: 'search_limit', searches: 0 };
   }
+  // On a website pass with no Hunter search left (its cap spent, or Hunter's own plan used up), a head office is not stopped at the
+  // company-name search: its website is still looked for and read below, for free.
+  const freeOnly = webFirst && budget() < 1;
   for (const attempt of attempts) {
+    if (freeOnly) break;
     if (budget() - searches < 1) return { status: 'not_found', note: 'search_limit', searches };
     signal?.throwIfAborted();
     const answer = await hunter.company({ name: attempt.name, signal });
@@ -521,11 +533,12 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
     return result;
   }
   // A head office the company-name search could not place: its website by a web search, then the same free-then-Hunter order.
-  if (headOffice && noOwnDomain.includes(note) && budget() - searches >= 1) {
+  if (headOffice && noOwnDomain.includes(note) && (budget() - searches >= 1 || freeOnly)) {
     // Hunter was already asked here, so a refused web search does not undo the lookup: its searches are counted and the note stands.
+    // With nothing asked of Hunter (`freeOnly`), a refused web search leaves the head office to look up, as for any facility.
     let domain = null;
     try { domain = await webSite(target, { research, site, state, tried, signal }); }
-    catch (error) { if (error?.code !== 'search_unavailable') throw error; }
+    catch (error) { if (error?.code !== 'search_unavailable' || freeOnly) throw error; }
     if (domain) return peopleOn(domain, { fromWeb: true, corporate: true });
   }
   return { status: 'not_found', note, searches };

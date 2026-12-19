@@ -305,7 +305,12 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   async function contacts(launch, { signal, task }) {
     const progress = { hunterSearches: 0, passSearches: 0, looked: 0, found: 0, notFound: 0, warnings: [], ...launch.progress };
     const cap = number(hunterPerLaunch, defaultHunterPerLaunch, 0, 5000);
-    const budget = () => cap - (progress.passSearches ?? 0);
+    // Hunter's own searches ran out (its plan's usage limit). Set by the first such answer of a run: the rest of the run goes on with what
+    // costs no search (the web search, the facilities' own pages, Instantly), and the next run asks Hunter again, so the launch picks up by
+    // itself once Hunter is topped up.
+    let hunterOut = false;
+    const budget = () => (hunterOut ? 0 : cap - (progress.passSearches ?? 0));
+    const capStop = () => (hunterOut ? 'hunter_out' : 'search_limit');
     const done = async extra => {
       // A facility Hunter had already missed and that Instantly could not be asked about this time goes back as it was ("Find people with
       // Instantly" asks again next month).
@@ -337,7 +342,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       // does not sit at the front of the queue and stop the facilities that still need a web search.
       const webOnly = target => target.note === 'website_pass';
       if (lookups < 1 && pending.every(missed)) return done({ stoppedAt: lookupStop() });
-      if (budget() < 1 && !pending.some(target => webOnly(target) || missed(target) || target.note === 'site_found')) return done({ stoppedAt: 'search_limit' });
+      if (budget() < 1 && !pending.some(target => webOnly(target) || missed(target) || target.note === 'site_found')) return done({ stoppedAt: capStop() });
       // The agencies' CMS owners (Intel's agency_facts), only to name a person when Hunter finds nobody who decides.
       const owners = new Map();
       const ccns = pending.filter(target => !missed(target) && (target.setting === 'home_health' || target.setting === 'hospice')).map(target => target.ccn);
@@ -394,7 +399,17 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
             const named = [...(owners.get(target.ccn) ?? []), ...(nursingCache.get(target.ccn) ?? [])];
             const licensee = await licensedPerson(target);
             if (licensee) named.push(licensee);
-            found = await findPerson(target, { hunter, npi, site, research, owners: named, state: launch.state, budget, signal, webFirst: webPass });
+            const look = () => findPerson(target, { hunter, npi, site, research, owners: named, state: launch.state, budget, signal, webFirst: webPass });
+            try { found = await look(); }
+            catch (error) {
+              if (error?.code !== 'hunter_exhausted') throw error;
+              // Out of Hunter searches: this facility is looked up again at once without Hunter, and so is the rest of the run.
+              hunterOut = true;
+              await tell({ severity: 'warning', attention: 'now', subject: 'Hunter is out of searches',
+                body: `Hunter answered that your plan's searches are used up, so the ${stateNames[launch.state]} launch is going on without it: the web search finds each facility's website, and a person is kept only where the facility's own pages publish their address. A website that needs Hunter to name its person is saved, and that facility waits. People found join the campaigns as usual. To find the rest, add searches in Hunter (hunter.io → Usage), then open State launches and choose "Find more people".`,
+                dedupeKey: `state-launch:hunter-out:${launch.id}` }, task);
+              found = await look();
+            }
           } catch (error) {
             if (error?.code === 'hunter_limited') { await store.save(launch.id, { progress }); return { looked: progress.looked, waiting: 'hunter_rate' }; }
             if (error?.code === 'hunter_refused') {
@@ -409,7 +424,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
             throw error;
           }
           if (progress.searchRefused || progress.waiting === 'web_search') { progress.searchRefused = 0; progress.waiting = null; }
-          if (found.status === 'not_found' && found.note === 'search_limit' && !found.searches) return done({ stoppedAt: 'search_limit' });
+          if (found.status === 'not_found' && found.note === 'search_limit' && !found.searches) return done({ stoppedAt: capStop() });
         }
         // A facility Instantly already answered for (put back to be looked up again with the web search): Instantly is not asked again,
         // and its answer stays the facility's note when nothing more is found.
@@ -497,7 +512,7 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
       }
       await store.save(launch.id, { progress });
       // Nothing in this round could be looked up (no Hunter search and no Instantly lookup left for any of them).
-      if (!handled && now() - started < runBudgetMs) return done({ stoppedAt: lookups < 1 ? lookupStop() : 'search_limit' });
+      if (!handled && now() - started < runBudgetMs) return done({ stoppedAt: lookups < 1 ? lookupStop() : capStop() });
     }
     return { looked: progress.looked };
   }
