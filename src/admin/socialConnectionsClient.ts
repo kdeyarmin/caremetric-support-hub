@@ -15,6 +15,8 @@ export const socialConnectionsSchema = z.object({
   connections: z.array(z.object({
     provider: z.enum(["meta", "linkedin"]), revision: z.string().uuid(),
     fields: z.record(z.string(), field), secrets: z.record(z.string(), z.boolean()),
+    // LinkedIn only: when each renewal token runs out, as Connect LinkedIn recorded it (null when unknown).
+    renewal: z.object({ page: z.string().max(60).nullable(), ads: z.string().max(60).nullable() }).strict().optional(),
   }).strict()).max(2),
 }).strict();
 export type SocialConnectionsView = z.infer<typeof socialConnectionsSchema>;

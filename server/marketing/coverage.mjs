@@ -14,7 +14,7 @@ const shift = (day, n) => new Date(Date.parse(day + 'T12:00Z') + n * 86400000).t
 const displayDate = s => s.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
 const pageColumns = ['Destination','Check','HTTP','Final page'];
 const noAccess = () => { throw Object.assign(new Error('Not configured'), {code:'not_configured'}); };
-export async function collectCoverage({ env, settings, social, google, facts, visitors = null, microsoft = null, fetchImpl = fetch, now = new Date(), signal = AbortSignal.timeout(150000) }) {
+export async function collectCoverage({ env, settings, social, google, facts, visitors = null, microsoft = null, linkedinRenewal = null, fetchImpl = fetch, now = new Date(), signal = AbortSignal.timeout(150000) }) {
   const {start:since,end} = analyticsWindow('7',now);
   const until = shift(end,-1);
   const performanceSince = shift(end,-28);
@@ -144,6 +144,13 @@ export async function collectCoverage({ env, settings, social, google, facts, vi
   add('Google Ads search terms without conversions','3021386768',['Search term','Ad group','Currency','Spend','Clicks'],async () => {
     if (google.customerId !== '3021386768') noAccess();
     return googleAdsClient(google).searchTermsWithoutConversions(performanceSince,until,signal);
+  });
+  // When each LinkedIn renewal token runs out, as Connect LinkedIn recorded it (owner, 2026-12-18): LinkedIn allows a year, so the
+  // issues below warn a month ahead. No rows until a connection has been made with the button.
+  if (linkedinRenewal) add('LinkedIn renewal','linkedin',['Connection','Renews until','Days left'],() => {
+    const dates = linkedinRenewal() ?? {};
+    return [['Company Page',dates.page],['Advertising',dates.ads]].filter(([,date]) => typeof date === 'string' && Number.isFinite(Date.parse(date)))
+      .map(([name,date]) => [name,new Date(date).toISOString().slice(0,10),Math.floor((Date.parse(date) - now.getTime()) / 86400000)]);
   });
   add('Microsoft Ads','189422935',[...adColumns,'Platform conversions'],async () => paidRows('Microsoft Ads','189422935',await microsoftDelivery(microsoft ?? microsoftAccessFromEnv(env),since,until,AbortSignal.any([signal,AbortSignal.timeout(90000)]),fetchImpl)));
   for (const [name,id] of Object.entries(organizations)) {

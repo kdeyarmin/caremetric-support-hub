@@ -18,6 +18,7 @@ import { projectPacketLimit } from './agents/creative/video-project.mjs';
 import { organicReleaseActions } from './agents/social/organic-release.mjs';
 import { welcomePagePolicy, welcomePageReferrerPolicy } from './customer-invitations.mjs';
 import { microsoftStateCookie, readMicrosoftStateCookie } from './marketing/microsoft-connection.mjs';
+import { linkedinCallbackApp, linkedinCallbackLocation, linkedinStateCookie, readLinkedinStateCookie } from './social-connections.mjs';
 import { EMAIL_IMAGE_ORIGIN } from './email-layout.mjs';
 
 export const securityHeaders = {
@@ -124,6 +125,15 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
         if(path==='/api/public/articles' || path.startsWith('/api/public/articles/')) {
           if(publicArticles && await publicArticles.serve(req,res,url)) return;
           throw new HttpError(404,'This resource is unavailable.');
+        }
+        // LinkedIn returns here after Connect LinkedIn (server/social-connections.mjs). Sessionless on purpose: the strict session and state
+        // cookies are not sent on LinkedIn's cross-site redirect, so this only hands the one-time code to the Settings callback page, which
+        // posts it back with both. The address registered on each LinkedIn app is kept as it is.
+        const linkedinReturn=linkedinCallbackApp(path);
+        if(linkedinReturn) {
+          if(!['GET','HEAD'].includes(req.method)) throw new HttpError(405,'Method not allowed.');
+          res.statusCode=303; res.setHeader('Location',linkedinCallbackLocation(linkedinReturn,url.searchParams)); res.setHeader('Referrer-Policy','no-referrer');
+          return res.end();
         }
         if (path.startsWith('/api/internal/')) {
           if(req.method!=='POST' || req.headers.origin || req.headers.cookie) throw new HttpError(403,'Forbidden.');
@@ -464,6 +474,19 @@ export function appServer({auth,password,gateway,delegations,publications,aiCase
           if(req.method!=='POST'||url.search) throw new HttpError(400,'Use Social media in Settings.');
           if(!socialConnections) throw new HttpError(503,'Social connection setup is unavailable.');
           return json(await socialConnections.admin(session,await jsonBody(req,65536)));
+        }
+        // Connect LinkedIn (server/social-connections.mjs): `start` sets a strict, sealed state cookie bound to this session; the callback
+        // page posts LinkedIn's code back here with it, and a finished connection clears it (a new start replaces it).
+        if(path==='/api/admin/linkedin-connect') {
+          if(req.method!=='POST'||url.search) throw new HttpError(400,'Use Social media in Settings.');
+          if(!socialConnections?.linkedinStart) throw new HttpError(503,'Social connection setup is unavailable.');
+          const input=await jsonBody(req,8192);
+          if(input?.action==='start') {
+            const started=await socialConnections.linkedinStart(session,input);
+            return json({url:started.url},200,[cookie(linkedinStateCookie,started.cookie,started.seconds)]);
+          }
+          if(input?.action==='finish') return json(await socialConnections.linkedinFinish(session,input,readLinkedinStateCookie(req.headers.cookie)),200,[cookie(linkedinStateCookie,'',0)]);
+          throw new HttpError(400,'Invalid LinkedIn connection request.');
         }
         // Microsoft Advertising reporting, connected by signing in (server/marketing/microsoft-connection.mjs). `start` sets a strict,
         // sealed state cookie bound to this session; the callback page posts Microsoft's code back here with it.

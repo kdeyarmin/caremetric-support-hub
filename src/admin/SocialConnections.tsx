@@ -5,6 +5,8 @@ import { useAdminRead } from "./useAdminRead";
 import { SettingsApiError } from "./settingsClient";
 import { socialConnectionsClient } from "./socialConnectionsClient";
 import { SocialSetupGuide } from "./SocialSetupGuide";
+import { LinkedInConnect } from "./LinkedInConnect";
+import type { LinkedInConnectClient } from "./linkedinConnectClient";
 import type { SocialConnection, SocialConnectionsClient, SocialProvider } from "./socialConnectionsClient";
 
 type Field = { key: string; label: string; hint: string; placeholder?: string; secret?: boolean };
@@ -34,7 +36,7 @@ const advanced: Record<SocialProvider, Field[]> = {
   ],
 };
 
-function ConnectionCard({ initial, editable, client }: { initial: SocialConnection; editable: boolean; client: SocialConnectionsClient }) {
+function ConnectionCard({ initial, editable, client, linkedinClient }: { initial: SocialConnection; editable: boolean; client: SocialConnectionsClient; linkedinClient?: LinkedInConnectClient }) {
   const [connection, setConnection] = useState(initial);
   const [fields, setFields] = useState(() => Object.fromEntries(Object.entries(initial.fields).map(([key, field]) => [key, field.value])));
   const [secrets, setSecrets] = useState<Record<string, string>>({});
@@ -105,6 +107,7 @@ function ConnectionCard({ initial, editable, client }: { initial: SocialConnecti
   return <form className="social-connection-card" autoComplete="off" data-lpignore="true" data-1p-ignore="true" aria-label={`${name} connection`} onSubmit={event => { event.preventDefault(); void run(true); }}>
     <div className="social-connection-heading"><div><h3>{name === "Meta" ? "Meta · Facebook & Instagram" : "LinkedIn · Company Page, profile and ads"}</h3>
       <p className="muted">{verification === "verified" ? "Read access verified" : verification === "rejected" ? "Connection needs attention" : credentialSaved ? "Access token saved · connection not checked" : "Connection not set up"}</p></div></div>
+    {provider === "linkedin" && <LinkedInConnect connection={connection} fields={fields} editable={editable} busy={busy} client={linkedinClient} />}
     <SocialSetupGuide provider={provider} onEnterDetails={() => pageInput.current?.focus()} />
     <h4 className="social-connection-details">Enter connection details</h4>
     {(provider === "meta" ? meta : linkedin).map(field)}
@@ -124,7 +127,7 @@ function ConnectionCard({ initial, editable, client }: { initial: SocialConnecti
         {advanced.linkedin.filter(item => item.key === "memberToken").map(field)}
       </details>
       <details className="social-advanced"><summary>Optional: renew LinkedIn tokens automatically</summary>
-        <p>Fill in all three values only if LinkedIn has issued a refresh token for this app. A client ID and secret alone do not enable renewal. Otherwise, generate a replacement access token before its expiry date.</p>
+        <p>Connect LinkedIn above fills in the access and refresh tokens; only the client ID and client secret (from the app’s Auth tab) are entered here. To paste tokens by hand instead, fill in all three values only if LinkedIn has issued a refresh token for this app.</p>
         {advanced.linkedin.filter(item => ["clientId", "clientSecret", "refreshToken"].includes(item.key)).map(field)}
       </details>
       <details className="social-advanced"><summary>Optional: add LinkedIn advertising</summary>
@@ -142,7 +145,7 @@ function ConnectionCard({ initial, editable, client }: { initial: SocialConnecti
   </form>;
 }
 
-export function SocialConnections({ client = socialConnectionsClient }: { client?: SocialConnectionsClient }) {
+export function SocialConnections({ client = socialConnectionsClient, linkedinClient }: { client?: SocialConnectionsClient; linkedinClient?: LinkedInConnectClient }) {
   const [refresh, setRefresh] = useState(0);
   const read = useCallback((signal: AbortSignal) => { void refresh; return client.view(signal); }, [client, refresh]);
   const state = useAdminRead(read);
@@ -155,7 +158,7 @@ export function SocialConnections({ client = socialConnectionsClient }: { client
     {state.status === "error" && <ReadFailure error={state.error} retry={() => setRefresh(value => value + 1)} />}
     {state.status === "ready" && <>
       {state.data.message && <p role="status" className="admin-explanation">{state.data.message}</p>}
-      <div className="social-connection-grid">{state.data.connections.map(connection => <ConnectionCard key={`${refresh}:${connection.provider}`} initial={connection} editable={state.data.editable} client={client} />)}</div>
+      <div className="social-connection-grid">{state.data.connections.map(connection => <ConnectionCard key={`${refresh}:${connection.provider}`} initial={connection} editable={state.data.editable} client={client} linkedinClient={linkedinClient} />)}</div>
     </>}
   </div>;
 }
