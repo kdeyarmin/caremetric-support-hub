@@ -2,8 +2,11 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const account = '189422935';
-const columns = ['TimePeriod','AccountId','CurrencyCode','FinalUrl','Spend','Impressions','Clicks','Conversions'];
-const campaignColumns = ['TimePeriod','AccountId','CurrencyCode','CampaignId','CampaignName','Spend','Impressions','Clicks','Conversions'];
+// Microsoft requires DestinationUrl (with TimePeriod) in a destination URL report, or refuses it with 2015
+// (ReportingServiceRequiredColumnsNotSelected): the Hub's first read after Connect, December 18, 2026. Conversions has been
+// deprecated since 2022 in favor of ConversionsQualified, in both reports.
+const columns = ['TimePeriod','AccountId','CurrencyCode','FinalUrl','DestinationUrl','Spend','Impressions','Clicks','ConversionsQualified'];
+const campaignColumns = ['TimePeriod','AccountId','CurrencyCode','CampaignId','CampaignName','Spend','Impressions','Clicks','ConversionsQualified'];
 const invalid = (code = 'msads_response_invalid') => Object.assign(new Error('Microsoft report unavailable'), { code });
 // Microsoft's refusal, as only fixed classifications and numbers (report-failure.mjs keeps message text out of receipts): the HTTP
 // status, the first numeric Code in the Reporting API's Errors / OperationErrors / BatchErrors, and a class read from both. Before
@@ -32,8 +35,8 @@ export function parseMicrosoftReport(tsv, byCampaign = false) {
   if (split(lines.shift()).join('|') !== expected.join('|')) throw invalid();
   return lines.filter(Boolean).map(line => {
     const cells = split(line);
-    const [date, id, currency, destination] = cells;
-    const values = cells.slice(byCampaign ? 5 : 4);
+    const [date, id, currency, destination, second] = cells;
+    const values = cells.slice(5);
     if (cells.length !== expected.length || id !== account || !/^\d{4}-\d\d-\d\d$/.test(date) ||
         !/^[A-Z]{3}$/.test(currency) || values.some(v => !/^\d+(\.\d+)?$/.test(v))) throw invalid();
     const [spend, impressions, clicks, conversions] = values.map(Number);
@@ -41,7 +44,8 @@ export function parseMicrosoftReport(tsv, byCampaign = false) {
       if (!/^\d+$/.test(destination)) throw invalid();
       return [date,destination,cells[4],currency,spend,impressions,clicks,conversions];
     }
-    return { date, account: id, currency, urls: destination ? [destination] : [], spend, impressions, clicks, conversions };
+    const url = destination || second;
+    return { date, account: id, currency, urls: url ? [url] : [], spend, impressions, clicks, conversions };
   });
 }
 /**

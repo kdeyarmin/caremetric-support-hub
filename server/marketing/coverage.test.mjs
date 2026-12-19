@@ -221,9 +221,16 @@ describe('native marketing health', () => {
     expect(result.ads.filter(ad => ad.landingPage).map(ad => ad.id)).toEqual(['820021','820022']);
   });
   it('preserves Microsoft account, currency, spend and delivery and rejects incompatible files',() => {
-    const tsv = 'TimePeriod\tAccountId\tCurrencyCode\tFinalUrl\tSpend\tImpressions\tClicks\tConversions\n';
-    const data = tsv+'2026-12-15\t189422935\tUSD\thttps://caremetricintel.com/\t9.44\t149\t7\t0';
-    expect(parseMicrosoftReport(data)[0]).toMatchObject({spend:9.44,impressions:149,clicks:7,conversions:0});
+    const tsv = 'TimePeriod\tAccountId\tCurrencyCode\tFinalUrl\tDestinationUrl\tSpend\tImpressions\tClicks\tConversionsQualified\n';
+    const data = tsv+'2026-12-15\t189422935\tUSD\thttps://caremetricintel.com/\t\t9.44\t149\t7\t0';
+    expect(parseMicrosoftReport(data)[0]).toMatchObject({urls:['https://caremetricintel.com/'],spend:9.44,impressions:149,clicks:7,conversions:0});
+    // An ad with only a destination URL (no final URL) still names its page; the old header (no DestinationUrl) is refused.
+    expect(parseMicrosoftReport(tsv+'2026-12-15\t189422935\tUSD\t\thttps://caremetricintel.com/pricing\t1.5\t10\t1\t0.5')[0])
+      .toMatchObject({urls:['https://caremetricintel.com/pricing'],spend:1.5,conversions:0.5});
+    expect(()=>parseMicrosoftReport('TimePeriod\tAccountId\tCurrencyCode\tFinalUrl\tSpend\tImpressions\tClicks\tConversions\n')).toThrow();
+    const campaigns = 'TimePeriod\tAccountId\tCurrencyCode\tCampaignId\tCampaignName\tSpend\tImpressions\tClicks\tConversionsQualified\n'
+      +'2026-12-15\t189422935\tUSD\t555\tIntel search\t2.25\t40\t3\t1';
+    expect(parseMicrosoftReport(campaigns,true)).toEqual([['2026-12-15','555','Intel search','USD',2.25,40,3,1]]);
     expect(parseMicrosoftReport(tsv)).toEqual([]);
     expect(()=>parseMicrosoftReport(data.replace('189422935','123'))).toThrow();
   });
