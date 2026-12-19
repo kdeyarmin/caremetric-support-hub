@@ -183,14 +183,14 @@ describe('the Instantly calls it makes', () => {
     const campaign = '9742dc62-cee0-49ab-b993-c0a3376cfb2b';
     const lead = '01a24ea7-7c0a-7e2e-ba8c-ba250e161aa6';
     const answers = [
-      { items: [{ id: campaign, name: 'Florida – Home health & hospice owners', status: 1, sequences: [{ steps: [] }] }, { id: 'not-an-id' }], next_starting_after: campaign },
+      { items: [{ id: campaign, name: 'Florida – Home health & hospice owners', status: 1, sequences: [{ steps: [] }], email_list: [' Kevin@GetCareMetricIntel.com', 7, 'not-a-mailbox'] }, { id: 'not-an-id' }], next_starting_after: campaign },
       { items: [] },
       { items: [{ id: lead, email: 'a@b.org', payload: {} }], next_starting_after: lead },
       {}, {}, { id: campaign },
     ];
     const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify(answers.shift()) }));
     const client = instantlyClient({ apiKey: 'inst-key', fetchImpl });
-    expect(await client.campaigns()).toEqual([{ id: campaign, name: 'Florida – Home health & hospice owners', status: 1, sequences: [{ steps: [] }] }]);
+    expect(await client.campaigns()).toEqual([{ id: campaign, name: 'Florida – Home health & hospice owners', status: 1, sequences: [{ steps: [] }], senders: ['kevin@getcaremetricintel.com'] }]);
     expect(await client.campaignLeads(campaign, { after: 'x' })).toEqual({ items: [{ id: lead, email: 'a@b.org', payload: {} }], next: lead });
     await client.updateLeadVariables(lead, { county: 'Dade', report_path: '/t' });
     await client.updateSequences(campaign, [{ steps: [{ type: 'email', delay: 3, delay_unit: 'days', variants: [] }] }]);

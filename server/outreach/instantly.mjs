@@ -225,7 +225,8 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
     async campaignStatus(campaignId, { signal } = {}) { const campaign = await call('GET', `/campaigns/${campaignId}`, undefined, { signal }); return Number(campaign?.status); },
     /**
      * Every campaign of the workspace with its copy, for the report link on campaigns built before it (report-links.mjs): [{ id, name,
-     * status, sequences }], 100 a page, at most ten pages.
+     * status, sequences, senders }], 100 a page, at most ten pages. `senders`: the mailboxes the campaign sends from as Instantly has them
+     * (its email_list, lower case), which can differ from Settings → Customer growth's list when a mailbox was added in Instantly itself.
      */
     async campaigns({ signal } = {}) {
       const found = [];
@@ -235,7 +236,9 @@ export function instantlyClient({ apiKey = '', fetchImpl = globalThis.fetch } = 
         for (const item of Array.isArray(answer?.items) ? answer.items : []) {
           if (!uuid.test(String(item?.id ?? ''))) continue;
           found.push({ id: item.id, name: typeof item.name === 'string' ? item.name.slice(0, 200) : '', status: Number(item.status),
-            sequences: Array.isArray(item.sequences) ? item.sequences : [] });
+            sequences: Array.isArray(item.sequences) ? item.sequences : [],
+            senders: (Array.isArray(item.email_list) ? item.email_list : []).filter(email => typeof email === 'string' && email.includes('@'))
+              .map(email => email.trim().toLowerCase()).slice(0, 200) });
         }
         cursor = typeof answer?.next_starting_after === 'string' && answer.next_starting_after ? answer.next_starting_after : null;
         if (!cursor) break;

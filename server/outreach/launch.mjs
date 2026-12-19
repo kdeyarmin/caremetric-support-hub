@@ -666,14 +666,27 @@ export function stateLaunches({ store, feed = null, hunter = null, npi = null, s
   // (guard.mjs) or by Instantly itself. Null when the batch may start, else the reason it waits (readiness.mjs autoStartClears).
   const sendingOf = candidate => (Array.isArray(candidate?.sending) ? candidate.sending : []);
   const stoppedIn = figures => id => { const status = figures?.[id]?.status; return status === 2 || (Number.isFinite(status) && status < 0); };
+  // The mailboxes the state's sending campaigns actually send from: Settings → Customer growth's list and any mailbox added to one of those
+  // campaigns in Instantly itself (review 2026-12-19: eight mailboxes whose warm-up began on 2026-12-08 were in every campaign by
+  // 2026-12-11, and the warm-up check, which read only the setting's list, never saw them). A batch joins those campaigns, so it waits for
+  // their mailboxes too. Before Instantly's campaign list is readable here, the setting's list alone, as before.
+  async function sendingMailboxes(campaignIds) {
+    const configured = list(senders).map(email => email.toLowerCase());
+    const ids = new Set(campaignIds);
+    if (!ids.size || typeof instantly?.campaigns !== 'function') return configured;
+    const campaigns = await cachedRead('campaigns', 300_000, () => instantly.campaigns());
+    const added = (Array.isArray(campaigns) ? campaigns : []).filter(campaign => ids.has(campaign?.id))
+      .flatMap(campaign => (Array.isArray(campaign.senders) ? campaign.senders : []));
+    return [...new Set([...configured, ...added])];
+  }
   async function startBlocked(candidate) {
     if (!instantly?.configured) return 'instantly';
     if (!webhookKey || !hookUrl()) return 'webhook';
-    const boxes = list(senders);
-    if (!boxes.length) return 'senders';
+    if (!list(senders).length) return 'senders';
     if (typeof instantly.mailboxes !== 'function' || typeof instantly.analytics !== 'function') return 'unreadable';
     let rows; let figures;
     try {
+      const boxes = await sendingMailboxes(sendingOf(candidate));
       [rows, figures] = await Promise.all([cachedRead(`mailboxes:${boxes.join(',')}`, 60_000, () => instantly.mailboxes(boxes)),
         cachedRead('analytics', 60_000, () => instantly.analytics())]);
     } catch { return 'unreadable'; }
