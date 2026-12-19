@@ -504,7 +504,11 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
     // No website, and no Hunter searches left: record that on a website pass and keep going. A first build stops, so the rest stay to look up.
     if (budget() - searches < 1) return webFirst ? { status: 'not_found', note: 'no_domain', searches: 0 } : { status: 'not_found', note: 'search_limit', searches: 0 };
   }
+  // On a website pass with no Hunter search left (its cap spent, or Hunter's own plan used up), a head office is not stopped at the
+  // company-name search: its website is still looked for and read below, for free.
+  const freeOnly = webFirst && budget() < 1;
   for (const attempt of attempts) {
+    if (freeOnly) break;
     if (budget() - searches < 1) return { status: 'not_found', note: 'search_limit', searches };
     signal?.throwIfAborted();
     const answer = await hunter.company({ name: attempt.name, signal });
@@ -529,11 +533,12 @@ export async function findPerson(target, { hunter, npi = null, site = null, rese
     return result;
   }
   // A head office the company-name search could not place: its website by a web search, then the same free-then-Hunter order.
-  if (headOffice && noOwnDomain.includes(note) && budget() - searches >= 1) {
+  if (headOffice && noOwnDomain.includes(note) && (budget() - searches >= 1 || freeOnly)) {
     // Hunter was already asked here, so a refused web search does not undo the lookup: its searches are counted and the note stands.
+    // With nothing asked of Hunter (`freeOnly`), a refused web search leaves the head office to look up, as for any facility.
     let domain = null;
     try { domain = await webSite(target, { research, site, state, tried, signal }); }
-    catch (error) { if (error?.code !== 'search_unavailable') throw error; }
+    catch (error) { if (error?.code !== 'search_unavailable' || freeOnly) throw error; }
     if (domain) return peopleOn(domain, { fromWeb: true, corporate: true });
   }
   return { status: 'not_found', note, searches };

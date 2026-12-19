@@ -468,6 +468,16 @@ describe('Hunter\'s and the NPI registry\'s requests', () => {
     expect(await findPerson(target, { hunter: unused, site, research, state: 'NC', budget: () => 0, webFirst: true }))
       .toMatchObject({ status: 'not_found', note: 'site_found', domain: 'brookstoneliving.com' });
     for (const call of [unused.company, unused.domain, unused.person]) expect(call).not.toHaveBeenCalled();
+    // A chain's head office on a website pass is not stopped at the company-name search: its own website is looked for and read too.
+    const head = { name: 'Brookstone Living Of Pembroke', chainName: 'Brookstone Living', city: 'Pembroke', zip: '28372', setting: 'assisted_living', segment: 'chain' };
+    expect(await findPerson(head, { hunter: unused, site, research, state: 'NC', budget: () => 0, webFirst: true }))
+      .toMatchObject({ status: 'not_found', note: 'site_found', domain: 'brookstoneliving.com' });
+    for (const call of [unused.company, unused.domain, unused.person]) expect(call).not.toHaveBeenCalled();
+    // With nothing asked of Hunter, a refused web search leaves it to look up; outside a website pass the first build still stops.
+    const refusedSearch = { configured: true, search: async () => { throw Object.assign(new Error('x'), { code: 'research_unavailable', status: 402 }); } };
+    await expect(findPerson(head, { hunter: unused, site, research: refusedSearch, state: 'NC', budget: () => 0, webFirst: true }))
+      .rejects.toMatchObject({ code: 'search_unavailable' });
+    expect(await findPerson(head, { hunter: unused, site, research, state: 'NC', budget: () => 0 })).toMatchObject({ status: 'not_found', note: 'search_limit' });
   });
 
   it('keeps the Email Finder\'s address only when checked', async () => {
