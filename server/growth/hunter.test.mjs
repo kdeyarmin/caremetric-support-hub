@@ -55,7 +55,9 @@ describe('Hunter\'s Email Finder', () => {
     expect(await answer(reply(200, { data: found('jane@agency.example', { accept_all: true }) }))).toEqual({ result: 'not_found' });
     expect(await answer(reply(401, { errors: [] }))).toEqual({ result: 'refused' });
     expect(await answer(reply(451, { errors: [] }))).toEqual({ result: 'not_found' });
-    expect(await answer(reply(429, { errors: [] }))).toEqual({ result: 'error' });
+    // Hunter's codes: 429 is the plan's usage limit (the queue stops), 403 its per-second rate limit (this lookup failed).
+    expect(await answer(reply(429, { errors: [] }))).toEqual({ result: 'refused' });
+    expect(await answer(reply(403, { errors: [] }))).toEqual({ result: 'error' });
     expect(await answer({ status: 200, ok: true, text: async () => 'not json' })).toEqual({ result: 'error' });
     expect(await hunterFinder({ apiKey: 'k', fetchImpl: async () => { throw new Error('reset'); } }).find({ name: 'Jane Doe', domain: 'agency.example' })).toEqual({ result: 'error' });
     expect(hunterFinder({ apiKey: '  ' }).configured).toBe(false);

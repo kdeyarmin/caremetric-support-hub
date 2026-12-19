@@ -1289,6 +1289,39 @@ describe('the website pass over facilities already gathered', () => {
   });
 });
 
+// Hunter's 429 is its usage limit, not a rate (owner, 2026-12-19: California's launch waited "for the rate" from December 14 with its searches
+// used up, told no one, and its people found never reached a campaign).
+describe('a launch whose Hunter searches run out', () => {
+  it('says so once, goes on without Hunter, and moves on to the campaigns', async () => {
+    const store = memoryStore();
+    const id = store.queue('NC');
+    Object.assign(store.launches.get(id), { status: 'building', stage: 'contacts', progress: { websitePass: 'done', passSearches: 0 } });
+    const row = (n, name) => ({ id: `t-${n}`, launchId: id, ccn: `45001${n}`, setting: 'assisted_living', name, city: 'Pembroke', zip: '28372', segment: 'residential',
+      status: 'pending', note: 'website_pass', domain: null, size: 40 });
+    store.targets.push(row(1, 'Brookstone Living Of Pembroke'), row(2, 'Pembroke Gardens Assisted Living'));
+    const hunterFake = { configured: true, company: vi.fn(), domain: vi.fn(async () => ({ result: 'exhausted', charged: 0 })), person: vi.fn(async () => ({ result: 'exhausted', charged: 0 })) };
+    const research = { configured: true, search: vi.fn(async (source, { query } = {}) => (/gardens/i.test(String(query))
+      ? [{ domain: 'pembrokegardens.com', url: 'https://pembrokegardens.com/', name: 'Pembroke Gardens Assisted Living', claim: 'Assisted living in Pembroke, North Carolina.' }]
+      : [{ domain: 'brookstoneliving.com', url: 'https://brookstoneliving.com/', name: 'Brookstone Living of Pembroke | Assisted Living', claim: 'Assisted living in Pembroke, North Carolina.' }])) };
+    // Pembroke Gardens publishes its administrator's address on its own site: found with no Hunter search.
+    const site = { confirm: vi.fn(), identify: vi.fn(async () => 'confirmed'),
+      team: vi.fn(async domain => (domain === 'pembrokegardens.com'
+        ? { people: [{ name: 'Dana Reyes', title: 'Administrator' }], addresses: [{ email: 'dana.reyes@pembrokegardens.com' }] }
+        : { people: [{ name: 'Sam Ortiz', title: 'Executive Director' }], addresses: [] })) };
+    const notifier = notifierFake();
+    const launches = stateLaunches({ store, hunter: hunterFake, site, research, instantly: { configured: false }, features: new Set([stateLaunchesFeature]),
+      hunterPerLaunch: 400, sleep: async () => {}, paceMs: 0 });
+    const result = (await launchHandlers({ launches, notifier })['outreach.launch']({ agentKey: 'marketing_manager', id: 'task-1', agent: { autonomy: 'act' } })).result;
+    expect(result).not.toMatchObject({ waiting: 'hunter_rate' });
+    // The first facility asked Hunter once, was told the searches are used up, and was looked up again without it; the second never asked.
+    expect(hunterFake.person.mock.calls.length + hunterFake.domain.mock.calls.length).toBe(1);
+    expect(store.targets.find(t => t.id === 't-1')).toMatchObject({ status: 'not_found', note: 'site_found', domain: 'brookstoneliving.com' });
+    expect(store.targets.find(t => t.id === 't-2')).toMatchObject({ status: 'found', email: 'dana.reyes@pembrokegardens.com' });
+    expect(store.launches.get(id)).toMatchObject({ stage: 'campaigns' });
+    expect(notifier.sent.filter(message => message.subject === 'Hunter is out of searches')).toHaveLength(1);
+  });
+});
+
 describe('open tracking on campaigns the Hub already built', () => {
   it('turns it on where it is off, leaves a campaign that already matches, and does not patch again until the setting changes', async () => {
     const off = '01a22025-ddd5-70e2-97ec-decc9bca9484';

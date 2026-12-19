@@ -74,8 +74,10 @@ export function hunterFinder({ apiKey = '', fetchImpl = globalThis.fetch } = {})
         if (signal?.aborted) throw error;
         return { result: 'error' };
       }
-      // 401 and 403: the key is wrong or the account is held. 400 and 451: Hunter will not look this person up.
-      if ([401, 403].includes(response.status)) return { result: 'refused' };
+      // 401: the key is wrong. 429: the plan's searches are used up (Hunter's code for its usage limit), so the rest of the queue waits too.
+      // 403 is Hunter's per-second rate limit: this one lookup failed, and is asked again later. 400 and 451: Hunter will not look this
+      // person up.
+      if ([401, 429].includes(response.status)) return { result: 'refused' };
       if ([400, 404, 451].includes(response.status)) return { result: 'not_found' };
       if (!response.ok) return { result: 'error' };
       const text = await response.text();
@@ -124,7 +126,8 @@ export function hunterCompanyFinder({ apiKey = '', fetchImpl = globalThis.fetch,
         if (signal?.aborted) throw error;
         return { result: 'error' };
       }
-      if ([401, 403].includes(response.status)) return { result: 'refused' };
+      // As `hunterFinder`: 401 a wrong key and 429 the searches used up stop the roster's Hunter lookups; 403 (the rate) is one failure.
+      if ([401, 429].includes(response.status)) return { result: 'refused' };
       if ([400, 404, 451].includes(response.status)) return { result: 'not_found' };
       if (!response.ok) return { result: 'error' };
       const text = await response.text();

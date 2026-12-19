@@ -405,7 +405,14 @@ A facility Instantly's people search already answered for (below) can be put bac
 is not asked about in Instantly again, and keeps Instantly's note when nothing more is found.
 
 When the searches run out, the launch is still built from the people found. Choose **Find more people** once Hunter is topped
-up. It looks up the rest and adds them to the same campaigns. On November 28, Hunter had about 800 searches left until it resets, and a
+up.
+
+**When Hunter's own plan is used up.** Hunter answers 429 when the plan's searches are used up (403 is only its per-second rate limit).
+Then the launch goes on without Hunter: the web search still finds each facility's website, a person is kept where the facility's own
+pages publish their address, and a website that needs Hunter to name its person is saved for later. You get one email, "Hunter is out of
+searches", and the launch moves on to its campaigns as usual. Each run asks Hunter once more, so it picks up again by itself once you add
+searches. Until December 19, 2026 the Hub read the two codes the other way round: California's launch waited "for the rate" from
+December 14 with Hunter's searches used up, told no one, and the people it had found never reached a campaign. It looks up the rest and adds them to the same campaigns. On November 28, Hunter had about 800 searches left until it resets, and a
 large state has 2,000 facilities or more. A big state needs more searches than that, or a larger Hunter plan.
 
 ### Instantly's people search

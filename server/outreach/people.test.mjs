@@ -448,7 +448,26 @@ describe('Hunter\'s and the NPI registry\'s requests', () => {
     const none = vi.fn();
     expect(await hunterSearch({ apiKey: 'k', fetchImpl: none }).domain({ domain: 'not a domain' })).toEqual({ result: 'not_found', charged: 0 });
     expect(none).not.toHaveBeenCalled();
-    expect(await hunterSearch({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 429, body: null }) }).domain({ domain: 'valley.org' })).toMatchObject({ result: 'limited' });
+    // Hunter's codes: 429 is the plan's usage limit (no search answers until it is topped up), 403 the per-second rate limit.
+    const status = code => hunterSearch({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: code, body: null }) });
+    expect(await status(429).domain({ domain: 'valley.org' })).toMatchObject({ result: 'exhausted' });
+    expect(await status(429).person({ name: 'Jo Lee', domain: 'valley.org' })).toMatchObject({ result: 'exhausted' });
+    expect(await status(403).domain({ domain: 'valley.org' })).toMatchObject({ result: 'limited' });
+    expect(await status(401).person({ name: 'Jo Lee', domain: 'valley.org' })).toMatchObject({ result: 'refused' });
+  });
+
+  it('says Hunter is out of searches apart from a refused key, and makes no search with none left', async () => {
+    const exhausted = { configured: true, company: vi.fn(async () => ({ result: 'exhausted', charged: 0 })), domain: vi.fn(), person: vi.fn() };
+    await expect(findPerson({ name: 'Valley Hospice', segment: 'chain', chainName: 'Valley Hospice' }, { hunter: exhausted, state: 'OH' }))
+      .rejects.toMatchObject({ code: 'hunter_exhausted' });
+    // With no searches left, a facility's own website is still found and read, and saved for later when only Hunter could name its person.
+    const unused = { configured: true, company: vi.fn(), domain: vi.fn(), person: vi.fn() };
+    const research = { configured: true, search: vi.fn(async () => [{ domain: 'brookstoneliving.com', url: 'https://brookstoneliving.com/', name: 'Brookstone Living of Pembroke | Assisted Living', claim: 'Assisted living in Pembroke, North Carolina.' }]) };
+    const site = { identify: vi.fn(async () => 'confirmed'), confirm: vi.fn(), team: vi.fn(async () => ({ people: [{ name: 'Dana Reyes', title: 'Administrator' }], addresses: [] })) };
+    const target = { name: 'Brookstone Living Of Pembroke', city: 'Pembroke', zip: '28372', setting: 'assisted_living', segment: 'residential' };
+    expect(await findPerson(target, { hunter: unused, site, research, state: 'NC', budget: () => 0, webFirst: true }))
+      .toMatchObject({ status: 'not_found', note: 'site_found', domain: 'brookstoneliving.com' });
+    for (const call of [unused.company, unused.domain, unused.person]) expect(call).not.toHaveBeenCalled();
   });
 
   it('keeps the Email Finder\'s address only when checked', async () => {
