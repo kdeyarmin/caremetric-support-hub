@@ -5,18 +5,22 @@
  * waits and the task still succeeds. Opens are stored by the hidden reference. The reference sync reads Instantly and does not write to it.
  */
 import { syncOutreachLinkRefs } from '../outreach/link-refs.mjs';
+import { withoutScannerOpens } from './scanner-opens.mjs';
 
 export const countyViewPagesPerRun = 5;
 const pageSize = 200;
 
-/** One run of the open feed. `{ skipped: 'intel_not_deployed' }` when Intel has no such route yet. */
-export async function pullCountyReportViews({ enabled, feed, store, signal, pages = countyViewPagesPerRun } = {}) {
+/**
+ * One run of the open feed. `{ skipped: 'intel_not_deployed' }` when Intel has no such route yet. An open within twenty minutes after the
+ * lead's last email is a mail gateway's scan, not the lead's, and is left out (scanner-opens.mjs; `scanners` counts them).
+ */
+export async function pullCountyReportViews({ enabled, feed, store, instantly = null, signal, pages = countyViewPagesPerRun } = {}) {
   if (enabled !== true) return { skipped: 'off' };
   if (!feed?.configured || typeof feed.countyReportViews !== 'function' || typeof store?.countyReportViewsRecord !== 'function') {
     return { skipped: 'feed_not_configured' };
   }
   let after = Number(await store.countyReportViewsCursor()) || 0;
-  const counts = { read: 0, recorded: 0, ignored: 0 };
+  const counts = { read: 0, recorded: 0, ignored: 0, scanners: 0 };
   for (let page = 0; page < pages; page += 1) {
     signal?.throwIfAborted();
     let answer;
@@ -27,9 +31,11 @@ export async function pullCountyReportViews({ enabled, feed, store, signal, page
     }
     if (answer?.missing) return { ...counts, skipped: 'intel_not_deployed' };
     if (!answer?.views?.length) break;
-    const saved = await store.countyReportViewsRecord(answer.views.map(view => ({
+    const { kept, scanners } = await withoutScannerOpens(answer.views, { store, instantly, signal });
+    const saved = await store.countyReportViewsRecord(kept.map(view => ({
       id: view.id, ref: view.ref, county_fips: view.county_fips ?? null, viewed_at: view.viewed_at,
     })), answer.next_after_id);
+    counts.scanners += scanners;
     counts.read += answer.views.length;
     counts.recorded += Number(saved?.recorded ?? 0);
     counts.ignored += Number(saved?.ignored ?? 0);
@@ -48,6 +54,6 @@ export async function countyAttributionPass({ enabled, feed, store, instantly, s
     if (signal?.aborted) throw error;
     out.refs = { skipped: 'failed' };
   }
-  out.views = await pullCountyReportViews({ enabled: true, feed, store, signal });
+  out.views = await pullCountyReportViews({ enabled: true, feed, store, instantly, signal });
   return out;
 }

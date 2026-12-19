@@ -105,6 +105,7 @@ export function growthStore(pool) {
     countyReportViewsCursor:()=>server('private.county_report_views_cursor'),
     countyReportViewsRecord:(views,next)=>server('private.county_report_views_record',[JSON.stringify(views),next]),
     agencyReportLeadViewsRecord:views=>server('private.agency_report_link_views_record',[JSON.stringify(views)]),
+    outreachLinkRefLeads:refs=>server('private.outreach_link_ref_leads',[JSON.stringify(refs)]),
     campaignAttribution:token=>withSession(pool,token,db=>run(db,'hub.intel_campaign_attribution',[])),
     // An account brief per agency before its first email (20261116110000_growth_brief.sql).
     briefNext:daily=>server('private.growth_brief_next',[daily]),

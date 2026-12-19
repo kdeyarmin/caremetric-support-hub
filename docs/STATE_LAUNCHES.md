@@ -213,6 +213,14 @@ The agency's link carries the same hidden reference as the person's county link 
 open of the agency's own report is credited to its campaign on Customer growth, beside county report opens, and counts in the Monday
 scorecard's report openers. Recording those opens needs Settings → Customer growth → **Learn which agencies opened their report**, which is on.
 
+**A mail gateway's scan is not an open** (marketing review of December 19, 2026). A company's mail gateway (Proofpoint, Mimecast and the
+like) opens every link in an email as it lands, with a real browser, so Intel records it as an open: most of December 10 to 18's report
+opens came 3 seconds to 18 minutes after the email that carried the link, often again after the next step, and only a handful came tens of
+minutes or hours later, as a person reads. So an open of a county or agency report within twenty minutes after the lead's last email is
+left out (`server/growth/scanner-opens.mjs`): the lead behind the reference comes from `private.outreach_link_ref_leads`, and when its last
+email went out from Instantly's lead record, read only. An open it can't check (Instantly not answering, a reference with no lead yet) is
+kept, as before. Opens recorded before the change stay as they are, so the open counts of December's campaigns still include scans.
+
 A lead that already exists in Instantly and has no `report_path` can be filled in without rebuilding the campaign. From a checkout
 of the Hub, linked to the Hub service in Railway (so `HUB_INTEL_FEED_SECRET` is injected and never typed):
 

@@ -421,7 +421,8 @@ server emails an Intel customer that its introductory rate ends only when the fe
 `20261116120100_growth_report_views_contract.sql` declares `platform.agents.growth-report-views.v1` only after the settings, growth autonomy
 and roster features are declared, the `growth.report_views` setting exists, an activity event may be `report_viewed`, the read cursor has row
 level security and is closed to every role, `private.growth_report_views_cursor` and `private.growth_report_views_record` are executable by
-`hub_app_server` alone and require the Hub server connection, an open counts only two minutes or more after the opportunity's first email,
+`hub_app_server` alone and require the Hub server connection, an open counts only two minutes or more after the opportunity's first email
+(and, since 20261219090000_report_open_scanner_window.sql, not within twenty minutes after any of its emails: a mail gateway's scan),
 and the Marketing Manager's `growth.views` task is scheduled. Each test fails closed. The Hub server reads opens and shapes second emails by
 them only when the feature is declared.
 
