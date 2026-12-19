@@ -58,6 +58,7 @@ describe('Connect LinkedIn', () => {
     expect(Object.fromEntries(address.searchParams)).toMatchObject({ response_type: 'code', client_id: '86afnday0pmfh3',
       redirect_uri: 'https://hub.example.test/api/integrations/linkedin-page/callback' });
     expect(address.searchParams.get('scope').split(' ')).toEqual(expect.arrayContaining(['rw_organization_admin', 'r_organization_social', 'w_organization_social']));
+    expect(address.searchParams.get('scope').split(' ')).not.toContain('r_organization_followers');
     expect(cookie).toMatch(/^v1\./); expect(cookie).not.toContain(address.searchParams.get('state')); expect(seconds).toBe(600);
     const ads = new URL((await service.linkedinStart(owner, { action: 'start', app: 'ads' })).url);
     expect(ads.searchParams.get('client_id')).toBe('86ln76q8pfrvlr');
@@ -114,6 +115,20 @@ describe('Connect LinkedIn', () => {
       publicOrigin: () => origin, now: () => now + 601000, session: vi.fn(), read: vi.fn() });
     await expect(late.linkedinFinish(owner, { action: 'finish', app: 'page', code: 'code', state: nonce }, cookie)).rejects.toMatchObject({ status: 409 });
     expect(fetchImpl.mock.calls.some(([url]) => String(url).includes('accessToken'))).toBe(false);
+  });
+
+  it('saves nothing when the app’s client secret changed during the exchange', async () => {
+    const { service, state, fetchImpl } = harness();
+    const { cookie, state: nonce } = await started(service);
+    const exchange = fetchImpl.getMockImplementation();
+    fetchImpl.mockImplementation(async (url, init) => {
+      if (String(url).includes('accessToken')) state.rows.find(row => row.provider === 'linkedin').ciphertext = sealConnection('linkedin',
+        { ...Object.fromEntries(['token','refreshToken','clientSecret','adsToken','adsRefreshToken','adsClientSecret','memberToken'].map(field => [field, ''])), clientSecret: 'another-secret' }, key);
+      return exchange(url, init);
+    });
+    await expect(service.linkedinFinish(owner, { action: 'finish', app: 'page', code: 'code', state: nonce }, cookie))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('changed during the sign-in') });
+    expect(state.saves).toEqual([]);
   });
 
   it('names a refused client secret and a spent code', async () => {

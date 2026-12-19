@@ -30,7 +30,8 @@ const renewalFields = { meta: [], linkedin: ['renewalExpiresAt', 'adsRenewalExpi
 export const linkedinApps = {
   page: { label: 'Company Page', client: 'social.linkedin_client_id', secret: 'clientSecret', token: 'token', refresh: 'refreshToken',
     renewal: 'renewalExpiresAt', callback: '/api/integrations/linkedin-page/callback',
-    scopes: ['r_organization_social', 'w_organization_social', 'rw_organization_admin', 'r_organization_social_feed', 'w_organization_social_feed', 'r_organization_followers'],
+    // Only what the Hub uses: an extra scope the app lacks makes LinkedIn refuse the whole sign-in (r_organization_followers is restricted).
+    scopes: ['r_organization_social', 'w_organization_social', 'rw_organization_admin', 'r_organization_social_feed', 'w_organization_social_feed'],
     required: ['r_organization_social', 'w_organization_social', 'rw_organization_admin'] },
   ads: { label: 'advertising', client: 'social.linkedin_ads_client_id', secret: 'adsClientSecret', token: 'adsToken', refresh: 'adsRefreshToken',
     renewal: 'adsRenewalExpiresAt', callback: '/api/integrations/linkedin/callback',
@@ -412,6 +413,10 @@ export function socialConnections({ pool, features, settings, env = process.env,
       await db.query('reset role');
       const rows = (await db.query('select private.social_connection_values() as result')).rows[0].result;
       const current = decode(rows);
+      // The tokens belong to the client ID and secret they were redeemed with: saved beside another app's, renewal would fail later.
+      if (values.get(app.client)?.value !== clientId || !sameText(current.linkedin.secrets[app.secret], secret)) {
+        throw new HttpError(409, `The LinkedIn ${app.label} app’s client ID or secret changed during the sign-in, so nothing was saved. Choose Connect again.`);
+      }
       // A new authorization replaces the old renewal token too: renewing the old one would bring back its old permissions.
       const secrets = { ...current.linkedin.secrets, [app.token]: access, [app.refresh]: refreshToken };
       if (renewsUntil) secrets[app.renewal] = renewsUntil; else delete secrets[app.renewal];
