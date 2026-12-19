@@ -12,8 +12,9 @@
  */
 
 export const scannerWindowMs = 20 * 60 * 1000;
-/** Instantly lookups a page may make; the rest of its opens are kept unchecked. */
+/** Instantly lookups a page may make, and how long they may take together; the rest of its opens are kept unchecked. */
 export const scannerLookupsPerPage = 50;
+export const scannerLookupBudgetMs = 60_000;
 
 /** Whether an open came within the window after the email that carried the link. */
 export function scannerOpen(viewedAt, sentAt, windowMs = scannerWindowMs) {
@@ -32,7 +33,7 @@ export function lastSentAt(lead) {
  * The opens of one page without the scanners': { kept, scanners, unchecked }. Each reference's lead is looked up once, at most
  * `maxLookups` a page.
  */
-export async function withoutScannerOpens(views, { store, instantly, signal, maxLookups = scannerLookupsPerPage } = {}) {
+export async function withoutScannerOpens(views, { store, instantly, signal, maxLookups = scannerLookupsPerPage, budgetMs = scannerLookupBudgetMs, now = Date.now } = {}) {
   const list = Array.isArray(views) ? views : [];
   const asBefore = () => ({ kept: list, scanners: 0, unchecked: list.length });
   if (!list.length || typeof store?.outreachLinkRefLeads !== 'function' || !instantly?.configured || typeof instantly.lead !== 'function') return asBefore();
@@ -43,15 +44,22 @@ export async function withoutScannerOpens(views, { store, instantly, signal, max
     if (signal?.aborted) throw error;
     return asBefore();
   }
+  // Instantly not answering stops the checks for this page, as does the time budget: an unanswered lookup can take 30 seconds, and the
+  // page must still be recorded and the cursor moved on within the task's run.
   const sentAt = new Map();
+  const started = now();
   let lookups = 0;
   for (const ref of refs) {
     const lead = leads[ref];
-    if (typeof lead?.email !== 'string' || typeof lead?.campaign !== 'string' || lookups >= maxLookups) continue;
+    if (typeof lead?.email !== 'string' || typeof lead?.campaign !== 'string') continue;
+    if (lookups >= maxLookups || now() - started >= budgetMs) break;
     lookups += 1;
     signal?.throwIfAborted();
     try { sentAt.set(ref, lastSentAt(await instantly.lead({ email: lead.email, campaignId: lead.campaign, signal }))); }
-    catch (error) { if (signal?.aborted) throw error; }
+    catch (error) {
+      if (signal?.aborted) throw error;
+      break;
+    }
   }
   const kept = [];
   let scanners = 0, unchecked = 0;

@@ -67,6 +67,17 @@ describe('a mail gateway\'s scan is not a report open', () => {
     expect(client.lead).toHaveBeenCalledTimes(1);
   });
 
+  it('stops asking Instantly after it fails to answer once, or when the time budget is spent', async () => {
+    const views = [{ id: 1, ref: 'AAAAAAAAAAAAAAAAAAAAAA', viewed_at: at(3) }, { id: 2, ref: 'BBBBBBBBBBBBBBBBBBBBBB', viewed_at: at(3) }];
+    const down = { configured: true, lead: vi.fn(async () => { throw new Error('timed out'); }) };
+    expect(await withoutScannerOpens(views, { store: store(), instantly: down })).toEqual({ kept: views, scanners: 0, unchecked: 2 });
+    expect(down.lead).toHaveBeenCalledTimes(1);
+    let clock = 0;
+    const slow = { configured: true, lead: vi.fn(async () => { clock += 61_000; return lead(); }) };
+    expect(await withoutScannerOpens(views, { store: store(), instantly: slow, now: () => clock })).toEqual({ kept: [views[1]], scanners: 1, unchecked: 1 });
+    expect(slow.lead).toHaveBeenCalledTimes(1);
+  });
+
   it('stops when the run is cancelled', async () => {
     const controller = new AbortController();
     controller.abort();

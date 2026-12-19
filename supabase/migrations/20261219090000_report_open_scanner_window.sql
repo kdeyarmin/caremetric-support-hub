@@ -8,8 +8,8 @@
 --
 -- 1. private.outreach_link_ref_leads: the Instantly lead behind each reference, so the open feeds can ask Instantly when the lead's last
 --    email went out (server/growth/scanner-opens.mjs) and leave out an open within twenty minutes after it. Read only.
--- 2. private.growth_report_views_record: an open of a Hub email's report within twenty minutes after any of the opportunity's emails is
---    ignored, as one within two minutes of the first already was.
+-- 2. private.growth_report_views_record: an open of a Hub email's report within twenty minutes after any of the opportunity's emails that
+--    left (not failed, cancelled or bounced) is ignored, as one within two minutes of the first already was.
 set local lock_timeout = '10s';
 
 create or replace function private.outreach_link_ref_leads(p_refs jsonb) returns jsonb
@@ -48,7 +48,9 @@ declare v jsonb; o private.growth_opportunities%rowtype; v_name text; v_first ti
   if v_first is null or v_at < v_first + interval '2 minutes' then v_ignored := v_ignored + 1; continue; end if;
   -- A scanner also opens the link of every later email, minutes after it lands (review 2026-12-19: 3 seconds to 18 minutes after the
   -- send): an open within twenty minutes after any of the opportunity's emails is the scanner's, not a person's.
+  -- Only an email that left (a failed, cancelled or bounced one reached no gateway, and a person's open beside it still counts).
   if exists (select 1 from private.growth_messages m where m.opportunity_id = o.id and m.purpose = 'marketing' and m.attempted_at is not null
+    and m.status in ('sending', 'accepted', 'delivered', 'unknown', 'complaint')
     and v_at >= m.attempted_at and v_at < m.attempted_at + interval '20 minutes') then v_ignored := v_ignored + 1; continue; end if;
   v_new := not exists (select 1 from private.customer_activity_events e where e.organization_id = o.organization_id and e.product = 'caremetric-intel' and e.kind = 'report_viewed');
   insert into private.customer_activity_events(product, organization_id, event_key, kind, occurred_at, facts)

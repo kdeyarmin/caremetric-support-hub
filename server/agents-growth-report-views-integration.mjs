@@ -58,6 +58,9 @@ try {
   // 20261219090000_report_open_scanner_window.sql: an open within twenty minutes after any of the opportunity's emails is a scanner's.
   await admin.query("insert into private.growth_messages(opportunity_id,contact_id,purpose,subject,body,opportunity_version,contact_version,policy_version,status,unsubscribe_hash,attempted_at) select id,contact_id,'marketing','Synthetic','Synthetic',1,1,1,'delivered',$2,now()-interval '5 minutes' from private.growth_opportunities where id=$1",
     [opened.opportunity, digest(`views-${run}-follow-up`)]);
+  // A follow-up that failed reached no gateway: the person's open 15 minutes after it (base + 3, 10 minutes ago) still counts.
+  await admin.query("insert into private.growth_messages(opportunity_id,contact_id,purpose,subject,body,opportunity_version,contact_version,policy_version,status,unsubscribe_hash,attempted_at) select id,contact_id,'marketing','Synthetic','Synthetic',1,1,1,'failed',$2,now()-interval '25 minutes' from private.growth_opportunities where id=$1",
+    [opened.opportunity, digest(`views-${run}-failed`)]);
   const first = await store.reportViewsRecord(page, base + 9);
   assert.deepEqual([first.recorded, first.ignored], [2, 7]);
   assert.deepEqual(first.firstViews.map(item => [item.opportunity, item.name]), [[opened.opportunity, 'Synthetic views-opened']], 'the owner hears about the first open only');
