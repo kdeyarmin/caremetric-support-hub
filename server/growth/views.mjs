@@ -9,6 +9,7 @@
  */
 import { live } from '../live.mjs';
 import { countyAttributionPass } from './county-views.mjs';
+import { withoutScannerOpens } from './scanner-opens.mjs';
 
 export const growthReportViewsFeature = 'platform.agents.growth-report-views.v1';
 // A cold email lead's agency report opens (20261213190000_agency_report_lead_views.sql; server/outreach/report-offer.mjs).
@@ -42,8 +43,11 @@ export function viewsHandlers({ growth, features = null, notifier = null }) {
         if (sequenceViews.length && growth.sequences?.declared?.()) counts.sequences = (counts.sequences ?? 0) + Number(await growth.sequences.recordViews(sequenceViews) ?? 0);
         // And a state launch lead's agency report (report-offer.mjs signs it with the lead's own reference): kept by that reference.
         const coldViews = answer.views.filter(view => !uuidRef.test(String(view.ref ?? '')));
+        // A mail gateway's scan within twenty minutes after the lead's last email is not an open (scanner-opens.mjs).
         if (coldViews.length && leadViews) {
-          const kept = await growth.store.agencyReportLeadViewsRecord(coldViews.map(view => ({ id: view.id, ref: view.ref, ccn: view.ccn, viewed_at: view.viewed_at })));
+          const { kept: people, scanners } = await withoutScannerOpens(coldViews, { store: growth.store, instantly: growth.county?.instantly, signal });
+          if (scanners) counts.leadScannerOpens = (counts.leadScannerOpens ?? 0) + scanners;
+          const kept = people.length ? await growth.store.agencyReportLeadViewsRecord(people.map(view => ({ id: view.id, ref: view.ref, ccn: view.ccn, viewed_at: view.viewed_at }))) : null;
           counts.leadOpens = (counts.leadOpens ?? 0) + Number(kept?.recorded ?? 0);
         }
         const saved = await growth.store.reportViewsRecord(answer.views.map(view => ({ id: view.id, ref: view.ref, ccn: view.ccn, viewed_at: view.viewed_at })), answer.next_after_id);

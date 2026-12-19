@@ -1,5 +1,6 @@
 // Which agencies opened their market report, through the real roles (20261116120000_growth_report_views.sql): an open Intel recorded
-// counts only for a CareMetric Intel opportunity whose first email went out at least two minutes before it, once per Intel open; it
+// counts only for a CareMetric Intel opportunity whose first email went out at least two minutes before it and not within twenty minutes
+// after any of its emails (a mail gateway's scan, 20261219090000_report_open_scanner_window.sql), once per Intel open; it
 // raises the opportunity's intent and notes the first open without a new version; the read cursor moves on; the owner hears only about
 // an agency's first open; and the gate refuses drift. Disposable loopback database only; nothing is fetched or sent.
 import assert from 'node:assert/strict';
@@ -51,9 +52,17 @@ try {
     { id: base + 5, ref: carebase.opportunity, ccn: '397003', viewed_at: minutesAgo(5) },       // not an Intel prospect
     { id: base + 6, ref: 'not-a-uuid', ccn: null, viewed_at: minutesAgo(5) },
     { id: base + 7, ref: randomUUID(), ccn: null, viewed_at: minutesAgo(5) },                   // no such opportunity
+    { id: base + 8, ref: opened.opportunity, ccn: '397001', viewed_at: minutesAgo(45) },        // a gateway's later scan of the first email
+    { id: base + 9, ref: opened.opportunity, ccn: '397001', viewed_at: minutesAgo(3) },         // its scan of the follow-up sent 5 minutes ago
   ];
-  const first = await store.reportViewsRecord(page, base + 7);
-  assert.deepEqual([first.recorded, first.ignored], [2, 5]);
+  // 20261219090000_report_open_scanner_window.sql: an open within twenty minutes after any of the opportunity's emails is a scanner's.
+  await admin.query("insert into private.growth_messages(opportunity_id,contact_id,purpose,subject,body,opportunity_version,contact_version,policy_version,status,unsubscribe_hash,attempted_at) select id,contact_id,'marketing','Synthetic','Synthetic',1,1,1,'delivered',$2,now()-interval '5 minutes' from private.growth_opportunities where id=$1",
+    [opened.opportunity, digest(`views-${run}-follow-up`)]);
+  // A follow-up that failed reached no gateway: the person's open 15 minutes after it (base + 3, 10 minutes ago) still counts.
+  await admin.query("insert into private.growth_messages(opportunity_id,contact_id,purpose,subject,body,opportunity_version,contact_version,policy_version,status,unsubscribe_hash,attempted_at) select id,contact_id,'marketing','Synthetic','Synthetic',1,1,1,'failed',$2,now()-interval '25 minutes' from private.growth_opportunities where id=$1",
+    [opened.opportunity, digest(`views-${run}-failed`)]);
+  const first = await store.reportViewsRecord(page, base + 9);
+  assert.deepEqual([first.recorded, first.ignored], [2, 7]);
   assert.deepEqual(first.firstViews.map(item => [item.opportunity, item.name]), [[opened.opportunity, 'Synthetic views-opened']], 'the owner hears about the first open only');
   const events = (await admin.query("select event_key, kind, facts from private.customer_activity_events where organization_id=$1 order by event_key", [opened.org])).rows;
   assert.deepEqual(events.map(e => [e.event_key, e.kind, e.facts.ccn]), [[`report_view:${base + 2}`, 'report_viewed', '397001'], [`report_view:${base + 3}`, 'report_viewed', '397001']]);

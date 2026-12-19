@@ -658,7 +658,9 @@ and a reply (`20261116120000_growth_report_views.sql`, gate `20261116120100_grow
   (`server/growth/views.mjs`) reads the opens Intel recorded since its last read (`POST /api/hub/report-views`, signed with the roster's
   shared secret). Intel counts only a person's browser: never a prefetch, a link scanner or a bot, once an hour at most per link.
 - **What counts.** An open counts for a CareMetric Intel opportunity only when its first email went out at least two minutes earlier (your
-  own preview and a mail service's scan at delivery come before that), once per open. It is recorded as a `report_viewed` activity
+  own preview and a mail service's scan at delivery come before that) and not within twenty minutes after any of its emails, once per
+  open: a company's mail gateway opens every link in each email as it lands, with a real browser, 3 seconds to 18 minutes after the send
+  in December's sends, and Intel cannot tell it from a person (marketing review of December 19, 2026). It is recorded as a `report_viewed` activity
   event, raises the opportunity's intent to at least 50 and notes when its report was first opened. The Hub's own check that a report
   opens before offering it is signed without the reference, so it is never counted.
 - **You are told** the first time an agency opens its report ("<agency> opened its market report").
