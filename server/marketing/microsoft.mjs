@@ -4,7 +4,23 @@ import { setTimeout as delay } from 'node:timers/promises';
 const account = '189422935';
 const columns = ['TimePeriod','AccountId','CurrencyCode','FinalUrl','Spend','Impressions','Clicks','Conversions'];
 const campaignColumns = ['TimePeriod','AccountId','CurrencyCode','CampaignId','CampaignName','Spend','Impressions','Clicks','Conversions'];
-const invalid = () => new Error('Microsoft report unavailable');
+const invalid = (code = 'msads_response_invalid') => Object.assign(new Error('Microsoft report unavailable'), { code });
+// Microsoft's refusal, as only fixed classifications and numbers (report-failure.mjs keeps message text out of receipts): the HTTP
+// status, the first numeric Code in the Reporting API's Errors / OperationErrors / BatchErrors, and a class read from both. Before
+// this, every refusal read "Read failed" with nothing to go on (December 18, 2026: the first read after Connect failed that way).
+const refusalCodes = new Map([[105,'token_refused'],[106,'permission'],[109,'token_refused'],[117,'rate_limited'],[118,'rate_limited']]);
+export async function microsoftRefusal(res, signIn = false) {
+  let body = null;
+  try { const text = await res.text(); body = text.length <= 20_000 ? JSON.parse(text) : null; } catch { body = null; }
+  const errors = [body?.Errors, body?.OperationErrors, body?.BatchErrors, body?.Error ? [body.Error] : null]
+    .flatMap(list => Array.isArray(list) ? list : []);
+  const providerCode = errors.map(e => e?.Code).find(n => Number.isSafeInteger(n) && n >= 0);
+  const status = res.status;
+  const byStatus = signIn ? (status === 400 || status === 401 ? 'token_refused' : status >= 500 ? 'token_unavailable' : 'request_rejected')
+    : status === 401 ? 'token_refused' : status === 403 ? 'permission' : status === 429 ? 'rate_limited' : status >= 500 ? 'unavailable' : 'request_rejected';
+  return Object.assign(new Error('Microsoft report unavailable'), { code: 'msads_' + (refusalCodes.get(providerCode) ?? byStatus), status,
+    ...(providerCode === undefined ? {} : { providerCode }) });
+}
 function reportDate(value) {
   const [Year, Month, Day] = value.split('-').map(Number);
   return { Year, Month, Day };
@@ -43,7 +59,7 @@ export async function microsoftDelivery(access, since, until, signal, fetchImpl 
   const { clientId: client, clientSecret: secret, refreshToken: refresh, developerToken: developer, customerId: customer } = signIn;
   async function send(url, init) {
     const res = await fetchImpl(url, { ...init, signal, redirect:'error' });
-    if (!res.ok) throw invalid();
+    if (!res.ok) throw await microsoftRefusal(res, String(url).startsWith('https://login.microsoftonline.com/'));
     return res;
   }
   const grant = await (await send('https://login.microsoftonline.com/common/oauth2/v2.0/token', { method:'POST',
@@ -84,7 +100,7 @@ export async function microsoftDelivery(access, since, until, signal, fetchImpl 
       if (files.length !== 1) throw invalid();
       return parseMicrosoftReport(strFromU8(files[0]),byCampaign);
     }
-    if (status?.Status !== 'Pending') throw invalid();
+    if (status?.Status !== 'Pending') throw invalid(status?.Status === 'Error' ? 'msads_request_rejected' : 'msads_response_invalid');
     await delay(2500, undefined, { signal });
   }
 }
