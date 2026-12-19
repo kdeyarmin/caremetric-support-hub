@@ -1,5 +1,5 @@
 begin;
-select plan(10);
+select plan(12);
 
 insert into hub.tenants(id, slug, name, status)
 values ('7aca0011-12a0-4658-8142-000000000001', 'marketing-reporting-fixture', 'Valley', 'active');
@@ -20,6 +20,20 @@ select is((select quantity from private.marketing_acquisition_counts('2032-08-19
   where record_kind = 'Live billing trial' and category = 'Internal or QA'), 1::bigint, 'The internal organization designation overrides the contact email');
 select is_empty($$select 1 from private.marketing_acquisition_counts('2032-08-19','2032-08-20')
   where record_kind = 'Live billing trial' and category = 'External candidate'$$, 'Internal trials are excluded from external acquisition');
+-- December 19, 2026: an acceptance check's trial ("Financial acceptance final …", no billing address) was counted as an outside trial.
+insert into hub.tenants(id, slug, name, status)
+values ('7aca0011-12a0-4658-8142-000000000002', 'marketing-reporting-acceptance', 'Financial acceptance final 0000', 'active');
+insert into private.billing_customers(tenant_id, stripe_customer_id, email, name, livemode, seen_at)
+values ('7aca0011-12a0-4658-8142-000000000002', 'cus_reportingfixture2', '', 'Financial acceptance final 0000', true, now());
+insert into private.billing_subscriptions(stripe_subscription_id, tenant_id, stripe_customer_id, product_id, status,
+  collection_method, livemode, stripe_created, seen_at, trial_start, trial_end)
+select 'sub_reportingfixture2', '7aca0011-12a0-4658-8142-000000000002', 'cus_reportingfixture2', id, 'canceled',
+  'charge_automatically', true, now(), now(), '2032-08-21 12:00Z', '2032-09-21 12:00Z'
+from hub.products where slug = 'caremetric-intel';
+select is((select quantity from private.marketing_acquisition_counts('2032-08-21','2032-08-22')
+  where record_kind = 'Live billing trial' and category = 'Internal or QA'), 1::bigint, 'An acceptance check''s trial is ours');
+select is_empty($$select 1 from private.marketing_acquisition_counts('2032-08-21','2032-08-22')
+  where record_kind = 'Live billing trial' and category <> 'Internal or QA'$$, 'and is neither an outside nor an unclassified trial');
 select ok(has_table_privilege('hub_app_server','private.marketing_performance_archive','SELECT'), 'Hub reporting server can read saved performance history');
 select ok(not has_table_privilege('hub_app_server','private.marketing_performance_archive','INSERT, UPDATE, DELETE'), 'The reporting server cannot change saved history');
 select ok(not has_table_privilege('authenticated','private.marketing_performance_archive','SELECT') and
