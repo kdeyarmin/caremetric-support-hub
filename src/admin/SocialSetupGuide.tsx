@@ -71,7 +71,7 @@ const metaSteps: Step[] = [
   { title: "Assign the app and Page to a system user", body: <>
     <p>Return to <strong>Meta Business Suite → Settings → Users → System users</strong>. Choose <strong>Add new system user</strong>, give it a name such as <strong>CareMetric Hub</strong>, and create it. If asked for a role, use a regular/employee system user for asset access.</p>
     <p>Assign the <strong>Facebook Page</strong> with the tasks needed for content and engagement, and assign the <strong>developer app</strong> with permission to manage that app. Both the app and system user must belong to this business portfolio.</p>
-    <p>Also assign every other Page and Instagram account the marketing reports read, with <strong>View insights</strong> at least. A Page in another business portfolio needs that portfolio to share it with this one, or a Page-specific reporting token (<code>HUB_REPORTING_META_PAGE_TOKEN_&lt;Page ID&gt;</code>).</p>
+    <p>Also assign the Advisors Page and its Instagram account, which the marketing reports read, with <strong>View insights</strong> at least. A Page in another business portfolio needs that portfolio to share it with this one, or a Page-specific reporting token (<code>HUB_REPORTING_META_PAGE_TOKEN_&lt;Page ID&gt;</code>).</p>
     <p className="muted">System users are not available to every business. If this menu or your app is missing, check the portfolio’s app ownership and eligibility before continuing.</p>
     <a href="https://www.facebook.com/business/help/503306463479099" target="_blank" rel="noreferrer">Meta’s system user instructions</a>
   </> },

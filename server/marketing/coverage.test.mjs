@@ -244,7 +244,10 @@ describe('native marketing health', () => {
     expect(report.performance.reports.filter(r=>r.name==='Daily audience').map(r=>r.account).sort()).toEqual(['519325745','564313870','564318607','564321623']);
     expect(report.performance.reports.filter(r=>r.name==='Web search by search query')).toHaveLength(4);
     expect(report.performance.reports.filter(r=>r.name==='Follower gains by day')).toHaveLength(5);
-    expect(report.performance.reports.filter(r=>r.name==='Page activity by day')).toHaveLength(4);
+    // Only the Advisors Facebook Page is read: Penn Home Health, Penn Hospice and Breeder Exchange are not in the reports (owner, 2026-12-18).
+    expect(report.performance.reports.filter(r=>r.name==='Page activity by day').map(r=>r.account)).toEqual(['921764454357420']);
+    expect(report.reports.filter(r=>/Facebook (page|posts)$/.test(r.name)).map(r=>r.account)).toEqual(['921764454357420','921764454357420']);
+    expect(JSON.stringify(report)).not.toMatch(/965649979963863|858105510970282|876688485521294/);
     expect(report.reports.find(r=>r.name==='Historical AI redirects')?.rows).toHaveLength(2);
     expect(report.reports.find(r=>r.name==='Intel public landing pages')?.rows).toEqual(
       ['/county-report','/compare','/start'].map(path => ['https://www.caremetricintel.com' + path,'Passed',200,'https://www.caremetricintel.com' + path]));
