@@ -1483,6 +1483,40 @@ describe('later batches in a state the owner already launched', () => {
     }
   });
 
+  it('also waits for a mailbox added to the state\'s campaigns in Instantly, which the setting does not list', async () => {
+    // Review 2026-12-19: mailboxes whose warm-up began on 2026-12-08 were added to every campaign in Instantly, outside the setting's list.
+    const { store, instantly, notifier, run, launched, tick } = autoSetup();
+    await launched();
+    const added = 'kevin@caremetricintelhq.com';
+    let warm = false;
+    instantly.campaigns = vi.fn(async () => instantly.created.map(c => ({ id: c.id, name: c.name, status: 1, sequences: [], senders: [...c.email_list, added] })));
+    instantly.mailboxes = vi.fn(async emails => emails.map(email => ({ email, found: true, status: 1, warmup: true,
+      warmupStartedAt: email === added && !warm ? '2026-12-08T00:00:00Z' : '2026-11-01T00:00:00Z', dailyLimit: 30, health: 99 })));
+    const next = store.queue('OH');
+    await run(); await run();
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', waiting: 'mailboxes' });
+    expect(store.launches.get(next)).toMatchObject({ status: 'ready', progress: { autoWaiting: 'mailboxes' } });
+    expect(instantly.mailboxes).toHaveBeenCalledWith(expect.arrayContaining(['kevin@getcaremetricintel.com', added]));
+    expect(notifier.sent.at(-1).body).toContain('every sending mailbox has finished its warm-up');
+
+    // Its warm-up done, the batch starts on its own.
+    warm = true;
+    tick(301_000);
+    expect((await run()).result).toMatchObject({ autoStarted: 'OH' });
+    expect(store.launches.get(next)).toMatchObject({ status: 'launching' });
+  });
+
+  it('checks the setting\'s mailboxes alone when Instantly\'s campaign list cannot be read here', async () => {
+    const { store, instantly, run, launched } = autoSetup();
+    await launched();
+    delete instantly.campaigns;
+    const next = store.queue('OH');
+    await run(); await run();
+    expect((await run()).result).toMatchObject({ stage: 'campaigns', ready: 2, autoStarted: true });
+    expect(store.launches.get(next)).toMatchObject({ status: 'launching' });
+    expect(instantly.mailboxes).toHaveBeenLastCalledWith(['kevin@getcaremetricintel.com']);
+  });
+
   it('leaves a new state, and every batch before the migration, to the owner\'s Launch click', async () => {
     const { store, notifier, run, launched } = autoSetup({ declared: false });
     await launched();

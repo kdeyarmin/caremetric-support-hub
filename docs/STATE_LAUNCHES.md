@@ -41,7 +41,9 @@ button or by asking a session to do it for you; a batch that started on its own 
 Before it starts, the Marketing Manager makes the Launch button's checks and one more:
 
 - Instantly is reachable and its webhook is set up, so replies and opt-outs reach the Hub.
-- Every sending mailbox has finished its warm-up with a health score of 90 or more.
+- Every sending mailbox has finished its warm-up with a health score of 90 or more. That is every mailbox the state's sending campaigns
+  use in Instantly, not only the ones Settings → Customer growth lists: a mailbox added to a campaign in Instantly itself is checked too
+  (review of December 19, 2026, which found eight mailboxes whose warm-up began on December 8 sending in every campaign by December 11).
 - Intel does not block the state.
 - None of the state's campaigns is paused in Instantly, by you, by the bounce guard or by Instantly itself.
 
