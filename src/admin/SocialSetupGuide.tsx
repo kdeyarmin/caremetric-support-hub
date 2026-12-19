@@ -44,8 +44,8 @@ const linkedinSteps: Step[] = [
   { title: "Generate your LinkedIn access token", body: <>
     <p>Open the separate <strong>OAuth Token Tools</strong> page below. In its token generator, select your approved app and the member authorization flow (<strong>3-legged OAuth</strong>).</p>
     <SetupAddress label="LinkedIn OAuth Token Tools" href="https://www.linkedin.com/developers/tools/oauth" />
-    <p>Select these permissions for the Hub’s Page posts and comments:</p>
-    <ul className="social-permissions"><li><code>r_organization_social</code> — read Page posts</li><li><code>w_organization_social</code> — publish Page posts</li><li><code>r_organization_social_feed</code> — read engagement and comments</li><li><code>w_organization_social_feed</code> — reply and moderate comments</li></ul>
+    <p>Select these permissions for the Hub’s Page posts, comments and reports:</p>
+    <ul className="social-permissions"><li><code>r_organization_social</code> — read Page posts</li><li><code>w_organization_social</code> — publish Page posts</li><li><code>r_organization_social_feed</code> — read engagement and comments</li><li><code>w_organization_social_feed</code> — reply and moderate comments</li><li><code>rw_organization_admin</code> — read Page statistics for the marketing reports (without it LinkedIn answers them 403)</li></ul>
     <p>Authorize as a Page administrator, then choose <strong>Copy token</strong> on the token details screen. Note its expiry date. If these permissions are missing, return to Products and check the app’s approval.</p>
   </> },
   { title: "Enter the Page ID and token in the Hub", body: <>
@@ -71,12 +71,13 @@ const metaSteps: Step[] = [
   { title: "Assign the app and Page to a system user", body: <>
     <p>Return to <strong>Meta Business Suite → Settings → Users → System users</strong>. Choose <strong>Add new system user</strong>, give it a name such as <strong>CareMetric Hub</strong>, and create it. If asked for a role, use a regular/employee system user for asset access.</p>
     <p>Assign the <strong>Facebook Page</strong> with the tasks needed for content and engagement, and assign the <strong>developer app</strong> with permission to manage that app. Both the app and system user must belong to this business portfolio.</p>
+    <p>Also assign every other Page and Instagram account the marketing reports read, with <strong>View insights</strong> at least. A Page in another business portfolio needs that portfolio to share it with this one, or a Page-specific reporting token (<code>HUB_REPORTING_META_PAGE_TOKEN_&lt;Page ID&gt;</code>).</p>
     <p className="muted">System users are not available to every business. If this menu or your app is missing, check the portfolio’s app ownership and eligibility before continuing.</p>
     <a href="https://www.facebook.com/business/help/503306463479099" target="_blank" rel="noreferrer">Meta’s system user instructions</a>
   </> },
   { title: "Generate the system user access token", body: <>
-    <p>Select the system user and choose <strong>Generate new token</strong>. Select your app, choose an available expiration, and select these permissions for Facebook posts and comments:</p>
-    <ul className="social-permissions"><li><code>business_management</code></li><li><code>pages_show_list</code></li><li><code>pages_read_engagement</code></li><li><code>pages_read_user_content</code></li><li><code>pages_manage_posts</code></li><li><code>pages_manage_engagement</code></li></ul>
+    <p>Select the system user and choose <strong>Generate new token</strong>. Select your app, choose an available expiration, and select these permissions for Facebook posts, comments and reports:</p>
+    <ul className="social-permissions"><li><code>business_management</code></li><li><code>pages_show_list</code></li><li><code>pages_read_engagement</code></li><li><code>pages_read_user_content</code></li><li><code>pages_manage_posts</code></li><li><code>pages_manage_engagement</code></li><li><code>read_insights</code> — Page activity for the marketing reports</li><li><code>instagram_basic</code> and <code>instagram_manage_insights</code> — Instagram reach and media views for the marketing reports</li></ul>
     <p>Add <code>pages_messaging</code> only if you will use Messenger replies. Choose <strong>Generate token</strong>, then copy the token. If permissions are missing, check the app assignment and the app’s permission approval first.</p>
     <p className="muted">Note the expiry date. The Hub does not renew Meta tokens automatically; replace an expiring token before that date. Never paste your Facebook password into the Hub.</p>
   </> },
