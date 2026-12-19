@@ -54,6 +54,7 @@ function Traffic({ data, scope }: { data: AnalyticsData; scope: ProductScope }) 
       const complete = row && row.properties > 0 && row.failed === 0;
       return <tr key={key}><th scope="row">{productName(key)}</th><td>{complete ? numberLabel(row.clicks) : "Unavailable"}</td><td>{complete ? numberLabel(row.previous) : "Unavailable"}</td><td>{row ? row.properties + " read · " + row.failed + " failed" : "Not connected"}</td></tr>;
     })}</tbody></table></div></> : <p className="analytics-note">Search Console is not connected or could not be read.</p>}
+    {scope !== "carebase" && <><h3>Bing organic search</h3>{data.bing ? <><p className="analytics-note">Bing Webmaster Tools for caremetricintel.com{data.bing.latest ? ", through " + data.bing.latest : ""}. Bing publishes each day's figures a few days late, so the newest days may not be counted yet.</p><div className="analytics-table-wrap"><table className="analytics-table"><thead><tr><th>Product</th><th>Search clicks</th><th>Prior</th><th>Impressions</th><th>Prior impressions</th></tr></thead><tbody><tr><th scope="row">{productName("caremetric-intel")}</th><td>{numberLabel(data.bing.current.clicks)}</td><td>{numberLabel(data.bing.previous.clicks)}</td><td>{numberLabel(data.bing.current.impressions)}</td><td>{numberLabel(data.bing.previous.impressions)}</td></tr></tbody></table></div></> : <p className="analytics-note">Bing Webmaster Tools is not connected or could not be read.</p>}</>}
   </section>;
 }
 function Advertising({ data }: { data: AnalyticsData }) {
@@ -64,7 +65,7 @@ function Advertising({ data }: { data: AnalyticsData }) {
     <div className="analytics-grid">
       <Metric label="Tracked USD ad spend" value={moneyLabel(spend.ads)} detail={spend.read + " of " + spend.expected + " ad accounts reporting USD"} current={spend.complete && previous.complete ? spend.ads : undefined} previous={previous.ads} />
       <Metric label="Recorded AI model cost" value={moneyLabel(spend.ai)} current={spend.ai} previous={previous.ai} detail="Agent runs; not a reconciled provider bill" />
-      <Metric label="Known tracked spend subtotal" value={moneyLabel(spend.total)} detail={spend.complete ? "All three ad sources and agent model costs" : "Partial coverage; excludes unknown sources and non-USD spend"} />
+      <Metric label="Known tracked spend subtotal" value={moneyLabel(spend.total)} detail={spend.complete ? "All ad sources and agent model costs" : "Partial coverage; excludes unknown sources and non-USD spend"} />
       <Metric label="Marketing Manager AI cost" value={moneyLabel(data.current.marketingSpendCents)} current={data.current.marketingSpendCents} previous={data.previous.marketingSpendCents} detail="Included in recorded AI cost, not additional" />
       <Metric label="Tracked cost per verified trial" value={moneyLabel(ratio(acquisitionCost, trials))} detail="Ad spend + marketing AI ÷ verified trials; not attribution" />
       <Metric label="Tracked cost per new paying customer" value={moneyLabel(ratio(acquisitionCost, paid))} detail="Blended period ratio; not cohort CAC" />
@@ -74,7 +75,7 @@ function Advertising({ data }: { data: AnalyticsData }) {
       const row = channel.current, prior = channel.previous;
       return <tr key={channel.name}><th scope="row">{channel.name}</th><td>{moneyLabel(row.spendCents, row.currency ?? "USD")}</td><td>{moneyLabel(prior.spendCents, prior.currency ?? "USD")}</td><td>{numberLabel(row.impressions)}</td><td>{numberLabel(row.clicks)}</td><td>{percentLabel(ratio(row.clicks, row.impressions, 100))}</td><td>{moneyLabel(ratio(row.spendCents, row.clicks), row.currency ?? "USD")}</td><td><Status state={channel.state} /></td></tr>;
     })}</tbody></table></div>
-    <p className="analytics-note">Meta clicks are inline link clicks; Google and LinkedIn report their platform click metrics. Ads use each provider's account calendar. Spend excludes unintegrated infrastructure, SaaS subscriptions, email-provider bills, payment fees, and other operating expenses. Revenue is not profit.</p>
+    <p className="analytics-note">Meta clicks are inline link clicks; Google, LinkedIn and Microsoft report their platform click metrics. Ads use each provider's account calendar. Spend excludes unintegrated infrastructure, SaaS subscriptions, email-provider bills, payment fees, and other operating expenses. Revenue is not profit.</p>
   </section>;
 }
 function Billing({ data }: { data: AnalyticsData }) {

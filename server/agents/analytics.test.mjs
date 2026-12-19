@@ -3,6 +3,7 @@ import { analyticsDashboard, analyticsWindow, billingSummary, intelTrialCohort, 
 import { agentAdmin } from './admin.mjs';
 import { websiteVisitors } from './scorecard/google-analytics.mjs';
 import { easternMidnight } from './accounts/week.mjs';
+import { zipSync, strToU8 } from 'fflate';
 
 const keys = ['caremetric-intel', 'carebase'];
 const fields = ['countyReports', 'trialStarts', 'verifiedTrialStarts', 'activated', 'verifiedPaid', 'delivered', 'replies', 'bounces', 'complaints'];
@@ -138,7 +139,7 @@ describe('owner analytics reporting', () => {
     expect(result.current.products.carebase.trialStarts).toBe(8);
     expect(result.current.aiSpendCents).toBe(500);
     expect(result.previous.products.carebase.trialStarts).toBe(4);
-    expect(result.advertising.map(row => row.state)).toEqual(['read', 'unavailable', 'not_configured']);
+    expect(result.advertising.map(row => row.state)).toEqual(['read', 'unavailable', 'not_configured', 'not_configured']);
     expect(meta.analyticsReport).toHaveBeenCalledWith({ since: '2026-11-01', until: '2026-11-28' }, expect.anything());
     expect(result.monthlyNewCampaignBudgetCents).toBe(10000);
     expect(result.billing).toHaveLength(2);
@@ -212,5 +213,51 @@ describe('Intel feature evidence', () => {
   });
   it('preserves observed zero with all accounts unknown', () => {
     expect(intelFeatureEvidence(snapshot({...raw,anyObservedAccounts:0,anyUnknownAccounts:3,recentObservedAccounts:0,recentUnknownAccounts:3,metrics:[metric('report_generated'),metric('referral_research'),metric('crm_outreach_completed')]}))).toMatchObject({anyObservedAccounts:0,anyUnknownAccounts:3});
+  });
+});
+
+// Owner, 2026-12-19: the ad table listed Meta, LinkedIn and Google Ads, and the search section Google only.
+describe('Microsoft Ads and Bing organic search', () => {
+  const store = { scorecardFacts: async () => facts(0), accountsSnapshot: async () => emptyBilling };
+  const header = 'TimePeriod\tAccountId\tCurrencyCode\tCampaignId\tCampaignName\tSpend\tImpressions\tClicks\tConversionsQualified';
+  const microsoft = async () => ({ clientId: 'client', clientSecret: '', refreshToken: 'refresh', developerToken: 'dev', customerId: '255204751', rotate: null });
+  const fetchFor = (reports, bingDays) => vi.fn(async (url, init) => {
+    const address = String(url);
+    if (address.includes('oauth2')) return Response.json({ access_token: 'access' });
+    if (address.endsWith('/Submit')) {
+      const start = JSON.parse(init.body).ReportRequest.Time.CustomDateRangeStart;
+      return Response.json({ ReportRequestId: start.Year + '-' + String(start.Month).padStart(2, '0') + '-' + String(start.Day).padStart(2, '0') });
+    }
+    if (address.endsWith('/Poll')) return Response.json({ ReportRequestStatus: { Status: 'Success', ReportDownloadUrl: 'https://reports.blob.core.windows.net/' + JSON.parse(init.body).ReportRequestId } });
+    if (address.startsWith('https://reports.blob.core.windows.net/')) {
+      const lines = reports[address.split('/').pop()] ?? [];
+      return new Response(zipSync({ 'report.tsv': strToU8([header, ...lines].join('\n')) }));
+    }
+    if (address.includes('GetRankAndTrafficStats')) return Response.json({ d: bingDays.map(([day, clicks, impressions]) => ({ Date: '/Date(' + Date.parse(day + 'T00:00:00Z') + ')/', Clicks: clicks, Impressions: impressions })) });
+    throw new Error('unexpected ' + address);
+  });
+
+  it('adds Microsoft Ads to the ad table, with a period of no delivery as a measured zero', async () => {
+    const fetchImpl = fetchFor({ '2026-11-01': ['2026-11-03\t189422935\tUSD\t555\tIntel search\t12.34\t400\t6\t0', '2026-11-04\t189422935\tUSD\t555\tIntel search\t0.66\t100\t1\t0'] }, []);
+    const result = await analyticsDashboard({ store, now: clock, microsoft, fetchImpl })('month');
+    const row = result.advertising.find(channel => channel.name === 'Microsoft Ads');
+    expect(row).toEqual({ name: 'Microsoft Ads', state: 'read', current: { spendCents: 1300, impressions: 500, clicks: 7, currency: 'USD' },
+      previous: { spendCents: 0, impressions: 0, clicks: 0, currency: 'USD' } });
+  });
+
+  it('lists Microsoft Ads as not connected without a connection, and refuses a report in two currencies', async () => {
+    expect((await analyticsDashboard({ store, now: clock })('month')).advertising.find(channel => channel.name === 'Microsoft Ads').state).toBe('not_configured');
+    const fetchImpl = fetchFor({ '2026-11-01': ['2026-11-03\t189422935\tUSD\t555\tA\t1\t1\t1\t0', '2026-11-04\t189422935\tCAD\t556\tB\t1\t1\t1\t0'] }, []);
+    const row = (await analyticsDashboard({ store, now: clock, microsoft, fetchImpl })('month')).advertising.find(channel => channel.name === 'Microsoft Ads');
+    expect(row.state).toBe('partial');
+    expect(row.current.spendCents).toBeNull();
+  });
+
+  it('totals Bing search clicks for the period and the one before, and says the newest day Bing had', async () => {
+    const fetchImpl = fetchFor({}, [['2026-10-10', 2, 30], ['2026-11-02', 3, 40], ['2026-11-25', 4, 50], ['2026-11-29', 9, 90]]);
+    const result = await analyticsDashboard({ store, now: clock, bingKey: 'key', fetchImpl })('month');
+    expect(result.bing).toEqual({ site: 'https://www.caremetricintel.com/', latest: '2026-11-25',
+      current: { clicks: 7, impressions: 90, days: 2 }, previous: { clicks: 2, impressions: 30, days: 1 } });
+    expect((await analyticsDashboard({ store, now: clock })('month')).bing).toBeNull();
   });
 });

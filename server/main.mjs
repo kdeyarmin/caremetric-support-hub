@@ -264,6 +264,8 @@ const team=agentTeam({marketingReports,failures,instantly,pool,growth,growthMail
   // The Creative Director: Settings → Creative, with HeyGen's key from Railway.
   creative:()=>creativeConfig(process.env,settings.get),searchConsoleSites:setting('seo.search_console_sites'),
   searchConsoleCredentials:process.env.HUB_SEARCH_CONSOLE_CREDENTIALS,
+  // The owner analytics page's Microsoft Ads row and Bing organic search (Settings → Paid ads; Bing's key from Railway).
+  microsoftAds:microsoftAds.access,bingWebmasterKey:process.env.HUB_BING_WEBMASTER_API_KEY,
   // Website visitors for the Monday scorecard: Intel's own session measurement, and Google Analytics (Settings → Website analytics) with
   // the Search Console service account key from Railway.
   visitorMetrics:websiteVisitors({native:intelVisitors,
