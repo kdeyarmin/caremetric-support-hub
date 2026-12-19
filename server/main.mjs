@@ -92,7 +92,8 @@ const features=new Set(contract.features);
 // Until the settings migration is applied, the readers return what the old Railway variables say.
 const settings=hubSettings({pool,features});
 await settings.start();
-const connections=socialConnections({pool,features,settings});
+// LinkedIn returns to this public address after Connect LinkedIn; read when an owner connects, after it is set below.
+const connections=socialConnections({pool,features,settings,publicOrigin:()=>publicOrigin});
 await connections.start();
 const setting=settings.reader;
 const observer=distributionObserver({pool,token:process.env.CAREBASE_DISTRIBUTION_OBSERVER_TOKEN});
@@ -239,7 +240,8 @@ const intelVisitors=nativeVisitorReader({features,enabled:setting('analytics.int
 const microsoftAds=microsoftConnection({pool,settings,features,publicOrigin});
 const marketingReports = reportingWorker({pool, options:() => ({
   env:process.env, settings:settings.get, google:adsConfig(process.env,settings.get).google,
-  social:socialConfig(connections.resolvedEnv(),connections.getSetting), visitors:intelVisitors, microsoft:microsoftAds.access
+  social:socialConfig(connections.resolvedEnv(),connections.getSetting), visitors:intelVisitors, microsoft:microsoftAds.access,
+  linkedinRenewal:connections.linkedinRenewal
 })});
 const team=agentTeam({marketingReports,failures,instantly,pool,growth,growthMail,postalAddress,sms:textSender,email:mailSender,ownerEmail:setting('agents.owner_email'),publicOrigin,enabled:setting('agents.enabled'),communications:messaging,features,anthropicApiKey:process.env.ANTHROPIC_API_KEY,record:sqlAiUsageRecorder(pool).record,guides:guideLibrary({load:()=>api.rpc('list_published_content',{}),loadProducts:()=>api.rows('products'),loadExtra:intelHelpGuides(intelFeedReader({features,enabled:true,key:intelFeedSecret}))}),customerTextToAi:setting('agents.customer_text_to_ai'),autoAcknowledge:setting('agents.auto_acknowledge'),contentCountyTopics:setting('agents.content_county_topics'),
   leadSecrets:leadSecrets(process.env),

@@ -3,7 +3,7 @@ import { marketingExplorer } from './explorer.mjs';
 import { intelLeadActionIds } from '../agents/ads/google.mjs';
 
 const interval = 6 * 3600000;
-const collectorVersion = 7;
+const collectorVersion = 8;
 const lockId = 149422935;
 export function issuesFor(reports, until, previousIssues = []) {
   const issues = [];
@@ -29,6 +29,11 @@ export function issuesFor(reports, until, previousIssues = []) {
         if (!daily.has(date(age)) && !daily.has(date(age+1)) && [age+2,age+3,age+4].every(n => daily.get(date(n)) > 0)) {
           issues.push(prefix + date(age+1));
         }
+      }
+    }
+    if (r.name === 'LinkedIn renewal') {
+      for (const [connection, until, days] of r.rows) {
+        if (days <= 30) issues.push(label + ': ' + connection + ' renewal ends ' + until + '; choose Connect LinkedIn in Settings → Social media');
       }
     }
     if (r.name === 'Google Ads campaign conversion coverage') {

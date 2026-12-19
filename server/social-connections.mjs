@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpError, transaction, withSession } from './sms-auth.mjs';
 import { settingsCatalog, settingInput } from './hub-settings.mjs';
 import { socialConfig } from './agents/social/index.mjs';
@@ -19,6 +19,55 @@ const secretFields = {
 };
 // Secrets added after a connection may have been saved: a stored set without them still opens, and reads them as empty.
 const laterSecrets = { meta: [], linkedin: ['memberToken'] };
+// When each LinkedIn renewal (refresh) token runs out, as Connect LinkedIn learned it from LinkedIn. Sealed with the secrets but never one:
+// not an environment variable, not shown as a saved credential, not accepted from the form. Empty until a connection records it.
+const renewalFields = { meta: [], linkedin: ['renewalExpiresAt', 'adsRenewalExpiresAt'] };
+/**
+ * Connect LinkedIn (owner, 2026-12-18: "get it right finally"). Each of the Hub's two LinkedIn apps is authorized by signing in, with
+ * the full permission list the Hub needs, and LinkedIn returns to the address already registered on that app. A token missing a required
+ * permission is refused, never saved: every token made by hand before this lacked rw_organization_admin, so Page statistics were denied.
+ */
+export const linkedinApps = {
+  page: { label: 'Company Page', client: 'social.linkedin_client_id', secret: 'clientSecret', token: 'token', refresh: 'refreshToken',
+    renewal: 'renewalExpiresAt', callback: '/api/integrations/linkedin-page/callback',
+    // Only what the Hub uses: an extra scope the app lacks makes LinkedIn refuse the whole sign-in (r_organization_followers is restricted).
+    scopes: ['r_organization_social', 'w_organization_social', 'rw_organization_admin', 'r_organization_social_feed', 'w_organization_social_feed'],
+    required: ['r_organization_social', 'w_organization_social', 'rw_organization_admin'] },
+  ads: { label: 'advertising', client: 'social.linkedin_ads_client_id', secret: 'adsClientSecret', token: 'adsToken', refresh: 'adsRefreshToken',
+    renewal: 'adsRenewalExpiresAt', callback: '/api/integrations/linkedin/callback',
+    scopes: ['r_ads', 'rw_ads', 'r_ads_reporting', 'r_organization_social', 'w_organization_social', 'rw_conversions'],
+    required: ['r_ads', 'rw_ads', 'r_ads_reporting'] },
+};
+export const linkedinStateCookie = '__Host-caremetric_linkedin_state';
+const linkedinStateSeconds = 600;
+const linkedinCode = /^[A-Za-z0-9._~-]{1,2048}$/;
+const linkedinState = /^[A-Za-z0-9_-]{16,128}$/;
+const linkedinClientId = /^[A-Za-z0-9]{8,40}$/;
+/** Which app a LinkedIn return address belongs to, or null. */
+export function linkedinCallbackApp(path) {
+  return Object.entries(linkedinApps).find(([, app]) => app.callback === path)?.[0] ?? null;
+}
+/**
+ * Where a LinkedIn return goes: the Settings callback page, which posts the code back with the owner's session and the state cookie (a
+ * strict cookie is not sent on LinkedIn's cross-site redirect). Only values in LinkedIn's own formats are passed on.
+ */
+export function linkedinCallbackLocation(app, params) {
+  const next = new URLSearchParams({ app });
+  const code = params.get('code'), state = params.get('state'), error = params.get('error');
+  if (error) next.set('error', /^[a-z_]{1,64}$/.test(error) ? error : 'invalid_request');
+  else if (code && state && linkedinCode.test(code) && linkedinState.test(state)) { next.set('code', code); next.set('state', state); }
+  else next.set('error', 'invalid_request');
+  return `/admin/linkedin/callback?${next}`;
+}
+/** The sealed state cookie from a Cookie header, or null: exactly once, sealed format, bounded. */
+export function readLinkedinStateCookie(header) {
+  const values = String(header || '').split(';').map(part => part.trim()).filter(part => part.startsWith(`${linkedinStateCookie}=`));
+  if (values.length !== 1) return null;
+  const value = values[0].slice(linkedinStateCookie.length + 1);
+  return value.length <= 2048 && /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value) ? value : null;
+}
+const sha256 = text => createHash('sha256').update(String(text)).digest('base64url');
+const sameText = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const providers = Object.keys(connectionFields);
 const accountSettings = new Set(Object.values(connectionFields).flatMap(Object.values));
 const variables = Object.values(secretFields).flatMap(Object.values);
@@ -49,9 +98,11 @@ export function openConnection(provider, ciphertext, key) {
     cipher.setAAD(Buffer.from(`caremetric-social:v1:${provider}`)); cipher.setAuthTag(tag);
     const value = JSON.parse(Buffer.concat([cipher.update(data), cipher.final()]).toString('utf8'));
     const keys = Object.keys(secretFields[provider]);
-    if (!object(value) || Object.keys(value).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(value, key) && !laterSecrets[provider].includes(key))
+    const renewals = renewalFields[provider];
+    if (!object(value) || Object.keys(value).some(key => !keys.includes(key) && !renewals.includes(key)) || keys.some(key => !Object.hasOwn(value, key) && !laterSecrets[provider].includes(key))
       || Object.values(value).some(item => typeof item !== 'string' || item.length > 8192)) throw unavailable();
-    return Object.fromEntries(keys.map(key => [key, value[key] ?? '']));
+    return { ...Object.fromEntries(keys.map(key => [key, value[key] ?? ''])),
+      ...Object.fromEntries(renewals.filter(key => typeof value[key] === 'string' && Number.isFinite(Date.parse(value[key]))).map(key => [key, value[key]])) };
   } catch { throw unavailable(); }
 }
 
@@ -125,6 +176,7 @@ const failureMessage = (code, advertising = false) => {
 };
 
 export function socialConnections({ pool, features, settings, env = process.env, fetchImpl = fetch, log = console, refreshMs = 30000,
+  publicOrigin = () => env.HUB_PUBLIC_ORIGIN ?? '', now = () => Date.now(),
   session = (token, work) => withSession(pool, token, work),
   // One SQL statement gives credentials and account settings the same MVCC snapshot.
   read = () => transaction(pool, async db => (await db.query("select jsonb_build_object('connections', private.social_connection_values(), 'settings', private.hub_settings_values()) as result")).rows[0].result),
@@ -184,7 +236,8 @@ export function socialConnections({ pool, features, settings, env = process.env,
     return { editable, message: editable ? null : 'Secure credential storage is not enabled yet. Contact the Hub administrator.',
       connections: state ? providers.map(provider => ({ provider, revision: state.connections[provider].revision,
         fields: Object.fromEntries(Object.entries(connectionFields[provider]).map(([field, key]) => [field, { value: state.values.get(key)?.value ?? '', changedAt: state.values.get(key)?.changedAt }])),
-        secrets: Object.fromEntries(Object.entries(state.connections[provider].secrets).map(([field, value]) => [field, Boolean(value)])),
+        secrets: Object.fromEntries(Object.entries(state.connections[provider].secrets).filter(([field]) => Object.hasOwn(secretFields[provider], field)).map(([field, value]) => [field, Boolean(value)])),
+        ...(provider === 'linkedin' ? { renewal: Object.fromEntries(Object.entries(linkedinApps).map(([app, item]) => [app, state.connections.linkedin.secrets[item.renewal] || null])) } : {}),
       })) : [] };
   }
   async function list(token) { return view(await snapshot(token)); }
@@ -214,6 +267,8 @@ export function socialConnections({ pool, features, settings, env = process.env,
       await db.query('reset role');
       const current = decode((await db.query('select private.social_connection_values() as result')).rows[0].result);
       const secrets = { ...current[input.provider].secrets, ...patch };
+      // A renewal token pasted or removed by hand is not the one Connect LinkedIn dated: its end is unknown again.
+      if (input.provider === 'linkedin') for (const app of Object.values(linkedinApps)) if (Object.hasOwn(patch, app.refresh)) delete secrets[app.renewal];
       const ciphertext = sealConnection(input.provider, secrets, env.HUB_SOCIAL_CREDENTIALS_KEY);
       await db.query('select private.save_social_connection($1,$2,$3,$4::jsonb)', [input.provider, input.revision, ciphertext, JSON.stringify(changes)]);
     });
@@ -265,11 +320,127 @@ export function socialConnections({ pool, features, settings, env = process.env,
       `Publishing permission, ${roleCheck ? 'actual campaign-write permission, ' : 'campaign-write permission, '}conversion reporting and ad delivery are not verified by this read-only check. No content was published and no campaign was created or changed.`,
     ].join(' ') };
   }
+  const stateAad = Buffer.from('caremetric-social:v1:linkedin-state');
+  function sealState(value) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', keyBytes(env.HUB_SOCIAL_CREDENTIALS_KEY), iv);
+    cipher.setAAD(stateAad);
+    const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
+    return ['v1', iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.');
+  }
+  function openState(cookieValue) {
+    try {
+      if (typeof cookieValue !== 'string') return null;
+      const [, nonce, tag, data] = cookieValue.split('.').map((part, i) => i ? Buffer.from(part, 'base64url') : part);
+      if (nonce.length !== 12 || tag.length !== 16) return null;
+      const cipher = createDecipheriv('aes-256-gcm', keyBytes(env.HUB_SOCIAL_CREDENTIALS_KEY), nonce);
+      cipher.setAAD(stateAad); cipher.setAuthTag(tag);
+      const value = JSON.parse(Buffer.concat([cipher.update(data), cipher.final()]).toString('utf8'));
+      return exact(value, ['state', 'app', 'session', 'expires']) ? value : null;
+    } catch { return null; }
+  }
+  const origin = () => {
+    const value = typeof publicOrigin === 'function' ? publicOrigin() : publicOrigin;
+    try { const url = new URL(value); if (url.protocol === 'https:' && url.origin === value.replace(/\/$/, '')) return url.origin; } catch { /* fall through */ }
+    throw new HttpError(503, 'The Hub’s public address is not configured, so LinkedIn cannot return here.');
+  };
+  const appClient = (state, app) => {
+    const item = linkedinApps[app];
+    const clientId = state.values.get(item.client)?.value;
+    if (typeof clientId !== 'string' || !linkedinClientId.test(clientId)) throw new HttpError(409, `Enter the LinkedIn ${item.label} app’s client ID below first.`);
+    const secret = state.connections.linkedin.secrets[item.secret];
+    if (!secret) throw new HttpError(409, `Save the LinkedIn ${item.label} app’s client secret below first (its Auth tab).`);
+    return { clientId, secret };
+  };
+
+  /** LinkedIn's sign-in address for one app, and the sealed state cookie bound to this owner's session. */
+  async function linkedinStart(token, input) {
+    if (!exact(input, ['action', 'app']) || input.action !== 'start' || !Object.hasOwn(linkedinApps, input.app)) throw new HttpError(400, 'Invalid LinkedIn connection request.');
+    if (!declared) throw unavailable();
+    keyBytes(env.HUB_SOCIAL_CREDENTIALS_KEY);
+    const state = await snapshot(token, true);
+    if (!state) throw unavailable();
+    const { clientId } = appClient(state, input.app);
+    const app = linkedinApps[input.app];
+    const nonce = randomBytes(24).toString('base64url');
+    const url = new URL('https://www.linkedin.com/oauth/v2/authorization');
+    url.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: origin() + app.callback, state: nonce, scope: app.scopes.join(' ') }).toString();
+    return { url: url.toString(), seconds: linkedinStateSeconds,
+      cookie: sealState({ state: nonce, app: input.app, session: sha256(token), expires: now() + linkedinStateSeconds * 1000 }) };
+  }
+
+  /** Redeems LinkedIn's code for this app, refuses a token without the required permissions, and saves it with its renewal date. */
+  async function linkedinFinish(token, input, cookieValue) {
+    if (!exact(input, ['action', 'app', 'code', 'state']) || input.action !== 'finish' || !Object.hasOwn(linkedinApps, input.app)
+      || typeof input.code !== 'string' || !linkedinCode.test(input.code) || typeof input.state !== 'string' || !linkedinState.test(input.state)) {
+      throw new HttpError(400, 'Invalid LinkedIn connection request.');
+    }
+    if (!declared) throw unavailable();
+    keyBytes(env.HUB_SOCIAL_CREDENTIALS_KEY);
+    const opened = openState(cookieValue);
+    if (!opened || opened.app !== input.app || !sameText(opened.state, input.state) || !sameText(opened.session, sha256(token))
+      || !Number.isFinite(opened.expires) || opened.expires < now()) {
+      throw new HttpError(409, 'This LinkedIn sign-in expired or was started in another window. Choose Connect again.');
+    }
+    const app = linkedinApps[input.app];
+    const state = await snapshot(token, true);
+    if (!state) throw unavailable();
+    const { clientId, secret } = appClient(state, input.app);
+    let response;
+    try {
+      response = await fetchImpl('https://www.linkedin.com/oauth/v2/accessToken', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'authorization_code', code: input.code, redirect_uri: origin() + app.callback, client_id: clientId, client_secret: secret }).toString() });
+    } catch { throw new HttpError(502, 'LinkedIn could not be reached. Choose Connect again.'); }
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = typeof data?.error === 'string' ? data.error : '';
+      if (error === 'invalid_client' || response.status === 401) throw new HttpError(409, `LinkedIn refused the ${app.label} app’s saved client secret. Copy the Primary Client Secret from that app’s Auth tab, save it below, and choose Connect again.`);
+      if (error === 'invalid_grant' || error === 'invalid_request') throw new HttpError(409, 'LinkedIn refused the sign-in code: it can be used once, within a few minutes. Choose Connect again.');
+      throw new HttpError(502, 'LinkedIn did not finish the connection. Choose Connect again.');
+    }
+    const access = data?.access_token;
+    if (typeof access !== 'string' || access.length < 20 || access.length > 8192 || /\s/.test(access)) throw new HttpError(502, 'LinkedIn did not return a usable access token. Choose Connect again.');
+    const granted = new Set(String(data?.scope ?? '').split(/[\s,]+/).filter(Boolean));
+    const missing = app.required.filter(scope => !granted.has(scope));
+    if (missing.length) throw new HttpError(409, `LinkedIn did not grant ${missing.join(', ')}, which the Hub needs, so nothing was saved. Check that this app has the product for it and that you approved every permission, then choose Connect again.`);
+    const refreshToken = typeof data?.refresh_token === 'string' && data.refresh_token.length >= 20 && data.refresh_token.length <= 8192 && !/\s/.test(data.refresh_token) ? data.refresh_token : '';
+    const refreshSeconds = Number(data?.refresh_token_expires_in);
+    const renewsUntil = refreshToken && Number.isFinite(refreshSeconds) && refreshSeconds > 0 ? new Date(now() + refreshSeconds * 1000).toISOString() : null;
+    await session(token, async db => {
+      await db.query('select hub.authorize_app_command()');
+      const values = new Map((await db.query('select hub.get_hub_settings() as result')).rows[0].result.map(row => [row.key, row]));
+      await db.query('reset role');
+      const rows = (await db.query('select private.social_connection_values() as result')).rows[0].result;
+      const current = decode(rows);
+      // The tokens belong to the client ID and secret they were redeemed with: saved beside another app's, renewal would fail later.
+      if (values.get(app.client)?.value !== clientId || !sameText(current.linkedin.secrets[app.secret], secret)) {
+        throw new HttpError(409, `The LinkedIn ${app.label} app’s client ID or secret changed during the sign-in, so nothing was saved. Choose Connect again.`);
+      }
+      // A new authorization replaces the old renewal token too: renewing the old one would bring back its old permissions.
+      const secrets = { ...current.linkedin.secrets, [app.token]: access, [app.refresh]: refreshToken };
+      if (renewsUntil) secrets[app.renewal] = renewsUntil; else delete secrets[app.renewal];
+      const changes = Object.values(connectionFields.linkedin).map(key => ({ key, value: values.get(key)?.value ?? null, changedAt: values.get(key)?.changedAt }));
+      if (changes.some(change => typeof change.changedAt !== 'string')) throw new HttpError(409, 'Refresh Settings and choose Connect again.');
+      await db.query('select private.save_social_connection($1,$2,$3,$4::jsonb)',
+        ['linkedin', current.linkedin.revision, sealConnection('linkedin', secrets, env.HUB_SOCIAL_CREDENTIALS_KEY), JSON.stringify(changes)]);
+    });
+    await refresh().catch(() => {});
+    await settings?.refresh?.().catch(() => {});
+    const checked = await check(token, 'linkedin').catch(() => null);
+    return { connected: true, app: input.app, renewsUntil, check: checked };
+  }
+
   async function admin(token, input) {
     if (exact(input, ['action']) && input.action === 'list') return list(token);
     if (input?.action === 'save') return save(token, input);
     if (exact(input, ['action','provider']) && input.action === 'check' && providers.includes(input.provider)) return check(token, input.provider);
     throw new HttpError(400, 'Invalid social connection request.');
   }
-  return { start, stop, refresh, resolvedEnv, getSetting, admin, list, save, check };
+  /** When each LinkedIn renewal token runs out, as recorded by Connect LinkedIn (null when unknown). */
+  function linkedinRenewal() {
+    if (!declared || !cached) return { page: null, ads: null };
+    return Object.fromEntries(Object.entries(linkedinApps).map(([app, item]) => [app, cached.connections.linkedin.secrets[item.renewal] || null]));
+  }
+  return { start, stop, refresh, resolvedEnv, getSetting, admin, list, save, check, linkedinStart, linkedinFinish, linkedinRenewal };
 }
